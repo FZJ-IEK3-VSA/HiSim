@@ -358,7 +358,7 @@ def isolation_document(
     components = registry.document(partners, f"the test partners of '{assembly.path}'", classes.values())
     bind_optional_partner_ports(components, classes)
     return {
-        "schema_version": EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION,
+        "schema_version": EnergySystemFile.SCHEMA_VERSION,
         "name": f"isolation_{assembly.path.replace('/', '_')}",
         # An isolation system is a test rig by construction: the assembly and the partners its ports need.
         "setup_kind": SetupKind.DEMO.value,

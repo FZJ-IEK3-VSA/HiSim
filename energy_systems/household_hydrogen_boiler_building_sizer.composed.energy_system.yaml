@@ -13,7 +13,7 @@
 # the cylinder is a neutral swap (dry run §9.1). The hydrogen connection is the one provider of hydrogen, so the
 # boiler's fuel need binds it by default.
 
-schema_version: 4
+schema_version: 5
 name: household_hydrogen_boiler_building_sizer
 setup_kind: residential
 description: Basic household new system setup.

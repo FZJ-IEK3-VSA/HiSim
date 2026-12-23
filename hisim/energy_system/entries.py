@@ -95,7 +95,7 @@ class EntryReader:
             name: The component's name.
             raw: Its block.
             location: Key path of the block.
-            site: Whether the entry is a top-level entry of a schema-version-4 file, which may carry
+            site: Whether the entry is a top-level entry of a file, which may carry
                 ``ports``, the binding verbs (``assemblies_spec.md`` §3.1), placeholders, its own
                 ``observes:`` selection and a flat ``order`` (§2.3); every other entry refuses
                 ``order`` by name (``EF-73``).

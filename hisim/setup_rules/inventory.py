@@ -101,8 +101,8 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="reader.ef_01", codes=("EF-01",), nature=RuleNature.PARSE, when="load", enforcement="E",
-            checks="schema_version present and in (3, 4); a v3 file has no imports; an assembly file is v4",
-            lives="hisim/energy_system/loader.py:EnergySystemReader._check_schema_version; hisim/energy_system/assemblies/reader.py:AssemblyReader.build",
+            checks="schema_version present and 5, in an energy-system file and in an assembly file",
+            lives="hisim/energy_system/document.py:RawDocument.check_schema_version",
         ),
         RuleRecord(
             rule_id="reader.ef_02", codes=("EF-02",), nature=RuleNature.PARSE, when="load", enforcement="E", checks="no YAML key written twice",

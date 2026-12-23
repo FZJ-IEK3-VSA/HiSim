@@ -15,7 +15,7 @@
 # building sizer's boiler with the conventional type (D9): a parameter at its preset's value, AUTO or none writes no
 # config line (G9).
 
-schema_version: 4
+schema_version: 5
 kind: assembly
 name: heating/gas_conventional_boiler
 description: Conventional gas boiler with a modulating controller and a parallel space-heating buffer, for space heating and DHW.

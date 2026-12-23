@@ -33,7 +33,7 @@ def test_a_mock_house_runs_records_its_imports_and_its_record_reruns(
     )
 
     record = yaml.safe_load((first / "realized.energy_system.yaml").read_text(encoding="utf-8"))
-    assert record["schema_version"] == 3 and "imports" not in record
+    assert record["schema_version"] == 5 and "imports" not in record
     imports = record["metadata"]["imports"]
     assert [(item["import"], item["instance"]) for item in imports["instances"]] == [
         ("pv", "east"),
@@ -114,7 +114,7 @@ def test_a_wiring_refusal_of_a_lowered_item_names_where_it_came_from(tmp_path: P
     library.add(
         "test/bare",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/bare
         components:

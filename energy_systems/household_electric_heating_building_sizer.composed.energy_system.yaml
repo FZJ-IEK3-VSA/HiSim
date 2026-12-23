@@ -15,7 +15,7 @@
 # direct_room_heating. Electricity has no link (§4.3): the heater's electricity need checks the one grid connection,
 # and the energy manager observes its two electricity outputs by its class's declarations.
 
-schema_version: 4
+schema_version: 5
 name: household_electric_heating_building_sizer
 setup_kind: residential
 description: Household electric heating system setup with building sizing.

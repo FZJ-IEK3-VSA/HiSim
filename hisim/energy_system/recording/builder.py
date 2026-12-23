@@ -29,7 +29,7 @@ would then differ for a reason nobody could see in the diff.
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from hisim.energy_system.errors import (
     EnergySystemErrorId,
@@ -135,9 +135,6 @@ class EnergySystemBuilder:
     a different machine for no reason a reader could see.
     """
 
-    #: The one schema version a recorded file is written against.
-    SCHEMA_VERSION: ClassVar[int] = EnergySystemFile.SUPPORTED_SCHEMA_VERSION
-
     def __init__(self, recorded: RecordedSystem, *, path_resolver: Optional[PathResolver] = None) -> None:
         """Prepares the builder for one observation.
 
@@ -177,7 +174,7 @@ class EnergySystemBuilder:
             key = RecordedNames.check_component_name(observed.name, self.recorded.setup)
             components[key] = self.entry(observed)
         recorded = EnergySystemFile(
-            schema_version=self.SCHEMA_VERSION,
+            schema_version=EnergySystemFile.SCHEMA_VERSION,
             name=name,
             setup_kind=self.recorded.setup_kind,
             description=description,

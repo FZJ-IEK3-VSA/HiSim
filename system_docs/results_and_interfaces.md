@@ -87,7 +87,7 @@ steps of §5.
 | KPI addresses | the building, the `KpiEntry` name and tag, and for a component KPI its `KpiSource` (`hisim/postprocessing/kpi_computation/kpi_structure.py`, `kpi_address.py`) | the golden references (one leaf per address), RenoVisor's `KpiSources` in `hisim/renovisor/kpis.py` (guarded by `tests/renovisor/test_kpis.py`), the cost engine, the webtool |
 | Configuration field names and preset names | the `ConfigBase` dataclasses and their `@preset` class methods | every `*.energy_system.yaml` and assembly file, the RenoVisor translator (`hisim/renovisor/translate.py`), `hisim energy-system describe` |
 | Component class paths | `MAIN_CLASS` and the module path of the class | the `class:` key of every energy-system file and assembly |
-| The energy-system file format | `schema_version` 3 (flat) and 4 (with assemblies), `hisim/energy_system/loader.py`; the committed schemas `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` | the RenoVisor translator, editors through the `$schema` line, every committed file |
+| The energy-system file format | `schema_version` 5, with or without assemblies (`EnergySystemFile.SCHEMA_VERSION` in `hisim/energy_system/model.py`); the committed schemas `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` | the RenoVisor translator, editors through the `$schema` line, every committed file |
 | RenoVisor's payloads | `result.json`, `mapping_report.json`, `problems.json`, `translator_error.json`, the capability document and the exit codes of `python -m hisim.renovisor` (`hisim/renovisor/how_to_use.md`) | the RenoVisor backend and frontend |
 
 Rules:
@@ -106,7 +106,7 @@ Rules:
 - **The committed schemas follow the code.** A change to the format regenerates
   `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` with `hisim energy-system schema`;
   `tests/test_energy_system_schema.py` and `tests/assemblies/test_assembly_format.py` fail otherwise. A change under which existing
-  files can no longer be read is a new `schema_version`, as the assemblies were (version 4).
+  files can no longer be read raises `EnergySystemFile.SCHEMA_VERSION`, the one number of all energy-system and assembly files.
 
 ## 5. Renaming a public name
 

@@ -167,7 +167,6 @@ class SetupRuleCommands:
         from hisim.energy_system.document import RawDocument  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.executor import EnergySystemExecutor  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.loader import EnergySystemReader  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
-        from hisim.energy_system.model import EnergySystemFile  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.source_lines import LineIndex  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
@@ -175,7 +174,7 @@ class SetupRuleCommands:
         model = EnergySystemReader.build(document, origin)
         source_lines = (
             LineIndex.from_text(path.read_text(encoding="utf-8"), path.name)
-            if model.schema_version == EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION
+            if model.needs_expansion()
             else None
         )
         # A build claims a result directory; a check writes no result, so the directory is a temporary one.

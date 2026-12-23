@@ -99,7 +99,7 @@ class TwoGroups:
     #: The grouped energy system: two shared components of which one is a knob, then two variant
     #: groups whose options each write out the member that survives them both.
     GROUPED: ClassVar[str] = """
-schema_version: 3
+schema_version: 5
 name: two_groups
 setup_kind: demo
 description: A setup with two variant groups.
@@ -282,14 +282,14 @@ class Headers:
     )
 
     #: A hand-authored energy system: no recorder line at all, so no twin of anything.
-    HAND_WRITTEN: ClassVar[str] = "# The reference system of this directory.\nschema_version: 3\nname: exemplar\nsetup_kind: demo\n"
+    HAND_WRITTEN: ClassVar[str] = "# The reference system of this directory.\nschema_version: 5\nname: exemplar\nsetup_kind: demo\n"
 
     #: A flat twin, which is the only shape the census counts.
-    FLAT: ClassVar[str] = ORIGIN.format(stem="flat") + "schema_version: 3\nname: flat\nsetup_kind: demo\n"
+    FLAT: ClassVar[str] = ORIGIN.format(stem="flat") + "schema_version: 5\nname: flat\nsetup_kind: demo\n"
 
     #: The grouped second file of a setup the flat twin already stands for.
     GROUPED: ClassVar[str] = (
-        ORIGIN.format(stem="flat") + GROUPED_BY.format(stem="flat") + "schema_version: 3\nname: flat\nsetup_kind: demo\n"
+        ORIGIN.format(stem="flat") + GROUPED_BY.format(stem="flat") + "schema_version: 5\nname: flat\nsetup_kind: demo\n"
     )
 
     #: The class every component of a synthetic twin is given; the page never imports it, so any
@@ -308,7 +308,7 @@ class Headers:
         Returns:
             The file's text.
         """
-        body = ["schema_version: 3", f"name: {stem}", "setup_kind: demo", f"description: {description}", "components:"]
+        body = ["schema_version: 5", f"name: {stem}", "setup_kind: demo", f"description: {description}", "components:"]
         for weight, name in enumerate(components):
             body.extend(
                 [f"  {name}:", f"    class: {cls.COMPONENT_CLASS}", "    config:", f"      source_weight: {weight}"]

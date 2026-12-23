@@ -59,7 +59,7 @@ class Gas:
     #: Inline mock assemblies by library path: a cylinder at the dhw circuit's end and a natural-gas supply.
     MOCK_ASSEMBLIES: ClassVar[Dict[str, str]] = {
         "test/cylinder": f"""\
-            schema_version: 4
+            schema_version: 5
             kind: assembly
             name: test/cylinder
             components:
@@ -71,7 +71,7 @@ class Gas:
                 dhw: {{circuit: dhw, member: Cylinder}}
             {EMPTY_CONTRACT}""",
         "test/gas": f"""\
-            schema_version: 4
+            schema_version: 5
             kind: assembly
             name: test/gas
             components:
@@ -225,7 +225,7 @@ def test_binding_an_end_of_another_circuit_is_refused(tmp_path: Path) -> None:
     library.add(
         "test/floor",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/floor
         components:
@@ -256,7 +256,7 @@ def test_a_member_at_an_end_that_reads_nothing_of_the_other_is_refused_by_the_wi
     library.add(
         "test/boiler",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/boiler
         components:
@@ -269,7 +269,7 @@ def test_a_member_at_an_end_that_reads_nothing_of_the_other_is_refused_by_the_wi
     library.add(
         "test/bare_end",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/bare_end
         components:
@@ -357,7 +357,7 @@ def test_two_named_outputs_land_as_two_feeds_and_an_unnamed_one_is_not_metered(
     library.add(
         "test/combi",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/combi
         components:
@@ -434,7 +434,7 @@ def test_the_reader_refuses_a_provision_of_the_wrong_shape(tmp_path: Path, port:
     library.add(
         "test/supply",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/supply
         components:
@@ -499,7 +499,7 @@ def test_the_wiring_checks_what_a_carrier_need_states_and_no_wire_shows(
     library.add(
         "test/burner",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/burner
         components:
@@ -513,7 +513,7 @@ def test_the_wiring_checks_what_a_carrier_need_states_and_no_wire_shows(
     library.add(
         "test/supply",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/supply
         components:
@@ -538,7 +538,7 @@ def test_an_electricity_need_checks_the_one_provider_and_writes_no_wire(tmp_path
     library.add(
         "test/plug",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/plug
         components:
@@ -570,7 +570,7 @@ class ScalarBattery:
     """
 
     TEXT: ClassVar[str] = f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/scalar_battery
         components:
@@ -660,7 +660,7 @@ def test_a_list_into_a_one_provider_law_and_one_provider_into_a_sum_are_refused_
         library.add(
             name,
             f"""\
-            schema_version: 4
+            schema_version: 5
             kind: assembly
             name: {name}
             components:
@@ -684,7 +684,7 @@ def test_two_fact_ports_lowering_one_fact_into_one_member_are_refused(tmp_path: 
     library.add(
         "test/twice",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/twice
         components:
@@ -797,7 +797,7 @@ def test_a_provided_fact_outside_the_member_classes_contributions_fails_the_libr
     library.add(
         "test/liar",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/liar
         components:

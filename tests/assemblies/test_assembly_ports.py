@@ -310,7 +310,7 @@ def test_a_port_required_when_an_enum_is_none_follows_the_selection(tmp_path: Pa
     library.add(
         "test/none_condition",
         f"""\
-schema_version: 4
+schema_version: 5
 kind: assembly
 name: test/none_condition
 description: A tank whose demand is required only while its mode is unstated.

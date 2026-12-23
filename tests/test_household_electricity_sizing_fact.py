@@ -111,7 +111,7 @@ class _ReaderSystem:
     """An energy system of the reference household's occupancy and the fixture reader of its yearly electricity."""
 
     #: The file, written inline: the occupancy's preset is the shipped CHR01 profile.
-    TEXT: ClassVar[str] = """schema_version: 3
+    TEXT: ClassVar[str] = """schema_version: 5
 name: household electricity reader
 setup_kind: demo
 components:

@@ -28,6 +28,10 @@ Two kinds of file live side by side and are never mixed:
   `*.simulation.json` of the same shape is read as well, which is what the Python setups in
   `system_setups/` already ship.
 
+Every energy-system file and every assembly file states the format it is written in, `schema_version: 5`.
+An older number is refused: fields and component names were renamed since, so the file has to be
+recorded or translated again, or rewritten with the present names.
+
 Every energy-system file states what it is in its top-level key `setup_kind`, written after
 `name`: `demo` (a demonstration or a test rig), `residential` (a building people live in),
 `commercial` (a building people work in) or `plant` (a system without a building). The key is
@@ -398,7 +402,7 @@ unstatement; one stating two is refused, `EF-77`), `all_or_none_of` constraints 
 or none, as the battery's `capacity_in_kwh` and `power_in_watt`; an import stating some members and
 leaving others at `AUTO` or `none` is refused, `EF-77`, and nothing is filled in for it),
 internal variants a parameter selects (`selected_by`, `when:`), an interface of ports, and its test contract (`tests:` with `bounds`, `monotone` and `expect` at the
-defaults). A file of `schema_version: 4` imports assemblies under `imports:`, once or as named
+defaults). A file imports assemblies under `imports:`, once or as named
 instances:
 
 ```yaml
@@ -408,7 +412,7 @@ imports:
 ```
 
 Before anything else sees the file, the expansion of imports turns every import into ordinary
-components of one flat version-3 file: the members are named by their structured address,
+components of one flat file without imports: the members are named by their structured address,
 `pv-east-PVSystem` (`ComponentID.path`). It writes only overrides, as the recorder does for a twin: a
 parameter substituted into a config field writes no line when it equals the value the member's preset
 gives that field (without a preset: the field's default), nor when it is `AUTO` or `none` (G9, D28). The

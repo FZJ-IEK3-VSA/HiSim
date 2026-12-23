@@ -62,7 +62,7 @@ class Fork:
 
     #: The baseline world: a battery, an energy manager and a meter fed through it.
     BASELINE: ClassVar[str] = """
-schema_version: 3
+schema_version: 5
 name: fork
 setup_kind: demo
 components:
@@ -90,7 +90,7 @@ components:
 
     #: The other world: no battery, and the meter wired straight to the array instead.
     NO_BATTERY: ClassVar[str] = """
-schema_version: 3
+schema_version: 5
 name: fork
 setup_kind: demo
 components:
@@ -834,7 +834,7 @@ def test_a_group_registered_between_ungrouped_components_still_reproduces_byte_f
     The realizer orders the dissolved components by the recording it is being proven against.
     """
     baseline_text = """
-schema_version: 3
+schema_version: 5
 name: interleaved
 setup_kind: demo
 components:
@@ -855,7 +855,7 @@ components:
     config: {}
 """
     bare_text = """
-schema_version: 3
+schema_version: 5
 name: interleaved
 setup_kind: demo
 components:
@@ -1044,7 +1044,7 @@ class SparseBlock:
 
     #: The baseline world, whose array block states only its power.
     BASELINE: ClassVar[str] = """
-schema_version: 3
+schema_version: 5
 name: sparse_block
 setup_kind: demo
 components:
@@ -1057,7 +1057,7 @@ components:
     #: The other world, whose array stands somewhere else and therefore states a field the
     #: baseline's block omits, in the position its configuration class declares it.
     RELOCATED: ClassVar[str] = """
-schema_version: 3
+schema_version: 5
 name: sparse_block
 setup_kind: demo
 components:
@@ -1150,7 +1150,7 @@ class BlocklessEntry:
 
     #: The baseline world, whose array the preset answers completely.
     BASELINE: ClassVar[str] = """
-schema_version: 3
+schema_version: 5
 name: blockless_entry
 setup_kind: demo
 components:
@@ -1166,7 +1166,7 @@ components:
 
     #: The other world, whose array states the one field the preset does not give it.
     RELOCATED: ClassVar[str] = """
-schema_version: 3
+schema_version: 5
 name: blockless_entry
 setup_kind: demo
 components:

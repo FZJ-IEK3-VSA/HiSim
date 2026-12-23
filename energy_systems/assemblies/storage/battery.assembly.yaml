@@ -15,7 +15,7 @@
 # unless an import states location, so its losses go into the heated zone or out of the house; the Building selects its
 # HeatToHeatedZoneInWatt through its HEAT_TO_BUILDING selector in every location.
 
-schema_version: 4
+schema_version: 5
 kind: assembly
 name: storage/battery
 description: >-

@@ -53,7 +53,7 @@ def test_the_expansion_is_idempotent() -> None:
     """Catches a second expansion changing the flat file the first one produced."""
     flat, _record = expand_house()
     again, record = expand_imports(flat, both_libraries())
-    assert again is flat and record.is_empty and flat.schema_version == 3
+    assert again is flat and record.is_empty and flat.schema_version == 5
 
 
 @pytest.mark.assemblies
@@ -206,7 +206,7 @@ def test_a_member_without_a_preset_compares_with_the_field_default(tmp_path: Pat
     library.add(
         "test/plain_tank",
         f"""
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/plain_tank
         description: A tank configured by its own block.
@@ -245,7 +245,7 @@ def test_a_member_configured_by_a_named_constructor_always_writes_its_fed_fields
     library.add(
         "test/built_weather",
         """
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/built_weather
         description: A weather configured by its named constructor.
@@ -500,7 +500,7 @@ def test_a_written_dispatch_target_component_is_renamed_to_the_expanded_member(t
     library.add(
         "test/steered_battery",
         f"""
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/steered_battery
         description: A battery, its controller and a manager whose feed offers to the controller.
@@ -538,7 +538,7 @@ def boiler_assembly_library(tmp_path: Path) -> Library:
     library.add(
         "test/boiler_and_controller",
         """
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/boiler_and_controller
         description: A boiler declaring installation_year and a controller that does not.
@@ -616,7 +616,7 @@ def test_an_installation_year_equal_to_the_members_preset_writes_no_override_but
     library.add(
         "test/aged_boiler",
         f"""
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/aged_boiler
         description: A boiler whose preset already carries an installation year.
@@ -653,7 +653,7 @@ def test_the_reserved_installation_year_is_authoritative_over_a_member_config_li
     library.add(
         "test/aged_boiler_literal",
         f"""
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/aged_boiler_literal
         description: A boiler whose preset and literal config both carry an installation year.
@@ -686,7 +686,7 @@ def test_installation_year_handles_constructor_and_no_preset_members(tmp_path: P
     library.add(
         "test/ctor_and_default_boiler",
         f"""
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/ctor_and_default_boiler
         description: One boiler built by constructor and one without a preset.

@@ -397,7 +397,7 @@ class TestPartnerRegistry:
             TestPartnerRegistryError: When they do not read.
         """
         document = {
-            "schema_version": EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION,
+            "schema_version": EnergySystemFile.SCHEMA_VERSION,
             "name": "test_partners",
             "setup_kind": SetupKind.DEMO.value,
             "components": dict(components),

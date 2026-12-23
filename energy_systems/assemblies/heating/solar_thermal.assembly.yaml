@@ -14,7 +14,7 @@
 # leg. The defaults reproduce both twins (D9): a parameter at its preset's value, AUTO or none writes no config line
 # (G9).
 
-schema_version: 4
+schema_version: 5
 kind: assembly
 name: heating/solar_thermal
 description: Flat-plate solar thermal collectors with their pump controller, charging a DHW cylinder through its solar coil.

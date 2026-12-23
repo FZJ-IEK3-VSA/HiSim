@@ -1,6 +1,6 @@
 """Reading the blocks assemblies add to the format: imports, binding verbs, ports and placeholders.
 
-Both files that write these blocks read them here — the energy-system file of schema version 4
+Both files that write these blocks read them here — the energy-system file that imports
 (its ``imports`` and the ports and verbs on its top-level entries) and the assembly file (its
 interface) — so the two spell every block alike and refuse the same mistakes with the same message.
 Everything decided here is decidable from the document alone; whether a port's members, partners

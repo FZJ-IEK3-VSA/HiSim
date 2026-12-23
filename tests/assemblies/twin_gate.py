@@ -12,7 +12,7 @@ The renamed file must equal the recorded twin of the Python setup outside exactl
   the bare-fact rule);
 - **the neutral swaps** of the sequence (dry run §9.1), each two components adjacent in the twin that read nothing from
   each other, so every pass stays bit-identical;
-- the composed file's schema version 4 and the record metadata the expansion writes beside the flat file.
+- the composed file's imports and the record metadata the expansion writes beside the flat file.
 
 Every class, preset, config line, input item, feed tag, weight and dispatch is compared; a feed's written position
 is not, since feed resolution sorts every observer's feeds (``hisim/energy_system/feed_resolution.py``). Both files
@@ -190,7 +190,7 @@ def check_components(gate: TwinGate, runs: Dict[str, Run]) -> None:
     """Every component of the built composed file is the twin's under the rename, G7 aside."""
     twin = gate.twin_contents()
     composed = runs["composed"].document
-    assert yaml.safe_load(gate.composed_path.read_text(encoding="utf-8"))["schema_version"] == 4
+    assert yaml.safe_load(gate.composed_path.read_text(encoding="utf-8"))["imports"]
     assert (composed["schema_version"], composed["name"], composed["description"]) == (
         twin["schema_version"],
         twin["name"],

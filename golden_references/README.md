@@ -211,7 +211,7 @@ reference environment matches the check environment:
 > bless PR names the branch it ran on.
 
 It regenerates every pair of every parameter set in the CI container (a job per 60 s full-year
-pair, four shards for the 900 s years, four for each week; 35 jobs) and opens a PR with
+pair, four shards for the 900 s years, four for each week; 39 jobs) and opens a PR with
 the updated `golden_references/`. Review the per-KPI diff, then merge — that merge
 is the bless. (`scripts/golden_update.py` can be run locally for inspection, but
 locally produced goldens are not the canonical committed ones. A local run is

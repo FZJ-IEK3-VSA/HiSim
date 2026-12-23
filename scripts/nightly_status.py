@@ -27,45 +27,52 @@ class NightlyStatus:
 
     #: The scheduled workflows and how old their last finished run may be. ``nightly-main.yml`` pauses on Mondays, so
     #: two of its runs lie up to 48 hours apart, and a busy day delays the start by up to seven hours.
+    #: ``weekly-cold-cache.yml`` also runs on some pushes to main, which count like its scheduled runs.
     MAXIMAL_AGE_BY_WORKFLOW: ClassVar[Mapping[str, timedelta]] = {
         "nightly-main.yml": timedelta(hours=72),
         "assemblies-nightly.yml": timedelta(hours=72),
         "weekly-cold-cache.yml": timedelta(days=9),
     }
-    #: A cancelled or skipped run says nothing about main, so the run before it counts.
-    CONCLUSIONS_WITHOUT_A_VERDICT: ClassVar[frozenset[str]] = frozenset({"cancelled", "skipped"})
-    #: The conclusions of a job that did not fail.
-    CONCLUSIONS_OF_A_JOB_THAT_DID_NOT_FAIL: ClassVar[frozenset[str]] = frozenset({"success", "skipped", "cancelled", "neutral"})
+    #: The conclusions of a job that did its work or had none. ``cancelled`` is not one: GitHub ends a job that way when
+    #: it exceeds its ``timeout-minutes`` or when no runner took it.
+    CONCLUSIONS_OF_A_GOOD_JOB: ClassVar[frozenset[str]] = frozenset({"success", "skipped", "neutral"})
 
     @classmethod
-    def last_run_with_a_verdict(cls, runs: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
-        """Return the newest finished run that was neither cancelled nor skipped.
+    def last_run_with_a_verdict(
+        cls, runs: list[dict[str, Any]], jobs_of: Callable[[dict[str, Any]], list[dict[str, Any]]]
+    ) -> Optional[dict[str, Any]]:
+        """Return the newest finished run that says something about main.
+
+        A skipped run does not, and neither does a run cancelled before a runner took any of its jobs, as one is that a
+        newer run replaced in the queue. A run cancelled later does: one job that exceeds its time limit makes GitHub
+        call the whole run cancelled, even when another job failed.
 
         Args:
             runs: The runs of one workflow as the GitHub API lists them, in any order.
+            jobs_of: Returns the jobs of a run.
 
         Returns:
             The run, or ``None`` when no run has a verdict.
         """
-        judged = [
-            run for run in runs
-            if run["status"] == "completed" and run["conclusion"] not in cls.CONCLUSIONS_WITHOUT_A_VERDICT
-        ]
-        return max(judged, key=lambda run: str(run["created_at"]), default=None)
+        for run in sorted(runs, key=lambda run: str(run["created_at"]), reverse=True):
+            if run["status"] != "completed" or run["conclusion"] == "skipped":
+                continue
+            if run["conclusion"] != "cancelled" or any(job["runner_id"] for job in jobs_of(run)):
+                return run
+        return None
 
     @classmethod
-    def problem_of(cls, workflow: str, runs: list[dict[str, Any]], now: datetime) -> Optional[str]:
+    def problem_of(cls, workflow: str, run: Optional[dict[str, Any]], now: datetime) -> Optional[str]:
         """Return what is wrong with a scheduled workflow, or ``None`` when its last run succeeded in time.
 
         Args:
             workflow: The file name of the workflow, a key of :attr:`MAXIMAL_AGE_BY_WORKFLOW`.
-            runs: Its runs on main as the GitHub API lists them.
+            run: Its last run on main with a verdict, if there is one.
             now: The present time, with its time zone.
 
         Returns:
             One line naming the workflow and the problem, or ``None``.
         """
-        run = cls.last_run_with_a_verdict(runs)
         if run is None:
             return f"{workflow}: no finished run on main"
         if run["conclusion"] != "success":
@@ -78,8 +85,11 @@ class NightlyStatus:
 
     @classmethod
     def failed_jobs(cls, jobs: list[dict[str, Any]]) -> list[str]:
-        """Return the sorted names of the jobs that failed, with ``timed_out`` and other bad endings."""
-        return sorted(job["name"] for job in jobs if job["conclusion"] not in cls.CONCLUSIONS_OF_A_JOB_THAT_DID_NOT_FAIL)
+        """Return the sorted names of the jobs that failed or were cancelled, each cancelled one marked as such."""
+        return sorted(
+            job["name"] + (" (cancelled: time limit, lost runner or by hand)" if job["conclusion"] == "cancelled" else "")
+            for job in jobs if job["conclusion"] not in cls.CONCLUSIONS_OF_A_GOOD_JOB
+        )
 
     @classmethod
     def report(cls, read: Callable[[str], dict[str, Any]], now: datetime) -> list[str]:
@@ -92,16 +102,22 @@ class NightlyStatus:
         Returns:
             One line per workflow with a problem, each followed by a line naming its failed jobs if it has any.
         """
+
+        def jobs_of(run: dict[str, Any]) -> list[dict[str, Any]]:
+            """Return the jobs of a run."""
+            jobs: list[dict[str, Any]] = read(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+            return jobs
+
         lines = []
         for workflow in cls.MAXIMAL_AGE_BY_WORKFLOW:
             runs = read(f"actions/workflows/{workflow}/runs?branch=main&per_page=30")["workflow_runs"]
-            problem = cls.problem_of(workflow, runs, now)
+            run = cls.last_run_with_a_verdict(runs, jobs_of)
+            problem = cls.problem_of(workflow, run, now)
             if problem is None:
                 continue
             lines.append(problem)
-            run = cls.last_run_with_a_verdict(runs)
             if run is not None and run["conclusion"] != "success":
-                failed = cls.failed_jobs(read(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"])
+                failed = cls.failed_jobs(jobs_of(run))
                 lines.append("  failed: " + (", ".join(failed) or "no job; see the run"))
         return lines
 

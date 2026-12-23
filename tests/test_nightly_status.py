@@ -46,16 +46,31 @@ class Runs:
 
 
 def test_a_failed_nightly_is_reported_with_its_failed_jobs() -> None:
-    """Catches a failed night that no pull request shows; a job that timed out failed too, a skipped one did not."""
+    """Catches a failed night that no pull request shows; a skipped job did not fail."""
     jobs = [
         {"name": "tests / b", "conclusion": "failure"},
-        {"name": "golden-year / a", "conclusion": "timed_out"},
+        {"name": "golden-year / a", "conclusion": "failure"},
         {"name": "tests / c", "conclusion": "success"},
         {"name": "tests / d", "conclusion": "skipped"},
     ]
     lines = Runs.report([Runs.run(2, 3, "failure"), Runs.run(1, 27, "success")], jobs)
 
     assert lines == ["nightly-main.yml: failure on 2026-12-23T09:00:00Z, https://run/2", "  failed: golden-year / a, tests / b"]
+
+
+def test_a_night_that_hit_a_time_limit_is_reported() -> None:
+    """Catches a night passed over because GitHub calls it cancelled: that is how a job over its time limit ends."""
+    jobs = [
+        {"name": "golden-year / slow", "conclusion": "cancelled", "runner_id": 5},
+        {"name": "golden-year / summary", "conclusion": "failure", "runner_id": 6},
+        {"name": "tests / a", "conclusion": "success", "runner_id": 7},
+    ]
+    lines = Runs.report([Runs.run(2, 3, "cancelled"), Runs.run(1, 27, "success")], jobs)
+
+    assert lines == [
+        "nightly-main.yml: cancelled on 2026-12-23T09:00:00Z, https://run/2",
+        "  failed: golden-year / slow (cancelled: time limit, lost runner or by hand), golden-year / summary",
+    ]
 
 
 def test_a_later_success_clears_the_failure() -> None:
@@ -65,11 +80,11 @@ def test_a_later_success_clears_the_failure() -> None:
 
 @pytest.mark.parametrize("newest", [Runs.run(3, 1, "cancelled"), Runs.run(3, 1, None, status="in_progress")])
 def test_a_run_without_a_verdict_does_not_hide_the_failure_before_it(newest: Dict[str, Any]) -> None:
-    """Catches a cancelled or a running run being read as the result of the night."""
-    lines = Runs.report([newest, Runs.run(2, 25, "failure")], [])
+    """Catches a running run, or one cancelled before any job started, being read as the result of the night."""
+    lines = Runs.report([newest, Runs.run(2, 25, "failure")], [{"name": "a", "conclusion": "cancelled", "runner_id": 0}])
 
     assert lines[0].startswith("nightly-main.yml: failure on ")
-    assert lines[1] == "  failed: no job; see the run"
+    assert lines[1] == "  failed: a (cancelled: time limit, lost runner or by hand)"
 
 
 def test_a_missing_or_overdue_nightly_is_a_problem() -> None:
@@ -77,6 +92,14 @@ def test_a_missing_or_overdue_nightly_is_a_problem() -> None:
     assert Runs.report([], []) == ["nightly-main.yml: no finished run on main"]
     assert "more than 72 hours ago" in Runs.report([Runs.run(1, 73, "success")], [])[0]
     assert not Runs.report([Runs.run(1, 71, "success")], []), "Sunday's run is the last one until Tuesday"
+
+
+def test_lost_jobs_of_every_scheduled_verification_are_run_again() -> None:
+    """Catches a scheduled workflow missing in ``rerun-not-acquired.yml``: a lost runner would turn every pull request red."""
+    folder = REPO_ROOT / ".github" / "workflows"
+    watched = yaml.safe_load((folder / "rerun-not-acquired.yml").read_text(encoding="utf-8"))[True]["workflow_run"]["workflows"]
+    for workflow in NightlyStatus.MAXIMAL_AGE_BY_WORKFLOW:
+        assert yaml.safe_load((folder / workflow).read_text(encoding="utf-8"))["name"] in watched, workflow
 
 
 def test_every_scheduled_verification_exists_and_runs_on_a_schedule() -> None:

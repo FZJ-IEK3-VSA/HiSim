@@ -768,8 +768,9 @@ value, else a default the mapping report calls `approximated`), a size basis and
   area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
   the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
   its largest rated cooling capacity, a wind or hydro generator), one unit (a consumer unit, a chimney, a
-  ventilation system), one home charger per electric car charged at home or mixed (`vehicles`, never the
-  car), or one flat job (an assessment);
+  ventilation system), one home charger per electric car charged at home or mixed beyond those the
+  household already charges there (`vehicles`, never the car; an inventory that states no cars counts as
+  none, and the row's note says so), or one flat job (an assessment);
 - **renewal**: a part every house has (facade finish, roof covering, consumer unit, lamps, household appliances) enters the
   existing-asset register, dated by the inventory's `installation_year` or at mid-life; a part the house may
   lack (ventilation, shading, cooling, generators, foundation insulation) does so only when

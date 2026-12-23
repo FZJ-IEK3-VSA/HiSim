@@ -27,7 +27,7 @@ from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextRes
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.economics_only_costs import ClassChoice, CostPart, EconomicsOnlyCosts, Renewal, SizeBasis
 from hisim.renovisor.layers import SimulatedEnvelope
-from hisim.renovisor.request import CatalogueTable, Measure, Request
+from hisim.renovisor.request import CatalogueTable, Measure, ProblemCode, Request, RequestError
 from hisim.renovisor.vocabulary import ThermalElement
 from hisim.renovisor.whitelist import ItemKind, TranslatorError, Whitelist, WhitelistEntry
 
@@ -403,6 +403,64 @@ class TestTheSizeBases:
 
         assert (facts.asset_class, facts.count) == (ComponentType.HOME_CHARGER, 2)
 
+    @pytest.mark.parametrize(
+        "before, after, chargers",
+        [
+            pytest.param([], ["home"], 1, id="no car before"),
+            pytest.param(["home"], ["home"], 0, id="the same car before"),
+            pytest.param(["home"], ["home", "mixed"], 1, id="one more car than before"),
+            pytest.param(["work"], ["home"], 1, id="the car before is not charged at home"),
+            pytest.param(["home", "home"], ["home"], 0, id="fewer cars than before"),
+        ],
+    )
+    def test_a_charger_is_bought_only_beyond_the_cars_already_charged_at_home(self, before: List[str], after: List[str], chargers: int) -> None:
+        """A plan lists every car after the measure; a car charged at home before has its charger already. ``none`` is no car."""
+        cars_before, cars_after = ([{"drivetrain": "electric", "charging_location": place} for place in places] for places in (before, after))
+        request = request_with({"id": "vehicles", "options": {"cars": cars_after}}, stage_zero={"vehicles": {"cars": cars_before} if before else "none"})
+        facts, _assets, result = built(request)
+
+        assert [item.count for item in facts.values()] == ([chargers] if chargers else [])
+        assert result.costless_subjects == ([] if chargers else ["vehicles"])
+        assert EconomicsOnlyCosts.home_chargers_bought({"cars": cars_after}, {"cars": cars_before}, "cars") == chargers
+
+    @pytest.mark.parametrize(
+        "stage_zero, says_nothing",
+        [
+            pytest.param({}, True, id="no key"),
+            pytest.param({"vehicles": None}, True, id="null"),
+            pytest.param({"vehicles": {}}, True, id="an occurrence without cars"),
+            pytest.param({"vehicles": "none"}, False, id="the household has no car"),
+            pytest.param({"vehicles": {"cars": [{"drivetrain": "diesel"}]}}, False, id="a diesel car"),
+        ],
+    )
+    def test_a_household_whose_cars_nobody_stated_has_none_and_the_note_says_so(self, stage_zero: Dict[str, Any], says_nothing: bool) -> None:
+        """The charger is priced in every case; without the note a reader could not tell an assumption from a statement."""
+        cars = {"cars": [{"drivetrain": "electric", "charging_location": "home"}]}
+        facts, _assets, result = built(request_with({"id": "vehicles", "options": cars}, stage_zero=stage_zero), RowsFor(ComponentType.HOME_CHARGER))
+
+        assert (facts["vehicles"].count, facts["vehicles"].price_is_unknown) == (1, False)
+        assert ("the inventory states no cars and none were assumed" in result.subject_notes.get("vehicles", "")) is says_nothing
+
+    @pytest.mark.parametrize("occurrence", [{}, {"options": {}}])
+    def test_a_plan_that_carries_the_vehicles_measure_without_its_cars_is_refused(self, occurrence: Dict[str, Any]) -> None:
+        """Such a plan was read as one without cars: no charger, and a note that it charges no more cars than before."""
+        with pytest.raises(RequestError) as refusal:
+            request_with({"id": "vehicles", **occurrence})
+
+        assert [(problem.path, problem.code) for problem in refusal.value.problems] == [
+            ("package.measures[5].options.cars", ProblemCode.MEASURE_OPTION_MISSING)
+        ]
+
+    def test_a_planned_car_without_a_drivetrain_is_refused(self) -> None:
+        """Nobody could say whether it needs a home charger; a car the house already has may leave its drivetrain out."""
+        cars = {"cars": [{"drivetrain": "electric"}, {"charging_location": "home"}]}
+        with pytest.raises(RequestError) as refusal:
+            request_with({"id": "vehicles", "options": cars}, stage_zero={"vehicles": cars})
+
+        assert [(problem.path, problem.code) for problem in refusal.value.problems] == [
+            ("package.measures[5].options.cars[1].drivetrain", ProblemCode.MEASURE_OPTION_MISSING)
+        ]
+
     def test_no_electric_car_charged_at_home_buys_nothing(self) -> None:
         """The measure is then costless, with the note that HiSim does not price the car."""
         facts, _assets, result = built(request_with({"id": "vehicles", "options": {"cars": [{"drivetrain": "diesel", "charging_location": "home"}]}}))
@@ -678,13 +736,13 @@ class TestTheStaticParts:
         """The covering always, the paint only with ``reflective_paint: true``."""
         measure = Measure.of_occurrence("roof_covering", options, stage_zero=False)
 
-        assert [EconomicsOnlyCosts.applies(measure, part) for part in EconomicsOnlyCosts.COSTS["roof_covering"].parts] == expected
+        assert [EconomicsOnlyCosts.applies(measure, part, None) for part in EconomicsOnlyCosts.COSTS["roof_covering"].parts] == expected
 
     def test_a_power_switches_its_generator_on(self) -> None:
         """A stated wind power buys the turbine; an unstated hydro power buys no hydro turbine."""
         measure = Measure.of_occurrence("other_electricity_generation", {"rated_power_wind_in_watt": 2500}, stage_zero=False)
 
-        assert [EconomicsOnlyCosts.applies(measure, part) for part in EconomicsOnlyCosts.COSTS["other_electricity_generation"].parts] == [True, False]
+        assert [EconomicsOnlyCosts.applies(measure, part, None) for part in EconomicsOnlyCosts.COSTS["other_electricity_generation"].parts] == [True, False]
 
     @pytest.mark.parametrize(
         "cars, expected",

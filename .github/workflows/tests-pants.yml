@@ -52,6 +52,6 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; then
             pants --no-pantsd --stats-log test :: -- -m "$MARKER_EXPR"
           else
-            git fetch origin main --depth=1 || true
+            git fetch origin main || true
             pants --no-pantsd --stats-log --changed-since=origin/main --changed-dependents=transitive test -- -m "$MARKER_EXPR"
           fi

@@ -77,7 +77,7 @@ jobs:
       - name: Assembly test contracts, nightly tier
         id: contracts
         run: >-
-          python -m pytest -m nightly -n 4 --dist loadgroup tests/assemblies/test_library_contracts.py
+          python -m pytest -m nightly -n 4 --dist loadgroup tests/assemblies/
           --samples 16 --seed 20261003
       # The heat pump's full-year defrost season test: a 60 s, a 900 s and a defrost-free 900 s year
       # of the recorded heat-pump twin, about 10 to 15 minutes and 4.5 GB. It stretched one

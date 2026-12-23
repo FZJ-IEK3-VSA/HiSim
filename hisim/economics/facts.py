@@ -178,8 +178,9 @@ class ComponentCostFacts:
     lifetime_of_asset_class: Optional[ComponentType] = None
     # True for a subject matched only against the register entry bound to its own name (`ExistingAsset.subject`)
     # and bought new when no entry is bound to it, whatever else the register holds of its class. Only the
-    # staged evaluator sets it, for the increment a later stage adds to a kept subject: a same-class lookup would
-    # find the enlarged asset and call the increment kept. Every other subject ignores bound entries.
+    # staged evaluator sets it, for the increment a later stage adds to a kept subject: it is part of the unit it
+    # enlarges, so it neither replaces another part nor takes an inventory entry. Every other subject without an
+    # entry of its own is answered by asset class from the entries bound to nobody.
     own_register_entry: bool = False
     # The share of the house's sold energy that per-kWh (OPERATIONAL) subsidies of this subject are paid on, in
     # (0, 1]. 1.0 for every subject except the pieces of one a staged plan split: the unit a later stage enlarges
@@ -557,9 +558,8 @@ class ExistingAsset:
     #: the year the replacing stage starts, when it is written off and the anyway-cost test is taken.
     stated_age_in_years: Optional[int] = None
     #: The cost subject this entry is bound to, or None for an entry any subject of its class matches (every
-    #: register of a house). Only the staged evaluator binds one: the increment a later stage bought for a kept
-    #: subject, matched by that increment's subject alone (`ComponentCostFacts.own_register_entry`), so it ages
-    #: beside the unit it enlarges.
+    #: register of a house). Only the staged evaluator binds entries (`staged_register.StagedRegister`): each to the
+    #: part of a later stage that is this asset or replaces it, so a second part of the class is bought.
     subject: Optional[str] = None
 
     def __post_init__(self) -> None:

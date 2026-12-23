@@ -31,13 +31,14 @@ concurrency:
 
 jobs:
   pants-test:
-    name: pants test (${{ matrix.shard }}/8)
+    name: pants test (${{ matrix.shard }}/16)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,10 +56,10 @@ jobs:
           mkdir -p /var/cache/hisim-pants/hisim-cache
           export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache
           MARKER_EXPR="not nightly and not local_lpg and not verification"
-          SHARD="${{ matrix.shard }}/8"
+          SHARD="${{ matrix.shard }}/16"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; then
-            pants --no-pantsd --stats-log test --shard="$SHARD" :: -- -m "$MARKER_EXPR"
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr test --shard="$SHARD" :: -- -m "$MARKER_EXPR"
           else
             git fetch origin main || true
-            pants --no-pantsd --stats-log --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR"
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR"
           fi

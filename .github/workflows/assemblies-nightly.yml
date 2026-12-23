@@ -1,5 +1,6 @@
 # The assembly nightly tier (assemblies_spec.md §9.4, D24, lean v1 §13.1): the seeded Latin
-# hypercube sample of every assembly's parameter box, `pytest -m nightly
+# hypercube sample of every assembly's parameter box, and every `monotone` sweep but the one per
+# entry that pull requests run, `pytest -m nightly
 # tests/assemblies/test_library_contracts.py`, over the mock library under
 # tests/assemblies/mock_assemblies/library and the real one, energy_systems/assemblies/. Since
 # 2026-12-14 also the heat pump's full-year defrost season test, `pytest -m nightly
@@ -12,8 +13,8 @@
 # library", and the real library is on main since assemblies step 5 (owner decision 2026-10-19:
 # a nightly job of its own). A schedule runs on the default branch only, so the nightly run
 # tests main as it stands that night. The deterministic samples (defaults, boundaries, values,
-# variants) still run on every test-relevant pull request selected by scripts/ci_changes.py, in
-# the job `pytest (assemblies)` of tests.yml.
+# variants) and one sweep of each `monotone` entry still run on every test-relevant pull request
+# selected by scripts/ci_changes.py, in the job `pytest (assemblies)` of tests.yml.
 #
 # NO FORK GUARD. Neither trigger runs for a pull request, so no fork's code reaches the
 # self-hosted runners through this workflow.

@@ -22,8 +22,6 @@ from hisim.component import (
     SingleTimeStepValues,
     StatelessComponent,
 )
-from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
-from hisim.components.night_setback_controller import NightSetbackController
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, SizingContext, preset
 from hisim.economics.facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
@@ -198,8 +196,8 @@ class RoomThermostat(StatelessComponent, L2ControllerComponent):
         return [
             ComponentConnection(
                 RoomThermostat.EnergyManagerTemperatureModifierInKelvin,
-                L2GenericEnergyManagementSystem.get_classname(),
-                L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin,
+                "L2GenericEnergyManagementSystem",
+                "BuildingTemperatureModifierInKelvin",
             )
         ]
 
@@ -213,8 +211,8 @@ class RoomThermostat(StatelessComponent, L2ControllerComponent):
         return [
             ComponentConnection(
                 RoomThermostat.NightSetbackTemperatureModifierInKelvin,
-                NightSetbackController.get_classname(),
-                NightSetbackController.BuildingTemperatureModifierInKelvin,
+                "NightSetbackController",
+                "BuildingTemperatureModifierInKelvin",
             )
         ]
 

@@ -1,6 +1,5 @@
 """Heat Distribution Module."""
 
-import importlib
 import math
 from enum import Enum, unique
 from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, assert_never
@@ -13,7 +12,6 @@ import numpy as np
 import hisim.component as cp
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
-from hisim.components.building import Building
 
 # EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
@@ -716,19 +714,19 @@ class HeatDistribution(cp.PhysicsComponent):
         """Get heat distribution controller default connections."""
 
         connections = []
-        heat_distribution_controller_classname = HeatDistributionController.get_classname()
+        heat_distribution_controller_classname = "HeatDistributionController"
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.State,
                 heat_distribution_controller_classname,
-                HeatDistributionController.State,
+                "State",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.RequestedPartLoadRatio,
                 heat_distribution_controller_classname,
-                HeatDistributionController.RequestedPartLoadRatio,
+                "RequestedPartLoadRatio",
             )
         )
         return connections
@@ -739,12 +737,12 @@ class HeatDistribution(cp.PhysicsComponent):
         """Get building default connections."""
 
         connections = []
-        building_classname = Building.get_classname()
+        building_classname = "Building"
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.TheoreticalThermalBuildingDemand,
                 building_classname,
-                Building.TheoreticalThermalBuildingDemand,
+                "TheoreticalThermalBuildingDemand",
             )
         )
 
@@ -754,7 +752,7 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(
                 HeatDistribution.ResidenceTemperatureIndoorAir,
                 building_classname,
-                Building.TemperatureIndoorAirAtStartOfStepInCelsius,
+                "TemperatureIndoorAirAtStartOfStepInCelsius",
             )
         )
         return connections
@@ -763,17 +761,13 @@ class HeatDistribution(cp.PhysicsComponent):
         self,
     ) -> List[cp.ComponentConnection]:
         """Get simple hot water storage default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.simple_water_storage"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "SimpleHotWaterStorage")
         connections = []
-        hws_classname = component_class.get_classname()
+        hws_classname = "SimpleHotWaterStorage"
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.WaterTemperatureInput,
                 hws_classname,
-                component_class.WaterTemperatureToHeatDistribution,
+                "WaterTemperatureToHeatDistribution",
             )
         )
         # the circuit's own flow, passed back by the buffer: the distribution loop's fourth wire
@@ -781,7 +775,7 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(
                 HeatDistribution.WaterMassFlowInput,
                 hws_classname,
-                component_class.WaterMassFlowRateToHeatDistributionSystem,
+                "WaterMassFlowRateToHeatDistributionSystem",
             )
         )
         return connections
@@ -790,19 +784,13 @@ class HeatDistribution(cp.PhysicsComponent):
         self,
     ) -> List[cp.ComponentConnection]:
         """Get distrct heating default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        # for district heating as heating source no
-        component_module_name = "hisim.components.generic_district_heating"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "DistrictHeating")
-
         connections = []
-        classname = component_class.get_classname()
+        classname = "DistrictHeating"
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.WaterTemperatureInput,
                 classname,
-                component_class.WaterOutputShTemperature,
+                "WaterOutputShTemperature",
             )
         )
         # the circuit's own flow, passed on by the substation, which heats it: the distribution loop's fourth wire
@@ -810,7 +798,7 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(
                 HeatDistribution.WaterMassFlowInput,
                 classname,
-                component_class.WaterOutputShMassFlowRate,
+                "WaterOutputShMassFlowRate",
             )
         )
         return connections
@@ -1862,19 +1850,19 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         """Get building default connections: the theoretical demand and the room's start-of-step temperature."""
 
         connections = []
-        building_classname = Building.get_classname()
+        building_classname = "Building"
         connections.append(
             cp.ComponentConnection(
                 HeatDistributionController.TheoreticalThermalBuildingDemand,
                 building_classname,
-                Building.TheoreticalThermalBuildingDemand,
+                "TheoreticalThermalBuildingDemand",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 HeatDistributionController.TemperatureIndoorAirAtStartOfStepInCelsius,
                 building_classname,
-                Building.TemperatureIndoorAirAtStartOfStepInCelsius,
+                "TemperatureIndoorAirAtStartOfStepInCelsius",
             )
         )
         return connections
@@ -1886,19 +1874,16 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         Returns:
             The two connections.
         """
-        # imported here: the storage module imports this one
-        storage_module = importlib.import_module("hisim.components.simple_water_storage")
-        storage_class = getattr(storage_module, "SimpleHotWaterStorage")
         return [
             cp.ComponentConnection(
                 HeatDistributionController.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
-                storage_class.get_classname(),
-                storage_class.WaterTemperatureAtEndOfStepInCelsius,
+                "SimpleHotWaterStorage",
+                "WaterTemperatureAtEndOfStepInCelsius",
             ),
             cp.ComponentConnection(
                 HeatDistributionController.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius,
-                storage_class.get_classname(),
-                storage_class.WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius,
+                "SimpleHotWaterStorage",
+                "WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius",
             ),
         ]
 
@@ -1912,8 +1897,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         return [
             cp.ComponentConnection(
                 HeatDistributionController.ActualPartLoadRatio,
-                HeatDistribution.get_classname(),
-                HeatDistribution.ActualPartLoadRatio,
+                "HeatDistribution",
+                "ActualPartLoadRatio",
             )
         ]
 
@@ -1927,8 +1912,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         return [
             cp.ComponentConnection(
                 HeatDistributionController.HeatingSeason,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             )
         ]
 

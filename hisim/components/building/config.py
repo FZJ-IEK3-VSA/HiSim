@@ -9,6 +9,7 @@ facts it contributes to every other component of a scenario. The physics behind 
 # (the only backward edges are runtime-local imports of Building and BuildingInformation;
 # module import order is acyclic)
 
+import math
 from dataclasses import dataclass
 from typing import ClassVar, Optional, Tuple
 
@@ -96,7 +97,13 @@ class BuildingConfig(ConfigBase):
     building_code: str
     #: TABULA thermal-mass class, one of "very light" … "very heavy".
     building_heat_capacity_class: str = "medium"
+    #: Indoor air and thermal mass temperature at the start of the run, in °C. It only starts the run; it is not the
+    #: temperature the occupants close the windows at (:attr:`window_closing_temperature_in_celsius`).
     initial_internal_temperature_in_celsius: float = 22.0
+    #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
+    #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
+    #: whole step. 22 °C is the default initial temperature, an estimate.
+    window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".
     absolute_conditioned_floor_area_in_m2: Optional[float] = None
@@ -113,6 +120,10 @@ class BuildingConfig(ConfigBase):
     window_area_in_m2: Optional[float] = None
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
+    #: Whether the occupants open the windows against heat outside the heating season. Off in a house with a cooling
+    #: device, whose occupants keep the windows shut; a building that is cooled with it on stops the run. Side by side,
+    #: the device holds the room at the temperature above which the windows open, so one short step above it would air
+    #: the room for hours, and the cooling would depend on the length of the timestep.
     enable_opening_windows: bool = False
     #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
     #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE
@@ -159,14 +170,15 @@ class BuildingConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuse a technical room outdoors or a non-bool ``both_set_points_every_step``.
+        """Refuse a technical room outdoors, a non-bool set-point switch or a non-finite window closing temperature.
 
         A technical room is under the house's roof, in the heated zone or in an unheated space; a device that stands
-        outdoors says so in its own configuration.
+        outdoors says so in its own configuration. A non-finite closing temperature would make the chained opening
+        comparison false and silently disable airing, so it is refused at configuration construction.
 
         Raises:
-            ValueError: If ``technical_room_location`` is ``OUTDOORS`` or ``both_set_points_every_step`` is not a
-                ``bool``.
+            ValueError: If ``technical_room_location`` is ``OUTDOORS``, ``both_set_points_every_step`` is not a
+                ``bool`` or ``window_closing_temperature_in_celsius`` is not finite.
         """
         if self.technical_room_location is lt.InstallationLocation.OUTDOORS:
             raise ValueError(
@@ -179,6 +191,11 @@ class BuildingConfig(ConfigBase):
                 f"The building {self.component_id.name!r} has both_set_points_every_step="
                 f"{self.both_set_points_every_step!r} ({type(self.both_set_points_every_step).__name__}), "
                 "which must be a bool (True or False)."
+            )
+        if not math.isfinite(self.window_closing_temperature_in_celsius):
+            raise ValueError(
+                f"The building {self.component_id.name!r} has window_closing_temperature_in_celsius="
+                f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
             )
 
     @staticmethod

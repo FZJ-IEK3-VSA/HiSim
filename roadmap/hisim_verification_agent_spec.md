@@ -458,7 +458,7 @@ the code on 2026-11-02; confirm or correct every row and fill "Proposed change".
 | Sub-hourly weather interpolation | `calculation.py`: `resample_to_one_minute` (linear), `aggregate_to_timestep` (mean) | exists; document | |
 | Constant internal gains with a fixed value | `building.py` inputs `occupancy_heat_gain_channel`, `device_heat_gain_channel` (W) | partial: inputs exist; a constant-source component is needed | |
 | Distribution of gains to the 5R1C nodes | `building.py`, `calc_internal_heat_flows_from_internal_gains_and_solar_gains`: ISO 13790 C.1 to C.3 | exists; split not configurable (§3.2.7) | |
-| Infiltration as constant ACH with explicit volume | `information.py`, `_ventilation_conductance_in_watt_per_kelvin`: TABULA `n_air_use` + `n_air_infiltration`, `h_room` × floor area, constant 0.34 Wh/(m³K) | partial: formula exists, inputs only from TABULA | |
+| Infiltration as constant ACH with explicit volume | `information.py`, `ventilation_conductance_in_watt_per_kelvin`: TABULA `n_air_use` + `n_air_infiltration`, `h_room` × floor area, constant 0.34 Wh/(m³K) | partial: formula exists, inputs only from TABULA | |
 | Operative temperature output | `building.py`: surface temperature computed in `calc_temperature_of_internal_room_surfaces_in_celsius`, not output | missing output | |
 | Time steps 3600/900/60 s: supported? numerically consistent? | `building.py`, `calc_next_thermal_mass_temperature_in_celsius`: C_m / seconds_per_timestep | supported; consistency to be shown numerically (case 600 at the three steps) | |
 | Warm-up period | – | to be read: whether the simulator supports a pre-run or the case must prepend a month in the weather series | |

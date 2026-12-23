@@ -15,6 +15,11 @@ python_requirements(
 )
 
 files(
+    name="setup_py",
+    sources=["setup.py"],
+)
+
+files(
     name="repo_metadata",
     sources=[
         "Dockerfile",

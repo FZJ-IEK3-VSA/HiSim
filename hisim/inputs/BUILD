@@ -2,7 +2,7 @@ python_sources()
 
 files(name="weather", sources=["weather/**/*"])
 files(name="housing", sources=["housing/**/*"])
-files(name="loadprofiles_predefined", sources=["loadprofiles/electrical-warmwater-presence-load_1-family/**/*"])
+files(name="loadprofiles_predefined", sources=["loadprofiles/predefined_lpg_household_chr01/**/*"])
 files(name="loadprofiles", sources=["loadprofiles/**/*"])
 files(name="photovoltaic", sources=["photovoltaic/**/*"])
 files(name="costs_and_emissions", sources=["costs_and_emissions/**/*"])

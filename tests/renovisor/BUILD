@@ -1,4 +1,5 @@
 files(name="fixtures", sources=["v1_mockup/**/*"])
+files(name="issue126_files", sources=["issue126_rob_s00821/**/*"])
 
 python_sources()
 
@@ -13,6 +14,14 @@ python_tests(
     overrides={
         "test_cache_directories.py": {"extra_env_vars": ["HISIM_CACHE_DIRECTORIES="]},
         "test_contract.py": {"tags": ["repo_lint"]},
+        "test_issue126_rob_s00821.py": {
+            "dependencies": [
+                ":fixtures",
+                ":issue126_files",
+                "energy_systems:files",
+                "roadmap/renovisor:files",
+            ]
+        },
         "test_run.py": {"tags": ["repo_lint"]},
     },
 )

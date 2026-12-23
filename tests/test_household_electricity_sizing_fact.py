@@ -27,9 +27,7 @@ from pylpg.lpgdata import Households
 
 from hisim import utils
 from hisim.cli import ExitCodes, main
-from hisim.components import loadprofilegenerator_utsp_connector as connector_module
 from hisim.component import Component, SingleTimeStepValues
-from hisim.components.shared import CarDrivingProfile, CarProfileHandover, CarProfileKey, GenericCarInformation
 from hisim.components.loadprofilegenerator_utsp_connector import (
     LpgDataAcquisitionMode,
     UtspLpgConnector,
@@ -256,7 +254,7 @@ def test_a_python_setup_seeds_the_year_into_the_engine() -> None:
     engine = SizingFactEngine(seed=SizingContext(simulation_year=2021), prepared_series=_prepared_store([_occupancy()], 2021))
     _occupancy_resolved, reader = engine.resolve_all([_occupancy(), _reader()])
     assert reader.capacity_in_kwh == pytest.approx(_shipped_profile_sum_in_kwh(), rel=1e-6)
-    assert engine.report.unconsumed == [("Occupancy", "occupancy_identity")]
+    assert engine.report.unconsumed == []
 
 
 @pytest.mark.base
@@ -526,22 +524,6 @@ def test_two_occupancies_share_one_source_and_two_households_keep_two(monkeypatc
     assert in_another.key == in_one.key
 
 
-@pytest.mark.base
-def test_the_preparation_hands_the_cars_the_prepared_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Catches the car handover running before the series are read, or missing the car data of the prepared profile."""
-    loads = _ProfileLoads(monkeypatch)
-    with_car = _profile_with_a_car()
-    monkeypatch.setattr(LpgProfileStore, "compute", lambda _store, missing, _cache_directory: dict.fromkeys(missing, with_car))
-    config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
-    store = _prepared_store([config], 2021)
-    handed: List[Any] = []
-    monkeypatch.setattr(connector_module.CarProfileHandover, "publish", lambda repository, profiles: handed.append(profiles))
-    _prepared(config, store)
-    key = CarProfileKey(household_name="CHR01_Couple_both_at_Work", car_name="Car1")
-    assert handed == [{key: CarDrivingProfile(start_time="2021-01-01T00:00:00", car=with_car.cars[0])}]
-    assert loads.requests_loaded == 1
-
-
 def _profile_with_a_car() -> LpgHouseholdResult:
     """Three days of the constant profile with one car, CHR01's ``Car1``, that stays at home but in its last minute.
 
@@ -567,7 +549,7 @@ def _profile_with_a_car() -> LpgHouseholdResult:
 def test_a_setup_counting_its_cars_before_the_run_loads_the_profile_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sized_from_the_profile: bool
 ) -> None:
-    """Catches the car report read empty before the run's preparation, or the profile loaded again by the sizing or the run.
+    """Catches the cars read empty before the run's preparation, or the profile loaded again by the sizing or the run.
 
     A setup counts its cars while it builds them (``household_heatpump_car_building_sizer``): after it prepared the
     occupancy's series (``Simulator.prepare_series``), before the run prepares the occupancy. That read, the sizing and
@@ -583,12 +565,10 @@ def test_a_setup_counting_its_cars_before_the_run_loads_the_profile_once(
         assert outcome.failure is None
         config = outcome.configs[0]
     occupancy = _registered(config, store)
-    car_information = GenericCarInformation(occupancy.computed_household_results())
-    assert list(car_information.driving_profiles) == [CarProfileKey(household_name="CHR01_Couple_both_at_Work", car_name="Car1")]
+    assert [car.car_name for result in occupancy.computed_household_results() for car in result.cars] == ["Car1"]
     occupancy.i_prepare_simulation()
     assert loads.requests_loaded == 1, "nothing after the phase loads the profile"
     assert len(occupancy.electricity_consumption) == 24 * 60
-    assert CarProfileHandover.lookup(occupancy.simulation_repository, household_name="CHR01_Couple_both_at_Work", car_name="Car1")
 
 
 @pytest.mark.base

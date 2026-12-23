@@ -177,7 +177,7 @@ def fixture_channels(built: List[BuiltComponent]) -> Dict[Type[Component], Class
 def test_the_sweep_reaches_the_classes_it_must(channels: Dict[Type[Component], ClassChannels]) -> None:
     """Catches a sweep that builds too little, or a verdict that misreads a class, which would let the test pass."""
     assert channels[ComponentName].declares, "the example template teaches the energy port and declares one"
-    assert channels[Car].built_from, "the car ships no preset; the sweep builds it by its constructor"
+    assert channels[Car].built_from, "the sweep builds the electric and the diesel car"
     assert channels[SumBuilderForThreeInputs].built_from, "the sum builder's configuration builds three classes"
     assert PortCoverage.verdict(channels[Weather]) is Verdict.EXEMPT_BY_REASON
 

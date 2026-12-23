@@ -108,7 +108,10 @@ static:
     hydrogen:
       - [CHPController, ElectricityTargetInWatt, ElectricityFromCHPTarget]
   Car:
-    for_household electric:
+    diesel:
+      - [CarDriving, DrivenDistanceInMeter, DrivenDistanceInMeter]
+    electric:
+      - [CarDriving, DrivenDistanceInMeter, DrivenDistanceInMeter]
       - [CarBattery, AcBatteryDischargingPower, ElectricityFromCarBatteryInWatt]
   CarBattery:
     standard:
@@ -354,7 +357,7 @@ static:
   L1Controller:
     for_charging_station_set:
       - [Car, ElectricityOutput, ElectricityNeededByCar]
-      - [Car, CarLocation, CarLocation]
+      - [CarDriving, CarLocation, CarLocation]
       - [CarBattery, StateOfChargeAtStartOfStep, StateOfChargeAtStartOfStep]
       - [CarBattery, AcBatteryChargingPower, AcBatteryChargingPower]
       - [L2GenericEnergyManagementSystem, SurplusControlIsOff, SurplusControlIsOff]

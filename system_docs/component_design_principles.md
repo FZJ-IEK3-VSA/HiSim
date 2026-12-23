@@ -86,8 +86,7 @@ component whose class inherits none or more than one.
 8. **Units are in the names** (AGENTS.md, "Guidelines for coding").
 9. **The SimRepository shares small values that exist before the time loop.** A whole series does not go through it:
    a component that computes from another's series, as the PV system does from the weather's, declares a preparation
-   step that reads it (`PREPARATION_STEPS`, `roadmap/preparation_phase_spec.md` §4.2). One exception is left, the
-   occupancy's driving profiles for the cars, until the car has its own step (PR 17 of that spec). The producer
+   step that reads it (`PREPARATION_STEPS`, `roadmap/preparation_phase_spec.md` §4.2). The producer
    declares the keys as class constants and writes them in `i_prepare_simulation`; readers use those constants. A
    value that changes from step to step goes through a port, never through the repository.
 10. **One sign convention per port kind.** Every port kind has one sign convention, stated in its output's

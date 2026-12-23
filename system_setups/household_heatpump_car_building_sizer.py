@@ -23,6 +23,7 @@ from hisim.components import (
     heat_distribution_system,
     electricity_meter,
     advanced_ev_battery_bslib,
+    car_driving,
     generic_car,
     controller_l1_generic_ev_charge,
 )
@@ -38,7 +39,6 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.shared import GenericCarInformation
 from hisim.result_path_provider import ResultPathProviderSingleton, SortingOptionEnum
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim import loadtypes as lt
@@ -463,26 +463,36 @@ def setup_function(
     my_sim.add_component(my_heat_distribution_system, connect_automatically=True)
 
     # Build Electric Car(s)
-    # How many cars there are is a property of the LPG result, not of any configuration, so the
-    # occupancy is still what decides the count. Each car is then built from (parameters, config)
-    # like every other component and finds its own driving profile through the repository.
-    my_car_information = GenericCarInformation(my_occupancy.computed_household_results())
+    # How many cars there are is a property of the LPG result, not of any configuration. Each car gets a data source that
+    # publishes where it is and how far it drives, and the car itself.
     charging_station_set = ChargingStationSets.Charging_At_Home_with_11_kW
-
-    # create all cars, each with a configuration of its own naming the profile it drives by
+    my_car_drivings: List[car_driving.CarDriving] = []
     my_cars: List[generic_car.Car] = []
-    for idx, car_profile_key in enumerate(my_car_information.driving_profiles):
-        my_car_config = generic_car.CarConfig.for_household(
-            name=car_profile_key.car_name + f"_{idx}",
-            household_name=car_profile_key.household_name,
-            car_name=car_profile_key.car_name,
-        )
-        my_car_config.occupancy_identity = my_occupancy_config.identity()
-        my_cars.append(
-            generic_car.Car(
-                my_simulation_parameters=my_simulation_parameters,
-                config=my_car_config,
+    for household_position, household_result in enumerate(my_occupancy.computed_household_results(), start=1):
+        for car_record in household_result.cars:
+            my_car_drivings.append(
+                car_driving.CarDriving(
+                    my_simulation_parameters=my_simulation_parameters,
+                    config=car_driving.CarDrivingConfig.for_car(
+                        f"CarDriving_{len(my_cars) + 1}",
+                        occupancy_name=my_occupancy.component_name,
+                        car_name=car_record.car_name,
+                        household_position=household_position,
+                    ),
+                )
             )
+            # the car's name without the characters a component name may not have
+            car_identifier = re.sub(r"[,/.]", "", car_record.car_name).replace(" ", "_")
+            my_cars.append(
+                generic_car.Car(
+                    my_simulation_parameters=my_simulation_parameters,
+                    config=generic_car.CarConfig.preset_electric(f"{car_identifier}_{len(my_cars)}"),
+                )
+            )
+    if not my_cars:
+        raise ValueError(
+            "No household of this system has a car, so there is no car to model. The LoadProfileGenerator gives a household "
+            "the cars of its transportation device set."
         )
 
     # Build Electric Vehicle Battery
@@ -521,7 +531,9 @@ def setup_function(
 
         car_number += 1
     # Make car component connections
-    for car, car_battery, car_battery_controller in zip(my_cars, my_car_batteries, my_car_battery_controllers):
+    for driving, car, car_battery, car_battery_controller in zip(my_car_drivings, my_cars, my_car_batteries, my_car_battery_controllers):
+        car.connect_only_predefined_connections(driving)
+        car_battery_controller.connect_only_predefined_connections(driving)
         car_battery_controller.connect_only_predefined_connections(car)
         car_battery_controller.connect_only_predefined_connections(car_battery)
         car_battery.connect_only_predefined_connections(car_battery_controller)
@@ -572,7 +584,10 @@ def setup_function(
         )
         # -----------------------------------------------------------------------------------------------------------------
         # connect Electric Vehicle
-        for car, car_battery, car_battery_controller in zip(my_cars, my_car_batteries, my_car_battery_controllers):
+        for index, car_battery_controller in enumerate(my_car_battery_controllers):
+            # Every device the energy manager steers needs a rank of its own: the first car 5, the home battery 6, further
+            # cars 7, 8, ...
+            car_weight = 5 if index == 0 else 6 + index
             car_battery_controller.connect_only_predefined_connections(my_electricity_controller)
             if car_surplus_charging:
                 my_electricity_controller.add_component_input_and_connect(
@@ -584,7 +599,7 @@ def setup_function(
                         lt.ComponentType.CAR_BATTERY,
                         lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED,
                     ],
-                    source_weight=5,
+                    source_weight=car_weight,
                 )
                 electricity_target = my_electricity_controller.add_component_output(
                     source_output_name=f"ElectricityToOrFromGridOf{car_battery_controller.get_classname()}_",
@@ -593,7 +608,7 @@ def setup_function(
                         lt.InandOutputType.ELECTRICITY_TARGET,
                     ],
                     source_component_class=car_battery_controller.get_classname(),
-                    source_weight=5,
+                    source_weight=car_weight,
                     source_load_type=lt.LoadTypes.ELECTRICITY,
                     source_unit=lt.Units.WATT,
                     output_description="Target electricity for battery of electric car.",
@@ -641,8 +656,9 @@ def setup_function(
         # =================================================================================================================================
         # Add Remaining Components to Simulator
         # add cars to components
-        for car, car_battery, car_battery_controller in zip(my_cars, my_car_batteries, my_car_battery_controllers):
+        for driving, car, car_battery, car_battery_controller in zip(my_car_drivings, my_cars, my_car_batteries, my_car_battery_controllers):
             # add to simulator
+            my_sim.add_component(driving)
             my_sim.add_component(car)
             my_sim.add_component(car_battery)
             my_sim.add_component(car_battery_controller)
@@ -657,8 +673,9 @@ def setup_function(
 
     # without an energy manager the meter reads every electricity port all the same
     else:
-        for car, car_battery, car_battery_controller in zip(my_cars, my_car_batteries, my_car_battery_controllers):
+        for driving, car, car_battery, car_battery_controller in zip(my_car_drivings, my_cars, my_car_batteries, my_car_battery_controllers):
             # add to simulator
+            my_sim.add_component(driving)
             my_sim.add_component(car)
             my_sim.add_component(car_battery)
             my_sim.add_component(car_battery_controller)

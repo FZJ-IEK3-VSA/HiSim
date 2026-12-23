@@ -1,0 +1,82 @@
+# yaml-language-server: $schema=../hisim/energy_system_v3.schema.json
+schema_version: 3
+name: two_electric_cars
+setup_kind: demo
+description: >-
+  A household with two electric cars, each with its own driving, battery and charger, behind one electricity meter. Shows
+  how each car names its driving in the LoadProfileGenerator's result of the household; it has no building.
+components:
+  Occupancy:
+    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_LOCAL_LPG
+      transportation_device_set:
+        Name: Bus and two 30 km/h Cars
+        Guid:
+          StrVal: f90fece2-901a-4419-8a6b-a0ed4ed6ceff
+  CarDriving_1:
+    class: hisim.components.car_driving.CarDriving
+    constructor:
+      for_car:
+        car_name: Car 1, 22kW Charging Power, avg. Speed 30 km/h
+        occupancy_name: Occupancy
+  Car_1:
+    class: hisim.components.generic_car.Car
+    preset: electric
+    inputs:
+      - CarDriving_1
+      - CarBattery_1
+  CarBattery_1:
+    class: hisim.components.advanced_ev_battery_bslib.CarBattery
+    preset: standard
+    inputs:
+      - CarCharger_1
+  CarCharger_1:
+    class: hisim.components.controller_l1_generic_ev_charge.L1Controller
+    constructor:
+      for_charging_station_set:
+        charging_station_set:
+          Name: Charging At Home with 11 kW
+          Guid:
+            StrVal: 78dae308-24c4-45cc-8bdf-b001d61f45c2
+    inputs:
+      - CarDriving_1
+      - Car_1
+      - CarBattery_1
+  CarDriving_2:
+    class: hisim.components.car_driving.CarDriving
+    constructor:
+      for_car:
+        car_name: Car 2, 22kW Charging Power, avg. Speed 30 km/h
+        occupancy_name: Occupancy
+  Car_2:
+    class: hisim.components.generic_car.Car
+    preset: electric
+    inputs:
+      - CarDriving_2
+      - CarBattery_2
+  CarBattery_2:
+    class: hisim.components.advanced_ev_battery_bslib.CarBattery
+    preset: standard
+    inputs:
+      - CarCharger_2
+  CarCharger_2:
+    class: hisim.components.controller_l1_generic_ev_charge.L1Controller
+    constructor:
+      for_charging_station_set:
+        charging_station_set:
+          Name: Charging At Home with 11 kW
+          Guid:
+            StrVal: 78dae308-24c4-45cc-8bdf-b001d61f45c2
+    inputs:
+      - CarDriving_2
+      - Car_2
+      - CarBattery_2
+  ElectricityMeter:
+    class: hisim.components.electricity_meter.ElectricityMeter
+    preset: standard
+    inputs:
+      - Occupancy
+      - CarBattery_1
+      - CarBattery_2

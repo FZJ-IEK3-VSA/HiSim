@@ -72,7 +72,7 @@ rules:
         # files (<cache>/lpg/locks/).
         - /hisim/caching/
         - /hisim/components/building/preparation.py
-        - /hisim/components/generic_car.py
+        - /hisim/components/car_driving.py
         - /hisim/components/generic_pv_system/preparation.py
         - /hisim/components/solar_thermal_system.py
         - /hisim/components/weather/preparation.py

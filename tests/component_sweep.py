@@ -29,8 +29,8 @@ from hisim.components.controller_l1_generic_ev_charge import ChargingStationConf
 from hisim.components.controller_l2_ptx_energy_management_system import PTXControllerConfig, PtxOperationMode
 from hisim.components.csvloader import CSVLoaderConfig
 from hisim.components.fuel_meter import FuelMeterConfig
+from hisim.components.car_driving import CarDrivingConfig
 from hisim.components.generic_boiler import GenericBoilerControllerConfig
-from hisim.components.generic_car import CarConfig
 from hisim.components.generic_district_heating import DistrictHeatingConfig, DistrictHeatingControllerConfig
 from hisim.components.generic_electric_heating import ElectricHeatingConfig, ElectricHeatingControllerConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
@@ -89,7 +89,6 @@ class ComponentSweep:
         energy_carrier=lt.LoadTypes.GAS,
         heating_value_of_fuel_in_kwh_per_liter=None,
         fuel_density_in_kg_per_m3=None,
-        occupancy_identity="component-sweep-occupancy",
         technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
     )
 
@@ -115,20 +114,13 @@ class ComponentSweep:
         GenericBoilerControllerConfig: ({"with_domestic_hot_water_preparation": True},),
     }
 
-    #: How to build a configuration class that ships no preset, by its constructor, each with its label. The car
-    #: names the household and the car whose driving profile it reads, an open space no preset can name; the charging
+    #: How to build a configuration class that ships no preset, by its constructor, each with its label. A car's driving
+    #: names a car of an occupancy, an open space no preset can name; the charging
     #: station names the station set that rates it; the CSV loader names one column of a shipped input file; the PtX
     #: controller names one row of the electrolyzer table; the random generator and tariff provider take their plain
-    #: fields. The names here only have to build, since the car reads its profile when the run prepares, not when it
-    #: is built.
+    #: fields. The names here only have to build, since the preparation phase looks the car up, not the constructor.
     CONSTRUCTED: ClassVar[Mapping[Type[ConfigBase], Tuple[Tuple[str, Callable[[str], ConfigBase]], ...]]] = {
-        CarConfig: (
-            ("for_household electric", lambda name: CarConfig.for_household(name, "SweepHousehold", "SweepCar")),
-            (
-                "for_household diesel",
-                lambda name: CarConfig.for_household(name, "SweepHousehold", "SweepCar", fuel=lt.LoadTypes.DIESEL),
-            ),
-        ),
+        CarDrivingConfig: (("for_car", lambda name: CarDrivingConfig.for_car(name, "SweepCar", "SweepOccupancy")),),
         ChargingStationConfig: (
             (
                 "for_charging_station_set",

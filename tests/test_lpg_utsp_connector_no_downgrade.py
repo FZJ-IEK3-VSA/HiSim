@@ -47,8 +47,8 @@ class UnreachableProfileSourceError(RuntimeError):
 def build_connector_config(mode: lpg_connector.LpgDataAcquisitionMode) -> lpg_connector.UtspLpgConnectorConfig:
     """Builds a connector configuration in the given acquisition mode.
 
-    The caller redirects the cache directory into the test's own temporary path, because a hit in the real
-    ``hisim/inputs/cache`` would satisfy the request before the profile source is ever consulted,
+    The caller redirects the cache directory into the test's own temporary path, because a hit in the
+    checkout's ``.hisim-cache`` would satisfy the request before the profile source is ever consulted,
     and these tests are entirely about what happens when it is consulted and fails.
 
     Args:

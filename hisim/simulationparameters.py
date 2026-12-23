@@ -11,6 +11,7 @@ import datetime
 from dataclasses import dataclass
 
 from hisim import log
+from hisim.caching.checkout import CheckoutCache
 from hisim.caching.locations import CacheLocations
 from hisim.caching.settings import CacheSettings
 from hisim.loadtypes import LpgSourceKind
@@ -36,7 +37,7 @@ class WeatherYearError(ValueError):
 
 
 class CacheDirectoriesError(ValueError):
-    """A ``cache_directories`` entry that is not an absolute path.
+    """A ``cache_directories`` entry or a ``cache_dir_path`` that is not an absolute path.
 
     Raised by :class:`SimulationParameters` at construction. A relative cache directory would name a
     different directory for every working directory, so two workers sharing a cache would not agree
@@ -197,7 +198,7 @@ class SimulationParameters:
     result_directory: str
     skip_finished_results: bool
     surplus_control: bool
-    cache_dir_path: str
+    cache_dir_path: Optional[str]
     multiple_buildings: bool
     log_connections: bool
 
@@ -212,7 +213,7 @@ class SimulationParameters:
         logging_level: int = log.LogPrio.INFORMATION,
         skip_finished_results: bool = False,
         surplus_control: bool = True,
-        cache_dir_path: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inputs", "cache"),
+        cache_dir_path: Optional[str] = None,
         multiple_buildings: bool = False,
         log_connections: bool = False,
         cache_directories: Optional[Sequence[str]] = None,
@@ -254,8 +255,8 @@ class SimulationParameters:
             surplus_control: If True, enable surplus energy control logic for managing
                 excess generation (e.g., from PV systems). Defaults to True.
             cache_dir_path: Directory path for caching intermediate data (e.g., weather
-                data, processed inputs). Defaults to the 'inputs/cache' directory
-                within the hisim package. The default cache directory: ``HISIM_CACHE_DIRECTORIES``,
+                data, processed inputs). Defaults to ``.hisim-cache`` at the root of the checkout, and to
+                ``None`` for an installed HiSim, which has no checkout. ``HISIM_CACHE_DIRECTORIES``,
                 when set, replaces it (see :meth:`cache_locations`).
             multiple_buildings: If True, configure the simulation for multiple buildings.
                 Defaults to False (single building).
@@ -307,7 +308,7 @@ class SimulationParameters:
             SimulationWindowError: If the window breaks the window contract.
             WeatherYearError: If ``weather_year`` is not a year in range.
             PartLoadThresholdError: If ``part_load_above_seconds`` is not a step length.
-            CacheDirectoriesError: If an entry of ``cache_directories`` is not an absolute path.
+            CacheDirectoriesError: If an entry of ``cache_directories`` or ``cache_dir_path`` is not an absolute path.
             LpgServiceSettingsError: If ``lpg_source`` is no source or ``lpg_service_address`` no usable address.
         """
         self.start_date: datetime.datetime = start_date
@@ -326,7 +327,7 @@ class SimulationParameters:
         self.result_directory: str = result_directory
         self.skip_finished_results: bool = skip_finished_results
         self.surplus_control = surplus_control
-        self.cache_dir_path = cache_dir_path
+        self.cache_dir_path: Optional[str] = self.validated_cache_dir_path(cache_dir_path)
         self.cache_directories: List[str] = self.validated_cache_directories(cache_directories)
         self.multiple_buildings = multiple_buildings
         self.figure_format = FigureFormat.PNG
@@ -607,6 +608,30 @@ class SimulationParameters:
         if not first <= weather_year <= last:
             raise WeatherYearError(f"weather_year must lie from {first} to {last}, not {weather_year}.")
         return weather_year
+
+    @classmethod
+    def validated_cache_dir_path(cls, cache_dir_path: Optional[str]) -> Optional[str]:
+        """Return the default cache directory: the stated absolute path, or without one the checkout's ``.hisim-cache``.
+
+        A relative path is refused, because it would name another directory for every working directory.
+
+        Args:
+            cache_dir_path: The value handed to the constructor.
+
+        Returns:
+            The absolute path, or ``None`` when none is stated and HiSim runs from no checkout.
+
+        Raises:
+            CacheDirectoriesError: When an explicit path is empty or relative.
+        """
+        if cache_dir_path is None:
+            return CheckoutCache.directory()
+        if not cache_dir_path or not os.path.isabs(cache_dir_path):
+            raise CacheDirectoriesError(
+                f"cache_dir_path {cache_dir_path!r} has to be a non-empty absolute path; a relative or empty "
+                "path would depend on the working directory"
+            )
+        return cache_dir_path
 
     @classmethod
     def validated_cache_directories(cls, cache_directories: Optional[Sequence[str]]) -> List[str]:
@@ -914,7 +939,8 @@ class SimulationParameters:
         read-only seed directory and a writable one in (hisim-renovisor-translator-epc.22) redirects the whole cache
         at once. The directories are, in this order of precedence: ``cache_directories`` when the
         parameters were given any (in code or a simulation file), else the list in the environment variable
-        ``HISIM_CACHE_DIRECTORIES`` when it is set, else the single ``cache_dir_path``
+        ``HISIM_CACHE_DIRECTORIES`` when it is set, else the single ``cache_dir_path``. It is ``.hisim-cache`` at the
+        root of a checkout; an installed HiSim has no such default and refuses the run without a list
         (:meth:`hisim.caching.settings.CacheSettings.resolve_directories`). Reading the environment here
         also refuses the retired ``HISIM_CACHE_DIR`` and ``HISIM_CACHE_SHARED_DIR``.
 
@@ -923,7 +949,7 @@ class SimulationParameters:
 
         Raises:
             hisim.caching.settings.CacheSettingsError: When a retired variable is set, or a cache variable
-                holds a value that cannot be used.
+                holds a value that cannot be used, or nothing names a cache directory.
         """
         settings = CacheSettings.from_environment()
         return CacheLocations(settings.resolve_directories(self.cache_directories, self.cache_dir_path))

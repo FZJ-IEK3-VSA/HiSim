@@ -19,7 +19,6 @@ from hisim.loadtypes import Units
 from hisim.simulationparameters import SimulationParameters
 from hisim.component import ComponentInput, ComponentConnection, OpexCostDataClass, CapexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.components import weather
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.economics.facts import CostRelevance
@@ -441,12 +440,12 @@ class SimpleHeatSource(cp.PhysicsComponent):
     ):
         """Get default connections."""
         connections = []
-        weather_classname = weather.Weather.get_classname()
+        weather_classname = "Weather"
         connections.append(
             ComponentConnection(
                 SimpleHeatSource.DailyAverageOutsideTemperature,
                 weather_classname,
-                weather.Weather.DailyAverageOutsideTemperatures,
+                "DailyAverageOutsideTemperatures",
             )
         )
         return connections

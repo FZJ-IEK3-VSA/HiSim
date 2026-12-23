@@ -47,6 +47,7 @@ components:
       building_code: DE.N.SFH.05.Gen.ReEx.001.002
       building_heat_capacity_class: medium
       initial_internal_temperature_in_celsius: 22.0
+      window_closing_temperature_in_celsius: 22.0
       absolute_conditioned_floor_area_in_m2: 121.2
       total_base_area_in_m2: null
       number_of_apartments: null

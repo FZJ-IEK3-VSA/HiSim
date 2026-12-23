@@ -40,8 +40,6 @@ hisim_postprocessing_img = os.path.join(hisim_abs_path, "postprocessing", "repor
 
 HISIMPATH: Dict[str, Any] = {
     "inputs": hisim_inputs,
-    "cache_dir": os.path.join(hisim_abs_path, "inputs", "cache"),
-    "cache_indices": os.path.join(hisim_abs_path, "inputs", "cache", "cache_indices.json"),
     "cfg": os.path.join(hisim_abs_path, "inputs", "cfg.json"),
     "housing": os.path.join(hisim_inputs, "housing", "data_processed", "episcope-tabula.csv"),
     "housing_reference_temperatures": os.path.join(

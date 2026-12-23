@@ -3,7 +3,7 @@
 from collections import Counter
 
 from tests.assemblies.helpers import Mocks
-from tests.assemblies.test_library_contracts import ContractLibrary, REAL_LIBRARY
+from tests.assemblies.library_contracts import ContractLibrary, REAL_LIBRARY
 
 
 def test_each_monotone_declaration_runs_exactly_once_in_pr_tier() -> None:

@@ -284,10 +284,6 @@ imports:
 - {importer: "hisim.simulator", imported: "hisim.setup_rules.rule", name: "RuleStage", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 - {importer: "hisim.simulator", imported: "hisim.setup_rules.subjects", name: "AddedSystem", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 - {importer: "hisim.simulator", imported: "hisim.setup_rules.subjects", name: "BuiltSystem", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
-- {importer: "hisim.utils", imported: "hisim.caching", name: "CacheClient", count: 1, bead: "hisim-seam-stray-imports-9f48"}
-- {importer: "hisim.utils", imported: "hisim.caching", name: "CacheEntry", count: 1, bead: "hisim-seam-stray-imports-9f48"}
-- {importer: "hisim.utils", imported: "hisim.simulationparameters", name: "CacheLocations", count: 1, bead: "hisim-seam-stray-imports-9f48"}
-- {importer: "hisim.utils", imported: "hisim.simulationparameters", name: "SimulationParameters", count: 1, bead: "hisim-seam-stray-imports-9f48"}
 type_checking_imports:
 - {importer: "hisim.calculation_progress", imported: "hisim.simulator", name: "SimulationProgress", count: 1, bead: "hisim-seam-stray-imports-9f48"}
 - {importer: "hisim.config.channels", imported: "hisim.component", name: "Component", count: 1, bead: "hisim-seam-stray-imports-9f48"}

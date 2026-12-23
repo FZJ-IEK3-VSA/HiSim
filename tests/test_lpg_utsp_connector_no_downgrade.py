@@ -15,7 +15,6 @@ working pylpg installation, because both make the profile source fail on purpose
 is the connector's reaction to that failure, which is the part that used to be wrong.
 """
 
-import os
 from typing import Any
 
 import pytest
@@ -45,25 +44,21 @@ class UnreachableProfileSourceError(RuntimeError):
     """
 
 
-def build_connector_config(
-    mode: lpg_connector.LpgDataAcquisitionMode, cache_directory: str
-) -> lpg_connector.UtspLpgConnectorConfig:
-    """Builds a connector configuration in the given acquisition mode, cached in a scratch directory.
+def build_connector_config(mode: lpg_connector.LpgDataAcquisitionMode) -> lpg_connector.UtspLpgConnectorConfig:
+    """Builds a connector configuration in the given acquisition mode.
 
-    The cache directory is redirected into the test's own temporary path because a hit in the
+    The caller redirects the cache directory into the test's own temporary path, because a hit in the
     checkout's ``.hisim-cache`` would satisfy the request before the profile source is ever consulted,
     and these tests are entirely about what happens when it is consulted and fails.
 
     Args:
         mode: the acquisition mode to configure; the test then asserts it survives the run.
-        cache_directory: a writable scratch directory to use as the connector's cache.
 
     Returns:
-        UtspLpgConnectorConfig: the default configuration with the mode and cache path applied.
+        UtspLpgConnectorConfig: the default configuration with the mode applied.
     """
     config = lpg_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
     config.data_acquisition_mode = mode
-    config.result_dir_path = os.path.join(cache_directory, "results")
     return config
 
 
@@ -91,7 +86,7 @@ def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
     # directory instead of inside the installed package (hisim-renovisor-translator-epc.23); that is the seam to break.
     monkeypatch.setattr(PylpgWorkspace, "start_executor", classmethod(raise_instead_of_executing))
     monkeypatch.setattr(PylpgWorkspace, "install_binaries_if_missing", classmethod(lambda cls, cache_directory: None))
-    config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG, str(tmp_path))
+    config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG)
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     simulation_parameters.cache_directories = [str(tmp_path)]
 

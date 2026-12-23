@@ -508,7 +508,12 @@ cache files. It is not built: an ordinary run prepares what it needs.
   household then always publishes the profile with the appliances, as every file does today. `LpgHouseholdResult`
   holds both electricity series from PR 4 on, so the minute-profile entries Rust reads do not change later. The
   sized field, the fact and the second run series arrive with the controllable-device component, which has its own
-  bead and needs its own spec.
+  bead and needs its own spec. As built (PR 11): no committed file, setup or translator set the flag, and
+  `HouseholdRunSeriesRequest.with_flexible_appliances` stays as the place the sized field will drive. An old file that
+  states a removed field is refused by the build rule `EF-17`, which names the component, the field and the valid
+  fields; a wire to a removed input is refused by `EF-22`, and `${utsp_results}` by `EF-04`. A realized file of an
+  earlier version states all four fields, so it cannot be run again until they are deleted from it. The Rust engine
+  mirrors the fields in its connector and follows at its next bump of HiSim.
 - **The appliances' heat (D19).** The LPG writes the devices' heat gains with the flexible appliances
   (`SumProfiles.HH1.Inner Device Heat Gains.csv`) and without them (`SumProfiles.NoFlex.HH1.Inner Device Heat Gains.csv`).
   The household publishes the one that fits its electricity series, so its electricity balance

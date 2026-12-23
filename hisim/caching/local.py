@@ -188,7 +188,7 @@ def atomic_cache_write(cache_filepath: str, effective_cache_key_string: str) -> 
     belong to.
 
     Note what this deliberately does not do. The ``exists`` flag returned by
-    :func:`hisim.utils.get_cache_entry` stays advisory: two processes may still both miss the cache and
+    :meth:`hisim.caching.CacheClient.lookup_producer` stays advisory: two processes may still both miss the cache and
     both compute the same entry, and both then write it. That wastes work but is harmless once the
     landing is atomic, because the two results are equal by construction -- they are a pure function
     of the key. Locking the key to prevent the duplicate work would buy very little and would add a

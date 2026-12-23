@@ -24,9 +24,9 @@ from typing import Iterator
 
 import pytest
 
-from hisim import hisim_main, log, utils
+from hisim import hisim_main, log
 from hisim import result_path_provider
-from hisim.caching import CacheSettings, CacheSettingsError
+from hisim.caching import CacheClient, CacheSettings, CacheSettingsError
 from hisim.caching.checkout import CheckoutCache
 from hisim.calculation_scope import CalculationScope
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -413,7 +413,7 @@ def test_a_small_run_with_no_cache_configuration_writes_under_hisim_cache_not_in
     assert parameters.cache_dir_path == str(cache_root)
     key_material = f"write-guard-probe-{uuid.uuid4()}"
     with CalculationScope.open("test", run_directory=tmp_path / "run", mode=GuardMode.ENFORCE):
-        entry = utils.get_cache_entry("WriteGuardProbe", key_material, parameters)
+        entry = CacheClient.from_environment().lookup_across("WriteGuardProbe", key_material, parameters.cache_locations())
         entry_path = Path(entry.path)
         assert entry_path.is_relative_to(cache_root)
         with entry.writing() as temporary_path:

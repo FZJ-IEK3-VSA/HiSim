@@ -20,7 +20,7 @@ import inspect
 import pkgutil
 from typing import Any, Callable, ClassVar, List, Mapping, Set, Tuple, Type
 
-from utspclient.helpers.lpgdata import ChargingStationSets
+from pylpg.lpgdata import ChargingStationSets
 
 import hisim.components
 from hisim import loadtypes as lt

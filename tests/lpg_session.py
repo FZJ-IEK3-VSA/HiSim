@@ -97,9 +97,9 @@ class LpgSession:
             self.count(calcspec, LocalPylpgSource.NAME)
             return folder
 
-        def submitted(source: PylpgServiceSource, version: str, calcspec: LpgCalcSpec) -> ServiceJob:
+        def submitted(source: PylpgServiceSource, version: str, calcspec: LpgCalcSpec, end: float) -> ServiceJob:
             """Submit a household, and count it if the real service has to compute it; a stand-in's do not count."""
-            job = submit(source, version, calcspec)
+            job = submit(source, version, calcspec, end)
             if calcspec in source.newly_computed and source.client.host == self.service_host():
                 self.count(calcspec, PylpgServiceSource.NAME)
             return job

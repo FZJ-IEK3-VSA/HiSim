@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import types
 from typing import Any, List, Optional
 
@@ -11,6 +12,7 @@ from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.service import LpgServiceClient, LpgServiceError, PylpgServiceSource, ServiceJob
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
+from hisim.preparation.step import FailedRequest
 from hisim.simulationparameters import SimulationParameters
 from scripts.ci_lpg_profile_cap import ProfileCap
 from tests import test_lpg_local_smoke
@@ -57,8 +59,10 @@ def test_a_local_computation_is_refused_with_the_test_and_the_household(tmp_path
     parameters.lpg_source = LpgSourceKind.LOCAL_PYLPG
     parameters.cache_directories = [str(tmp_path)]
 
-    with pytest.raises(LocalComputationRefusedError, match=r"test_lpg_session.py::test_a_local_computation.* would compute CHR01 Couple both at Work \(seed 1\)"):
-        LpgProfileStore.produce_household_results([chr01_calcspec(1)], parameters)
+    [answer] = LpgProfileStore.produce_household_results([chr01_calcspec(1)], parameters)
+
+    assert isinstance(answer, FailedRequest) and isinstance(answer.error, LocalComputationRefusedError), "the preparation phase stops the run with it"
+    assert re.search(r"test_lpg_session.py::test_a_local_computation.* would compute CHR01 Couple both at Work \(seed 1\)", answer.message)
     assert not list(tmp_path.rglob("*.jsonl")), "nothing was computed, so nothing is counted"
 
 
@@ -79,9 +83,9 @@ def test_what_was_computed_is_counted_with_the_tests_name(tmp_path: pathlib.Path
     session = Sessions.with_options(counts_out=tmp_path)
     session.current_test = Sessions.test("tests/test_x.py::test_y", LpgSession.LOCAL_MARKER)
 
-    def submitted(source: PylpgServiceSource, version: str, calcspec: Any) -> ServiceJob:
+    def submitted(source: PylpgServiceSource, version: str, calcspec: Any, end: float) -> ServiceJob:
         """Answer 202 for the odd seeds and 200 for the even ones."""
-        del version
+        del version, end
         if calcspec.random_seed % 2:
             source.newly_computed.append(calcspec)
         return ServiceJob(calcspec, {})
@@ -92,7 +96,7 @@ def test_what_was_computed_is_counted_with_the_tests_name(tmp_path: pathlib.Path
     for address in (SimulationParameters.DEFAULT_LPG_SERVICE_ADDRESS, "https://pylpg.invalid/renoapi", "unix:///backend.sock"):
         source = PylpgServiceSource(LpgServiceClient(address))
         for seed in (1, 2):
-            source.submitted("version", chr01_calcspec(seed))
+            source.submitted("version", chr01_calcspec(seed), end=0.0)
     assert LocalPylpgSource(1).result_folder_of(1, chr01_calcspec(3), "cache") == "folder"
 
     assert not list(tmp_path.iterdir()), "HiSim's write guard refuses the file while a calculation runs, so it is written after the test"

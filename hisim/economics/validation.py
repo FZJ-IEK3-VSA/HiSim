@@ -13,13 +13,15 @@ import json
 import os
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 from hisim.economics.actors import DE2024Ruleset
-from hisim.economics.catalog_entries import CostDataError
+from hisim.economics.catalog_entries import CostDataError, DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase, SourceRegistry
-from hisim.economics.estimate_batches import CommittedEstimates, EstimateBatch
+from hisim.economics.estimate_batches import BatchEstimate, CommittedEstimates, EstimateBatch
+from hisim.economics.estimate_rulings import EstimateCorrection, OwnerDecision
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.economics.provenance import ParameterProvenance
 from hisim.economics.sources import FieldEvidence, RowEvidence
 from hisim.economics.subsidies import (
     PerUnitBenefit,
@@ -147,7 +149,8 @@ def validate_estimate_batches(database: CostDatabase) -> ValidationReport:
     its value and unit must be the batch's first estimate of the same parameter (`BatchEstimate.states`). The values of
     the July 2026 placeholders cite a legacy entry without a batch (`CommittedEstimates.LEGACY_SOURCE_IDS`) and are
     let pass. Every batch file in the ``estimates`` directory must load, and loading refuses a pair of estimates that
-    disagree. A batch file no entry names and an estimate no value uses are warnings.
+    disagree without a decision of the owner. A corrected or decided value meets the further rules of
+    `_ruling_errors`. A batch file no entry names and an estimate no value uses are warnings.
 
     Args:
         database: The loaded cost database; its ``estimates`` directory is read.
@@ -221,26 +224,77 @@ def _batches_named_by_the_registry(
     return named
 
 
+def _ruling_errors(database: CostDatabase, record: ParameterProvenance, estimate: BatchEstimate, row_note: Optional[str]) -> List[str]:
+    """Return what is wrong with a committed value that rests on a correction or on a decision of the owner.
+
+    A corrected value stands in a device or price row whose note says that no second estimate confirms the correction,
+    and every excerpt that proves the error stands in the notes of a registry entry with the page's address. A decided
+    value has the author `human` and cites, beside the batch, the registry entry of the decision, an EXPERT_ESTIMATE of
+    author `human` whose citation says that deciding was no check of the sources. A value without a decision cites no
+    such entry.
+
+    Args:
+        database: The loaded cost database, for its source registry.
+        record: The committed value.
+        estimate: The entry of the batch file that states it.
+        row_note: The note of the row the value stands in; None for a value outside a device or price row.
+
+    Returns:
+        One message per broken rule; empty for a value without a ruling.
+    """
+    errors: List[str] = []
+    entries = database.sources.entries
+    decisions = [source_id for source_id in record.source_ids if OwnerDecision.CITATION_PHRASE in entries[source_id].citation]
+    if decisions and estimate.owner_decision is None:
+        errors.append(f"{record.parameter} cites the owner decision {decisions}, but its batch records none.")
+    if estimate.correction is not None:
+        if EstimateCorrection.ROW_NOTE_PHRASE not in (row_note or ""):
+            errors.append(f"{record.parameter} is corrected, but the note of its row does not say {EstimateCorrection.ROW_NOTE_PHRASE!r}.")
+        for item in estimate.correction.evidence:
+            source = entries[item.source_id]
+            if not (source.url or "").strip() or item.excerpt not in (source.notes or ""):
+                errors.append(
+                    f"{record.parameter}: the correction quotes {item.source_id!r}, whose registry entry holds no address or does not quote the excerpt {item.excerpt!r}."
+                )
+    if estimate.owner_decision is not None:
+        decision_id = estimate.owner_decision.source_id
+        source = entries[decision_id]
+        if record.author != EvidenceAuthor.HUMAN:
+            errors.append(f"{record.parameter} was decided by the owner, so its author must be human.")
+        if decision_id not in record.source_ids:
+            errors.append(f"{record.parameter} was decided by the owner, but does not cite the decision {decision_id!r}.")
+        if source.kind != "EXPERT_ESTIMATE" or source.authorship.author != EvidenceAuthor.HUMAN or OwnerDecision.CITATION_PHRASE not in source.citation:
+            errors.append(f"{record.parameter}: {decision_id!r} must be an EXPERT_ESTIMATE entry of author human whose citation says {OwnerDecision.CITATION_PHRASE!r}.")
+    return errors
+
+
 def _check_committed_estimates(database: CostDatabase, batches: Dict[str, EstimateBatch], report: ValidationReport) -> Set[Tuple[str, str]]:
-    """Check every committed value that is an AI estimate or cites a batch against its batch, errors into `report`.
+    """Check every committed value that is an AI estimate or cites a batch or an owner decision against its batch, errors into `report`.
 
     Returns:
         The ``(batch name, parameter)`` pairs whose estimate a committed value cites.
     """
     registry = database.sources
     records, uncovered = CommittedEstimates.database_values(database)
+    rows: List[Union[DeviceEntry, EnergyPriceEntry]] = [device for devices in database.devices.values() for device in devices]
+    rows.extend(price for prices in database.energy_prices.values() for price in prices)
+    row_notes = {row.entry_key: row.notes for row in rows}
     used: Set[Tuple[str, str]] = set()
     for record in records:
         names = [name for name in (registry.entries[source_id].estimate_batch for source_id in record.source_ids) if name is not None]
-        is_ai_estimate = record.evidence_class == EvidenceClass.JUDGEMENT and record.author in CommittedEstimates.AI_AUTHORS
+        is_judgement = record.evidence_class == EvidenceClass.JUDGEMENT
+        is_ai_estimate = is_judgement and record.author in CommittedEstimates.AI_AUTHORS
         if not names:
             if is_ai_estimate and not CommittedEstimates.LEGACY_SOURCE_IDS & set(record.source_ids):
                 report.errors.append(f"{record.parameter} is an AI estimate that cites no estimate batch; an AI estimate is committed only with its batch file.")
-            continue
-        if len(names) > 1 or not is_ai_estimate:
-            report.errors.append(f"{record.parameter} cites estimate batches {names}; a value citing a batch is one AI judgement from one batch.")
+            if any(OwnerDecision.CITATION_PHRASE in registry.entries[source_id].citation for source_id in record.source_ids):
+                report.errors.append(f"{record.parameter} cites a decision of the owner, but not the batch that holds the estimates decided about.")
             continue
         estimate = batches[names[0]].estimates.get(record.parameter) if names[0] in batches else None
+        is_decided = is_judgement and estimate is not None and estimate.owner_decision is not None
+        if len(names) > 1 or not (is_ai_estimate or is_decided):
+            report.errors.append(f"{record.parameter} cites estimate batches {names}; it must be one AI judgement from one batch, or the owner's decision about it.")
+            continue
         if estimate is None:
             if names[0] in batches:
                 report.errors.append(f"{record.parameter} cites estimate batch {names[0]}, which states no estimate of it.")
@@ -249,8 +303,9 @@ def _check_committed_estimates(database: CostDatabase, batches: Dict[str, Estima
         if estimate.unit != record.unit or isinstance(record.value, str) or not estimate.states(record.value):
             report.errors.append(
                 f"{record.parameter} = {record.value} {record.unit} differs from the estimate of batch {names[0]}, "
-                f"{estimate.first.value} {estimate.unit}; a committed AI estimate is the value its batch states."
+                f"{estimate.committed} {estimate.unit}; a committed AI estimate is the value its batch states."
             )
+        report.errors.extend(_ruling_errors(database, record, estimate, row_notes.get(record.parameter.rpartition(".")[0])))
     for location, statement in uncovered:
         if any(registry.entries[source_id].estimate_batch is not None for source_id in statement.source_ids):
             report.errors.append(f"{location} cites an estimate batch but states no number a batch could estimate.")

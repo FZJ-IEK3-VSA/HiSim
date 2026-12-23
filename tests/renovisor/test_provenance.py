@@ -9,6 +9,7 @@ is divided by exactly that number.
 """
 
 import datetime
+from dataclasses import replace
 
 import pytest
 
@@ -111,12 +112,19 @@ class TestThePartialReasons:
         assert (value.provenance, value.partial_reasons) == (Provenance.PARTIAL, expected)
 
     def test_only_a_cost_database_value_by_an_ai_is_unreviewed(self) -> None:
-        """The rule reads the origin and the author, not the evidence class."""
+        """The rule reads the origin and the author, not the evidence class; a value the owner decided is the next test's."""
         assert ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.AI))
         assert not ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.HUMAN))
         assert not ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.AI, ParameterOrigin.ENGINE_DEFAULT))
         request = ParameterProvenance(parameter="envelope.facade.area_in_m2", value=140.0, origin=ParameterOrigin.REQUEST, unit="m2", source_text="the request")
         assert not ProvenancedValue.is_unreviewed(request)
+
+    def test_a_value_the_owner_chose_between_two_estimates_is_unreviewed(self) -> None:
+        """Its author is ``human``, which would hide that nobody checked the sources of either estimate."""
+        decided = replace(self.factor(EvidenceAuthor.HUMAN), source_ids=("src_ai_2026_12_21_nl", "src_owner_decision_2027_01_20"))
+        value = ProvenancedValue.computed(1.0, "x", short_run=False, inputs=[decided])
+
+        assert (value.provenance, value.partial_reasons) == (Provenance.PARTIAL, (PartialReason.UNREVIEWED_INPUT,))
 
 
 def test_a_mocked_value_may_be_null_or_an_object() -> None:

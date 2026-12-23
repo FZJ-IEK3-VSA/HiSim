@@ -550,9 +550,11 @@ KPI was `SIMULATED` on a full-year run although the Irish emission factors are e
 AI made in July 2026 that nobody has reviewed. The rule below was agreed on #145 (D18).
 
 **The rule:** a KPI with at least one cost-database input (`origin` `DATABASE_ENTRY`) whose
-`author` is `ai` is `PARTIAL`. An input of author `human` or `ai_checked_by_human` counts as
-reviewed. The rule reads the author, not the evidence class, and is the existing definition
-applied; it adds no new label.
+`author` is `ai` is `PARTIAL`. So is one with an input the project owner chose between two AI
+estimates: its author is `human` and it cites a source whose id starts with `src_owner_decision_`,
+but choosing is no check of the sources. Any other input of author `human`, and one of author
+`ai_checked_by_human`, counts as reviewed. The rule does not read the evidence class, and is the
+existing definition applied; it adds no new label.
 
 **`partial_reasons` (D25).** Every KPI leaf carries `partial_reasons`, a list from a closed
 set, in this order, empty unless the leaf is `PARTIAL` and non-empty when it is:
@@ -560,7 +562,7 @@ set, in this order, empty unless the leaf is `PARTIAL` and non-empty when it is:
 | Reason | Meaning |
 |---|---|
 | `short_run` | the simulated period is shorter than a year and the figure was extrapolated |
-| `unreviewed_input` | at least one cost-database input of author `ai` |
+| `unreviewed_input` | at least one cost-database input of author `ai`, or chosen by the project owner between two AI estimates |
 | `energy_effect_not_simulated` | the package carries out a measure that changes energy use and HiSim does not simulate; the figure leaves out its effect (§6.1) |
 
 ```jsonc

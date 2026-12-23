@@ -284,6 +284,8 @@ so a reader fails loudly on an unknown version instead of testing for a key.
 - **Ledger break**: a place where a value enters a calculation without a record, or an entry is built without ids.
 - **July placeholders**: the rows citing `src_ai_estimates`, created 2026-07-07 for testing.
 - **Estimate batch**: the estimates one agent run produced, recorded in one file (D11).
+- **Correction**, **owner decision**: the two records in a batch file that let a committed value differ from the first
+  estimate (§4.7).
 - **Blind second estimate**: an estimate of the same item by a second agent that sees neither the first value nor
   the sources the first agent used.
 - **Envelope overlay**: the HiSim-owned file of envelope prices of D9. Not to be confused with a scenario overlay
@@ -536,7 +538,8 @@ written (D4). `input_sources` carries the citation, the URL and the excerpts, ne
 - **The Q21 label of a KPI** stays the contract's vocabulary (`SIMULATED`, `MOCKED`, `PARTIAL`). Proposed rule for
   the renovisorissues spec: a KPI with at least one cost-database input of author `ai` is `PARTIAL`, which is the
   existing definition ("at least one mocked or unreviewed input") applied; an input of author `human` or
-  `ai_checked_by_human` counts as reviewed. The rule reads the author, not the evidence class, so it is no rating
+  `ai_checked_by_human` counts as reviewed, unless the owner only chose it between two AI estimates (§4.7). The rule
+  does not read the evidence class, so it is no rating
   of the kind D4 excludes. With today's data the Irish operational CO2 KPI becomes `PARTIAL` (bead
   hisim-renovisor-co2-kpi-label-780o).
 - **Rust twins**: the Rust ports of both documents write the same sections; a twin without them fails its parity
@@ -580,6 +583,8 @@ Sources, in this order of preference:
      levelized cost of heat, maintenance-to-investment ratio, band width) on the reference setups run with the new
      row, sends the item to a person; nothing is committed until that person decides.
    - A band is never widened to make two estimates agree (D5).
+   - A committed value may differ from the first estimate in two cases only, each recorded in the batch file beside the
+     untouched estimates (table below).
 
 The batch file of D11, `hisim/cost_database/estimates/<date>_<name>.json`, one per agent run, named by the batch's
 registry entry (kind `EXPERT_ESTIMATE`, author `ai`):
@@ -595,7 +600,27 @@ registry entry (kind `EXPERT_ESTIMATE`, author `ai`):
 ```
 
 The repository check holds each committed `judgement`, `ai` value equal to the estimate its batch file states. A field
-stored as one number equals the best estimate; a banded field equals the whole band. Until bead
+stored as one number equals the best estimate; a banded field equals the whole band. An entry may hold one of two
+blocks that state another value, which the committed value must then equal
+(`hisim/economics/estimate_rulings.py`):
+
+| | `correction` | `owner_decision` |
+|---|---|---|
+| for | a factual error in a rule or in arithmetic that both estimates share; never a different judgement | a value the owner chose after a disagreement, or where a correction does not fit the bands |
+| the two estimates | agree | may disagree; `agrees` states it |
+| holds | the error, the original value, the corrected value, the calculation, and per page its registry id and the excerpt that proves the error | the decided value with its band, the date, the owner's wording, the registry id of the decision |
+| refused when | the corrected best estimate lies outside either band, the band grows, the original value is not the first estimate, a text is missing, or the registry entry has no address or does not quote the excerpt | the wording is missing, the date lies before the batch, or the registry entry is not an `EXPERT_ESTIMATE` of author `human` whose citation says "a decision, not a check of the sources" |
+| the row | its note says that no second estimate confirms the correction | the value has the author `human` and cites the batch and the decision |
+
+An exact estimate, such as a VAT rate, has no band, so its correction is always the owner's case. Both blocks exist for
+fields of device and energy price rows only: the rates of an escalation table and the points of a CO2 price path share
+one statement of sources, so a single number of them cannot cite a decision, and the loader refuses the block.
+
+A decided value has the author `human`, because a person set it (§3). It is not `ai_checked_by_human`: choosing between
+two estimates is no check of their sources (D12), and the cited decision says so. Published KPIs therefore count a value
+that cites a decision (`src_owner_decision_…`) as unreviewed (`hisim/renovisor/interface/cost-inputs.md`).
+
+Until bead
 hisim-cost-citation-checks-6doj adds excerpts, `sources_read` names registry ids without `#excerpt`. The procedure
 and the brief template are in `hisim/cost_database/estimates/README.md`; the plausibility step is a person's check
 there, since the panel needs simulated reference setups.
@@ -699,7 +724,7 @@ Bead hisim-envelope-cost-overlay-k5sy.
   check, the union that builds `value_inputs`, the KPI label rule.
 - Data tests in `tests/test_economics_data_and_integration.py`: the shipped database passes the repository check; no
   value is rated `published` without an excerpt, an archive path and a hash; after step 2 no row has row-level
-  sources; every committed AI estimate equals its batch file.
+  sources; every committed AI estimate equals its batch file, or the correction or owner decision the file records.
 - Ledger completeness (step 3; `tests/economics/test_ledger_completeness.py` and, marked `system_setups`,
   `tests/test_ledger_completeness_runs.py`): on the reference setups every cash-flow entry has at least one id; every
   record has an evidence class or one of the origins D13 lets go without one (`REQUEST`, `CONFIG_OVERRIDE`,
@@ -766,6 +791,7 @@ Epic hisim-cost-provenance-k3r5 (P2, `economics`, under hisim-economics-engine-c
 | hisim-cost-inputs-payload-6pp4 (P2) | Step 4: `input_values`, `input_sources`, `value_inputs` in `economics_result.json` (schema 14) and `result.json`, the bundle files | – |
 | hisim-renovisor-co2-kpi-label-780o (P2) | The operational CO2 KPI is labelled `SIMULATED` on placeholder emission factors; fixed with step 4 | – |
 | hisim-cost-estimate-batches-jwep (P2) | D11, §4.7: the batch file's schema and loader, the check holding committed AI values equal to their batch, the brief template and the two-agent procedure | – |
+| hisim-cost-estimate-rulings-m4tz (P2) | §4.7: a batch entry records the correction of a factual error, or the owner's decision after a disagreement | – |
 | hisim-cost-systematic-sources-search-ypx4 (P2) | §4.7: one systematic cost study per country (DE, AT, IE, NL) read and recorded, the Eurostat index checked | – |
 | hisim-cost-field-data-intake-mdvd (P3, `external`) | D2, §4.3: the pilot partners' aggregate format agreed and the first delivery loaded as anonymous field data | – |
 | hisim-cost-reread-human-sources-hc87 (P2) | Step 5: the existing human sources re-read, excerpts and copies stored, values re-rated, `price_scope` confirmed | – |

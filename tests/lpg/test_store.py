@@ -436,8 +436,9 @@ class SourceWithAWorkingDirectory(RecordingSource):
     def result_files_of(
         self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str
     ) -> Iterator[Iterator[Union[LpgResultFiles, FailedRequest]]]:
-        """Create the directory and wait in it until the process is ended."""
-        with tempfile.TemporaryDirectory(prefix="service_", dir=cache_directory):
+        """Create the directory, show with a file that the block has begun, and wait in it until the process is ended."""
+        with tempfile.TemporaryDirectory(prefix="service_", dir=cache_directory) as folder:
+            pathlib.Path(folder, "begun").touch()
             time.sleep(StoreCall.TIME_LIMIT_IN_SECONDS)
             yield iter(())
 
@@ -449,13 +450,16 @@ def compute_in_a_directory(cache_directory: pathlib.Path) -> None:
 
 @pytest.mark.base
 def test_a_terminated_process_leaves_no_working_directory(tmp_path: pathlib.Path) -> None:
-    """Catches the directory of a run a batch system stops left in the cache, where nobody deletes it."""
+    """Catches the directory of a run a batch system stops left in the cache, where nobody deletes it.
+
+    The signal waits for the file in the directory: Python creates the directory a moment before it remembers to delete it.
+    """
     process = multiprocessing.get_context("spawn").Process(target=compute_in_a_directory, args=(tmp_path,))
     process.start()
     give_up = time.monotonic() + StoreCall.TIME_LIMIT_IN_SECONDS
-    while not list(tmp_path.glob("service_*")) and time.monotonic() < give_up:
+    while not list(tmp_path.glob("service_*/begun")) and time.monotonic() < give_up:
         time.sleep(0.01)
-    assert list(tmp_path.glob("service_*")), "the computation never began"
+    assert list(tmp_path.glob("service_*/begun")), "the computation never began"
     process.terminate()
     process.join(StoreCall.TIME_LIMIT_IN_SECONDS)
 

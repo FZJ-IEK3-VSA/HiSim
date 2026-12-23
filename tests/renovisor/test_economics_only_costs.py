@@ -29,7 +29,7 @@ from hisim.renovisor.economics_only_costs import ClassChoice, CostPart, Economic
 from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.request import CatalogueTable, Measure, Request
 from hisim.renovisor.vocabulary import ThermalElement
-from hisim.renovisor.whitelist import ItemKind, TranslatorError, Whitelist
+from hisim.renovisor.whitelist import ItemKind, TranslatorError, Whitelist, WhitelistEntry
 
 pytestmark = pytest.mark.base
 
@@ -85,8 +85,19 @@ def request_with(
 
 
 def acting_on(*measure_ids: str) -> Whitelist:
-    """Return the committed list as it is once *measure_ids* are implemented: without their measure-level entries."""
-    return Whitelist([entry for entry in Whitelist.load().entries() if not (entry.kind is ItemKind.MEASURE and entry.item in measure_ids)])
+    """Return the committed list as it would be with only *measure_ids* implemented among the measures it names or that renew a part every house has.
+
+    The comparison renews a part every house has, such as the household appliances, in every calculation. Listing those
+    measures here leaves a test with the subjects of its own measure.
+    """
+    committed = Whitelist.load()
+    entries = [entry for entry in committed.entries() if not (entry.kind is ItemKind.MEASURE and entry.item in measure_ids)]
+    others = [
+        measure_id for measure_id, cost in EconomicsOnlyCosts.COSTS.items()
+        if measure_id not in measure_ids and any(part.renewal is Renewal.REGISTER for part in cost.parts)
+        and not any(entry.kind is ItemKind.MEASURE and entry.item == measure_id for entry in entries)
+    ]
+    return Whitelist(entries + [WhitelistEntry(ItemKind.MEASURE, measure_id, "listed by the test") for measure_id in others])
 
 
 def built(

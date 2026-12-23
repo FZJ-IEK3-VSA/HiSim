@@ -72,6 +72,8 @@ from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, Therma
 from hisim.renovisor.translate import BaseFiles, Targets, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
+from tests.renovisor.test_economics_only_costs import acting_on
+
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
 # the whole catalogue, which is ``extendedbase`` (a test carries exactly one of the shard marks,
 # and a module-level mark cannot be taken back for one test).
@@ -112,7 +114,7 @@ def _building(**overrides: Any) -> Dict[str, Any]:
 
 
 def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] = None) -> Any:
-    """Run the builder over one request document.
+    """Run the builder over one request document, without the household appliances and the like that every house has.
 
     Args:
         document: The request, which is validated here exactly as a run validates it.
@@ -123,14 +125,11 @@ def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] =
     Returns:
         The :class:`~hisim.renovisor.economics.EconomicContextResult`.
     """
-    request = Request.parse(document)
-    applied = apply(request, request.measures, Whitelist.load())
+    request, whitelist = Request.parse(document), acting_on()
+    applied = apply(request, request.measures, whitelist)
     config = building_config if building_config is not None else _building(facade_area_in_m2=173.0)
     return EconomicContextBuilder(
-        request,
-        applied,
-        config,
-        heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
+        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist
     ).build()
 
 

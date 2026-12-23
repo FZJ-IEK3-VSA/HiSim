@@ -101,14 +101,15 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: (batch 2026-12-21_ie_assessments) left the list and are `supported` (15 / 9 / 26 became 20 / 9 / 21).
 #: The heating controls and the radiator reflector panels got Irish cost rows and are `approximated`,
 #: since their savings are not simulated (20 / 9 / 21 became 20 / 11 / 19).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 11, "not_implemented_yet": 19}
+#: The white appliances got Irish cost rows and are `approximated`,
+#: since their savings are not simulated (20 / 11 / 19 became 20 / 12 / 18).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 12, "not_implemented_yet": 18}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
     "window_shading",
     "ventilation_system",
     "shallow_air_tightness_measures",
-    "white_appliances",
     "vehicles",
     "diy_sealing_of_air_leaks",
     "window_thermal_covers",

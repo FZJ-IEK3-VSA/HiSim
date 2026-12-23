@@ -661,10 +661,6 @@
   note: No infiltration parameter on Building.
   tracked: hisim-component-physics-4g9.6
 
-- measure: white_appliances
-  note: The precomputed occupancy profile has a fixed appliance intensity.
-  tracked: hisim-renovisor-translator-epc.6
-
 - measure: vehicles
   note: An electric car needs a computed driving profile, which the image has no LoadProfileGenerator for; a fuel car draws nothing from the building's energy system.
   tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]

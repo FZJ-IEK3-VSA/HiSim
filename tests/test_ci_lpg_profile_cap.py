@@ -64,6 +64,18 @@ def test_the_cap_counts_a_household_once_however_many_jobs_asked_for_it(tmp_path
     assert "::error title=LoadProfileGenerator households::The service had to compute 5 households anew, more than the cap of 4" in capsys.readouterr().out
 
 
+def test_a_household_the_service_only_delivers_is_not_counted(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture) -> None:
+    """Catches a cap reached by downloads: with an empty inputs cache every job fetches households computed long ago."""
+    delivered = [{**Counts.line(seed), "newly_computed": False, "test": None} for seed in (1, 2, 3)]
+    computed = {**Counts.line(4), "newly_computed": True, "test": None}
+    counts = Counts.write(tmp_path, base=[*delivered, computed])
+
+    assert judged(counts, cap=1) == 0
+    printed = capsys.readouterr().out
+    assert "1 newly computed by the service, cap 1" in printed and "seed 4" in printed and "seed 1" not in printed
+    assert "asked for by lpg-counts-base, outside a test" in printed
+
+
 def test_only_the_smoke_test_may_compute_a_household_on_the_runner(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture) -> None:
     """Catches a local computation of another test, of a script or a child process, or of a source nobody has thought of."""
     allowed = Counts.line(1, "LOCAL_PYLPG", ProfileCap.LOCAL_TEST)

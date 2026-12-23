@@ -101,7 +101,7 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session (owner dec
   the two generators shows in CI.
 - **Without a key** in `RENOVISOR_LPG_KEY`, a test whose household is not cached is skipped, and the reason says so.
   To run it, set the key, or compute the household once on your machine, which puts it into `hisim/inputs/cache`:
-  `hisim energy-system prepare <energy-system file> <simulation parameters>`. A cached household is used whoever
+  `hisim energy-system run <energy-system file> <simulation parameters>`. A cached household is used whoever
   computed it.
 - **In CI** the key is a repository secret, and `--lpg-key-required` turns the skip into a failure. GitHub gives no
   secrets to a pull request from a fork or from Dependabot. There a warning says so, such tests are skipped, and a
@@ -110,8 +110,7 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session (owner dec
   neither skipped nor computed locally.
 - **At most 5 households may be computed anew in one workflow run**, 10 in the nightly ones. The job
   `lpg-profile-cap` adds up what the jobs report and names the households and the tests. If a change is meant to
-  alter more, let the service compute them first: run `hisim energy-system prepare` with `lpg_source: PYLPG_SERVICE`
-  in the simulation parameters and the key set. The service keeps what it computed, so CI then has nothing new.
+  alter more, run the workflow again: the service keeps what it computed, so the next run has nothing new.
 
 How the workflows do this is in `.github/actions/lpg-households/action.yml`.
 

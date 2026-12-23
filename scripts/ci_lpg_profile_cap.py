@@ -9,7 +9,9 @@ to stop at review instead (owner decisions D6, D18 and D21, ``roadmap/preparatio
 
 ``counts`` holds one folder per job, named after it, with JSON lines of two origins: the profile store's own count
 (``<cache>/lpg/newly_computed/*.jsonl``) and the test session's (``--lpg-counts-out``), which also names the test. A line is
-``{"calcspec": {...}, "source": "PYLPG_SERVICE" or "LOCAL_PYLPG", "test": "..."}``.
+``{"calcspec": {...}, "source": "PYLPG_SERVICE" or "LOCAL_PYLPG", "newly_computed": true, "test": "..."}``. A line with
+``"newly_computed": false`` is a household the service had computed before and only delivered, so it is left out. A line
+without the field is a computed household.
 
 The run fails when
 
@@ -67,7 +69,9 @@ class ProfileCap:
 
     @staticmethod
     def read(counts: Path) -> List[ComputedHousehold]:
-        """Return every line below a folder that holds one folder per job.
+        """Return the line of every computed household below a folder that holds one folder per job.
+
+        A household the service only delivered (``"newly_computed": false``) is left out.
 
         Args:
             counts: the folder.
@@ -86,8 +90,10 @@ class ProfileCap:
                     calcspec, source = fields["calcspec"], fields["source"]
                 except (ValueError, KeyError, TypeError) as error:
                     raise ValueError(f"{path} holds a line that is no count of a computed household: {line[:200]!r}") from error
+                if not fields.get("newly_computed", True):
+                    continue
                 job = path.relative_to(counts).parts[0]
-                computed.append(ComputedHousehold(json.dumps(calcspec, sort_keys=True), source, job, fields.get("test", "")))
+                computed.append(ComputedHousehold(json.dumps(calcspec, sort_keys=True), source, job, fields.get("test") or ""))
         return computed
 
     @classmethod
@@ -129,8 +135,7 @@ class ProfileCap:
         if len(new) > cap:
             reasons.append(
                 f"The service had to compute {len(new)} households anew, more than the cap of {cap}. If the change is meant to alter "
-                "them, let the service compute them once before the next run: 'hisim energy-system prepare' with lpg_source: PYLPG_SERVICE "
-                "(system_docs/testing.md)."
+                "them, run this workflow again: the service keeps what it computed, so the next run has nothing new (system_docs/testing.md)."
             )
         reasons += [
             f"{one.household} was computed on the runner itself, by {one.asked_by}. Only {cls.LOCAL_TEST} may do that (D21)."

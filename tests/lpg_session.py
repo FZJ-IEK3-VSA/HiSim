@@ -109,7 +109,7 @@ class LpgSession:
             if client.host == self.service_host() and not self.key_required and not os.environ.get(client.KEY_ENVIRONMENT_VARIABLE):
                 pytest.skip(
                     f"needs a LoadProfileGenerator household that is not in the inputs cache, and {client.KEY_ENVIRONMENT_VARIABLE} is not set. "
-                    "Set it, or compute the household once with 'hisim energy-system prepare' (system_docs/testing.md)."
+                    "Set it, or compute the household once with 'hisim energy-system run' (system_docs/testing.md)."
                 )
             return read_key(client)
 

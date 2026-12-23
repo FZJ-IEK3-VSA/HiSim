@@ -42,7 +42,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "kWh",
-    "value": 22.8
+    "value": 21.7
   },
   "BUI1.Air Conditioner.OPEX - CO2 Footprint (SimpleAirConditioner)": {
     "building": "BUI1",
@@ -57,7 +57,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "kg",
-    "value": 9.347999999999999
+    "value": 8.896999999999998
   },
   "BUI1.Air Conditioner.OPEX - Electricity costs (SimpleAirConditioner)": {
     "building": "BUI1",
@@ -72,7 +72,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "EUR",
-    "value": 6.8514
+    "value": 6.520849999999999
   },
   "BUI1.Air Conditioner.OPEX - Maintenance costs (SimpleAirConditioner)": {
     "building": "BUI1",
@@ -102,7 +102,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "kWh",
-    "value": -108.9
+    "value": -103.1
   },
   "BUI1.Air Conditioner.Total CO2 Footprint (CAPEX for simulated period + OPEX) (SimpleAirConditioner)": {
     "building": "BUI1",
@@ -117,7 +117,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "kg",
-    "value": 9.475853881278537
+    "value": 9.024853881278537
   },
   "BUI1.Air Conditioner.Total Costs (CAPEX for simulated period + OPEX energy and maintenance) (SimpleAirConditioner)": {
     "building": "BUI1",
@@ -132,7 +132,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "EUR",
-    "value": 8.769208219178083
+    "value": 8.438658219178082
   },
   "BUI1.Battery.Battery charging energy": {
     "building": "BUI1",
@@ -216,7 +216,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 0.0
+    "value": 0.008569551189712617
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -276,7 +276,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 96.10283831050933
+    "value": 88.77859368756464
   },
   "BUI1.Building.Maximum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -291,7 +291,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 25.688986773096392
+    "value": 26.216191404512667
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -321,7 +321,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 20.862097606073984
+    "value": 20.884654312065095
   },
   "BUI1.Building.Rooftop area (Building)": {
     "building": "BUI1",
@@ -396,7 +396,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 1.6806332434526676
+    "value": 2.0731064052282555
   },
   "BUI1.Building.Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius (Building)": {
     "building": "BUI1",
@@ -426,7 +426,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -46.552056099379385
+    "value": -51.134769744370274
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -449,7 +449,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 36.225274999999996
+    "value": 24.043005
   },
   "BUI1.Costs.Costs of grid gas for simulated period": {
     "building": "BUI1",
@@ -473,7 +473,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 36.225274999999996
+    "value": 24.043005
   },
   "BUI1.Costs.Investment costs for equipment only heatpump per simulated period": {
     "building": "BUI1",
@@ -561,7 +561,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 38.245275
+    "value": 26.063005
   },
   "BUI1.Costs.Total costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -577,7 +577,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 38.245275
+    "value": 26.063005
   },
   "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -592,7 +592,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kg",
-    "value": 49.42549999999999
+    "value": 32.8041
   },
   "BUI1.Electricity Meter.Max power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -607,7 +607,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 14.482012373117023
+    "value": 4.715067491475956
   },
   "BUI1.Electricity Meter.Max power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -637,7 +637,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.7175510226129665
+    "value": 0.4762505423735998
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -667,7 +667,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.07154350315835148
+    "value": 0.07199453736876679
   },
   "BUI1.Electricity Meter.Min power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -697,7 +697,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "Euro",
-    "value": 36.225274999999996
+    "value": 24.043005
   },
   "BUI1.Electricity Meter.Total energy from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -712,7 +712,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 120.54857179897837
+    "value": 80.01009111876476
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -759,7 +759,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 49.42549999999999
+    "value": 32.8041
   },
   "BUI1.Emissions.CO2 footprint of grid gas for simulated period": {
     "building": "BUI1",
@@ -783,7 +783,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 49.555499999999995
+    "value": 32.9341
   },
   "BUI1.Emissions.Total CO2 emissions only heatpump for simulated period": {
     "building": "BUI1",
@@ -799,7 +799,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 49.555499999999995
+    "value": 32.9341
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",
@@ -823,7 +823,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 120.54857179897837
+    "value": 80.01009111876476
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -911,7 +911,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 120.5
+    "value": 80.0
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -950,7 +950,7 @@
     },
     "tag": "Residents",
     "unit": "kWh",
-    "value": 97.78671187083899
+    "value": 58.286891542127606
   },
   "BUI1.Residents.Residents' total warm water consumption (UTSPConnector)": {
     "building": "BUI1",
@@ -965,7 +965,7 @@
     },
     "tag": "Residents",
     "unit": "l",
-    "value": 1777.5
+    "value": 1397.0
   },
   "BUI1.Residents.Residents' total warm water energy consumption (UTSPConnector)": {
     "building": "BUI1",
@@ -980,6 +980,6 @@
     },
     "tag": "Residents",
     "unit": "kWh",
-    "value": 61.42092000000001
+    "value": 48.27286933333334
   }
 }

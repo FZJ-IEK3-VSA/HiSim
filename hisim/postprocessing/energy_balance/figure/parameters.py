@@ -268,12 +268,14 @@ class Adjustments:
         tree_shift: The shift of a further tree from its computed position, by root, in u.
         sides: The side of the trunk a flow attaches to instead of the orientation table's, by flow id, relative to
             the trunk's drawn axis (a connector the search moved to the other side of its tree).
+        turns: How often the search moved a flow to another side, by flow id.
     """
 
     pathlength: Dict[str, float] = field(default_factory=dict)
     trunk: Dict[str, float] = field(default_factory=dict)
     tree_shift: Dict[str, Tuple[float, float]] = field(default_factory=dict)
     sides: Dict[str, Side] = field(default_factory=dict)
+    turns: Dict[str, int] = field(default_factory=dict)
 
     @staticmethod
     def add(table: Dict[str, float], key: str, amount: float) -> None:

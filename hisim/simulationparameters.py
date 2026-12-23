@@ -806,8 +806,8 @@ class SimulationParameters:
     def _first_week_of(cls, year: int, month: int, seconds_per_timestep: int) -> SimulationParameters:
         """Builds the parameter set of the first seven days of one month.
 
-        The one spelling of "a week starting on the first", shared by the January and the July
-        window so an off-by-one fixed in one cannot survive in the other.
+        The one spelling of "a week starting on the first", shared by the January, the July and
+        the October window so an off-by-one fixed in one cannot survive in the others.
 
         Args:
             year: Calendar year the week is taken from.
@@ -853,6 +853,23 @@ class SimulationParameters:
             Parameters covering the 1st to the 8th of July of that year.
         """
         return cls._first_week_of(year, 7, seconds_per_timestep)
+
+    @classmethod
+    def one_week_october(cls, year: int, seconds_per_timestep: int) -> SimulationParameters:
+        """Generates a parameter set for the first week of October, when the heating season comes and goes.
+
+        In Aachen in 2021 the season is on for the first two days, off for two and on again for the rest, so the week
+        exercises the switch between heating and no heating and the devices at part load. Neither the January nor the
+        July week does. Every profile reads October, as :meth:`one_week_july` explains for July.
+
+        Args:
+            year: Calendar year the week is taken from.
+            seconds_per_timestep: Resolution of the simulation in seconds.
+
+        Returns:
+            Parameters covering the 1st to the 8th of October of that year.
+        """
+        return cls._first_week_of(year, 10, seconds_per_timestep)
 
     @classmethod
     def one_week_with_only_plots(cls, year: int, seconds_per_timestep: int) -> SimulationParameters:

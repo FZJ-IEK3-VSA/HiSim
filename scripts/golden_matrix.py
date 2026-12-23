@@ -3,8 +3,9 @@
 
 Without ``--shards`` it prints ``{"include": [{"setup": <id>, "param": <id>}, ...]}`` — one
 entry per (setup, parameter_set) pair the setup's own ``horizons`` restriction permits.
-``--horizon week|july_week|year|day`` restricts to the parameter sets built by the matching
-``SimulationParameters`` factory, so each CI tier fans out only its own pairs.
+``--horizon week|july_week|october_week|year|day`` restricts to the parameter sets built by the matching
+``SimulationParameters`` factory, so each CI tier fans out only its own pairs. It takes several horizons:
+``--horizon week july_week october_week`` emits the cells of the three, one horizon after the other.
 
 The golden workflows use ``--shards N``: each matrix cell is then a *shard*, a list of pairs one
 job runs several at a time (``golden_check.py --pairs ... --jobs <jobs>``), because a job per pair
@@ -106,9 +107,9 @@ HORIZON_FACTORIES = HorizonVocabulary.HORIZON_FACTORIES
 FACTORY_HORIZONS = HorizonVocabulary.FACTORY_HORIZONS
 
 #: How many pairs of a horizon one job runs at once, set by memory on a 16 GB runner: a week pair
-#: (January's or July's) peaks at about 1.2 GiB, so four fit beside the runner's four cores; a
+#: (January's, July's or October's) peaks at about 1.2 GiB, so four fit beside the runner's four cores; a
 #: full-year pair holds its year of results and peaks at about 6 GiB, so two.
-PAIRS_AT_ONCE: dict[str, int] = {"day": 4, "week": 4, "july_week": 4, "year": 2}
+PAIRS_AT_ONCE: dict[str, int] = {"day": 4, "week": 4, "july_week": 4, "october_week": 4, "year": 2}
 
 #: The weight of a pair whose setup records no ``seconds`` for it: a typical building-sizer week.
 DEFAULT_PAIR_SECONDS = 120
@@ -455,7 +456,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     """Parses the command line of one matrix emission."""
     parser = argparse.ArgumentParser(description="Emit a GitHub Actions matrix from golden_config.json.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
-    parser.add_argument("--horizon", choices=sorted(HORIZON_FACTORIES), default=None)
+    parser.add_argument("--horizon", choices=sorted(HORIZON_FACTORIES), nargs="+", default=None, help="One or more horizons; without it, all.")
     parser.add_argument(
         "--shards",
         type=int,
@@ -500,21 +501,24 @@ def main(argv: Optional[list[str]] = None) -> int:
         raise SystemExit("--one-pair-per-job needs --shards: it names the horizons the shards leave out.")
     config = json.loads(args.config.read_text())
     composed = composed_setups(config, args.config.resolve().parent.parent) if args.with_composed else frozenset()
-    if args.runs:
-        matrix = build_runs(config, horizon=args.horizon, with_yaml=args.with_yaml, composed=composed)
-    elif args.shards is None:
-        matrix = build_matrix(config, horizon=args.horizon)
-    else:
-        matrix = build_shards(
-            config,
-            args.shards,
-            horizon=args.horizon,
-            with_yaml=args.with_yaml,
-            composed=composed,
-            one_pair_per_job=frozenset(args.one_pair_per_job),
-        )
+    include = []
+    for horizon in args.horizon or [None]:
+        if args.runs:
+            matrix = build_runs(config, horizon=horizon, with_yaml=args.with_yaml, composed=composed)
+        elif args.shards is None:
+            matrix = build_matrix(config, horizon=horizon)
+        else:
+            matrix = build_shards(
+                config,
+                args.shards,
+                horizon=horizon,
+                with_yaml=args.with_yaml,
+                composed=composed,
+                one_pair_per_job=frozenset(args.one_pair_per_job),
+            )
+        include.extend(matrix["include"])
     # Compact single line: consumed by ``echo "matrix=$(...)" >> $GITHUB_OUTPUT``.
-    print(json.dumps(matrix, separators=(",", ":")))
+    print(json.dumps({"include": include}, separators=(",", ":")))
     return 0
 
 

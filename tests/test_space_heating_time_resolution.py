@@ -15,12 +15,11 @@ reference, and kept it for the two-mode buffer:
   (stage D's pull requests and ``roadmap/hydronic_coupling_spec.md`` §12 list them).
 
 **The references are the blessed goldens, not runs** (owner, 2026-10-16; golden-year deduplication of
-hisim-ci-speed-60sv.11). On branches with push access the golden-year gate runs all four twins over 2021 at both
+hisim-ci-speed-60sv.11). Every night on main the golden-year gate runs all four twins over 2021 at both
 60 s and 900 s and keeps ``golden_references/<twin>__full_year_60s.json`` and
 ``golden_references/<twin>__full_year_900s.json`` equal to live code, so the year's delivered heat is compared from
-those golden KPIs in a base test that runs no simulation. Fork pull requests skip golden-year and only re-check the
-committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11) that leaves them the live week tier in
-golden-check.yml. The
+those golden KPIs in a base test that runs no simulation. Pull requests only re-check the
+committed goldens here. The
 900 s goldens against the 60 s goldens measure gas -0.03 %, pellets -0.03 %, heat pump +0.04 % and heat pump with
 solar thermal +0.06 % for the delivered heat.
 

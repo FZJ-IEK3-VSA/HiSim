@@ -20,14 +20,24 @@ import inspect
 import pkgutil
 from typing import Any, Callable, ClassVar, List, Mapping, Set, Tuple, Type
 
+from pylpg.lpgdata import ChargingStationSets
+
 import hisim.components
 from hisim import loadtypes as lt
 from hisim.component import Component
+from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
+from hisim.components.controller_l2_ptx_energy_management_system import PTXControllerConfig, PtxOperationMode
+from hisim.components.csvloader import CSVLoaderConfig
 from hisim.components.fuel_meter import FuelMeterConfig
+from hisim.components.generic_boiler import GenericBoilerControllerConfig
 from hisim.components.generic_car import CarConfig
+from hisim.components.generic_district_heating import DistrictHeatingConfig, DistrictHeatingControllerConfig
+from hisim.components.generic_electric_heating import ElectricHeatingConfig, ElectricHeatingControllerConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
+from hisim.components.random_numbers import RandomNumbersConfig
 from hisim.components.sumbuilder import CalculateOperation, SumBuilderConfig, SumBuilderForThreeInputs
-from hisim.config import ConfigBase, auto_fields, presets_of
+from hisim.components.tariff_provider import TariffProviderConfig
+from hisim.config import ComponentID, ConfigBase, auto_fields, presets_of
 from hisim.config.context import SizingContext
 from hisim.config.sizing import resolve_config
 from hisim.simulationparameters import SimulationParameters
@@ -95,14 +105,23 @@ class ComponentSweep:
     }
 
     #: Settings that no preset reaches and that change which channels a class declares, each built in addition to
-    #: the presets. The heat pump declares its hot-water outputs only when it also heats domestic hot water.
+    #: the presets. The heat pump, electric heater, district heating and boiler controller declare their hot-water
+    #: channels only when they also prepare domestic hot water.
     CONFIG_VARIANTS: ClassVar[Mapping[Type[ConfigBase], Tuple[Mapping[str, Any], ...]]] = {
         MoreAdvancedHeatPumpHPLibConfig: ({"with_domestic_hot_water_preparation": True},),
+        ElectricHeatingConfig: ({"with_domestic_hot_water_preparation": True},),
+        ElectricHeatingControllerConfig: ({"with_domestic_hot_water_preparation": True},),
+        DistrictHeatingConfig: ({"with_domestic_hot_water_preparation": True},),
+        DistrictHeatingControllerConfig: ({"with_domestic_hot_water_preparation": True},),
+        GenericBoilerControllerConfig: ({"with_domestic_hot_water_preparation": True},),
     }
 
     #: How to build a configuration class that ships no preset, by its constructor, each with its label. The car
-    #: names the household and the car whose driving profile it reads, an open space no preset can name; the names
-    #: here only have to build, since the car reads its profile when the run prepares, not when it is built.
+    #: names the household and the car whose driving profile it reads, an open space no preset can name; the charging
+    #: station names the station set that rates it; the CSV loader names one column of a shipped input file; the PtX
+    #: controller names one row of the electrolyzer table; the random generator and tariff provider take their plain
+    #: fields. The names here only have to build, since the car reads its profile when the run prepares, not when it
+    #: is built.
     CONSTRUCTED: ClassVar[Mapping[Type[ConfigBase], Tuple[Tuple[str, Callable[[str], ConfigBase]], ...]]] = {
         CarConfig: (
             ("for_household electric", lambda name: CarConfig.for_household(name, "SweepHousehold", "SweepCar")),
@@ -110,6 +129,50 @@ class ComponentSweep:
                 "for_household diesel",
                 lambda name: CarConfig.for_household(name, "SweepHousehold", "SweepCar", fuel=lt.LoadTypes.DIESEL),
             ),
+        ),
+        ChargingStationConfig: (
+            (
+                "for_charging_station_set",
+                lambda name: ChargingStationConfig.for_charging_station_set(
+                    name, ChargingStationSets.Charging_At_Home_with_11_kW
+                ),
+            ),
+        ),
+        CSVLoaderConfig: (
+            (
+                "for_csv_file",
+                lambda name: CSVLoaderConfig.for_csv_file(
+                    name,
+                    "wind_generated_power_1_min.csv",
+                    column=1,
+                    loadtype=lt.LoadTypes.ELECTRICITY,
+                    unit=lt.Units.KILOWATT,
+                    column_name="generated_power",
+                    time_column=0,
+                ),
+            ),
+        ),
+        PTXControllerConfig: (
+            (
+                "for_device",
+                lambda name: PTXControllerConfig.for_device(
+                    name, "HTecME450", PtxOperationMode.NOMINAL_LOAD
+                ),
+            ),
+        ),
+        RandomNumbersConfig: (
+            (
+                "constructor",
+                lambda name: RandomNumbersConfig(
+                    component_id=ComponentID(name=name),
+                    minimum=0.0,
+                    maximum=1.0,
+                    seed=1,
+                ),
+            ),
+        ),
+        TariffProviderConfig: (
+            ("default_config", lambda name: TariffProviderConfig.get_default_config(ComponentID(name=name))),
         ),
     }
 

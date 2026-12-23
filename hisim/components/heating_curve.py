@@ -30,8 +30,6 @@ from hisim.component import (
     SingleTimeStepValues,
     StatelessComponent,
 )
-from hisim.components.room_thermostat import RoomThermostat
-from hisim.components.weather import Weather
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -547,13 +545,13 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         return [
             ComponentConnection(
                 HeatingCurveController.DailyAverageOutsideTemperature,
-                Weather.get_classname(),
-                Weather.DailyAverageOutsideTemperatures,
+                "Weather",
+                "DailyAverageOutsideTemperatures",
             ),
             ComponentConnection(
                 HeatingCurveController.PreviousThreeDaysAverageOutsideTemperature,
-                Weather.get_classname(),
-                Weather.PreviousThreeDaysAverageOutsideTemperature,
+                "Weather",
+                "PreviousThreeDaysAverageOutsideTemperature",
             ),
         ]
 
@@ -567,8 +565,8 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         return [
             ComponentConnection(
                 HeatingCurveController.EffectiveSetHeatingTemperatureInCelsius,
-                RoomThermostat.get_classname(),
-                RoomThermostat.EffectiveSetHeatingTemperatureInCelsius,
+                "RoomThermostat",
+                "EffectiveSetHeatingTemperatureInCelsius",
             )
         ]
 

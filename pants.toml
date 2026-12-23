@@ -13,7 +13,7 @@ remote_cache_write = false
 remote_cache_warnings = "first_only"
 
 [source]
-root_patterns = ["/", "/scripts", "/scripts/hpc_harness"]
+root_patterns = ["/", "/scripts"]
 
 [python]
 interpreter_constraints = ["==3.12.*"]

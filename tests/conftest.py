@@ -67,7 +67,11 @@ def _isolate_cache_environment(tmp_path_factory: pytest.TempPathFactory) -> Iter
 @pytest.fixture(autouse=True)
 def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[None]:
     """Legacy system_setups tests pass ``../system_setups/...`` assuming cwd is ``tests/``."""
-    if not (REPO_ROOT / ".git").exists() and Path(str(request.path)).name.startswith("test_system_setups_"):
+    name = Path(str(request.path)).name
+    if not (REPO_ROOT / ".git").exists() and (
+        name.startswith("test_system_setups_")
+        or name == "test_simple_air_conditioner_household_building_sizer.py"
+    ):
         previous = Path.cwd()
         os.chdir(REPO_ROOT / "tests")
         try:

@@ -323,8 +323,7 @@ def test_a_utc_source_whose_last_sample_is_before_midnight_covers_a_minutely_ful
 
 @pytest.mark.base
 def test_a_utc_file_of_a_place_in_utc_keeps_its_frame_bit_for_bit() -> None:
-    """Dublin stands in UTC in both senses, so its frame is the file's rows by position, value for value and label for label.
-    """
+    """Dublin stands in UTC in both senses, so its frame is the file's rows by position, value for value and label for label."""
     path = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
     source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
     source.index = pd.date_range("2019-01-01 00:00", periods=24 * 4 * 365, freq="900s", tz="UTC")

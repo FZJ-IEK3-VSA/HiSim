@@ -631,7 +631,7 @@ for a soft loan without a repayment grant), and `max_amount_for_measure_in_euro`
 all of the measure's subjects in the stage (renovisorissues #65; null when one of them is null). A
 grant capped at or a share of the measure's cost (lump sum, per unit, tiered, share, bonus share,
 tax credit, a soft loan's repayment grant) cannot be stated on an unpriced measure (an envelope
-measure without a `cost` block and without a quote): its maximum is null with a note saying why, and
+measure without a `cost` block, an overlay row and a quote): its maximum is null with a note saying why, and
 a grant the answers would award stays `undetermined`, books nothing, and asks for the measure's
 price in `open_questions` (renovisorissues #77); a soft loan without a repayment grant and a per-kWh
 payment keep their rules. An unpriced envelope measure books no embodied CO2 either: its carbon is
@@ -641,13 +641,27 @@ controller that comes with a battery is part of the battery system: a subject of
 (no investment, maintenance or renewal cost), dated and renewed with the battery (no due years of
 its own), carrying `battery_system` where the package installs the battery (renovisorissues #77).
 
+An envelope measure (an insulation measure, `windows` or `external_doors`) is priced per square metre of its
+element from the measure's `cost` block when the request carries one. Without a block, the translator looks in
+HiSim's envelope cost overlay, `hisim/renovisor/envelope_cost_overlay.yaml`: a row of the request's country and the measure naming the layer's material, else the row for any material (`materials:
+null`). A row is one measure in one country for a group of materials of one price (`materials: [...]`, as in
+`materials.yaml`), with an installed price band in EUR/m2, a provenance block whose sources resolve against
+`hisim/cost_database/sources.json`, and the renovisorissues issue that offers it to the materials team
+(`offered_in`). The investment priced from a row is recorded in `cost_provenance.json` as a `DATABASE_ENTRY` with
+`data_file` `envelope_cost_overlay.yaml#<country>.<measure>[<materials>|any]` and the row's class, author, band
+basis and price scope, and its `by_subject` row states `investment_origin` `cost_database`. The materials team's data wins: a request's block is used whenever it is there, and a row that the vendored
+`materials.yaml` `measure_costs` covers fails the load (a team row and an overlay row of one country and
+measure clash when they share a material, and a row without materials prices every material), so the contract refresh that brings the team's price deletes the row. Rows are refused when
+they overlap, name a material the measure does not take, state a scope other than `installed`, a derivation or an
+unknown source. The file holds no rows yet; without a block and a row the measure stays unpriced.
+
 The do-nothing reference renews the building's fabric (renovisorissues #59, schema version 7):
 every envelope element with an area that no measure replaces is a cost subject `envelope_<element>`
 (roof, facade, floor, window, door), kept and renewed like-for-like at the end of the cost database's
 service life (the engine's fallback, `service_life_origin: engine_fallback`, where it has none), dated
 from its `installation_year` (mid-life when the request states none), on the reference and on every
-stage that keeps it. The renewal is unpriced: HiSim prices no envelope work, and a cost band reaches
-the translator only on a measure, so the row states the due years and no money. A measure's band is recorded in
+stage that keeps it. The renewal is unpriced: a cost band reaches the translator only on a measure, and the
+envelope cost overlay prices measures only, so the row states the due years and no money. A measure's band is recorded in
 `cost_provenance.json` as a `REQUEST` value stating the band's `source`, and each element's area as the request's
 where the request states it, as the Building's simulated TABULA area where it does not. A `REQUEST` value read
 from one request field carries its JSON Pointer, `request_pointer` (`/package/measures/2/cost` for the band,
@@ -686,7 +700,7 @@ one that ends above zero gives `null`, so a world with a positive `npv_delta_in_
 year, and year 0 is a valid value for a plan no dearer than the reference from the start.
 
 A plan that buys a subject with no price -- a `by_subject` row with `unpriced: true` and a
-`measure_id`, such as an envelope measure without a cost block or the hot-water lagging -- has an
+`measure_id`, such as an envelope measure without a cost block or an overlay row, or the hot-water lagging -- has an
 unknown investment, not the sum of its priced rows, so the document states `null` in every figure
 that investment enters (schema version 11, renovisorissues #87, owner decisions of 2026-11-13 and
 2026-11-25): in `plan.totals` the investment, NPV, equivalent annual and monthly cost, year-1 monthly

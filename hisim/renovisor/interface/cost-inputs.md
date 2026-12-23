@@ -235,7 +235,7 @@ nothing to say is null or an empty list, never absent.
 | `evidence_class` | string or null | §0; stated for `DATABASE_ENTRY` and `ENGINE_DEFAULT`; for `REQUEST` what the request states, null while it states none (§4.5); null for every other origin |
 | `author` | string or null | §0; null as `evidence_class` |
 | `band_basis` | string or null | §0; null for a value that is no band |
-| `price_scope` | string or null | §0; stated on the `specific_investment` of a device row only |
+| `price_scope` | string or null | §0; stated on the `specific_investment` of a device row and on an investment priced from the envelope cost overlay only |
 | `source_ids` | array of strings | ids of `input_sources`; empty unless the origin is `DATABASE_ENTRY` or `ENGINE_DEFAULT`. An id may name the passage that states the value, as `<source id>#<excerpt id>`: `src_x#door_sfh` is the entry `door_sfh` in the `excerpts` of source `src_x`. Look the source up by the part before the `#`; no value has a suffix until the first excerpts exist (§4.2) |
 | `source_text` | string or null | §0; a string exactly for `REQUEST`, `CONFIG_OVERRIDE` and `SCENARIO_OVERLAY` |
 | `detail` | string or null | a sentence the record carries beside the value: which request field it was read from, which simulation output it is, the note of a subsidy scheme |
@@ -262,7 +262,7 @@ The seven origins:
 
 | `origin` | What it is | Rated? | Example from the measured run |
 |---|---|---|---|
-| `DATABASE_ENTRY` | a value of HiSim's cost database or subsidy catalogue | class, author, sources | the price of photovoltaics; the electricity emission factor; the amount of a grant scheme |
+| `DATABASE_ENTRY` | a value of HiSim's cost database, envelope cost overlay or subsidy catalogue | class, author, sources | the price of photovoltaics; the electricity emission factor; the amount of a grant scheme |
 | `ENGINE_DEFAULT` | a default of the cost engine, used because nobody stated another value | class, author, sources | the general price escalation of 2 % per year |
 | `REQUEST` | a value the calculation request carries | origin, source text, pointer | the price band of the external wall insulation; the construction year |
 | `CONFIG_OVERRIDE` | a value stated by whoever set the calculation up, in place of a database value or an engine default, or computed by the translator from the request | origin and source text | the horizon and the interest rate of the pricing parameters; a reader's quote of 450 EUR; an energy price the pricing parameters state; the translator's statement that a kept floor costs nothing; a U-value the translator computed; an installation year assumed at mid-life |

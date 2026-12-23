@@ -320,7 +320,7 @@ noted. Ids Q1–Q28 are the interview's; C3 and V1–V3 preceded it.
 | Q5 | Materials data enters HiSim through a **one-off import script** producing a checked-in typed `insulation_materials.json` (λ, lifespan, cost, CO₂ per m², sources, dump commit hash), failing on unparseable rows. A clean export is requested from the materials team alongside. |
 | Q6 | PIR, thermal laminate drylining board and liquid insulation: **blocked until the database has rows**. Those option values are refused; no HiSim fallback rows. |
 | Q7 | "Mineral wool": **left to the catalogue owners** when they write the `asp_id`s. HiSim does not guess. |
-| Q8/Q9 | Envelope measures are priced from the **materials database only**, which gains a **total-cost column owned by the materials team** (labour and system parts included). HiSim estimates no envelope costs and does not use its 13 AI-estimate envelope entries for RenoVisor. |
+| Q8/Q9 | Envelope measures are priced from the **materials database only**, which gains a **total-cost column owned by the materials team** (labour and system parts included). HiSim estimates no envelope costs and does not use its 13 AI-estimate envelope entries for RenoVisor. **Amended 2026-12-20** by D1 and D9 of `roadmap/cost_provenance_spec.md`: HiSim does estimate envelope prices, committed offline to its envelope cost overlay (`hisim/renovisor/envelope_cost_overlay.yaml`) and used only for a measure whose request carries no cost block; data from the materials team wins, and an overlay row `materials.yaml` covers is deleted. |
 | Q13 | Window and door U-values and prices per pane class are **materials database rows**; `glazing_panes` values become `asp_id`s. Both measures are blocked until the rows exist. |
 
 ### Physics

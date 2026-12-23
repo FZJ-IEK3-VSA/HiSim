@@ -584,7 +584,7 @@
               },
               "investment_origin": {
                 "enum": ["reader_quote", "included_in_reader_quote", "request", "cost_database", null],
-                "description": "Where the purchase the row describes was priced from (on the plan the purchase of the row's stage, on the reference stage 0's): the reader's quote from parameters.investment_overrides, as the measure's main subject (reader_quote); within that quote, as a further subject of the quoted measure, bought at zero (included_in_reader_quote); the request's own price (request); the cost database (cost_database). Null on a carrier row, an unpriced row and a measure-only row."
+                "description": "Where the purchase the row describes was priced from (on the plan the purchase of the row's stage, on the reference stage 0's): the reader's quote from parameters.investment_overrides, as the measure's main subject (reader_quote); within that quote, as a further subject of the quoted measure, bought at zero (included_in_reader_quote); the request's own price (request); the cost database, or HiSim's envelope cost overlay for an envelope measure (cost_database). Null on a carrier row, an unpriced row and a measure-only row."
               },
               "investment_source": {
                 "type": ["string", "null"],
@@ -907,7 +907,7 @@
             "SIMULATION_OUTPUT",
             "IN_MEMORY_DEFINITION"
           ],
-          "description": "Where the value came from. DATABASE_ENTRY: HiSim's cost database or subsidy catalogue. ENGINE_DEFAULT: a default of the cost engine. REQUEST: the calculation request. CONFIG_OVERRIDE: a value stated by whoever set the calculation up, in place of a database value or an engine default (the horizon and interest rate of the pricing parameters, a reader's quote, an assumption of the translator). SCENARIO_OVERLAY: a what-if value of a scenario. SIMULATION_OUTPUT: a quantity the simulation computed. IN_MEMORY_DEFINITION: a contract term defined in code."
+          "description": "Where the value came from. DATABASE_ENTRY: HiSim's cost database, envelope cost overlay or subsidy catalogue. ENGINE_DEFAULT: a default of the cost engine. REQUEST: the calculation request. CONFIG_OVERRIDE: a value stated by whoever set the calculation up, in place of a database value or an engine default (the horizon and interest rate of the pricing parameters, a reader's quote, an assumption of the translator). SCENARIO_OVERLAY: a what-if value of a scenario. SIMULATION_OUTPUT: a quantity the simulation computed. IN_MEMORY_DEFINITION: a contract term defined in code."
         },
         "evidence_class": {
           "enum": [
@@ -943,7 +943,7 @@
             "device_only",
             null
           ],
-          "description": "What a device price of the cost database covers; stated on the `specific_investment` of a device row, null on every other input."
+          "description": "What a price HiSim sourced covers; stated on the `specific_investment` of a device row and on an investment priced from the envelope cost overlay, null on every other input."
         },
         "source_ids": {
           "type": "array",

@@ -159,8 +159,8 @@ class Range:
         """Return the range spanning *low* to *high* with the midpoint as the best estimate.
 
         The material database gives a minimum and a maximum price per cubic metre and no third
-        number, so the midpoint is the only best estimate available; decision Q8/Q9 leaves the
-        real figure to the materials team's total-cost column.
+        number, so the midpoint is the only best estimate available until the
+        materials team states one.
 
         Args:
             low: The lower bound.

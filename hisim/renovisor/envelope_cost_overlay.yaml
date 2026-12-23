@@ -1,0 +1,24 @@
+# HiSim's envelope cost overlay.
+#
+# Installed prices of envelope measures, in euro per square metre, for a measure whose request
+# carries no `cost` block. The request's block always wins: the frontend copies it from the
+# materials team's `measure_costs` in materials.yaml. A row that prices anything
+# materials.yaml prices fails the load, so the contract refresh that brings the team's price deletes
+# the row here. A row for any material is refused beside every team price of its country and measure.
+#
+# One row prices one measure in one country for a group of materials of one price:
+#
+#   - country: IE                       # a country a request may name (vocabulary.Country)
+#     measure: basement_ceiling         # an insulation measure, windows or external_doors
+#     materials: [wood_fiber_rigid_board, hemp_semi_flexible_mats]
+#                                       # ids of materials.yaml the measure takes; null prices any material
+#     price_in_euro_per_m2: {min: 40, best_estimate: 55, max: 80}
+#     price_scope: installed            # material, small parts and labour; the only scope accepted
+#     provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_estimates]}
+#                                       # source ids of hisim/cost_database/sources.json; no derivation yet
+#     offered_in: "renovisorissues #150"  # the issue that offers the row to the materials team
+#
+# A row naming the measure's material wins over the row for any material. Two rows of one country
+# and measure may not share a material, and only one may price any material.
+# Loader and checks: hisim/renovisor/envelope_cost_overlay.py. The file holds no rows yet.
+[]

@@ -2023,7 +2023,7 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
         for element in ThermalElement:
             subject = facts[EnvelopeAssets.subject_of(element)]
             assert subject.asset_class is EnvelopeAssets.of_element(element)
-            # Unpriced (HiSim prices no envelope work, no band reaches a kept element); the life
+            # Unpriced (a band and an overlay row price measures, not a kept element); the life
             # is the database's, so no lifetime override.
             assert subject.investment_cost_override_in_euro == UncertainValue.exact(0.0)
             assert subject.lifetime_override_in_years is None

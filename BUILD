@@ -24,6 +24,9 @@ files(
         "pyproject.toml",
         "pytest.ini",
         "mypy.ini",
+        "mypy_moderate.ini",
+        "requirements.txt",
+        "requirements-ci-linters.txt",
         ".beads/issues.jsonl",
     ],
 )

@@ -20,5 +20,11 @@ python_test_utils(name="test_utils")
 
 python_tests(
     name="tests",
-    dependencies=[":sim_yamls", "energy_systems:files", "hisim:schemas"],
+    dependencies=[
+        ":sim_yamls",
+        "energy_systems:files",
+        "energy_systems/assemblies:library",
+        "hisim:schemas",
+        "scripts:scripts",
+    ],
 )

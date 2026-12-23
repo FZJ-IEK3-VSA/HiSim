@@ -129,8 +129,12 @@ def run_synthetic_day(
     When ``keep_ems_raise`` is ``False``, the synthetic day's +2 K raise of the heating set point is left out: against
     20 °C cooling it lifts heating above cooling, which a building with both set points refuses.
     """
+    # Window opening would air the room to its closing temperature below the cooling set and suppress the ideal
+    # cooling this test isolates; the both-set-point switch is tested without airing.
     config = dataclasses.replace(
-        OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME), both_set_points_every_step=both_set_points_every_step
+        OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME),
+        both_set_points_every_step=both_set_points_every_step,
+        enable_opening_windows=False,
     )
     building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
     building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())

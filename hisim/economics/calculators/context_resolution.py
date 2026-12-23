@@ -155,6 +155,17 @@ class RegisterStatement:
         )
 
     @staticmethod
+    def count_record(asset: ExistingAsset) -> ParameterProvenance:
+        """Return the record of how many units a register asset is, e.g. ``existing_assets.CAR_BATTERY.count`` = 2."""
+        return ParameterProvenance(
+            parameter=f"existing_assets.{asset.asset_class.name}.count",
+            value=float(asset.count),
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            unit="1",
+            source_text=RegisterStatement.SOURCE_TEXT,
+        )
+
+    @staticmethod
     def age_record_ids(
         asset: ExistingAsset, database: CostDatabase, country: str, price_basis_year: int, ledger: ProvenanceLedger
     ) -> Tuple[int, ...]:
@@ -783,8 +794,8 @@ def _replaced_asset_price_and_life(
     """Return the replaced asset's like-for-like price, its service life and the ledger ids of both.
 
     The price is the register's `replacement_cost_override_in_euro` when it states one (recorded as CONFIG_OVERRIDE
-    citing the register), else the class's row priced at the asset's size, which then cites the register's size too;
-    the life is the row's. Without a row the register's price is used with the engine's fallback service life, which
+    citing the register), else the class's row priced at the asset's size, times its count, which then
+    cites both; the life is the row's. Without a row the register's price is used with the engine's fallback service life, which
     cites its ENGINE_DEFAULT record. Without a ledger (arithmetic-only tests) nothing is recorded and the ids are
     empty.
 
@@ -802,9 +813,11 @@ def _replaced_asset_price_and_life(
             old_entry, record_ids = resolved.entry, resolved.provenance_ids
             if override is None:
                 record_ids += (ledger.record(RegisterStatement.size_record(replaced)),)
+                if replaced.count != 1:
+                    record_ids += (ledger.record(RegisterStatement.count_record(replaced)),)
                 if old_entry.per_unit is not None and old_entry.scaling_exponent is not None:
                     record_ids += (database.provenance_for_device(old_entry, ledger, "scaling_exponent"),)
-        like_for_like = override if override is not None else old_entry.investment_for_size(replaced.size)
+        like_for_like = override if override is not None else old_entry.investment_for_size(replaced.size).scale(float(replaced.count))
         old_life = old_entry.service_life_in_years
     except CostDataError as err:
         if override is None:

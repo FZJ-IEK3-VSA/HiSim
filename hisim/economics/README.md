@@ -163,8 +163,10 @@ value a measure writes off), and a subject a stage buys counts as installed in y
 `from_year`, which is its published `installation_year` (hisim-dutz, hisim-nl6j). Across stages the
 parts are told apart by their subject, not by their asset class (`staged_register.StagedRegister`):
 facade_south, bought in year 4 beside facade_north of year 1, is paid for, ages and is renewed on its
-own. A part a new part of its class takes the place of is written off once, by one successor; a removed
-part answers for no later one. The house's inventory names no subjects, so its entries stay with the
+own. A part a new part of its class takes the place of is written off once, with all its units, by one
+successor; a removed part answers for no later one. Only what is in the house in the last year of the
+period earns a residual value: a part a stage removes or replaces up to that year earns none, and a part
+that is removed without a successor is not written off, whether the plan or the house bought it. The house's inventory names no subjects, so its entries stay with the
 parts the reference has, and a new part of the same class beside them is bought. Where the house's part
 leaves and a new part of its class arrives in the same stage without a declared replacement
 (`replaced_by_asset_classes`), the entry still means "kept" and the new part is not charged. A stage that
@@ -175,8 +177,7 @@ fixed installation and planning cost; an investment override states no law, so t
 the stage's per-unit figure times its size), escalated to the stage's year, replaced on its own life,
 and replaced exactly by a reader's quote for the stage's measure; the unit it enlarges keeps ageing
 on its own schedule at the price its own stage paid. Per-kWh subsidies pay each piece on its size
-share of the energy sold (5/8 and 3/8), each at its own scheme's terms; an increment a later stage
-removes again earns no residual value. The document gives the increment a `by_subject` row of its
+share of the energy sold (5/8 and 3/8), each at its own scheme's terms. The document gives the increment a `by_subject` row of its
 own under the enlarged subject's measure. `escalation.energy` names a
 per-carrier rate (`ELECTRICITY_FEED_IN` is refused: a fixed tariff is held for 20 years and
 then follows `escalation.feed_in`, and a market-linked one follows `ELECTRICITY`). `energy_prices` states what the household pays in year 1
@@ -560,7 +561,7 @@ The rules and shares an amount is computed with are records too. A new subject r
 purchase cites; a share of an eligible cost cites the records of that cost. An `ANYWAY_COST_CREDIT`
 entry cites the row's `energy_related_cost_share` and its `anyway_threshold_years_override` (or the run's
 threshold), and the replaced asset's installation year (or stated age) and size
-(`existing_assets.<CLASS>.installation_year`, `.size`, stating the source text `existing-asset register`; a
+(`existing_assets.<CLASS>.installation_year`, `.size`, and `.count` of several units, stating the source text `existing-asset register`; a
 year the request stated is `REQUEST`, an assumed one `CONFIG_OVERRIDE` naming the assumption, and a
 mid-life year also cites the life it halves). A subject without a row takes the engine's VAT rate (0)
 and energy-related share (1) as `ENGINE_DEFAULT` records. The service lives the staged plan writes down

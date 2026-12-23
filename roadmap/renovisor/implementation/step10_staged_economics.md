@@ -103,9 +103,11 @@ equals `EconomicEvaluator` on that stage, entry for entry" holds by construction
    is never the weather year. The staged evaluator states the age of such a purchase
    (`stated_age_in_years`, hisim-4uv9): kept, `-from_year_j`, so it is replaced
    `from_year_j + life` into the plan; replaced by stage `k`, `from_year_k - from_year_j`, the age
-   its write-off and the anyway-cost test are taken at. This is what makes replacements,
-   residual value and removal fall in the right years through the engine's brownfield machinery;
-   the evaluator adds no second mechanism. Consequence: stages are evaluated **in order** and
+   its write-off and the anyway-cost test are taken at. This is what makes replacements
+   and removals fall in the right years through the engine's brownfield machinery;
+   the evaluator adds no second mechanism. The residual value is written down from the plan's own last
+   purchase of each part, and only for a part that is in the house in the last year: one a stage up to
+   that year removes or replaces earns none. Consequence: stages are evaluated **in order** and
    stage `k`'s inputs depend on `j < k`; say so in the docstring.
 5. Subsidies decided per stage at `from_year_k` against the one catalogue (or NONE, §1).
 6. Financing: one `FinancingPlan` per stage when `parameters` ask for a loan, starting in

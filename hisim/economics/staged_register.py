@@ -32,7 +32,8 @@ class PlannedPart:
         """Return the register entry of this part, bound to the subject that keeps or replaces it.
 
         A kept part is aged at plan year 0, so its age is negative: bought in year 3 it is -3 years old and its first
-        replacement falls one service life after year 3. A replaced part has the age it reached when it is replaced.
+        replacement falls one service life after year 3. A replaced part has the age it reached when it is replaced, and all
+        its units are written off.
 
         Args:
             subject: The part itself when it is kept, or the part that takes its place.
@@ -53,6 +54,7 @@ class PlannedPart:
             installation_year_origin=InstallationYearOrigin.STAGE,
             stated_age_in_years=(replaced_in_year if replaced_in_year is not None else 0) - self.from_year,
             subject=subject,
+            count=self.facts.count,
         )
 
 

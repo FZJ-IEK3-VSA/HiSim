@@ -468,6 +468,58 @@ class SankeySystems:
         return SankeySystems.inputs(kinds, edges)
 
     @staticmethod
+    def heat_inside_chain_tree_below_a_line() -> SankeyInputs:
+        """Return a house in a cooling week: the meter's line to the air conditioner closes the chain's north side.
+
+        The PV feeds the meter, the meter the household and the air conditioner, the household heats the building
+        twice, and the air conditioner takes the building's heat to the outdoors. The PV's 6 kWh of heat to the
+        building find no route north of the chain, where the air conditioner's line spans the building; they run
+        south of it, below the household's heat.
+        """
+        kinds = {
+            "sun": "boundary",
+            "grid import": "boundary",
+            "grid export": "boundary",
+            "body heat": "boundary",
+            "outdoors": "boundary",
+            "PV": "component",
+            "PV · Loss": "loss",
+            "Meter": "meter",
+            "Household": "component",
+            "Household · Rest": "loss",
+            "Building": "component",
+            "Building · Opaque": "loss",
+            "Building · Vent": "loss",
+            "Building · Windows": "loss",
+            "Building · stored": "storage",
+            "AirConditioner": "component",
+            "AirConditioner · Rejected": "loss",
+        }
+        edges: List[Edge] = [
+            ("sun", "PV", 1041.0, "solar", "boundary", "PV.Sun"),
+            ("PV", "PV · Loss", 897.0, "solar", "loss", "PV.Loss"),
+            ("PV · Loss", "outdoors", 897.0, "solar", "loss", "PV.Loss"),
+            ("PV", "Meter", 138.0, "electricity", "metered", "PV.ElectricityOutput"),
+            ("grid import", "Meter", 56.0, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+            ("Meter", "grid export", 98.0, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
+            ("Meter", "AirConditioner", 33.0, "electricity", "metered", "AirConditioner.ElectricalPowerConsumption"),
+            ("Meter", "Household", 63.0, "electricity", "metered", "Household.ElectricalPowerConsumption"),
+            ("body heat", "Household", 29.0, "room_heat", "boundary", "Household.BodyHeat"),
+            ("Household", "Building", 56.0, "room_heat", "transfer", "Building.HeatingByDevices"),
+            ("Household", "Building", 29.0, "room_heat", "transfer", "Building.HeatingByResidents"),
+            ("Household", "Household · Rest", 7.0, "electricity", "loss", "Household.Rest"),
+            ("PV", "Building", 6.0, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromPV"),
+            ("sun", "Building", 75.0, "solar", "boundary", "Building.SolarGainThroughWindows"),
+            ("Building · Opaque", "Building", 37.0, "room_heat", "loss", "Building.Opaque"),
+            ("Building · Vent", "Building", 18.0, "room_heat", "loss", "Building.Vent"),
+            ("Building · Windows", "Building", 7.0, "room_heat", "loss", "Building.Windows"),
+            ("Building", "Building · stored", 21.0, "room_heat", "storage", "Building.Stored"),
+            ("Building", "AirConditioner", 207.0, "cooling", "transfer", "AirConditioner.HeatRemovedFromBuildingInWatt"),
+            ("AirConditioner", "AirConditioner · Rejected", 240.0, "ambient_heat", "loss", "AirConditioner.HeatRejected"),
+        ]
+        return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
     def nothing_to_draw() -> SankeyInputs:
         """Return a view without a component, meter or undeclared node."""
         return SankeySystems.inputs({"sun": "boundary"}, [])

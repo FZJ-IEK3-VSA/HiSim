@@ -633,7 +633,7 @@
     {
       "country_code": "ES",
       "problem_code": "location.country.unsupported",
-      "note": "a dwelling in 'ES' cannot be calculated yet: HiSim has house types and weather for Spain, but no prices"
+      "note": "a dwelling in 'ES' cannot be calculated yet: HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"
     }
   ]
 }

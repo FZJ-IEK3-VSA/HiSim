@@ -313,7 +313,8 @@ Spanish provinces between Bilbao and Barcelona by their ISO 3166-2 code (`ES-BI`
 is required: a missing one is refused with `required.missing`, an unknown one with
 `location.region.unsupported`, and both list the valid codes under `accepted`. A house stated in another
 `climate_zone` than its station's gets a remark on the `location.region` line. Spain itself is still
-refused (`location.country.unsupported`) until its prices are in (`SemanticChecks.NOT_SERVED_YET`).
+refused (`location.country.unsupported`) until HiSim simulates closed shutters and air conditioning in its summer
+(`SemanticChecks.NOT_SERVED_YET`).
 
 Spanish houses are TABULA's Mediterranean ones (`ES.ME.…`), wherever in Spain the dwelling stands: the
 `tabula_building_type` and `construction_year` lines are `approximated` and say so. Where HiSim corrects the

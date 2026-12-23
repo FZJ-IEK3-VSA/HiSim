@@ -117,7 +117,7 @@ class TestProblems:
         assert not WeatherRegions.problems("IE", location)
 
     def test_spain_is_still_refused_as_a_country_and_only_that(self) -> None:
-        """Its prices are missing, so a complaint about the region would mislead."""
+        """Its summer is not simulated yet, so a complaint about the region would mislead."""
         document = baseline()
         document["home_inventory"]["location"] = {"country_code": "ES"}
 

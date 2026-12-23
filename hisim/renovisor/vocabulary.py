@@ -314,7 +314,8 @@ class Country(str, Enum):
     """The country the dwelling stands in, as ``location.country`` names it.
 
     It selects the weather (``Weather.for_location``) and the TABULA country. ``ES`` is in the
-    request schema and HiSim has houses and weather for it, but no prices, so a Spanish request is
+    request schema and HiSim has houses, weather and most prices for it, but does not simulate
+    closed shutters and air conditioning in its summer yet, so a Spanish request is
     refused with ``location.country.unsupported`` (``SemanticChecks.NOT_SERVED_YET``).
     """
 

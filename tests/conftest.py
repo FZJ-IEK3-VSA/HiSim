@@ -35,7 +35,7 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture(autouse=True)
-def _isolate_cache_environment() -> Iterator[None]:
+def _isolate_cache_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """Clears every ``HISIM_CACHE_*`` variable, so the suite runs the same on every machine.
 
     ``SimulationParameters.cache_locations()`` reads these variables on every call; a developer with
@@ -55,6 +55,8 @@ def _isolate_cache_environment() -> Iterator[None]:
     for attribute in vars(CacheSettings.Variables).values():
         if isinstance(attribute, str) and attribute.startswith("HISIM_CACHE"):
             patcher.delenv(attribute, raising=False)
+    if not (REPO_ROOT / ".git").exists():
+        patcher.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path_factory.mktemp("sandbox_cache")))
     yield
     patcher.undo()
 
@@ -284,6 +286,9 @@ def guard_against_stray_files(
     window = _ModuleWindow(module=module_path, start=time.time(), worker=worker)
     if ledger is not None:
         _write_window(ledger, window, end=None)
+    if not (REPO_ROOT / ".git").exists():
+        yield window
+        return
     before = _git_status()
     yield window
     after = _git_status()

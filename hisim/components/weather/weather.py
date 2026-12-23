@@ -7,7 +7,7 @@ carries a fingerprint of its own source, so a change to the way the series is co
 served from a cache written before it (the #628 cache finding, and ``roadmap/cache_service_spec.md`` §3).
 The preparation phase runs it before sizing (:mod:`hisim.components.weather.preparation`), and the component
 looks the finished series up. What is left here is the component around that series -- its outputs, the location entry, the 24 h
-temperature forecast and the series over the run's window the PV system and the Building read.
+temperature forecast and the series over the run's window the Building reads.
 """
 
 from typing import Any, ClassVar, FrozenSet, List, Optional
@@ -31,7 +31,6 @@ from hisim.component import (
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.economics.facts import CostRelevance
-from hisim.window_offset import WindowOffset
 
 __authors__ = "Vitor Hugo Bellotto Zago, Noah Pflugradt"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"
@@ -103,8 +102,8 @@ class Weather(DataSourceComponent):
 
     # Keys under which this component publishes its series over the run's window -- the simulated
     # period, one value per timestep -- into the per-simulation repository
-    # (``self.simulation_repository``). They live here, on the writer, so that the readers -- the PV
-    # system and the solar gains of the Building -- import the name instead of repeating a string
+    # (``self.simulation_repository``). They live here, on the writer, so that the reader -- the solar
+    # gains of the Building -- imports the name instead of repeating a string
     # literal that could drift away from the writer's. Each series starts at the run's start, also for
     # a run that does not start on 1 January; see run_window_of.
     RUN_WINDOW_TEMPERATURE_OUTSIDE: str = "weather_run_window_temperature_outside_in_celsius"
@@ -354,26 +353,13 @@ class Weather(DataSourceComponent):
         self.simulation_repository.set_entry("weather_location", location_dict)
         self.publish_weather_year()
 
-        self.window_offset_in_timesteps = WindowOffset.resolve(
-            labels=self.year_series.standard_time_labels,
-            window_start=self.my_simulation_parameters.start_date,
-            timesteps=self.my_simulation_parameters.timesteps,
-            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-            source=(
-                f"The weather series of {self.weather_config.source_path} "
-                f"({self.weather_config.data_source.value})"
-            ),
-        )
+        self.window_offset_in_timesteps = self.year_series.run_window_offset(self.my_simulation_parameters)
 
         # Publish the weather series over the run's window into this simulation's repository,
-        # unconditionally. The PV system needs the whole window rather than the current timestep: it
-        # runs one vectorized pvlib pass over it in its own i_prepare_simulation, and the Building
-        # computes its solar gains the same way. Both run after this component, because
-        # prepare_calculation walks the components in the order the setup added them
-        # (hisim/simulator.py, prepare_calculation) -- the Weather therefore has to be added before
-        # them, and the PV says so if it is not.
-        # What is published are views of the prepared arrays, not copies, until the readers take the
-        # series in the preparation phase themselves.
+        # unconditionally. The Building needs the whole window rather than the current timestep: it
+        # computes its solar gains from it in the first timestep.
+        # What is published are views of the prepared arrays, not copies, until the Building takes the
+        # series in the preparation phase itself.
         # It is the per-simulation repository, created by the Simulator and cleared when the run
         # ends, so no array outlives the run that computed it and a second simulation in the same
         # process cannot read this one's weather.

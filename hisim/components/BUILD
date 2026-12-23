@@ -4,7 +4,7 @@ python_sources(
         "generic_fuel_cell.py": {"dependencies": ["hisim/inputs:root_data"]},
         "generic_electrolyzer_h2.py": {"dependencies": ["hisim/inputs:root_data"]},
         "generic_electrolyzer_and_h2_storage.py": {"dependencies": ["hisim/inputs:root_data"]},
-        "loadprofilegenerator_utsp_connector.py": {
+        "lpg_household.py": {
             "dependencies": ["hisim/inputs:loadprofiles", "hisim/inputs:smart_devices"]
         },
     }

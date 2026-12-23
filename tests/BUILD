@@ -49,9 +49,17 @@ python_tests(
         "test_controller_l2_district_ems_sort_source_weights.py": {"tags": ["excluded_from_pr"]},
         "test_lpg_households_of_the_service.py": {"tags": ["excluded_from_pr"]},
         "test_lpg_local_smoke.py": {"tags": ["excluded_from_pr"]},
-        # Dynamic test-to-test imports
+        # Dynamic test-to-test and script data imports
         "test_energy_system_recording.py": {"dependencies": ["tests/test_component_kinds.py:tests0"]},
-        "test_more_advanced_heat_pump_hplib.py": {"dependencies": ["tests/test_heating_meter.py:tests0"]},
+        "test_heat_pump_carnot_cop.py": {"dependencies": ["scripts/heat_pump_laws:files"]},
+        "test_ledger_completeness_runs.py": {"dependencies": ["system_setups/economic_example"]},
+        "test_more_advanced_heat_pump_hplib.py": {
+            "dependencies": [
+                "tests/test_heating_meter.py:tests0",
+                "tests/test_time_resolution.py:tests0",
+                "tests/test_controller_l2_energy_management_system.py:tests0",
+            ]
+        },
         # Repo-wide git / full-tree lint audits (run outside hermetic sandboxes)
         "test_calculation_state.py": {"tags": ["repo_lint"]},
         "test_ci_split.py": {"tags": ["repo_lint"]},

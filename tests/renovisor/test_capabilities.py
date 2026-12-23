@@ -112,7 +112,7 @@ EXPECTED_NOT_IMPLEMENTED = {
     "air_conditioners",
     "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
-    # Contract 12da9bb's measures HiSim has no model for (MeasureRegistry.not_modelled).
+    # Contract 12da9bb's measures HiSim has no model for, economics-only (EconomicsOnly.SPECS) and listed until priced.
     "external_foundation_insulation",
     "facade_surface",
     "roof_covering",

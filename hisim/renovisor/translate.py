@@ -410,8 +410,9 @@ class Translator:
     )
 
     #: The target the ``used`` lines of the economics-only leaves name. These leaves write no
-    #: simulation component; they feed the economic context the engine evaluates.
-    ECONOMICS_TARGET: ClassVar[str] = "the economic context the lifecycle engine evaluates"
+    #: simulation component; they feed the economic context the engine evaluates, as an
+    #: economics-only measure does (one definition, ``EconomicsOnly.TARGET``).
+    ECONOMICS_TARGET: ClassVar[str] = MeasureRegistry.ECONOMICS_TARGET
 
     #: The path of the outside design temperature's line: a derived line, no request leaf (§4), in v1's
     #: spelling, the only name it has.

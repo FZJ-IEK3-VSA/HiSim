@@ -900,7 +900,7 @@ class TestTheNewInsulationMeasures:
 
         The mockup's own package (``None``) and every other insulation measure alone translate to the
         same file and the same mapping report with the two rows taken out again, as they were until
-        step 4g: the measures back on ``MeasureRegistry.not_modelled``.
+        step 4g: the measures back on a function that writes nothing.
         """
         document = copy.deepcopy(ContractFiles.request_mockup())
         if package is not None:
@@ -908,7 +908,7 @@ class TestTheNewInsulationMeasures:
         modelled = translate(document)
         for measure_id in self.MODELLED:
             monkeypatch.delitem(MeasureRegistry.INSULATION, measure_id)
-            monkeypatch.setitem(MeasureRegistry.BY_ID, measure_id, MeasureRegistry.not_modelled)
+            monkeypatch.setitem(MeasureRegistry.BY_ID, measure_id, lambda context: None)
 
         unmodelled = translate(document)
 

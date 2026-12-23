@@ -72,4 +72,4 @@ def test_configurations_without_steps_are_left_out_and_steps_keep_the_order_give
     numbers = Configuration.with_steps(Steps.numbers(Producer()))
     plan = PreparationPlan([configuration(numbers, "B"), configuration(Configuration, "Battery"), configuration(numbers, "A")])
     assert [planned.configuration_name for planned in plan.steps_of_kind(PreparedKind.LPG_HOUSEHOLD_RESULT)] == ["B", "A"]
-    assert plan.steps_of_kind(PreparedKind.HOUSEHOLD_RUN_SERIES) == ()
+    assert not plan.steps_of_kind(PreparedKind.HOUSEHOLD_RUN_SERIES)

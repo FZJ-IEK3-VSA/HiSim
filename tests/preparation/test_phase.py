@@ -79,6 +79,7 @@ def test_produce_files_the_answers_and_lists_the_failures_and_a_raising_producer
     assert isinstance(raised.value.__cause__, RuntimeError)
 
     def short(requests: Sequence[NumberRequest], simulation_parameters: Any) -> List[Any]:
+        del requests, simulation_parameters
         return []
 
     with pytest.raises(ValueError, match="answered 0 of 1 requests"):

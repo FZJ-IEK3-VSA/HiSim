@@ -34,7 +34,7 @@ def test_steps_of_reads_the_class_constant_and_is_empty_without_it() -> None:
         PreparedKind.LPG_HOUSEHOLD_RESULT,
         PreparedKind.HOUSEHOLD_RUN_SERIES,
     ]
-    assert PreparationStep.steps_of(BatteryConfig) == ()
+    assert not PreparationStep.steps_of(BatteryConfig)
 
 
 @pytest.mark.base

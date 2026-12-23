@@ -708,7 +708,7 @@
       "retrieved": "2026-10-14",
       "kind": "LITERATURE",
       "author": "human",
-      "notes": "Section 2.4 (Haustueren): new front doors cost 1433 EUR per m2 of door on average in single-family houses (n = 170 cost statements), at a mean area of 2.79 m2 per door, and 1222 EUR/m2 at 3.65 m2 in multi-family houses (n = 53). Gross prices incl. VAT at the Q1 2015 price level, full costs of the entrance area incl. removal, disposal, intercoms and letterboxes. HiSim prices the German door from the 1433 EUR/m2 (indexed to 2026 with Destatis 61261-0002) and uses the 2.79 m2 per door to convert the per-door embodied CO2 estimate to per m2 of door. Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_window_shading. Excerpt: \"y = 476,84x-0,213\" Excerpt: \"y = 472,33x -0,222\" Excerpt: \"Vorbaurollladen, Alu, Elektro\""
+      "notes": "Section 2.4 (Haustueren): new front doors cost 1433 EUR per m2 of door on average in single-family houses (n = 170 cost statements), at a mean area of 2.79 m2 per door, and 1222 EUR/m2 at 3.65 m2 in multi-family houses (n = 53). Gross prices incl. VAT at the Q1 2015 price level, full costs of the entrance area incl. removal, disposal, intercoms and letterboxes. HiSim prices the German door from the 1433 EUR/m2 (indexed to 2026 with Destatis 61261-0002) and uses the 2.79 m2 per door to convert the per-door embodied CO2 estimate to per m2 of door. Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_window_shading, 2026-12-22_at_insulation. Excerpt: \"y = 476,84x-0,213\" Excerpt: \"y = 472,33x -0,222\" Excerpt: \"Vorbaurollladen, Alu, Elektro\""
     },
     {
       "id": "src_renovisor_contract_measure_costs_36af54a",
@@ -2349,7 +2349,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Average plastics (mixed stream) \u2014 Module A1-A3 cradle-to-gate, primary virgin production (embodied carbon)\" Excerpt: \"XPS \u2014 extruded polystyrene \u2014 Module A1-A3 (embodied carbon) 93.84 kg CO2e per m3 CO\u2082e OEKOBAUDAT_2024\" Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"EPS \u2014 expanded polystyrene \u2014 Module A1-A3 (embodied carbon) 59.81 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 stone wool \u2014 Module A1-A3 (embodied carbon) 44.12 kg CO2e per m\" Excerpt: \"Cement \u2014 average (Germany) \u2014 Module A1-A3 (embodied carbon) 0.553 kg CO2e per k\" Excerpt: \"PUR/PIR \u2014 polyurethane / polyisocyanurate \u2014 Module A1-A3 (embodied carbon) 98.8 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 glass wool \u2014 Module A1-A3 (embodied carbon) 1.345 kg CO2e per k\" Excerpt: \"Insulating glazing unit \u2014 triple-pane \u2014 Module A1-A3 (embodied carbon) 57.01 kg CO2e per q\" Excerpt: \"Aluminium \u2014 extruded profile (cradle-to-gate, primary feedstock) \u2014 Module A1-A3 (embodied carbon) 10.48 kg CO2e per k\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Average plastics (mixed stream) \u2014 Module A1-A3 cradle-to-gate, primary virgin production (embodied carbon)\" Excerpt: \"XPS \u2014 extruded polystyrene \u2014 Module A1-A3 (embodied carbon) 93.84 kg CO2e per m3 CO\u2082e OEKOBAUDAT_2024\" Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation. Excerpt: \"EPS \u2014 expanded polystyrene \u2014 Module A1-A3 (embodied carbon) 59.81 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 stone wool \u2014 Module A1-A3 (embodied carbon) 44.12 kg CO2e per m\" Excerpt: \"Cement \u2014 average (Germany) \u2014 Module A1-A3 (embodied carbon) 0.553 kg CO2e per k\" Excerpt: \"PUR/PIR \u2014 polyurethane / polyisocyanurate \u2014 Module A1-A3 (embodied carbon) 98.8 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 glass wool \u2014 Module A1-A3 (embodied carbon) 1.345 kg CO2e per k\" Excerpt: \"Insulating glazing unit \u2014 triple-pane \u2014 Module A1-A3 (embodied carbon) 57.01 kg CO2e per q\" Excerpt: \"Aluminium \u2014 extruded profile (cradle-to-gate, primary feedstock) \u2014 Module A1-A3 (embodied carbon) 10.48 kg CO2e per k\""
     },
     {
       "id": "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
@@ -2389,7 +2389,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Gesamt Altbau 60\u2013150 \u20ac pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"Erdarbeiten (nur Altbau) 250\u2013750 \u20ac pro laufendem Meter\" Excerpt: \"Bauwerksabdichtung 30\u201350 \u20ac pro m\u00b2\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Gesamt Altbau 60\u2013150 \u20ac pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Erdarbeiten (nur Altbau) 250\u2013750 \u20ac pro laufendem Meter\" Excerpt: \"Bauwerksabdichtung 30\u201350 \u20ac pro m\u00b2\""
     },
     {
       "id": "src_web_slimster_isolatie_isolatiematerialen_xps_isolatie",
@@ -2419,7 +2419,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Kosten: 250 bis 500 Euro je m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"Kosten: 80 bis 100 Euro je m\u00b2.\""
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Kosten: 250 bis 500 Euro je m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Kosten: 80 bis 100 Euro je m\u00b2.\""
     },
     {
       "id": "src_web_werkspot_isolatie_prijzen_kosten_huis_isoleren",
@@ -2460,7 +2460,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" Excerpt: \"2342,38 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_solar_fassadendaemmung_kosten",
@@ -2470,7 +2470,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades. Excerpt: \"WDVS, Polystyrol, bis 200 mm ca. 190 \u20ac ca. 226 \u20ac\" Excerpt: \"WDVS, Mineralwolle, bis 200 mm ca. 215 \u20ac ca. 256 \u20ac\" Excerpt: \"Faserzementplatten mit D\u00e4mmung ca. 395 \u20ac\" Excerpt: \"Holzbekleidung mit D\u00e4mmung, hinterl\u00fcftet ca. 350 \u20ac ca. 417 \u20ac\" Excerpt: \"Faserzementplatten mit D\u00e4mmung ca. 395 \u20ac ca. 470 \u20ac\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_at_insulation. Excerpt: \"WDVS, Polystyrol, bis 200 mm ca. 190 \u20ac ca. 226 \u20ac\" Excerpt: \"WDVS, Mineralwolle, bis 200 mm ca. 215 \u20ac ca. 256 \u20ac\" Excerpt: \"Faserzementplatten mit D\u00e4mmung ca. 395 \u20ac\" Excerpt: \"Holzbekleidung mit D\u00e4mmung, hinterl\u00fcftet ca. 350 \u20ac ca. 417 \u20ac\" Excerpt: \"Faserzementplatten mit D\u00e4mmung ca. 395 \u20ac ca. 470 \u20ac\""
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_fassadendaemmung",
@@ -2480,7 +2480,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"Gesamtkosten: 160\u2013200 Euro pro m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Gesamtkosten: 160\u2013200 Euro pro m2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
@@ -2490,7 +2490,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"Diese lagen im August 2026 um 6,0 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation. Excerpt: \"Diese lagen im August 2026 um 6,0 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
@@ -2500,7 +2500,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"Diese lagen im August 2025 um 3,8 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation. Excerpt: \"Diese lagen im August 2025 um 3,8 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_destatis_de_presse_pressemitteilungen_2024_10_pd24_388_61261",
@@ -2510,7 +2510,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Diese lagen im August 2024 um 3,7 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_at_insulation. Excerpt: \"Diese lagen im August 2024 um 3,7 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_bnb_n",
@@ -2520,7 +2520,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"335.641 Polystyrold\u00e4mmplatten, Polyurethand\u00e4mmplatten, Holzfaserd\u00e4mmplatten,\" Excerpt: \"336.111 Bekleidung D\u00e4mmplatten: Mineralschaumd\u00e4mmplatten, Calciumsilikatplatten \u2265 50 0\" Excerpt: \"353.111 Gipskartonbekleidungen \u2265 50 0\" Excerpt: \"363.512 Deckungen: Ziegel \u2265 50 0\" Excerpt: \"352.122 Fussbodend\u00e4mmung, einschl. D\u00e4mmung der obersten Geschossdecke \u2265 50 0\" Excerpt: \"353.421 D\u00e4mmung der Kellerdecke \u2265 50 0\" Excerpt: \"335.151 W\u00e4rmed\u00e4mmung erdber\u00fchrter Bauteile: Perimenterd\u00e4mmung Schaumglas \u2265 50 0\" Excerpt: \"334.212 Fenster (Rahmen und Fl\u00fcgel): Kunststoff, Nadelholz behandelt 40 1\" Excerpt: \"334.317 Dichtungsprofile 20 2\" Excerpt: \"335.711 Holzbekleidung: Nadelholz behandelt, Laubholz, Holzwerkstoff-Systeme 40 1\" Excerpt: \"335.521 Verfugungsmassen 30 1\" Excerpt: \"335.812 Metallbekleidungen: Stahl galvanisch verzinkt 40 1\" Excerpt: \"363.513 Deckungen: Beton, Faserzement \u2265 50 0\" Excerpt: \"363.511 Deckungen: Schiefer \u2265 50 0\" Excerpt: \"363.522 Metallbanddeckungen: Stahlblech galvanisch verzinkt und beschichtet 45 1\" Excerpt: \"363.112 Abdichtungsbahnen: Bitumenbahnen unterhalb der D\u00e4mmung 30 1\" Excerpt: \"363.311 Schwere Schutzschicht: Extensive Begr\u00fcnung 40 1\" Excerpt: \"338.111 Jalousien: Kunststoff, Aluminium 25 1\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation. Excerpt: \"335.641 Polystyrold\u00e4mmplatten, Polyurethand\u00e4mmplatten, Holzfaserd\u00e4mmplatten,\" Excerpt: \"336.111 Bekleidung D\u00e4mmplatten: Mineralschaumd\u00e4mmplatten, Calciumsilikatplatten \u2265 50 0\" Excerpt: \"353.111 Gipskartonbekleidungen \u2265 50 0\" Excerpt: \"363.512 Deckungen: Ziegel \u2265 50 0\" Excerpt: \"352.122 Fussbodend\u00e4mmung, einschl. D\u00e4mmung der obersten Geschossdecke \u2265 50 0\" Excerpt: \"353.421 D\u00e4mmung der Kellerdecke \u2265 50 0\" Excerpt: \"335.151 W\u00e4rmed\u00e4mmung erdber\u00fchrter Bauteile: Perimenterd\u00e4mmung Schaumglas \u2265 50 0\" Excerpt: \"334.212 Fenster (Rahmen und Fl\u00fcgel): Kunststoff, Nadelholz behandelt 40 1\" Excerpt: \"334.317 Dichtungsprofile 20 2\" Excerpt: \"335.711 Holzbekleidung: Nadelholz behandelt, Laubholz, Holzwerkstoff-Systeme 40 1\" Excerpt: \"335.521 Verfugungsmassen 30 1\" Excerpt: \"335.812 Metallbekleidungen: Stahl galvanisch verzinkt 40 1\" Excerpt: \"363.513 Deckungen: Beton, Faserzement \u2265 50 0\" Excerpt: \"363.511 Deckungen: Schiefer \u2265 50 0\" Excerpt: \"363.522 Metallbanddeckungen: Stahlblech galvanisch verzinkt und beschichtet 45 1\" Excerpt: \"363.112 Abdichtungsbahnen: Bitumenbahnen unterhalb der D\u00e4mmung 30 1\" Excerpt: \"363.311 Schwere Schutzschicht: Extensive Begr\u00fcnung 40 1\" Excerpt: \"338.111 Jalousien: Kunststoff, Aluminium 25 1\" Excerpt: \"334.114 Standardt\u00fcren: Kunststoff 40 1\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_adac_rund_ums_haus_energie_spartipps_energetische_sanierung",
@@ -2530,7 +2530,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_facades. Excerpt: \"Fassadend\u00e4mmung (WDVS): ca. 130\u2013250 \u20ac/m\u00b2\" Excerpt: \"D\u00e4mmung des Daches: ca. 70\u2013120 \u20ac/m\u00b2 (innen)\" Excerpt: \"ca. 70\u2013120 \u20ac/m\u00b2 (innen) und ca. 200\u2013380 \u20ac/m\u00b2 (au\u00dfen)\" Excerpt: \"ca. 200\u2013380 \u20ac/m\u00b2 (au\u00dfen)\" Excerpt: \"D\u00e4mmung der obersten Geschossdecke: ca. 20\u201380 \u20ac/m\u00b2\" Excerpt: \"D\u00e4mmung der Kellerdecke: ca. 20\u201360 \u20ac/m\u00b2\" Excerpt: \"Vorgeh\u00e4ngte hinterl\u00fcftete Fassade (VHF): bis zu 350 \u20ac/m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_at_insulation. Excerpt: \"Fassadend\u00e4mmung (WDVS): ca. 130\u2013250 \u20ac/m\u00b2\" Excerpt: \"D\u00e4mmung des Daches: ca. 70\u2013120 \u20ac/m\u00b2 (innen)\" Excerpt: \"ca. 70\u2013120 \u20ac/m\u00b2 (innen) und ca. 200\u2013380 \u20ac/m\u00b2 (au\u00dfen)\" Excerpt: \"ca. 200\u2013380 \u20ac/m\u00b2 (au\u00dfen)\" Excerpt: \"D\u00e4mmung der obersten Geschossdecke: ca. 20\u201380 \u20ac/m\u00b2\" Excerpt: \"D\u00e4mmung der Kellerdecke: ca. 20\u201360 \u20ac/m\u00b2\" Excerpt: \"Vorgeh\u00e4ngte hinterl\u00fcftete Fassade (VHF): bis zu 350 \u20ac/m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_daemmmassnahmen_u",
@@ -2540,7 +2540,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades. Excerpt: \"mit insgesamt 160 bis 200 Euro pro Quadratmeter rechnen\" Excerpt: \"F\u00fcr eine Innend\u00e4mmung k\u00f6nnen Kosten zwischen 50 und 100 Euro pro Quadratmeter anfallen\" Excerpt: \"bei einer Zwischensparrend\u00e4mmung mit Kosten von 55 bis 150 Euro\" Excerpt: \"Neueindeckung des Dachs mit 120 bis 200 Euro\" Excerpt: \"liegt die Spannbreite zwischen 20 und 35 Euro pro Quadratmeter\" Excerpt: \"Die D\u00e4mmung der Kellerdecke kostet zwischen 22 und 66 Euro pro Quadratmeter.\" Excerpt: \"Eine Perimeterd\u00e4mmung kostet zwischen 55 bis 90 Euro pro Quadratmeter.\" Excerpt: \"Eine hinterl\u00fcftete Vorhangfassade kostet 180 bis 300 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_at_insulation. Excerpt: \"mit insgesamt 160 bis 200 Euro pro Quadratmeter rechnen\" Excerpt: \"F\u00fcr eine Innend\u00e4mmung k\u00f6nnen Kosten zwischen 50 und 100 Euro pro Quadratmeter anfallen\" Excerpt: \"bei einer Zwischensparrend\u00e4mmung mit Kosten von 55 bis 150 Euro\" Excerpt: \"Neueindeckung des Dachs mit 120 bis 200 Euro\" Excerpt: \"liegt die Spannbreite zwischen 20 und 35 Euro pro Quadratmeter\" Excerpt: \"Die D\u00e4mmung der Kellerdecke kostet zwischen 22 und 66 Euro pro Quadratmeter.\" Excerpt: \"Eine Perimeterd\u00e4mmung kostet zwischen 55 bis 90 Euro pro Quadratmeter.\" Excerpt: \"Eine hinterl\u00fcftete Vorhangfassade kostet 180 bis 300 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_meister_job_was_kosten_haus_daemmen",
@@ -2550,7 +2550,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"110 \u2013 160 Euro (bis 200 Euro)\" Excerpt: \"90 \u2013 130 Euro\" Excerpt: \"140 \u2013 200 Euro (bis 250 Euro)\" Excerpt: \"60 \u2013 120 Euro\" Excerpt: \"150 \u2013 350 Euro\" Excerpt: \"25 \u2013 60 Euro\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"110 \u2013 160 Euro (bis 200 Euro)\" Excerpt: \"90 \u2013 130 Euro\" Excerpt: \"140 \u2013 200 Euro (bis 250 Euro)\" Excerpt: \"60 \u2013 120 Euro\" Excerpt: \"150 \u2013 350 Euro\" Excerpt: \"25 \u2013 60 Euro\""
     },
     {
       "id": "src_web_baulinks_webplugin_2024_1375_php4",
@@ -2560,7 +2560,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"Diese lagen im August 2024 um 3,7% \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation. Excerpt: \"Diese lagen im August 2024 um 3,7% \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_nachhaltigesbauen_fileadmin_pdf_baustoff_gebauededaten_bnb_n",
@@ -2570,7 +2570,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"W\u00e4rmed\u00e4mmverbundsystem\" Excerpt: \"335.641\" Excerpt: \"Bekleidungen (Systeme): Gipskartonplatten, Gipskartonverbundplatten\" Excerpt: \"Zwischensparrend\u00e4mmung\" Excerpt: \"Deckungen: Ziegel\" Excerpt: \"einschl. D\u00e4mmung der obersten Geschossdecke\" Excerpt: \"D\u00e4mmung der Kellerdecke\" Excerpt: \"Wellplatten\" Excerpt: \"Kunststoff, Nadelholz behandelt\" Excerpt: \"334.318\" Excerpt: \"334.317\" Excerpt: \"335.311\" Excerpt: \"335.313\" Excerpt: \"Holzbekleidung: Nadelholz behandelt, Laubholz\" Excerpt: \"Verfugungsmassen\" Excerpt: \"Vorsatzschale: Unterkonstruktion\" Excerpt: \"Deckungen: Beton, Faserzement\" Excerpt: \"Deckungen: Schiefer\" Excerpt: \"Metallbanddeckungen: Stahlblech galvanisch verzinkt und beschichtet\" Excerpt: \"Bitumenbahnen unterhalb der D\u00e4mmung\" Excerpt: \"363.114\" Excerpt: \"Schwere Schutzschicht: Extensive Begr\u00fcnung\" Excerpt: \"Roll\u00e4den\" Excerpt: \"Jalousien: Kunststoff, Aluminium\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation. Excerpt: \"W\u00e4rmed\u00e4mmverbundsystem\" Excerpt: \"335.641\" Excerpt: \"Bekleidungen (Systeme): Gipskartonplatten, Gipskartonverbundplatten\" Excerpt: \"Zwischensparrend\u00e4mmung\" Excerpt: \"Deckungen: Ziegel\" Excerpt: \"einschl. D\u00e4mmung der obersten Geschossdecke\" Excerpt: \"D\u00e4mmung der Kellerdecke\" Excerpt: \"Wellplatten\" Excerpt: \"Kunststoff, Nadelholz behandelt\" Excerpt: \"334.318\" Excerpt: \"334.317\" Excerpt: \"335.311\" Excerpt: \"335.313\" Excerpt: \"Holzbekleidung: Nadelholz behandelt, Laubholz\" Excerpt: \"Verfugungsmassen\" Excerpt: \"Vorsatzschale: Unterkonstruktion\" Excerpt: \"Deckungen: Beton, Faserzement\" Excerpt: \"Deckungen: Schiefer\" Excerpt: \"Metallbanddeckungen: Stahlblech galvanisch verzinkt und beschichtet\" Excerpt: \"Bitumenbahnen unterhalb der D\u00e4mmung\" Excerpt: \"363.114\" Excerpt: \"Schwere Schutzschicht: Extensive Begr\u00fcnung\" Excerpt: \"Roll\u00e4den\" Excerpt: \"Jalousien: Kunststoff, Aluminium\" Excerpt: \"Standardt\u00fcren: Kunststoff\""
     },
     {
       "id": "src_web_admin_dam_it_sd_web_ozssrsowosuy_20141024_2009_1_2014_empfeh",
@@ -2580,7 +2580,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\" Excerpt: \"Anstrich, wasserverd\u00fcnnbar, 2 Anstriche\" Excerpt: \"Faserzement-Dachschindel\" Excerpt: \"Zementm\u00f6rtel\" Excerpt: \"Backstein\" Excerpt: \"Faserzementplatte gross\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Betonziegel\" Excerpt: \"Natursteinplatte geschnitten, 15 mm\" Excerpt: \"Titanzinkblech\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"Polyethylen (PE)\" Excerpt: \"Messing- /Baubronzeblech\" Excerpt: \"Kupferblech, blank\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances, 2026-12-22_at_insulation. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\" Excerpt: \"Anstrich, wasserverd\u00fcnnbar, 2 Anstriche\" Excerpt: \"Faserzement-Dachschindel\" Excerpt: \"Zementm\u00f6rtel\" Excerpt: \"Backstein\" Excerpt: \"Faserzementplatte gross\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Betonziegel\" Excerpt: \"Natursteinplatte geschnitten, 15 mm\" Excerpt: \"Titanzinkblech\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"Polyethylen (PE)\" Excerpt: \"Messing- /Baubronzeblech\" Excerpt: \"Kupferblech, blank\" Excerpt: \"Aussent\u00fcre, Holz, aluminiumbeplankt\""
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_innendaemmung",
@@ -2590,7 +2590,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"Quadratmeterpreis von 50 bis 210 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Quadratmeterpreis von 50 bis 210 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_42watt_magazin_innendaemmung",
@@ -2600,7 +2600,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"Innend\u00e4mmung kostet 55 bis 130 Euro pro Quadratmeter eingebaut\" Excerpt: \"55\u201390 \u20ac\" Excerpt: \"80\u2013130 \u20ac\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Innend\u00e4mmung kostet 55 bis 130 Euro pro Quadratmeter eingebaut\" Excerpt: \"55\u201390 \u20ac\" Excerpt: \"80\u2013130 \u20ac\""
     },
     {
       "id": "src_web_energie_fachberater_daemmung_fassadendaemmung_was_kostet_die",
@@ -2610,7 +2610,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_facades. Excerpt: \"Kosten von 55 bis 210 Euro pro Quadratmeter\" Excerpt: \"\u00dcberschl\u00e4gig k\u00f6nnen Eigent\u00fcmer mit Kosten von 55 bis 210 Euro pro Quadratmeter\" Excerpt: \"mit rund 150 bis 290 Euro pro Quadratmeter rechnen\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_at_insulation. Excerpt: \"Kosten von 55 bis 210 Euro pro Quadratmeter\" Excerpt: \"\u00dcberschl\u00e4gig k\u00f6nnen Eigent\u00fcmer mit Kosten von 55 bis 210 Euro pro Quadratmeter\" Excerpt: \"mit rund 150 bis 290 Euro pro Quadratmeter rechnen\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_hausjournal_innendaemmung_kosten",
@@ -2620,7 +2620,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"70 und 140 EUR pro m\u00b2\" Excerpt: \"Die Kosten f\u00fcr eine Innend\u00e4mmung der Au\u00dfenw\u00e4nde liegen durchschnittlich zwischen 80 und 180 EUR pro m\u00b2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"70 und 140 EUR pro m\u00b2\" Excerpt: \"Die Kosten f\u00fcr eine Innend\u00e4mmung der Au\u00dfenw\u00e4nde liegen durchschnittlich zwischen 80 und 180 EUR pro m\u00b2\""
     },
     {
       "id": "src_web_42watt_magazin_dachdaemmung",
@@ -2630,7 +2630,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"Eine Zwischensparrend\u00e4mmung kostet 70 bis 120 \u20ac pro Quadratmeter, inklusive Dampfbremse und Innenverkleidung.\" Excerpt: \"Eine Zwischensparrend\u00e4mmung kostet 70 bis 120 \u20ac pro Quadratmeter\" Excerpt: \"Eine Aufsparrend\u00e4mmung kostet rund 130 bis 200 \u20ac pro Quadratmeter, hinzu kommen Kosten f\u00fcr das Ger\u00fcst.\" Excerpt: \"Eine Aufsparrend\u00e4mmung kostet rund 130 bis 200 \u20ac pro Quadratmeter\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Eine Zwischensparrend\u00e4mmung kostet 70 bis 120 \u20ac pro Quadratmeter, inklusive Dampfbremse und Innenverkleidung.\" Excerpt: \"Eine Zwischensparrend\u00e4mmung kostet 70 bis 120 \u20ac pro Quadratmeter\" Excerpt: \"Eine Aufsparrend\u00e4mmung kostet rund 130 bis 200 \u20ac pro Quadratmeter, hinzu kommen Kosten f\u00fcr das Ger\u00fcst.\" Excerpt: \"Eine Aufsparrend\u00e4mmung kostet rund 130 bis 200 \u20ac pro Quadratmeter\""
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_waermedaemmung_ko",
@@ -2640,7 +2640,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades. Excerpt: \"Zwischensparrend\u00e4mmung mit Kosten von 55 bis 150 Euro\" Excerpt: \"Die D\u00e4mmung der Kellerdecke kostet zwischen 22 und 66 Euro pro Quadratmeter.\" Excerpt: \"180 bis 300 Euro pro Quadratmeter inkl. Montage\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_at_insulation. Excerpt: \"Zwischensparrend\u00e4mmung mit Kosten von 55 bis 150 Euro\" Excerpt: \"Die D\u00e4mmung der Kellerdecke kostet zwischen 22 und 66 Euro pro Quadratmeter.\" Excerpt: \"180 bis 300 Euro pro Quadratmeter inkl. Montage\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_solar_dachdaemmung_kosten",
@@ -2650,7 +2650,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"250 bis 390 Euro pro Quadratmeter\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"250 bis 390 Euro pro Quadratmeter\""
     },
     {
       "id": "src_web_aroundhome_dachdecker_preise_kosten",
@@ -2660,7 +2660,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_roof_coverings. Excerpt: \"20 - 90 Euro pro m\u00b2\" Excerpt: \"zwischen ca. 90 und 180 Euro pro Quadratmeter\" Excerpt: \"liegen bei 94 bis 245 Euro pro Quadratmeter\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_roof_coverings, 2026-12-22_at_insulation. Excerpt: \"20 - 90 Euro pro m\u00b2\" Excerpt: \"zwischen ca. 90 und 180 Euro pro Quadratmeter\" Excerpt: \"liegen bei 94 bis 245 Euro pro Quadratmeter\""
     },
     {
       "id": "src_web_42watt_magazin_oberste_geschossdecke_daemmen",
@@ -2670,7 +2670,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"20\u201335 \u20ac/m\u00b2 nicht begehbar\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"20\u201335 \u20ac/m\u00b2 nicht begehbar\""
     },
     {
       "id": "src_web_schwaebisch_hall_kosten_bauen_sanieren_kosten_sanieren_renov",
@@ -2680,7 +2680,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"Nicht begehbar mit rund 52 Euro/m2.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Nicht begehbar mit rund 52 Euro/m2.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_rechner_portal_energie_energieeffizienz_oberste_geschossdeck",
@@ -2690,7 +2690,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"31,80 \u20ac/m\u00b2\" Excerpt: \"rund 43 Euro je Quadratmeter\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"31,80 \u20ac/m\u00b2\" Excerpt: \"rund 43 Euro je Quadratmeter\""
     },
     {
       "id": "src_web_baustoffshop_infothek_kellerdaemmung_von_innen",
@@ -2700,7 +2700,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"etwa 20 bis 50 Euro pro Quadratmeter, mit zus\u00e4tzlicher Unterkonstruktion rund 40 bis 100 Euro\" Excerpt: \"Die Innend\u00e4mmung der Kellerw\u00e4nde liegt bei etwa 40 bis 80\" Excerpt: \"40-80 \u20ac\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"etwa 20 bis 50 Euro pro Quadratmeter, mit zus\u00e4tzlicher Unterkonstruktion rund 40 bis 100 Euro\" Excerpt: \"Die Innend\u00e4mmung der Kellerw\u00e4nde liegt bei etwa 40 bis 80\" Excerpt: \"40-80 \u20ac\""
     },
     {
       "id": "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
@@ -2710,7 +2710,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"Gesamtkosten mit Fachbetrieb: 40 bis 100 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Gesamtkosten mit Fachbetrieb: 40 bis 100 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_perimeterdaemmung",
@@ -2720,7 +2720,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"Die Kosten f\u00fcr eine Perimeterd\u00e4mmung liegen zwischen 55 und 90 Euro je Quadratmeter.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Die Kosten f\u00fcr eine Perimeterd\u00e4mmung liegen zwischen 55 und 90 Euro je Quadratmeter.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_hausjournal_kellerabdichtung_aussen_kosten",
@@ -2730,7 +2730,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_assessments. Excerpt: \"zwischen 500 und 1.000 EUR je lfd. Meter Hausumfang\" Excerpt: \"Sachverst\u00e4ndigen-Begutachtung: 200 \u2013 500 EUR\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_assessments, 2026-12-22_at_insulation. Excerpt: \"zwischen 500 und 1.000 EUR je lfd. Meter Hausumfang\" Excerpt: \"Sachverst\u00e4ndigen-Begutachtung: 200 \u2013 500 EUR\""
     },
     {
       "id": "src_web_bauprofessor_schaumglasplatten",
@@ -2740,7 +2740,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"88,35 \u20ac\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"88,35 \u20ac\""
     },
     {
       "id": "src_web_schwaebisch_hall_kosten_bauen_sanieren_kosten_sanieren_renov_2",
@@ -2750,7 +2750,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"ca. 70 \u20ac / m3\" Excerpt: \"ca. 50 \u20ac / m3\" Excerpt: \"ca. 34 \u20ac / m2\" Excerpt: \"ca. 190 \u20ac / m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"ca. 70 \u20ac / m3\" Excerpt: \"ca. 50 \u20ac / m3\" Excerpt: \"ca. 34 \u20ac / m2\" Excerpt: \"ca. 190 \u20ac / m2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_clean_invoice_wissen_allgemein_keller_abdichten_kosten",
@@ -2760,7 +2760,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"300\u2013600 \u20ac/lfd. Meter\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"300\u2013600 \u20ac/lfd. Meter\""
     },
     {
       "id": "src_web_42watt_magazin_was_kostet_ein_fenster_mit_einbau",
@@ -2770,7 +2770,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"Kunststoff 700 \u2013 1.200 \u20ac\" Excerpt: \"Holz-Aluminium 1.300 \u2013 2.200 \u20ac\" Excerpt: \"700 \u2013 1.200 \u20ac\" Excerpt: \"1.300 \u2013 2.200 \u20ac\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Kunststoff 700 \u2013 1.200 \u20ac\" Excerpt: \"Holz-Aluminium 1.300 \u2013 2.200 \u20ac\" Excerpt: \"700 \u2013 1.200 \u20ac\" Excerpt: \"1.300 \u2013 2.200 \u20ac\""
     },
     {
       "id": "src_web_aroundhome_fenster_austausch_einbau_kosten",
@@ -2780,7 +2780,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"durchschnittlich 500 bis 2.450 Euro pro Fenster\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"durchschnittlich 500 bis 2.450 Euro pro Fenster\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_energie_fachberater_fassade_fenster_wie_hoch_sind_die_kosten",
@@ -2790,7 +2790,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"rund 275 bis 350 Euro pro Quadratmeter\" Excerpt: \"bei 100 bis 150 Euro pro Element\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"rund 275 bis 350 Euro pro Quadratmeter\" Excerpt: \"bei 100 bis 150 Euro pro Element\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_hausjournal_fensterdichtung_erneuern_kosten",
@@ -2800,7 +2800,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"In unserem Beispiel kostet das Erneuern der Fensterdichtung 150 EUR.\" Excerpt: \"Von Arbeitskosten zwischen 80 und 150 EUR pro Fenster ist bei mittelgro\u00dfen Fenstern auszugehen.\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"In unserem Beispiel kostet das Erneuern der Fensterdichtung 150 EUR.\" Excerpt: \"Von Arbeitskosten zwischen 80 und 150 EUR pro Fenster ist bei mittelgro\u00dfen Fenstern auszugehen.\""
     },
     {
       "id": "src_web_meister_job_was_kosten_fensterdichtungen_erneuern",
@@ -2810,7 +2810,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"zwischen 80 und 250 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"zwischen 80 und 250 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_my_hammer_daemmung_abdichtung",
@@ -2820,7 +2820,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"variieren die Kosten zwischen 80 und 250 Euro pro Fe\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"variieren die Kosten zwischen 80 und 250 Euro pro Fe\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_ai_2026_12_22_de_insulation",
@@ -3498,6 +3498,177 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_de_controls_and_appliances"
+    },
+    {
+      "id": "src_web_usp_themen_steuern_finanzen_umsatzsteuer_ueberblick_steuersa",
+      "citation": "usp.gv.at: Steuers\u00e4tze und Steuerbefreiungen der Umsatzsteuer",
+      "url": "https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/steuersaetze-und-steuerbefreiungen-der-umsatzsteuer.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_at_insulation. Excerpt: \"Der Normalsteuersatz der Umsatzsteuer betr\u00e4gt 20 Prozent.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_global2000_sites_global_files_20250226_bericht_amortisierung",
+      "citation": "global2000.at: 20250226_bericht_amortisierung_sanierung_efh.pdf",
+      "url": "https://www.global2000.at/sites/global/files/20250226_bericht_amortisierung_sanierung_efh.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_at_insulation. Excerpt: \"Au\u00dfenwand 13.200 42.600 - 42.600 - 42.600 - 42.600 - \u20ac\" Excerpt: \"42.600\" Excerpt: \"8,5 x 11,0 x 6,6 m\" Excerpt: \"Gescho\u00dfdecke: Massivbeton, Sch\u00fcttung, D\u00e4mmung, Betonestrich\" Excerpt: \"Kellerdecke: Massivbeton mit 4cm D\u00e4mmung\" Excerpt: \"8.100\" Excerpt: \"Fenster & T\u00fcren 2.800 35.600 35.600 35.600 35.600 35.600 35.600 35.600 35.600 \u20ac\" Excerpt: \"35.600\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_raiffeisen_noew_rlb_de_immobilien_sanierung_html",
+      "citation": "raiffeisen.at: Sanierung & Renovierung: Kosten, F\u00f6rderungen & Finanzierung | Raiffeisen Nieder\u00f6sterreich Wien",
+      "url": "https://www.raiffeisen.at/noew/rlb/de/immobilien/sanierung.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_insulation. Excerpt: \"Fassadend\u00e4mmung (ca. 100\u2013200 \u20ac/m\u00b2)\" Excerpt: \"Dachsanierung (ca. 150\u2013300 \u20ac/m\u00b2)\" Excerpt: \"Fenstertausch (ca. 500\u20131.000 \u20ac pro Fenster)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp",
+      "citation": "ec.europa.eu: Purchasing power parities, price level indices, nominal and real expenditures by analytical categories - based on COICOP 1999 (Eurostat, table prc_ppp_ind, updated 2025-07-10T11:00:00+0200)",
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_ppp_ind?format=JSON&lang=EN&na_item=PLI_EU27_2020&geo=DE&geo=AT&ppp_cat=A0502&ppp_cat=A050201&ppp_cat=A0501&time=2023&time=2024&time=2025",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_insulation. Excerpt: \"Residential buildings | Austria | 2024 | 112.2\" Excerpt: \"Residential buildings | Germany | 2024 | 146.7\""
+    },
+    {
+      "id": "src_web_daibau_baukostenrechner_fassaden",
+      "citation": "daibau.at: Fassade Kosten 2026: Fassadend\u00e4mmung & Fassadensanierung Preise",
+      "url": "https://www.daibau.at/baukostenrechner/fassaden",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_insulation. Excerpt: \"Bis 129.00 \u20ac/m2\" Excerpt: \"Von 78.00 \u20ac/m2\" Excerpt: \"Eine D\u00e4mmung mit 16 cm dicker Steinwolle kostet zwischen 103 \u20ac\" Excerpt: \"zwischen 150 \u20ac/m2 und 270 \u20ac/m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_wohnnet_bauen_rohbau_vollwaermeschutz_kosten_25085",
+      "citation": "wohnnet.at: Was kostet ein Vollw\u00e4rmeschutz?",
+      "url": "https://www.wohnnet.at/bauen/rohbau/vollwaermeschutz-kosten-25085",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_insulation. Excerpt: \"ca. 130\u2013180 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_2",
+      "citation": "ec.europa.eu: Eurostat price level indices prc_ppp_ind_1",
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_ppp_ind_1?format=JSON&geo=AT&geo=DE&indic_ppp=PLI_EU27_2020&lastTimePeriod=1",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_insulation. Excerpt: \"Residential buildings | Germany | 2025 | 151.6\" Excerpt: \"Residential buildings | Austria | 2025 | 117.6\" Excerpt: \"Machinery and equipment | Austria | 2025 | 99.5\""
+    },
+    {
+      "id": "src_web_herold_blog_haussanierung_kosten_altbausanierung",
+      "citation": "Was kostet die Altbausanierung pro qm? - HEROLD.at",
+      "url": "https://www.herold.at/blog/haussanierung-kosten-altbausanierung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_insulation. Excerpt: \"Innenwand-D\u00e4mmung 30 bis 70 \u20ac/m\u00b2\" Excerpt: \"90 bis 130 \u20ac/m\u00b2\" Excerpt: \"Keller-D\u00e4mmung 20 bis 50 \u20ac/m\u00b2\" Excerpt: \"Au\u00dfent\u00fcr/Wohnungst\u00fcr ca. 2.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_wohnnet_ratgeber_haussanierung_alles_neu_die_wichtigsten_kos",
+      "citation": "wohnnet.at: Haussanierung - alles neu. Die wichtigsten Kosten im \u00dcberblick",
+      "url": "https://www.wohnnet.at/ratgeber/haussanierung-alles-neu-die-wichtigsten-kosten-im-ueberblick",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_at_insulation. Excerpt: \"Innenw\u00e4nde d\u00e4mmen: 30 bis 70 Euro/m2\" Excerpt: \"D\u00e4mmung Dach: 100 bis 200 Euro/m2\" Excerpt: \"D\u00e4mmung der oberste Gescho\u00dfdecke: 25 bis 50 Euro/m2\" Excerpt: \"Keller d\u00e4mmen: 20 bis 200 Euro/m2\" Excerpt: \"Fenster: 200 bis 400 Euro/m2\" Excerpt: \"Au\u00dfent\u00fcr: 1.500 bis 2500 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_infina_ratgeber_altbausanierung",
+      "citation": "infina.at: Altbausanierung: Kosten, F\u00f6rderung und Tipps",
+      "url": "https://www.infina.at/ratgeber/altbausanierung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_at_insulation. Excerpt: \"Innenwand: 30 bis 70 Euro pro m2\" Excerpt: \"10 neue Fenster inkl. Installation und Glas (Doppelverglasung): 9.000 Euro\" Excerpt: \"Au\u00dfent\u00fcr/ Wohnungst\u00fcr: 1.500 bis 2.500 Euro pro St\u00fcck\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_infina_ratgeber_dachsanierung_kosten",
+      "citation": "infina.at: Dachsanierung: Kosten in \u00d6sterreich | INFINA",
+      "url": "https://www.infina.at/ratgeber/dachsanierung-kosten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_at_insulation. Excerpt: \"Dach d\u00e4mmen ca. 80 Euro / m\u00b2\" Excerpt: \"ca. 80 Euro / m\u00b2\" Excerpt: \"Komplette Dachsanierung ca. 300 Euro / m\u00b2\" Excerpt: \"ca. 300 Euro / m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_daibau_baukostenrechner_dachdeckerei",
+      "citation": "Dachdecker - Neues Dach Kosten, Dachsanierung Kosten 2026 :: Daibau.at",
+      "url": "https://www.daibau.at/baukostenrechner/dachdeckerei",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_insulation. Excerpt: \"28.5 - 59\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_klimaaktiv_fileadmin_bibliothek_downloads_gebaeude_2023_fact",
+      "citation": "klimaaktiv.at: 2023__FactsheetDaemmung_Oberste-Geschossdecke_Private.pdf",
+      "url": "https://www.klimaaktiv.at/fileadmin/Bibliothek/Downloads/Gebaeude/2023__FactsheetDaemmung_Oberste-Geschossdecke_Private.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_insulation. Excerpt: \"zirka 30 bis 90 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_daibau_baukostenrechner_daemmung_von_dachboeden",
+      "citation": "Dachboden d\u00e4mmen Preise :: daibau.at",
+      "url": "https://www.daibau.at/baukostenrechner/daemmung_von_dachboeden",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_insulation. Excerpt: \"50 - 65\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_herold_blog_perimeterdaemmung_kosten",
+      "citation": "Perimeterd\u00e4mmung: alle Infos auf einen Blick - HEROLD.at",
+      "url": "https://www.herold.at/blog/perimeterdaemmung-kosten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_insulation. Excerpt: \"\u20ac 40-70 pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_herold_blog_fensterdichtungen_austauschen_kosten",
+      "citation": "herold.at: Kosten f\u00fcr den Austausch der Fensterdichtungen - HEROLD",
+      "url": "https://www.herold.at/blog/fensterdichtungen-austauschen-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_at_insulation. Excerpt: \"zwischen 55 und 65 Euro f\u00fcr eine Stunde Arbeitszeit\" Excerpt: \"zwischen 55 und 65 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_at_insulation",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of wall, roof, ceiling and foundation insulation, triple windows, outside doors and air sealing in Austria",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. German prices are derived to Austria with Eurostat's price levels: the first estimator used those of 2024 (prc_ppp_ind, since discontinued), the second those of 2025 (prc_ppp_ind_1); they differ by 1.4 % for construction. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_at_insulation"
     }
   ]
 }

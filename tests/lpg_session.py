@@ -1,6 +1,6 @@
-"""Where a test session gets its LoadProfileGenerator households, and what it may not do (owner decision D21).
+"""Where a test session gets its LoadProfileGenerator households, and what it may not do.
 
-The rules of ``roadmap/preparation_phase_spec.md`` §4.7, "Tests":
+The rules, also described in ``system_docs/testing.md``:
 
 - Every run of the session that names no source gets its households from the backend's pylpg service. A household in the
   inputs cache is read from there, whoever computed it, so most tests ask nobody.
@@ -62,7 +62,7 @@ class LpgSession:
     @staticmethod
     def add_options(parser: pytest.Parser) -> None:
         """Declare the two options."""
-        group = parser.getgroup("lpg", "LoadProfileGenerator households (roadmap/preparation_phase_spec.md §4.7)")
+        group = parser.getgroup("lpg", "LoadProfileGenerator households (system_docs/testing.md)")
         group.addoption(
             "--lpg-key-required",
             action="store_true",
@@ -90,7 +90,7 @@ class LpgSession:
             if self.current_test is None or self.current_test.get_closest_marker(self.LOCAL_MARKER) is None:
                 raise LocalComputationRefusedError(
                     f"{self.test_name()} would compute {calcspec.household.name} (seed {calcspec.random_seed}) with the local "
-                    f"LoadProfileGenerator, which only the test marked {self.LOCAL_MARKER} may (D21). Leave lpg_source out of the "
+                    f"LoadProfileGenerator, which only the test marked {self.LOCAL_MARKER} may. Leave lpg_source out of the "
                     "test's parameters, so that the household comes from the inputs cache or the pylpg service."
                 )
             folder = compute_locally(source, calculation_index, calcspec, cache_directory)
@@ -173,6 +173,6 @@ class LpgSession:
         local = [test.nodeid for test in tests if test.get_closest_marker(cls.LOCAL_MARKER) is not None]
         if len(local) > 1:
             raise pytest.UsageError(
-                f"{len(local)} tests carry the marker {cls.LOCAL_MARKER}, but exactly one test computes a household locally (D21, "
-                f"roadmap/preparation_phase_spec.md); the others take theirs from the pylpg service: {', '.join(local)}"
+                f"{len(local)} tests carry the marker {cls.LOCAL_MARKER}, but exactly one test computes a household locally "
+                f"(system_docs/testing.md); the others take theirs from the pylpg service: {', '.join(local)}"
             )

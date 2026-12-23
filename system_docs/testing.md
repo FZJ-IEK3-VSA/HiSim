@@ -90,8 +90,8 @@ Rules:
 ### LoadProfileGenerator households
 
 A test that needs a computed household gets it from the inputs cache, or, when it is not there, from the backend's
-pylpg service. `tests/lpg_session.py` sets this for the whole session (owner decision D21,
-`roadmap/preparation_phase_spec.md` §4.7):
+pylpg service. `tests/lpg_session.py` sets this for the whole session
+(`roadmap/preparation_phase_spec.md` §4.7):
 
 - **No test names the source.** A test that names `LOCAL_PYLPG` and reaches the real generator fails with
   `LocalComputationRefusedError`. Tests that replace the generator by a stand-in do name it.

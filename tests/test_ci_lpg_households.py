@@ -1,7 +1,7 @@
 """Tests for how the CI workflows get their LoadProfileGenerator households: the key, the source, the counts and the cap.
 
 The workflows run on GitHub only, so the rules that keep the key from strangers and the households off the runners are read
-from the files (``.github/actions/lpg-households``; ``roadmap/preparation_phase_spec.md`` §4.7).
+from the files (``.github/actions/lpg-households``).
 """
 
 import os
@@ -135,7 +135,7 @@ def test_every_job_that_simulates_checks_the_key_first_and_uploads_its_count_bef
 
 
 def test_every_workflow_that_simulates_or_calls_one_that_does_ends_with_the_cap() -> None:
-    """Catches a workflow without the closing job, a job it does not wait for, or another cap than D21's: 5, and 10 at night."""
+    """Catches a workflow without the closing job, a job it does not wait for, or another cap than 5, and 10 at night."""
     simulating: Dict[str, List[str]] = {}
     for name, job_name in Workflows.simulating_jobs():
         simulating.setdefault(name, []).append(job_name)

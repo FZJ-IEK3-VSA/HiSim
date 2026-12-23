@@ -46,7 +46,7 @@ def judged(folder: pathlib.Path, cap: int = 5) -> int:
 
 
 def test_the_cap_counts_a_household_once_however_many_jobs_asked_for_it(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture) -> None:
-    """Catches a cap per job (D18 wants one per run), or one household counted for the store's line and the session's."""
+    """Catches a cap per job instead of one per run, or one household counted for the store's line and the session's."""
     counts = Counts.write(
         tmp_path,
         base=[Counts.line(1), Counts.line(1, test="tests/test_a.py::test_a"), Counts.line(2)],

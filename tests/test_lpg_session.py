@@ -45,7 +45,7 @@ class Sessions:
 
 
 def test_the_sessions_households_come_from_the_service() -> None:
-    """Catches the switch of D21 lost: a run of a test that names no source would compute its household on the runner."""
+    """Catches the switch to the service lost: a run of a test that names no source would compute its household on the runner."""
     parameters = SimulationParameters.one_day_only(year=2021)
 
     assert parameters.lpg_source is LpgSourceKind.PYLPG_SERVICE

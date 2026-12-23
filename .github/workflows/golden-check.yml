@@ -254,7 +254,7 @@ jobs:
         with:
           mode: report
 
-  # One cap for the whole workflow run (owner decision D18): fails when the pylpg service had to compute more than
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
   # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
   # A run that calls this workflow counts all it calls in a closing job of its own.
   lpg-profile-cap:

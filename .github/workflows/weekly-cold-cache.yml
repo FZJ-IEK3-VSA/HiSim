@@ -70,7 +70,7 @@ jobs:
     secrets:
       RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
 
-  # One cap for the whole workflow run (owner decision D18): fails when the pylpg service had to compute more than
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
   # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
   # The called workflows leave their own closing jobs out of a run like this one.
   lpg-profile-cap:

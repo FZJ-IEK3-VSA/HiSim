@@ -1,7 +1,7 @@
 name: LoadProfileGenerator households
 description: >
-  Where a CI job gets its LoadProfileGenerator households, and how many a workflow run may have computed (owner
-  decisions D18 and D21, roadmap/preparation_phase_spec.md §4.7).
+  Where a CI job gets its LoadProfileGenerator households, and how many a workflow run may have computed
+  (system_docs/testing.md, "LoadProfileGenerator households").
 
   A household comes from the shared inputs cache (hisim-cache) or, when it is not there, from the backend's pylpg
   service, which needs the repository secret RENOVISOR_LPG_KEY. Nothing but the one local smoke test computes a household

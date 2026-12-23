@@ -160,7 +160,7 @@ jobs:
           - name: local-lpg
             marker: "local_lpg"
             # One test, the only one that computes a LoadProfileGenerator household on the runner (about 130 s and 5 GB
-            # of disk; tests/test_lpg_local_smoke.py, owner decision D21).
+            # of disk; tests/test_lpg_local_smoke.py).
             workers: 0
             coverage: "false"
           - name: others
@@ -345,7 +345,7 @@ jobs:
       with:
         mode: report
 
-  # One cap for the whole workflow run (owner decision D18): fails when the pylpg service had to compute more than
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
   # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
   # A run that calls this workflow counts all it calls in a closing job of its own.
   lpg-profile-cap:

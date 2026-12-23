@@ -2,7 +2,7 @@
 """Adds up the LoadProfileGenerator households the jobs of one CI workflow run had computed, and fails above a cap.
 
 A change that alters many calcspecs would make the backend's workers compute every household of the test suite anew. It has
-to stop at review instead (owner decisions D6, D18 and D21, ``roadmap/preparation_phase_spec.md`` §4.7), so the closing job
+to stop at review instead, so the closing job
 ``lpg-profile-cap`` of every workflow that runs simulations calls this script on what the jobs uploaded::
 
     python3 scripts/ci_lpg_profile_cap.py --counts counts --cap 5
@@ -64,7 +64,7 @@ class ProfileCap:
     #: The source name of the backend's service.
     SERVICE: ClassVar[str] = "PYLPG_SERVICE"
 
-    #: The one test that may compute a household on the runner (D21).
+    #: The one test that may compute a household on the runner.
     LOCAL_TEST: ClassVar[str] = "tests/test_lpg_local_smoke.py::test_the_local_load_profile_generator_computes_one_household"
 
     @staticmethod
@@ -138,7 +138,7 @@ class ProfileCap:
                 "them, run this workflow again: the service keeps what it computed, so the next run has nothing new (system_docs/testing.md)."
             )
         reasons += [
-            f"{one.household} was computed on the runner itself, by {one.asked_by}. Only {cls.LOCAL_TEST} may do that (D21)."
+            f"{one.household} was computed on the runner itself, by {one.asked_by}. Only {cls.LOCAL_TEST} may do that."
             for one in local
         ]
         return lines + [f"- **{reason}**" for reason in reasons], reasons

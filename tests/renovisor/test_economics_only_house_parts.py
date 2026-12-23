@@ -276,18 +276,19 @@ class EconomicsOnlyPlan:
 
     @classmethod
     def database(cls, directory: Path) -> CostDatabase:
-        """Return the shipped database with the invented roof rows added for Ireland."""
+        """Return the shipped database with the invented roof rows in place of Ireland's own."""
         target = directory / "cost_database"
         shutil.copytree(CostDatabase.DEFAULT_PATH, target)
         path = target / "devices_IE.json"
         devices = json.loads(path.read_text(encoding="utf-8"))
         template = next(row for row in devices["entries"] if row["component_type"] == "AIR_SEALING")
+        devices["entries"] = [row for row in devices["entries"] if row["component_type"] not in cls.ROWS_IN_EURO_PER_M2]
         for component_type, price in cls.ROWS_IN_EURO_PER_M2.items():
             row = copy.deepcopy(template)
             row.update(component_type=component_type, service_life_in_years=cls.LIFE_IN_YEARS, maintenance_rate_per_year=0.0)
             row["specific_investment"] = {"value": price, "per_unit": "m2"}
             for name in ("specific_investment", "maintenance_rate_per_year"):
-                row["provenance"][name].pop("band_basis")
+                row["provenance"][name].pop("band_basis", None)
             devices["entries"].append(row)
         path.write_text(json.dumps(devices), encoding="utf-8")
         return CostDatabase(str(target))

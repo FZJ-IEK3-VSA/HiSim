@@ -66,7 +66,7 @@ class TestTheShippedTable:
     def test_a_thicker_layer_costs_more_in_every_row_of_the_overlay(self) -> None:
         """The bug this module fixes: doubling the thickness was free for every measure in every country."""
         layers = [row for row in EnvelopeCostOverlay.shipped().rows if row.reference_thickness_in_mm is not None]
-        assert len(layers) == 86
+        assert len(layers) == 138
         for row in layers:
             for material_id in row.material_ids or ():
                 assert row.growth(material_id).factor(2.0 * float(row.reference_thickness_in_mm or 0.0)).minimum > 1.0, row.key
@@ -81,10 +81,16 @@ class TestTheShippedTable:
         growth = self.TABLE.of_row_price(Country.IE, "external_insulation", "eps_rigid_board", 200.0, 100.0)
         assert growth.price_at(UncertainValue.exact(200.0), 140.0).best_estimate == pytest.approx(200.0 + 4 * 2.55 * 1.135)
 
+    def test_a_spanish_price_grows_with_ten_percent_vat(self) -> None:
+        """EPS on a Spanish facade: 2.55 EUR/m2 per cm and 10 % VAT, so 4 cm more add 11 EUR."""
+        growth = self.TABLE.of_row_price(Country.ES, "external_insulation", "eps_rigid_board", 152.0, 80.0)
+        assert growth.price_at(UncertainValue.exact(152.0), 120.0).best_estimate == pytest.approx(152.0 + 4 * 2.55 * 1.10)
+
     def test_a_country_without_a_vat_rate_is_refused(self) -> None:
-        """Spain has no prices here yet."""
+        """Every country has a rate today, so one is taken away."""
+        table = InsulationPriceGrowth({Country.NL: 0.21}, self.TABLE.rows)
         with pytest.raises(CostDataError, match="no VAT rate for ES"):
-            self.TABLE.of_row_price(Country.ES, "external_insulation", "eps_rigid_board", 262.0, 120.0)
+            table.of_row_price(Country.ES, "external_insulation", "eps_rigid_board", 262.0, 120.0)
 
     def test_a_stated_price_grows_by_the_share_of_the_job_that_grows(self) -> None:
         """A price far below a whole job keeps a positive fixed part: 11.5 EUR/m2 for a cavity of 10 cm is 7.6 at 5 cm."""

@@ -2,11 +2,12 @@
 #
 # Per measure and material: a fixed part and an amount per centimetre, in EUR/m2 without VAT at the Dutch price level of
 # June 2026. RVO's cost sheet prices the same job at several thicknesses; the amount is the slope through them. The Irish
-# prices use the same amounts, because no Irish page prices one job at two thicknesses.
+# and the Spanish prices use the same amounts, because no batch asked for one job at two thicknesses.
 # `from_a_price_series: false` marks an amount one AI agent estimated. It has no blind second estimate yet, so the next
 # round of estimates asks for it (bead hisim-insulation-amounts-per-cm-blind-5e27).
 # The fixed part is the Dutch price of the overlay without VAT, less the amount times that row's reference thickness.
-vat_rate_by_country: {IE: 0.135, NL: 0.21}
+# Spain taxes a job at 10 % while its materials cost at most 40 % of the net price, else at 21 %; most insulation jobs lie below.
+vat_rate_by_country: {IE: 0.135, NL: 0.21, ES: 0.10}
 rows:
 - measure: external_insulation
   materials: [wood_fiber_rigid_board]

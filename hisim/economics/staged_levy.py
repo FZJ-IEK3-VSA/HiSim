@@ -4,7 +4,7 @@ A German landlord may raise the rent by a share of what a modernization cost (th
 and the increase is permanent. A stage's own evaluation sees the parts of earlier stages as already installed, so its
 levy counts only its own purchases. Taking the levy from the active stage would therefore end every increase as soon as
 the next stage starts. Example: insulation of year 0 raises the rent by 384 euro a year and a heat pump of year 4 by 187
-euro, so the tenant pays 384 euro until the heat pump arrives and 571 euro a year from then on.
+euro, so the tenant pays 384 euro in the years 1 to 4 and 571 euro a year from year 5 on.
 
 `StagedLevy` collects what each stage buys, in the terms the ruleset computes the levy of one modernization from, and
 asks the ruleset for all increases at once, since the statutory caps hold for them together.
@@ -45,8 +45,8 @@ class StagePurchases:
 
     @property
     def first_levy_year(self) -> int:
-        """Return the first year the tenant pays the increase: the stage's year, and year 1 for a stage of year 0."""
-        return max(1, self.from_year)
+        """Return the first year the tenant pays the increase: the year after the stage's start, like its first savings."""
+        return self.from_year + 1
 
     def allocation_context(self) -> AllocationContext:
         """Return the levy basis of the stage's own purchases.

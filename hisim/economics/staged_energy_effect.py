@@ -24,11 +24,11 @@ class MissingEnergyEffect:
     CO2 mass it is built from
 
     - rests on a simulated energy quantity (its ledger record is named ``simulation.<...>``), and
-    - falls in a year in which such a measure is part of the simulated house.
+    - falls in a year in which the house is run with such a measure, from the year after its purchase on.
 
-    So a measure bought in year 4 leaves year 1 unmarked, and no investment is ever marked. A measure of `stages[0]` is
+    So a measure bought in year 1 or later leaves year 1 unmarked, and no investment is ever marked. A measure of `stages[0]` is
     part of the reference too, whose figures are then marked as well. A difference between the plan and the reference is
-    marked from the first year in which the two are different houses: as long as the plan is still in stage 0, both
+    marked from the first year in which the two are run as different houses: as long as the plan is still in stage 0, both
     lack the same effect and it cancels.
 
     Which figure is built from which cash flows is what `StagedInputs` knows. This class asks it about a copy of the

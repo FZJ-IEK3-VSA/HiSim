@@ -400,7 +400,7 @@ class TestPerKwhPaymentsBySizeShare:
         return payments
 
     def test_base_and_increment_are_paid_on_their_shares(self, database):
-        """Year 1: 75 for the 5 kWp; years 3..12: 46.875 + 28.125 = 75, one payment on the whole."""
+        """Years 1 and 2: 75 for the 5 kWp; years 3..12: 46.875 + 28.125 = 75, one payment on the whole."""
         stages = [
             _stage(0.0, 0, "baseline"),
             _stage(5.0, 0, "stage 1", sold=self.SOLD),
@@ -409,7 +409,7 @@ class TestPerKwhPaymentsBySizeShare:
         payments = self._payments(database, stages)
         whole = self.RATE_PER_KWH * self.SOLD
         assert payments[PV][1] == pytest.approx(whole)
-        assert payments[PV][2] == pytest.approx(whole * 5 / 8)
+        assert payments[PV][2] == pytest.approx(whole)
         for year in range(3, SyntheticPlan.HORIZON + 1):
             assert payments[PV][year] == pytest.approx(whole * 5 / 8)
             assert payments[INCREMENT][year] == pytest.approx(whole * 3 / 8)

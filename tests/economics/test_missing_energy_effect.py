@@ -192,14 +192,14 @@ class TestWhatIsMarked:
     """The marks a reader relies on, spelled out for the plan seen as a whole and by the tenant."""
 
     def test_a_later_stage_leaves_year_1_and_the_reference_unmarked(self) -> None:
-        """The measure comes with the heat pump in year 4: the net present value is marked, year 1 and the reference are not."""
+        """The measure comes with the heat pump in year 4 and runs from year 5: the net present value is marked, year 1 and the reference are not."""
         reason = LetHome.document(ActorScope.SYSTEM, [[], [], ["hydraulic_balancing"]])[MissingEnergyEffect.KEY]
 
         assert {"/plan/totals/npv_in_euro", "/comparison/npv_delta_in_euro", "/plan/co2/lifecycle_in_kg"} <= set(reason["figures"])
         assert not [pointer for pointer in reason["figures"] if "year1" in pointer or pointer.startswith("/reference")]
-        assert {entry["from_year"] for entry in reason["series"]} == {4}
+        assert {entry["from_year"] for entry in reason["series"]} == {5}
         assert {entry["to_year"] for entry in reason["series"]} == {SyntheticPlan.HORIZON}
-        assert {"series": "/plan/annual", "member": "/by_group/Energy", "from_year": 4, "to_year": SyntheticPlan.HORIZON} in reason["series"]
+        assert {"series": "/plan/annual", "member": "/by_group/Energy", "from_year": 5, "to_year": SyntheticPlan.HORIZON} in reason["series"]
 
     def test_a_measure_of_year_1_marks_the_year_1_figures(self) -> None:
         """In place from year 0 on, the measure changes the first year's bill, its difference and its CO2."""
@@ -217,13 +217,13 @@ class TestWhatIsMarked:
         assert "/comparison/warm_rent_change_in_euro_per_m2_month" in figures
 
     def test_a_measure_of_stage_0_marks_no_difference_before_the_plan_leaves_it(self) -> None:
-        """Until the envelope is insulated in year 2, both sides are the same house and lack the same effect."""
+        """The envelope is insulated in year 2: until the end of it both sides are the same house and lack the same effect."""
         measures = [["hydraulic_balancing"]] * 3
         reason = LetHome.document(ActorScope.SYSTEM, measures, envelope_year=2)[MissingEnergyEffect.KEY]
 
         assert "/reference/totals/monthly_cost_year1_in_euro" in reason["figures"]
         assert "/comparison/monthly_cost_year1_delta_in_euro" not in reason["figures"]
-        assert {entry["from_year"] for entry in reason["series"] if entry["series"] == "/comparison/cumulative_delta"} == {2}
+        assert {entry["from_year"] for entry in reason["series"] if entry["series"] == "/comparison/cumulative_delta"} == {3}
 
     @pytest.mark.parametrize("scope", [ActorScope.SYSTEM, ActorScope.TENANT])
     def test_no_investment_is_ever_marked(self, scope: ActorScope) -> None:

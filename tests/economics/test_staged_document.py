@@ -373,8 +373,7 @@ class TestTheDocumentShape:
         for variant in ("reference", "plan"):
             assert all(row["calendar_year"] is None for row in document[variant]["annual"])
         stages = {row["year"]: row["stage"] for row in document["plan"]["annual"]}
-        assert stages[0] == 1
-        assert stages[4] == 2
+        assert (stages[0], stages[4], stages[5]) == (1, 1, 2)
 
     def test_a_start_year_dates_every_row_and_leaves_the_weather_year_alone(self, tmp_path, parameters, database):
         """``calendar_year`` is ``plan_start_year + year`` on both evaluations; ``weather_year`` stays."""

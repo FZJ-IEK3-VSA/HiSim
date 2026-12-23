@@ -1,8 +1,8 @@
 """The staged evaluator: one renovation plan spread over several years, priced once.
 
 A staged plan is a sequence of stages, each a simulated state of the house that the plan puts in place in a given year:
-the house is in stage 0 until year `t1`, in stage 1 until `t2`, and so on, and each stage's purchases are made in the
-year it starts. Year 0 of the plan is the calendar year the plan starts in. The plan's cash flows are a splice of
+each stage's purchases are made in the year it starts, and the house is run in that stage from the year after until the
+year the next stage starts. Year 0 of the plan is the calendar year the plan starts in. The plan's cash flows are a splice of
 per-stage evaluations: every stage is evaluated alone over the full horizon by `EconomicEvaluator`, then each year
 takes its operating flows from the stage active in it and each stage's investment flows are moved to the year the stage
 starts. A one-stage plan therefore equals a plain evaluation entry for entry. Equipment an earlier stage bought (kept
@@ -67,6 +67,7 @@ from hisim.economics.staged_levy import StagedLevy, StagePurchases
 from hisim.economics.staged_operational import OperationalRebasing
 from hisim.economics.staged_register import StagedRegister
 from hisim.economics.staged_side_figures import PlanSideFigures
+from hisim.economics.staged_years import StageYears
 from hisim.economics.results import (
     AnywayCredit,
     LifecycleCostResult,
@@ -136,17 +137,18 @@ class StagedCategories:
       flows past the horizon are dropped (`StagedEvaluator._stage_loan`).
     - `OWN_PURCHASE_AGEING`: REPLACEMENT entries of a subject the stage pays for, shifted by the stage's start year and
       escalated like the purchase they follow. Replacements of an inherited subject are not shifted; the stage's
-      register already dates them.
+      register already dates them. Both are taken from the last stage installed in their year, so a part a stage
+      replaces is not renewed in that very year.
     - SUBSIDY entries after the stage's own year 0 (tax-credit instalments, per-kWh operational payments) are dated
       from the stage's start (own year `y` is plan year `from_year + y`) and dropped past the horizon. A tax credit is
       scaled only by the stage's share and kept whichever stage is active, since it is owed for money spent. An
-      operational payment is kept while the earning installation is in the house (`StageCharges.leaves_house_in`), and
-      rebased to a piece's share of the energy where the active stage carries the subject in pieces
+      operational payment is kept until the year the earning installation leaves the house, that year included
+      (`StageCharges.leaves_house_in`), and rebased to a piece's share of the energy where the active stage carries the subject in pieces
       (`staged_operational.OperationalRebasing`).
     - The modernisation levy (a landlord's rent increase) is taken from no stage's evaluation: each stage's purchases
-      raise the rent from its start on, whatever stage is active later (`staged_levy.StagedLevy`).
+      raise the rent from the year after its start on, whatever stage is active later (`staged_levy.StagedLevy`).
     - Everything else (energy, maintenance, fixed operation, feed-in, CO2 price, replacement reserve) is taken from the
-      stage active in the entry's year.
+      stage active in the entry's year, which is the stage before in the year a stage starts (`StageYears`).
 
     Every stage's evaluation is already in the money of the plan's year 0 (`YearZeroPriceLevel`), so the splice only
     escalates from year 0 to the stage's year. A later stage's subsidies and modernisation-levy basis are valued at the
@@ -330,8 +332,9 @@ class Stage:
 
     Args:
         inputs: The stage's simulated state, as `serialization.read_inputs` reads it from a finished job's directory.
-        from_year: The year, relative to the start of the horizon, the stage becomes the state of the house; 0 for the
-            first stage and never decreasing. A stage sharing its predecessor's year supersedes it immediately.
+        from_year: The year, relative to the start of the horizon, the stage is paid for and installed in; 0 for the
+            first stage and never decreasing. Its energy use and running costs count from the year after. A stage sharing
+            its predecessor's year supersedes it immediately.
         label: What the frontend calls this stage ("baseline", "stage 1"); copied to the document unchanged.
         measures: Catalogue measure ids added in this stage; provenance only, the money follows the simulated state.
         job_id: The backend's id of the job that produced `inputs`, or None.
@@ -362,8 +365,9 @@ class StagedResult:
             stages before it; all share one provenance ledger (`ledger`).
         charged_subjects_by_stage: Per stage, subject -> the share of its year-0 figure the stage pays (1.0 for a new
             subject or an increment); carried-over subjects are absent.
-        active_stage_by_year: The stage the house is in for each horizon year 0..T (the last stage whose `from_year` is
-            at or below the year).
+        active_stage_by_year: The stage the house is run in for each horizon year 0..T: the last stage whose `from_year`
+            lies before the year, and for year 0 the last stage of year 0 (`StageYears.active`).
+        installed_stage_by_year: The last stage paid for by each horizon year (`StageYears.installed`).
         stage_by_entry: The stage each entry of `plan.timeline` came from, in timeline order, so a debt-service payment
             can be attributed to the stage that borrowed.
         subsidy_catalog_id: The catalogue the plan was priced under (`StagedEvaluator.catalog_id`), or None for a plan
@@ -391,6 +395,7 @@ class StagedResult:
     per_stage: Tuple[LifecycleCostResult, ...]
     charged_subjects_by_stage: Tuple[Dict[str, float], ...] = field(default_factory=tuple)
     active_stage_by_year: Tuple[int, ...] = field(default_factory=tuple)
+    installed_stage_by_year: Tuple[int, ...] = field(default_factory=tuple)
     stage_by_entry: Tuple[int, ...] = field(default_factory=tuple)
     subsidy_catalog_id: Optional[str] = None
     energy_echo: Optional[EnergyEcho] = None
@@ -412,13 +417,14 @@ class StagedResult:
         return self.plan.ledger
 
     def stage_of_year(self, year: int) -> int:
-        """Return the index of the stage the house is in during one horizon year.
+        """Return the index of the stage the house is run in during one horizon year.
 
         Args:
             year: A year index relative to the start of the horizon.
 
         Returns:
-            The last stage whose `from_year` is at or below `year`; 0 for a year outside the horizon.
+            The last stage whose `from_year` lies before `year`, and for year 0 the last stage of year 0; 0 for a year
+                outside the horizon.
         """
         if 0 <= year < len(self.active_stage_by_year):
             return self.active_stage_by_year[year]
@@ -724,7 +730,7 @@ class StagedEvaluator:
             self.database, parameters, catalog, plan_year_zero=year_zero, book_anyway_credit=False
         )
         self._validate_stated_prices(ordered, parameters, price_basis_year)
-        active_by_year = self._active_by_year(ordered, parameters.observation_period_in_years)
+        years = StageYears.of_plan([stage.from_year for stage in ordered], parameters.observation_period_in_years)
 
         # One ledger for the whole plan: the spliced timeline carries entries of every stage, and
         # an id is only an index into the ledger it was recorded in. With one ledger per stage,
@@ -764,11 +770,11 @@ class StagedEvaluator:
             charged_by_stage.append(charged)
 
         spliced = self._splice(
-            ordered, tuple(per_stage), tuple(charged_by_stage), evaluator, parameters, active_by_year,
+            ordered, tuple(per_stage), tuple(charged_by_stage), evaluator, parameters, years,
             _SpliceTerms(quoted_by_stage=quoted_by_stage, financing=perspective.financing, actor_scope=perspective.actor_scope),
         )
         plan = self._aggregate(
-            ordered, tuple(per_stage), spliced, perspective, parameters, active_by_year, ledger
+            ordered, tuple(per_stage), spliced, perspective, parameters, years.active, ledger
         )
         reference = per_stage[0]
         return StagedResult(
@@ -778,7 +784,8 @@ class StagedEvaluator:
             stages=ordered,
             per_stage=tuple(per_stage),
             charged_subjects_by_stage=tuple(charged_by_stage),
-            active_stage_by_year=active_by_year,
+            active_stage_by_year=years.active,
+            installed_stage_by_year=years.installed,
             stage_by_entry=spliced.stage_by_entry,
             subsidy_catalog_id=self.catalog_id(catalog, parameters.country),
             energy_echo=self._energy_echo(ordered, tuple(per_stage), parameters, price_basis_year, ledger),
@@ -1641,7 +1648,7 @@ class StagedEvaluator:
         charged_by_stage: Tuple[Dict[str, float], ...],
         evaluator: EconomicEvaluator,
         parameters: EconomicParameters,
-        active_by_year: Tuple[int, ...],
+        years: StageYears,
         terms: _SpliceTerms = _SpliceTerms(),
     ) -> "_SplicedTimeline":
         """Build the plan's one timeline from the per-stage timelines (the splice).
@@ -1659,14 +1666,14 @@ class StagedEvaluator:
             evaluator: The bound engine, for per-asset-class investment escalation rates and the price basis year of
                 the service lives.
             parameters: The assumptions, for the horizon and the general escalation rate.
-            active_by_year: Which stage is active in each horizon year (`_active_by_year`).
+            years: Which stage is installed and which is active in each horizon year.
             terms: The quotes and the financing plan; the defaults are a cash plan without quotes.
 
         Returns:
             The spliced timeline, sign-validated like any engine timeline, with the stage each entry came from.
         """
         horizon = parameters.observation_period_in_years
-        active_indices = set(active_by_year)
+        installed_indices = set(years.installed)
         ledger = per_stage[0].ledger
         assert ledger is not None, "every stage records into the plan's ledger"
         spliced: List[Optional[CashFlowEntry]] = []
@@ -1679,7 +1686,7 @@ class StagedEvaluator:
         for index, stage in enumerate(stages):
             quoted = terms.quoted_by_stage[index] if index < len(terms.quoted_by_stage) else frozenset()
             operational = OperationalRebasing.awards(per_stage[index])
-            rebased = OperationalRebasing.rebasing([item.inputs for item in stages], index, operational, active_by_year, ledger)
+            rebased = OperationalRebasing.rebasing([item.inputs for item in stages], index, operational, years.active, ledger)
             charges = replace(
                 self._stage_charges(stages, index, charged_by_stage[index], evaluator, parameters, quoted),
                 operational=operational,
@@ -1687,7 +1694,7 @@ class StagedEvaluator:
                 leaves_house_in=leaving[index],
                 rate_ids=StageCharges.escalation_rate_ids(stage.inputs.cost_facts, evaluator, ledger),
             )
-            stage_flows, stage_ids = self._staged_reserve_flows(per_stage[index], index, stage.from_year, charges, active_by_year)
+            stage_flows, stage_ids = self._staged_reserve_flows(per_stage[index], index, stage.from_year, charges, years.installed)
             reserve_flows.extend(stage_flows)
             reserve_flow_ids.append(stage_ids)
             loan = self._stage_loan(per_stage[index], stage.from_year, charges, terms.financing, evaluator.subsidy_catalog, horizon)
@@ -1696,7 +1703,7 @@ class StagedEvaluator:
                 if entry.category is CostCategory.MODERNIZATION_LEVY:
                     continue
                 if entry.category is CostCategory.RESIDUAL_VALUE:
-                    if index in active_indices:
+                    if index in installed_indices:
                         residual_slots[entry.subject] = len(spliced)
                         spliced.append(None)
                         owners.append(index)
@@ -1709,7 +1716,7 @@ class StagedEvaluator:
                     loan = []
                     continue
                 moved = self._spliced_entry(
-                    entry, index, stage.from_year, charges, active_by_year, horizon
+                    entry, index, stage.from_year, charges, years, horizon
                 )
                 if moved is not None:
                     spliced.append(moved)
@@ -1817,7 +1824,7 @@ class StagedEvaluator:
 
     @classmethod
     def _staged_reserve_flows(
-        cls, result: LifecycleCostResult, index: int, from_year: int, charges: StageCharges, active_by_year: Tuple[int, ...],
+        cls, result: LifecycleCostResult, index: int, from_year: int, charges: StageCharges, installed_by_year: Tuple[int, ...],
     ) -> Tuple[List[Tuple[int, UncertainValue]], Tuple[int, ...]]:
         """Return one stage's surviving replacement flows and their provenance ids, re-dated as REPLACEMENT entries are.
 
@@ -1830,17 +1837,17 @@ class StagedEvaluator:
             index: The stage's index.
             from_year: The stage's start year.
             charges: What the stage pays for and at which escalation rate.
-            active_by_year: Which stage is active in each horizon year.
+            installed_by_year: The last stage installed in each horizon year.
 
         Returns:
             `((plan year, nominal amount) list, union of provenance ids of surviving replacements)`.
         """
-        horizon = len(active_by_year) - 1
+        horizon = len(installed_by_year) - 1
         flows: List[Tuple[int, UncertainValue]] = []
         ids: List[Tuple[int, ...]] = []
         for subject, year, amount in result.replacement_flows:
             moved, factor = (year + from_year, charges.escalation_factor(subject, from_year)) if charges.share_of(subject) > 0.0 else (year, 1.0)
-            if moved >= horizon or moved < 0 or active_by_year[moved] != index:
+            if moved >= horizon or moved < 0 or installed_by_year[moved] != index:
                 continue
             flows.append((moved, amount.scale(factor)))
             ids.append(result.replacement_flow_provenance_ids.get(subject, ()))
@@ -1971,37 +1978,13 @@ class StagedEvaluator:
             )
         return lives
 
-    @staticmethod
-    def _active_by_year(stages: Tuple[Stage, ...], horizon: int) -> Tuple[int, ...]:
-        """Return, for every horizon year 0..T, the index of the stage the house is in.
-
-        A stage is active from its `from_year` until the next stage's; the last one to the end of the horizon. A stage
-        starting past the horizon is never active, so a plan whose later stages all start past the horizon equals its
-        baseline.
-
-        Args:
-            stages: The plan as given, in ascending year order.
-            horizon: The last year index of the horizon.
-
-        Returns:
-            One stage index per year 0..T.
-        """
-        active: List[int] = []
-        for year in range(horizon + 1):
-            index = 0
-            for candidate, stage in enumerate(stages):
-                if stage.from_year <= year:
-                    index = candidate
-            active.append(index)
-        return tuple(active)
-
     def _spliced_entry(
         self,
         entry: CashFlowEntry,
         index: int,
         from_year: int,
         charges: StageCharges,
-        active_by_year: Tuple[int, ...],
+        years: StageYears,
         horizon: int,
     ) -> Optional[CashFlowEntry]:
         """Return one source entry's place in the plan, or None when it has none.
@@ -2011,18 +1994,19 @@ class StagedEvaluator:
         - a stage-start entry is kept only for subjects the stage pays for, moved to and escalated to the stage's year
           (`StageCharges.booked_factor`);
         - the stage's own loan flows never reach here; the splice takes the loan out anew (`_stage_loan`);
-        - a replacement of a subject the stage buys is shifted and escalated with its purchase and kept only while the
-          stage is active (`_replacement_entry`);
+        - a replacement of a subject the stage buys is shifted and escalated with its purchase and kept only until
+          another stage is installed (`_replacement_entry`);
         - a later subsidy payment (a tax-credit instalment, an operational payment) is dated from the stage's start
           (`_later_subsidy_entry`);
-        - everything else is kept only when its year belongs to this stage.
+        - a replacement of an inherited subject is kept only when this stage is the last one installed in its year;
+        - everything else is kept only when the house is run in this stage in its year.
 
         Args:
             entry: One entry of the stage's own evaluation.
             index: The stage's index.
             from_year: The stage's start year.
             charges: What the stage pays for and at which escalation rate.
-            active_by_year: Which stage is active in each horizon year.
+            years: Which stage is installed and which is active in each horizon year.
             horizon: The last year index of the horizon.
 
         Returns:
@@ -2032,9 +2016,10 @@ class StagedEvaluator:
             return self._stage_start_entry(entry, from_year, charges, horizon)
         if entry.category is CostCategory.SUBSIDY:
             return self._later_subsidy_entry(entry, from_year, charges, horizon)
-        if entry.category in StagedCategories.OWN_PURCHASE_AGEING and charges.share_of(entry.subject) > 0.0:
-            return self._replacement_entry(entry, index, from_year, charges, active_by_year, horizon)
-        if 0 <= entry.year <= horizon and active_by_year[entry.year] == index:
+        ageing = entry.category in StagedCategories.OWN_PURCHASE_AGEING
+        if ageing and charges.share_of(entry.subject) > 0.0:
+            return self._replacement_entry(entry, index, from_year, charges, years.installed, horizon)
+        if 0 <= entry.year <= horizon and (years.installed if ageing else years.active)[entry.year] == index:
             return entry
         return None
 
@@ -2071,8 +2056,8 @@ class StagedEvaluator:
 
         Own year `y` is plan year `from_year + y`; a payment past the horizon is dropped. A tax-credit instalment was
         valued at the stage's price level already, so only the stage's share applies, and it is kept whichever stage is
-        active. An operational payment (a nominal rate per kWh, never escalated) is kept while the earning installation
-        is in the house (`StageCharges.leaves_house_in`), and paid on the piece's share of the energy when the active
+        active. An operational payment (a nominal rate per kWh, never escalated) is kept until the year the earning
+        installation leaves the house, in which it still runs (`StageCharges.leaves_house_in`), and paid on the piece's share of the energy when the active
         stage splits its subject (`StageCharges.operational_rebased`).
 
         Args:
@@ -2089,7 +2074,7 @@ class StagedEvaluator:
             return None
         key = (entry.subject, entry.subsidy_scheme_id or "")
         if key in charges.operational:
-            if year >= charges.leaves_house_in.get(entry.subject, horizon + 1):
+            if year > charges.leaves_house_in.get(entry.subject, horizon):
                 return None
             payment = charges.operational_rebased.get(key, {}).get(year)
             if payment is not None:
@@ -2194,13 +2179,14 @@ class StagedEvaluator:
         index: int,
         from_year: int,
         charges: StageCharges,
-        active_by_year: Tuple[int, ...],
+        installed_by_year: Tuple[int, ...],
         horizon: int,
     ) -> Optional[CashFlowEntry]:
         """Return the re-purchase of something the stage bought, moved by the stage's start year.
 
-        It is dropped once another stage is active, since that stage schedules the remaining replacements from its own
-        register and would otherwise book the same re-purchase twice. A replacement landing exactly on the horizon is
+        It is dropped once another stage is installed, from that stage's start year on: the later stage schedules the
+        remaining replacements from its own register, so a part that stays is renewed once, and a part it replaces is not
+        renewed in the same year. A replacement landing exactly on the horizon is
         dropped, as the engine does: a unit due at T is not bought.
 
         Args:
@@ -2208,14 +2194,14 @@ class StagedEvaluator:
             index: The stage's index.
             from_year: The stage's start year.
             charges: For the subject's escalation rate.
-            active_by_year: Which stage is active in each horizon year.
+            installed_by_year: The last stage installed in each horizon year.
             horizon: The last year index of the horizon.
 
         Returns:
             The re-purchase in its plan year, or None.
         """
         year = entry.year + from_year
-        if year >= horizon or active_by_year[year] != index:
+        if year >= horizon or installed_by_year[year] != index:
             return None
         factor = charges.escalation_factor(entry.subject, from_year)
         return replace(entry, year=year, amount_in_euro=entry.amount_in_euro.scale(factor))
@@ -2245,7 +2231,7 @@ class StagedEvaluator:
             spliced: The spliced timeline and the plan's rent increases.
             perspective: The accounting frame, for the id and actor scope.
             parameters: The assumptions.
-            active: Which stage is active in each horizon year (`_active_by_year`).
+            active: Which stage is active in each horizon year (`StageYears.active`).
             ledger: The provenance ledger every stage recorded into, which every timeline id points into.
 
         Returns:

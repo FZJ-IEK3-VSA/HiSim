@@ -5,8 +5,8 @@ figures are not: the CO2 masses, the sunk cost written off and the heat the leve
 composed here from the stages' own evaluations, by the same active-year rule the timeline is spliced with, together
 with the ids of the records it rests on, which all point into the plan's one ledger (cost provenance spec §4.6).
 
-Example: a plan whose baseline (stage 0) is active in year 1 and whose package (stage 1) is active in years 2 to 20
-has the baseline's operational CO2 in year 1 and the package's afterwards; its gas mass cites the baseline's gas
+Example: a plan whose package (stage 1) is bought in year 1, so that its baseline (stage 0) is active in year 1 and the
+package in years 2 to 20, has the baseline's operational CO2 in year 1 and the package's afterwards; its gas mass cites the baseline's gas
 emission factor and gas bought, its electricity mass the package's.
 """
 
@@ -38,7 +38,7 @@ class PlanSideFigures:
 
         Args:
             per_stage: Each stage's own evaluation, in stage order.
-            active: Which stage is active in each horizon year 0..T (`StagedEvaluator._active_by_year`).
+            active: Which stage is active in each horizon year 0..T (`StageYears.active`).
             horizon: The last year index of the horizon.
 
         Returns:
@@ -140,7 +140,7 @@ class PlanSideFigures:
 
         Args:
             heat_by_stage_in_kwh: The annual heat of each stage in kWh/a, None for one that states none.
-            active: Which stage is active in each horizon year (`StagedEvaluator._active_by_year`).
+            active: Which stage is active in each horizon year (`StageYears.active`).
             parameters: The assumptions: interest rate, horizon and annuity factor.
 
         Returns:

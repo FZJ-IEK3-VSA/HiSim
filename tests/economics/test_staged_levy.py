@@ -86,28 +86,28 @@ class RentedHouse:
 
 
 class TestTheIncreaseStays:
-    """Each stage's purchases raise the rent from the stage's start to the end of the period."""
+    """Each stage's purchases raise the rent from the year after the stage's start to the end of the period."""
 
     WALL = RentedHouse.part("wall", 5000.0)
     PUMP = RentedHouse.part("pump", 1200.0, ComponentType.HEAT_PUMP)
 
     def test_insulation_then_a_heat_pump(self):
-        """By hand: 8 % of 5,000 = 400 a year from year 1, plus 10 % of 1,200 = 120 a year from year 4.
+        """By hand: 8 % of 5,000 = 400 a year from year 1, plus 10 % of 1,200 = 120 a year from year 5.
 
-        Three years of 400 and nine of 520 are 1,200 + 4,680 = 5,880 euro. Without the heat pump it is 12 x 400 = 4,800, so
+        Four years of 400 and eight of 520 are 1,600 + 4,160 = 5,760 euro. Without the heat pump it is 12 x 400 = 4,800, so
         the second measure may not lower the sum. The landlord receives what the tenant pays.
         """
         plan = RentedHouse.plan((0, self.WALL), (4, self.PUMP))
-        assert RentedHouse.rent_increase(plan) == [400.0] * 3 + [520.0] * 9
-        assert sum(RentedHouse.rent_increase(plan)) == 5880.0
+        assert RentedHouse.rent_increase(plan) == [400.0] * 4 + [520.0] * 8
+        assert sum(RentedHouse.rent_increase(plan)) == 5760.0
         assert sum(RentedHouse.rent_increase(RentedHouse.plan((0, self.WALL)))) == 4800.0
         received = [entry.amount_in_euro.best_estimate for entry in RentedHouse.levy_entries(plan, Actor.LANDLORD)]
-        assert received == pytest.approx([-400.0] * 3 + [-520.0] * 9)
+        assert received == pytest.approx([-400.0] * 4 + [-520.0] * 8)
 
     def test_the_increase_follows_the_price_of_its_year(self):
         """The heat pump of year 4 costs 1,200 x 1.02^4 = 1,298.92 at 2 % a year, so it raises the rent by 129.89."""
         plan = RentedHouse.plan((0, self.WALL), (4, self.PUMP), price_escalation_rate=0.02)
-        assert RentedHouse.rent_increase(plan)[3] == pytest.approx(400.0 + 0.1 * 1200.0 * 1.02**4)
+        assert RentedHouse.rent_increase(plan)[4] == pytest.approx(400.0 + 0.1 * 1200.0 * 1.02**4)
 
     def test_a_stage_that_buys_nothing_ends_nothing(self):
         """A third stage with the same parts leaves the rent as it is."""
@@ -117,13 +117,14 @@ class TestTheIncreaseStays:
 
     @pytest.mark.parametrize("year", [5, 8, 12])
     def test_moving_a_stage_changes_nothing_before_it(self, year):
-        """The rent before year 4 is the same whether the heat pump comes in year 4 or later."""
+        """The rent up to year 4 is the same whether the heat pump comes in year 4 or later."""
         early, late = (RentedHouse.rent_increase(RentedHouse.plan((0, self.WALL), (start, self.PUMP))) for start in (4, year))
-        assert early[:3] == late[:3] == [400.0] * 3 and set(late[3:year - 1]) <= {400.0}
+        assert early[:4] == late[:4] == [400.0] * 4 and set(late[4:year]) <= {400.0}
 
-    def test_a_stage_past_the_period_raises_nothing(self):
-        """A heat pump of year 13 is never bought."""
-        plan = RentedHouse.plan((0, self.WALL), (13, self.PUMP))
+    @pytest.mark.parametrize("year", [12, 13])
+    def test_a_stage_at_the_end_of_the_period_raises_nothing(self, year):
+        """A heat pump of year 13 is never bought, and one of year 12 would raise the rent from year 13 on."""
+        plan = RentedHouse.plan((0, self.WALL), (year, self.PUMP))
         assert RentedHouse.rent_increase(plan) == [400.0] * 12
         assert plan.plan.modernization_levy == plan.per_stage[1].modernization_levy
 
@@ -176,24 +177,24 @@ class TestTheIncreaseStays:
         plan = StagedEvaluator(CostDatabase()).evaluate(
             stages, replace(RentedHouse.PARAMETERS, investment_price_escalation_rate=0.02), replace(RentedHouse.LANDLORD, financing=loan)
         )
-        assert RentedHouse.rent_increase(plan) == pytest.approx([360.0] * 3 + [360.0 + 360.0 * 1.02**4] * 9)
+        assert RentedHouse.rent_increase(plan) == pytest.approx([360.0] * 4 + [360.0 + 360.0 * 1.02**4] * 8)
 
     def test_the_entries_cite_every_increase_they_contain(self):
-        """Year 4 rests on both purchases, the heat pump's price level and the levy rule; year 3 on the insulation only."""
+        """Year 5 rests on both purchases, the heat pump's price level and the levy rule; year 4 on the insulation only."""
         plan = RentedHouse.plan((0, self.WALL), (4, self.PUMP))
         cited = {entry.year: RentedHouse.cited(plan.plan, entry) for entry in RentedHouse.levy_entries(plan)}
-        assert {"wall.investment_cost_override_in_euro", "allocation_DE_2024.modernization_levy.cap_window_in_years"} <= cited[3]
-        assert not any(parameter.startswith("pump") for parameter in cited[3])
-        assert cited[3] | {"pump.investment_cost_override_in_euro", "parameters.investment_price_escalation_rate"} <= cited[4]
+        assert {"wall.investment_cost_override_in_euro", "allocation_DE_2024.modernization_levy.cap_window_in_years"} <= cited[4]
+        assert not any(parameter.startswith("pump") for parameter in cited[4])
+        assert cited[4] | {"pump.investment_cost_override_in_euro", "parameters.investment_price_escalation_rate"} <= cited[5]
 
     def test_the_entries_belong_to_the_last_stage_that_raised_the_rent(self):
-        """The stage each entry came from: the insulation's until year 3, then the heat pump's."""
+        """The stage each entry came from: the insulation's until year 4, then the heat pump's."""
         plan = RentedHouse.plan((0, self.WALL), (4, self.PUMP))
         owners = [
             stage for stage, entry in zip(plan.stage_by_entry, plan.plan.timeline.entries)
             if entry.category is CostCategory.MODERNIZATION_LEVY and entry.payer is Actor.TENANT
         ]
-        assert owners == [1] * 3 + [2] * 9
+        assert owners == [1] * 4 + [2] * 8
 
     def test_the_summary_states_all_increases_together(self):
         """520 euro a year, of which 120 are the heating measure's; no cap binds."""
@@ -209,16 +210,16 @@ class TestTheCapsHoldTogether:
     AREA_IN_M2 = 10.0
 
     @pytest.mark.parametrize(
-        "second_year, second_increase", [(4, 160.0), (6, 160.0), (7, 360.0), (9, 360.0)],
+        "second_year, second_increase", [(4, 160.0), (5, 160.0), (6, 360.0), (9, 360.0)],
     )
     def test_the_general_cap(self, second_year, second_increase):
         """By hand: 2,500 x 8 % = 200 from year 1; 6,250 x 8 % = 500 would follow, of which 360 - 200 = 160 is left.
 
-        An increase that begins in year 7 is six years after the first and has the whole cap of 360 again.
+        A roof of year 6 raises the rent from year 7, six years after the first increase, and has the whole cap of 360 again.
         """
         plan = RentedHouse.plan((0, RentedHouse.part("wall", 2500.0)), (second_year, RentedHouse.part("roof", 6250.0)), living_area_in_m2=self.AREA_IN_M2)
         increase = RentedHouse.rent_increase(plan)
-        assert increase == [200.0] * (second_year - 1) + [pytest.approx(200.0 + second_increase)] * (13 - second_year)
+        assert increase == [200.0] * second_year + [pytest.approx(200.0 + second_increase)] * (12 - second_year)
         levy = plan.plan.modernization_levy
         assert levy is not None and levy.cap_binding_in_best_estimate
         assert levy.binding_mechanism_by_slot.best_estimate == f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo"
@@ -227,7 +228,7 @@ class TestTheCapsHoldTogether:
         """0.50 x 10 x 12 = 60 euro for heating measures: 500 x 10 % = 50 for the first, so 10 are left of the second's 50."""
         pump, solar = RentedHouse.part("pump", 500.0, ComponentType.HEAT_PUMP), RentedHouse.part("solar", 500.0, ComponentType.SOLAR_THERMAL_SYSTEM)
         plan = RentedHouse.plan((0, pump), (3, solar), living_area_in_m2=self.AREA_IN_M2)
-        assert RentedHouse.rent_increase(plan) == [50.0] * 2 + [60.0] * 10
+        assert RentedHouse.rent_increase(plan) == [50.0] * 3 + [60.0] * 9
 
     def test_an_increase_the_cap_removes_whole_is_named(self):
         """The first renovation uses the cap up; the second adds nothing, and the verdict says that the cap decided it."""

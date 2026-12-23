@@ -160,7 +160,12 @@ data covers — the one clamp `effective_price_basis_year` applies to the CLI an
 — and `origins.price_basis_year` says `plan_start_year`. The plan's year 0 is `plan_start_year`, else
 the price basis year: every asset the house already has is aged at it (its replacements, the book
 value a measure writes off), and a subject a stage buys counts as installed in year 0 + the stage's
-`from_year`, which is its published `installation_year` (hisim-dutz, hisim-nl6j). Across stages the
+`from_year`, which is its published `installation_year` (hisim-dutz, hisim-nl6j). A stage is paid for in its
+`from_year` and is the active stage from the year after, for every `from_year` (`staged_years.StageYears`): energy,
+maintenance, fees, CO2, heat, per-kWh payments and rent increases follow it from then on, as those of a purchase of
+year 0 start in year 1. Year 0 shows the last stage of year 0. What is renewed follows the parts installed: a part a
+stage replaces is not renewed in the stage's start year. A stage of the last year of the horizon is paid for and has
+its residual value, but is never active. Across stages the
 parts are told apart by their subject, not by their asset class (`staged_register.StagedRegister`):
 facade_south, bought in year 4 beside facade_north of year 1, is paid for, ages and is renewed on its
 own. A part a new part of its class takes the place of is written off once, with all its units, by one
@@ -239,7 +244,7 @@ after its own year 0 is dated from the stage's start: instalment `y` of a tax cr
 year `from_year + y`, valued on the cost the stage books (so escalated once, with that cost), and
 every instalment is kept whichever stage is active by then; an `OPERATIONAL` payment is a nominal
 rate per kWh, never escalated, dated the same way and kept while the installation that earns it is
-in the house (until a later stage no longer has the subject or buys it whole again). Payments past
+run (up to the year in which a later stage no longer has the subject or buys it whole again). Payments past
 the horizon are dropped (hisim-staged-tax-credit-placement-nvz7). A measure HiSim holds no price for
 (`hot_water_tank_and_pipe_insulation`) becomes priced: one year-0 purchase, never replaced,
 maintained or written down. A stage the plan does not have
@@ -417,7 +422,8 @@ simulation in shadow mode).
 | `staged.py` | `Stage`, `StagedResult`, `StagedEvaluator`: one renovation plan spread over several years, priced as a **splice** of per-stage evaluations, with each earlier stage's equipment ageing into the next stage's register. Adds no money of its own -- a plan of one stage equals `EconomicEvaluator` entry for entry. |
 | `staged_side_figures.py` | `PlanSideFigures`: the plan's figures outside its timeline -- its CO2 accounting, the heat its levelized cost of heat divides by and the ids of that heat and of its sunk cost -- composed from the per-stage results by the stage active in each year. |
 | `staged_operational.py` | `OperationalRebasing`: how a staged plan books the per-kWh subsidy payments of a subject a later stage splits into pieces, each on its size share of the active stage's energy sold, citing both. |
-| `staged_levy.py` | `StagedLevy`: the rent increases of a staged plan. Each stage's purchases raise the rent from the stage's start, for good or for the rule's duration, whatever stage is active later; the statutory caps hold for all increases that begin within the rule's `cap_window_in_years`. |
+| `staged_levy.py` | `StagedLevy`: the rent increases of a staged plan. Each stage's purchases raise the rent from the year after the stage's start, for good or for the rule's duration, whatever stage is active later; the statutory caps hold for all increases that begin within the rule's `cap_window_in_years`. |
+| `staged_years.py` | `StageYears`: which stage of a plan is installed (from its start year) and which is active (from the year after) in each year of the horizon. |
 | `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `staged_inputs.py` | The inputs of every figure of `economics_result.json` (schema 14): `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |

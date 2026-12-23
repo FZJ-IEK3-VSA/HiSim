@@ -610,15 +610,12 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     ):
         """Get pv system default connections."""
 
-        from hisim.components.generic_pv_system import PVSystem  # pylint: disable=import-outside-toplevel
-
         dynamic_connections = []
-        pv_class_name = PVSystem.get_classname()
+        pv_class_name = "PVSystem"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=PVSystem,
                 source_class_name=pv_class_name,
-                source_component_field_name=PVSystem.ElectricityOutput,
+                source_component_field_name="ElectricityOutput",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[
@@ -636,17 +633,12 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     ):
         """Get the default connections from the LoadProfileGenerator occupancy."""
 
-        from hisim.components.loadprofilegenerator_utsp_connector import (  # pylint: disable=import-outside-toplevel
-            UtspLpgConnector,
-        )
-
         dynamic_connections = []
-        occupancy_class_name = UtspLpgConnector.get_classname()
+        occupancy_class_name = "UtspLpgConnector"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=UtspLpgConnector,
                 source_class_name=occupancy_class_name,
-                source_component_field_name=UtspLpgConnector.ElectricalPowerConsumption,
+                source_component_field_name="ElectricalPowerConsumption",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
@@ -668,17 +660,12 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     ):
         """Get advanced heat pump default connections."""
 
-        from hisim.components.more_advanced_heat_pump.heat_pump import (  # pylint: disable=import-outside-toplevel
-            MoreAdvancedHeatPumpHPLib,
-        )
-
         dynamic_connections = []
-        more_advanced_heat_pump_class_name = MoreAdvancedHeatPumpHPLib.get_classname()
+        more_advanced_heat_pump_class_name = "MoreAdvancedHeatPumpHPLib"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=MoreAdvancedHeatPumpHPLib,
                 source_class_name=more_advanced_heat_pump_class_name,
-                source_component_field_name=MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH,
+                source_component_field_name="ElectricalInputPowerSH",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[
@@ -698,9 +685,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         )
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=MoreAdvancedHeatPumpHPLib,
                 source_class_name=more_advanced_heat_pump_class_name,
-                source_component_field_name=MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW,
+                source_component_field_name="ElectricalInputPowerDHW",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[
@@ -724,15 +710,14 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         )
         # What the heat pump can draw for space heating, measured only: PV mode's thresholds and target read them.
         for field_name, information_tag in (
-            (MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt, lt.InandOutputType.FULL_LOAD_ELECTRICITY),
+            ("ElectricalPowerAtFullLoadSpaceHeatingInWatt", lt.InandOutputType.FULL_LOAD_ELECTRICITY),
             (
-                MoreAdvancedHeatPumpHPLib.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt,
+                "ElectricalPowerAtMinimumLoadSpaceHeatingInWatt",
                 lt.InandOutputType.MINIMUM_LOAD_ELECTRICITY,
             ),
         ):
             dynamic_connections.append(
                 dynamic_component.DynamicComponentConnection(
-                    source_component_class=MoreAdvancedHeatPumpHPLib,
                     source_class_name=more_advanced_heat_pump_class_name,
                     source_component_field_name=field_name,
                     source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -752,15 +737,11 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         Returns:
             The one connection of ``OwnNeedElectricalPowerInWatt``.
         """
-        from hisim.components.more_advanced_heat_pump.controller_space_heating import (  # pylint: disable=import-outside-toplevel
-            MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
-        )
-
+        space_heating_controller_class_name = "MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
         return [
             dynamic_component.DynamicComponentConnection(
-                source_component_class=MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
-                source_class_name=MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_classname(),
-                source_component_field_name=MoreAdvancedHeatPumpHPLibControllerSpaceHeating.OwnNeedElectricalPowerInWatt,
+                source_class_name=space_heating_controller_class_name,
+                source_component_field_name="OwnNeedElectricalPowerInWatt",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[lt.ComponentType.HEAT_PUMP_BUILDING, lt.InandOutputType.OWN_NEED_ELECTRICITY],
@@ -777,15 +758,11 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         Returns:
             The one connection of ``ChargesWithoutRaise``.
         """
-        from hisim.components.more_advanced_heat_pump.controller_dhw import (  # pylint: disable=import-outside-toplevel
-            MoreAdvancedHeatPumpHPLibControllerDHW,
-        )
-
+        dhw_controller_class_name = "MoreAdvancedHeatPumpHPLibControllerDHW"
         return [
             dynamic_component.DynamicComponentConnection(
-                source_component_class=MoreAdvancedHeatPumpHPLibControllerDHW,
-                source_class_name=MoreAdvancedHeatPumpHPLibControllerDHW.get_classname(),
-                source_component_field_name=MoreAdvancedHeatPumpHPLibControllerDHW.ChargesWithoutRaise,
+                source_class_name=dhw_controller_class_name,
+                source_component_field_name="ChargesWithoutRaise",
                 source_load_type=lt.LoadTypes.ANY,
                 source_unit=lt.Units.BINARY,
                 source_tags=[lt.ComponentType.HEAT_PUMP_DHW, lt.InandOutputType.OWN_NEED_CHARGE],
@@ -798,15 +775,12 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     ):
         """Get electric heater default connections."""
 
-        from hisim.components.generic_electric_heating import ElectricHeating  # pylint: disable=import-outside-toplevel
-
         dynamic_connections = []
-        electric_heater_class_name = ElectricHeating.get_classname()
+        electric_heater_class_name = "ElectricHeating"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=ElectricHeating,
                 source_class_name=electric_heater_class_name,
-                source_component_field_name=ElectricHeating.ElectricOutputShPower,
+                source_component_field_name="ElectricOutputShPower",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[
@@ -826,9 +800,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         )
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=ElectricHeating,
                 source_class_name=electric_heater_class_name,
-                source_component_field_name=ElectricHeating.ElectricOutputDhwPower,
+                source_component_field_name="ElectricOutputDhwPower",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[
@@ -853,15 +826,12 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     ):
         """Get advanced battery default connections."""
 
-        from hisim.components.advanced_battery_bslib import Battery  # pylint: disable=import-outside-toplevel
-
         dynamic_connections = []
-        advanced_battery_class_name = Battery.get_classname()
+        advanced_battery_class_name = "Battery"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=Battery,
                 source_class_name=advanced_battery_class_name,
-                source_component_field_name=Battery.AcBatteryPowerUsed,
+                source_component_field_name="AcBatteryPowerUsed",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[lt.ComponentType.BATTERY, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
@@ -870,12 +840,11 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         )
         # The battery's charging limits are measured only; the controller pairs them with the battery by its name.
         for field_name, limit_tag in (
-            (Battery.MaximumChargingPowerInWatt, lt.InandOutputType.MAXIMUM_CHARGING_POWER),
-            (Battery.MinimumChargingPowerInWatt, lt.InandOutputType.MINIMUM_CHARGING_POWER),
+            ("MaximumChargingPowerInWatt", lt.InandOutputType.MAXIMUM_CHARGING_POWER),
+            ("MinimumChargingPowerInWatt", lt.InandOutputType.MINIMUM_CHARGING_POWER),
         ):
             dynamic_connections.append(
                 dynamic_component.DynamicComponentConnection(
-                    source_component_class=Battery,
                     source_class_name=advanced_battery_class_name,
                     source_component_field_name=field_name,
                     source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -892,15 +861,12 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     ):
         """Get solar thermal default connections."""
 
-        from hisim.components.solar_thermal_system import SolarThermalSystem  # pylint: disable=import-outside-toplevel
-
         dynamic_connections = []
-        solar_thermal_class_name = SolarThermalSystem.get_classname()
+        solar_thermal_class_name = "SolarThermalSystem"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=SolarThermalSystem,
                 source_class_name=solar_thermal_class_name,
-                source_component_field_name=SolarThermalSystem.ElectricityConsumptionOutput,
+                source_component_field_name="ElectricityConsumptionOutput",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[

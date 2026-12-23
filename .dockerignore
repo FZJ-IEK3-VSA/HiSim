@@ -6,4 +6,7 @@ system_setups/finished.flag
 # cache folder for the inputs
 hisim/inputs/cache
 
+# generated checkout cache
+.hisim-cache
+
 component_connections.json

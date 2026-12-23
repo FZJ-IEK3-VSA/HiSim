@@ -40,7 +40,6 @@ from hisim.config import (
     sized_field,
 )
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.components.controller_l1_battery import BatteryController
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.economics.uncertainty import UncertainValue
@@ -527,8 +526,8 @@ class Battery(PhysicsComponent):
         return [
             ComponentConnection(
                 Battery.LoadingPowerInput,
-                BatteryController.get_classname(),
-                BatteryController.LoadingPowerSetpointInWatt,
+                "BatteryController",
+                "LoadingPowerSetpointInWatt",
             )
         ]
 

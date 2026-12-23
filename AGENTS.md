@@ -104,7 +104,7 @@ pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not s
 
 - **Large reference result files** — anything under `system_setups/results/` and any committed reference CSVs used for regression comparison. Don't regenerate, reformat, or "clean up" these; tests compare against them.
 - **Bulk input data** under `hisim/inputs/` (weather `NSRDB_15min`/`dwd_*`, `photovoltaic/data_processed`, housing tabula CSVs, load profiles). These are reference datasets, not editable source.
-- **The LPG connector config** (`hisim/components/loadprofilegenerator_utsp_connector.py` and its config) — it drives the LoadProfileGenerator, and its fields key the cached profiles.
+- **The LPG connector config** (`hisim/components/lpg_household.py` and its config) — it drives the LoadProfileGenerator, and its fields key the cached profiles.
 - **`obsolete/`** — frozen text. Never edit it and never import from it, not even to fix a call to a symbol that has been deleted.
 - **Anything requiring external credentials** (set via a `.env` file or env vars). Don't hardcode, commit, or invent these, and don't write code/tests that depend on a live external service running.
 

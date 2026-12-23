@@ -72,8 +72,8 @@ class Real:
         "data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0, predictive_control: false}}"
     )
     OCCUPANCY: ClassVar[str] = (
-        "UTSPConnector: {class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector, "
-        "preset: couple_both_at_work, config: {data_acquisition_mode: USE_LOCAL_LPG}}"
+        "UTSPConnector: {class: hisim.components.lpg_household.LpgHousehold, "
+        "preset: couple_both_at_work, config: {data_acquisition_mode: USE_COMPUTED_PROFILE}}"
     )
     BUILDING: ClassVar[str] = (
         "Building: {class: hisim.components.building.Building, preset: german_single_family_home, "

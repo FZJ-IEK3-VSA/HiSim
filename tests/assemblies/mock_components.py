@@ -245,7 +245,7 @@ class MockOccupancyConfig(ConfigBase):
 class MockOccupancy(MockComponent, DataSourceComponent):
     """Outputs a hot-water draw and an electricity consumption.
 
-    Stands in for the residents' occupancy (``UtspLpgConnector``) in the mock assemblies.
+    Stands in for the residents' occupancy (``LpgHousehold``) in the mock assemblies.
     """
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockOccupancyConfig) -> None:

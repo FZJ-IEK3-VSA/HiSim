@@ -267,7 +267,7 @@ components:
     class: hisim.components.weather.Weather
     preset: aachen
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   room_thermostat:
     class: hisim.components.room_thermostat.RoomThermostat
@@ -403,7 +403,7 @@ def test_the_record_of_a_configuration_without_fields_loads_and_re_runs(stem: st
     """
     source = Path(__file__).resolve().parent.parent / "energy_systems" / f"{stem}.energy_system.yaml"
     twin = tmp_path / source.name
-    twin.write_text(source.read_text(encoding="utf-8").replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    twin.write_text(source.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     record_path = write_records(Fixtures.build(twin, tmp_path / "first"), str(tmp_path / "first"))[0]
     reloaded = load_energy_system(record_path)

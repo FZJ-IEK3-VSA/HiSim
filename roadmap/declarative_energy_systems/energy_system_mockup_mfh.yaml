@@ -202,7 +202,7 @@ groups:
     enabled: true
     components:
       apt1_occupancy:
-        class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+        class: hisim.components.lpg_household.LpgHousehold
         constructor:
           for_household:
             household: CHR01_COUPLE_BOTH_AT_WORK
@@ -278,7 +278,7 @@ groups:
     enabled: true
     components:
       apt2_occupancy:
-        class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+        class: hisim.components.lpg_household.LpgHousehold
         constructor:
           for_household:
             household: CHR02_FAMILY_TWO_KIDS
@@ -354,7 +354,7 @@ groups:
     enabled: true
     components:
       apt3_occupancy:
-        class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+        class: hisim.components.lpg_household.LpgHousehold
         constructor:
           for_household:
             household: CHR03_SINGLE_RETIRED

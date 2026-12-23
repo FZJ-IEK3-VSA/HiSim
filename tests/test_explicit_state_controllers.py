@@ -204,7 +204,7 @@ class ExplicitStateRuns:
             The run of each explicit-state controller class in the system.
         """
         energy_system = self.work / path.name
-        energy_system.write_text(path.read_text("utf-8").replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), "utf-8")
+        energy_system.write_text(path.read_text("utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), "utf-8")
         parameters = SimulationParameters(
             self.START, self.START + datetime.timedelta(days=1), self.SECONDS_PER_TIMESTEP
         )

@@ -82,7 +82,7 @@ class HeatPumpResolutionRuns:
         document["variants"][variant]["selected"] = option
         energy_system = work / "twin.energy_system.yaml"
         energy_system.write_text(
-            yaml.safe_dump(document, sort_keys=False).replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
+            yaml.safe_dump(document, sort_keys=False).replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
         )
         parameters = work / "window.simulation.yaml"
         start, end = cls.WINDOW

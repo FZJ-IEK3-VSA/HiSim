@@ -45,7 +45,7 @@ class SubcomponentCensus:
 
     #: The occupancy source the twins name, and the shipped profile the test uses instead, so building needs no
     #: LoadProfileGenerator run.
-    LOCAL_LPG: ClassVar[str] = "USE_LOCAL_LPG"
+    LOCAL_LPG: ClassVar[str] = "USE_COMPUTED_PROFILE"
     PREDEFINED_PROFILE: ClassVar[str] = "USE_PREDEFINED_PROFILE"
 
     @classmethod

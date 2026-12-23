@@ -237,7 +237,7 @@ class BatteryCapacityLaw:
             The annual sum of the shipped profile divided by 365, computed once per process.
         """
         if cls._daily_kilowatt_hours is None:
-            from hisim.components.loadprofilegenerator_utsp_connector import LpgDataAcquisitionMode, UtspLpgConnectorConfig
+            from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
             from hisim.preparation.phase import PreparationPhase
             from hisim.preparation.step import PreparedKind
             from hisim.preparation.store import PreparedSeriesStore
@@ -245,7 +245,7 @@ class BatteryCapacityLaw:
             from pylpg.lpgdata import Households
 
             parameters = SimulationParameters.full_year(year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP)
-            config = UtspLpgConnectorConfig.for_household(
+            config = LpgHouseholdConfig.for_household(
                 ConstructorSwaps.OCCUPANCY.component_key,
                 household=Households.CHR01_Couple_both_at_Work,
                 data_acquisition_mode=LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE,

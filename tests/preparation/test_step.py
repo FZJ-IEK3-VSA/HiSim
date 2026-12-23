@@ -3,7 +3,7 @@
 import pytest
 
 from hisim.components.advanced_battery_bslib import BatteryConfig
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
+from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.lpg import result_files
 from hisim.lpg.store import LpgProfileStore
 from hisim.preparation.step import PreparationReadsSizedFieldError, PreparationStep, PreparedKind, UnsizedConfigView
@@ -30,7 +30,7 @@ def test_the_lpg_step_files_a_calcspec_under_the_key_of_the_lpg_store() -> None:
 @pytest.mark.base
 def test_steps_of_reads_the_class_constant_and_is_empty_without_it() -> None:
     """Catches a class without preparation work given steps, or the household's steps not found."""
-    assert [step.kind for step in PreparationStep.steps_of(UtspLpgConnectorConfig)] == [
+    assert [step.kind for step in PreparationStep.steps_of(LpgHouseholdConfig)] == [
         PreparedKind.LPG_HOUSEHOLD_RESULT,
         PreparedKind.HOUSEHOLD_RUN_SERIES,
     ]

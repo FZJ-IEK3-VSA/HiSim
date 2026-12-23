@@ -613,7 +613,7 @@ def test_every_golden_setup_with_a_local_lpg_household_is_recognised() -> None:
     asked_for = {
         setup.id
         for setup in load_config(REAL_CONFIG).setups
-        if "LpgDataAcquisitionMode.USE_LOCAL_LPG" in (REPO_ROOT / setup.path).read_text(encoding="utf-8")
+        if "LpgDataAcquisitionMode.USE_COMPUTED_PROFILE" in (REPO_ROOT / setup.path).read_text(encoding="utf-8")
     }
 
     assert recognised == asked_for

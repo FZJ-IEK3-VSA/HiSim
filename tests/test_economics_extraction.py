@@ -1274,7 +1274,7 @@ _ENERGY_BALANCE_MODULES = {
     "Battery": "advanced_battery_bslib",
     "MoreAdvancedHeatPumpHPLib": "more_advanced_heat_pump.heat_pump",
     "GenericHeatPump": "generic_heat_pump",
-    "UtspLpgConnector": "loadprofilegenerator_utsp_connector",
+    "LpgHousehold": "lpg_household",
     "ElectricityMeter": "electricity_meter",
     "L2GenericEnergyManagementSystem": "controller_l2_energy_management_system",
     "BatteryController": "controller_l1_battery", "CHPController": "controller_l1_chp",

@@ -199,7 +199,7 @@ def test_the_sweep_builds_every_class_that_declares_ports(tagged_outputs: List[T
         "MoreAdvancedHeatPumpHPLib",
         "PVSystem",
         "SolarThermalSystem",
-        "UtspLpgConnector",
+        "LpgHousehold",
     } <= built
     assert any(output.field_name == MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW for output in tagged_outputs)
 

@@ -28,10 +28,10 @@ from pylpg.lpgdata import Households
 from hisim import utils
 from hisim.cli import ExitCodes, main
 from hisim.component import Component, SingleTimeStepValues
-from hisim.components.loadprofilegenerator_utsp_connector import (
+from hisim.components.lpg_household import (
     LpgDataAcquisitionMode,
-    UtspLpgConnector,
-    UtspLpgConnectorConfig,
+    LpgHousehold,
+    LpgHouseholdConfig,
 )
 from hisim.config import ComponentID, ConfigBase, ConfigSizingError, ContributionContext, DisplayConfig, Sizable, Size, SizingContext, SizingFactEngine, sized_field
 from hisim.energy_system import executor as executor_module
@@ -116,7 +116,7 @@ name: household electricity reader
 setup_kind: demo
 components:
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   reader:
     class: tests.test_household_electricity_sizing_fact._HouseholdElectricityReader
@@ -129,9 +129,9 @@ components:
         return EnergySystemReader.build(RawDocument.parse_text(cls.TEXT, "inline"), "inline")
 
 
-def _occupancy() -> UtspLpgConnectorConfig:
+def _occupancy() -> LpgHouseholdConfig:
     """The reference household on its shipped profile."""
-    return UtspLpgConnectorConfig.for_household(
+    return LpgHouseholdConfig.for_household(
         "Occupancy", household=Households.CHR01_Couple_both_at_Work, data_acquisition_mode=LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE
     )
 
@@ -177,7 +177,7 @@ def _refuse_profile_loads(monkeypatch: pytest.MonkeyPatch) -> List[Any]:
 def test_the_fact_is_the_yearly_sum_of_the_shipped_profile() -> None:
     """Catches a sum over the wrong period, resolution or unit: 2021 lays the shipped profile onto its year by position."""
     context = ContributionContext(simulation_year=2021, prepared_series=_prepared_store([_occupancy()], 2021))
-    facts = UtspLpgConnectorConfig.household_electricity_facts(_occupancy(), context)
+    facts = LpgHouseholdConfig.household_electricity_facts(_occupancy(), context)
     assert facts[FACT] == pytest.approx(_shipped_profile_sum_in_kwh(), rel=1e-6)
 
 
@@ -185,7 +185,7 @@ def test_the_fact_is_the_yearly_sum_of_the_shipped_profile() -> None:
 def test_the_fact_without_prepared_series_names_the_remedy() -> None:
     """Catches the fact loading the profile itself, or failing without saying how a Python setup prepares it."""
     with pytest.raises(SeriesNotPreparedError, match=r"Simulator.prepare_series\(\[\.\.\.\]\)"):
-        UtspLpgConnectorConfig.household_electricity_facts(_occupancy(), ContributionContext(simulation_year=2021))
+        LpgHouseholdConfig.household_electricity_facts(_occupancy(), ContributionContext(simulation_year=2021))
 
 
 @pytest.mark.base
@@ -382,7 +382,7 @@ class _ProfileLoads:
 
 def _generated(
     name: str, household: Any, cache_directory: Path, monkeypatch: pytest.MonkeyPatch
-) -> UtspLpgConnectorConfig:
+) -> LpgHouseholdConfig:
     """An occupancy whose profile the local LoadProfileGenerator computes, cached in ``cache_directory``.
 
     Args:
@@ -392,17 +392,17 @@ def _generated(
         monkeypatch: pytest monkeypatch redirecting ``HISIM_CACHE_DIRECTORIES`` to ``cache_directory``.
 
     Returns:
-        UtspLpgConnectorConfig: the configuration.
+        LpgHouseholdConfig: the configuration.
     """
     from hisim.caching import CacheSettings
 
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
-    return UtspLpgConnectorConfig.for_household(
-        name, household=household, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    return LpgHouseholdConfig.for_household(
+        name, household=household, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     )
 
 
-def _registered(config: UtspLpgConnectorConfig, store: PreparedSeriesStore) -> UtspLpgConnector:
+def _registered(config: LpgHouseholdConfig, store: PreparedSeriesStore) -> LpgHousehold:
     """The run's occupancy of one day of 2021, registered as a simulator registers it, not yet prepared.
 
     Args:
@@ -410,9 +410,9 @@ def _registered(config: UtspLpgConnectorConfig, store: PreparedSeriesStore) -> U
         store: the calculation's prepared series.
 
     Returns:
-        UtspLpgConnector: the occupancy, holding a repository of its own and ``store``.
+        LpgHousehold: the occupancy, holding a repository of its own and ``store``.
     """
-    occupancy: UtspLpgConnector = UtspLpgConnector(
+    occupancy: LpgHousehold = LpgHousehold(
         my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60), config=config
     )
     occupancy.set_sim_repo(SimRepository())
@@ -420,7 +420,7 @@ def _registered(config: UtspLpgConnectorConfig, store: PreparedSeriesStore) -> U
     return occupancy
 
 
-def _prepared(config: UtspLpgConnectorConfig, store: PreparedSeriesStore) -> UtspLpgConnector:
+def _prepared(config: LpgHouseholdConfig, store: PreparedSeriesStore) -> LpgHousehold:
     """The run's occupancy of one day of 2021, prepared from ``store`` as a simulator prepares it.
 
     Args:
@@ -428,7 +428,7 @@ def _prepared(config: UtspLpgConnectorConfig, store: PreparedSeriesStore) -> Uts
         store: the calculation's prepared series.
 
     Returns:
-        UtspLpgConnector: the occupancy, its series read.
+        LpgHousehold: the occupancy, its series read.
     """
     occupancy = _registered(config, store)
     occupancy.i_prepare_simulation()
@@ -450,7 +450,7 @@ def test_a_run_whose_law_reads_the_fact_parses_the_shipped_profile_once(monkeypa
     built = executor.construct()
     assert loads.shipped_files_parsed == 1, "the phase parses the profile"
     occupancy = dict(built.wired.components)["occupancy"]
-    assert isinstance(occupancy, UtspLpgConnector)
+    assert isinstance(occupancy, LpgHousehold)
     built.simulator.add_component(occupancy)
     assert len(built.simulator.wrapped_components) == 1
     wrapped = built.simulator.wrapped_components[0]
@@ -474,7 +474,7 @@ def test_a_run_whose_laws_read_no_profile_fact_prepares_the_profile_once_before_
     built = EnergySystemExecutor(parse_energy_system(HOUSEHOLD_FILE), parameters).build()
     assert loads.shipped_files_parsed == 1, "the phase loads the profile before sizing"
     occupancy = next(
-        wrapped.my_component for wrapped in built.simulator.wrapped_components if isinstance(wrapped.my_component, UtspLpgConnector)
+        wrapped.my_component for wrapped in built.simulator.wrapped_components if isinstance(wrapped.my_component, LpgHousehold)
     )
     occupancy.i_prepare_simulation()
     assert loads.shipped_files_parsed == 1
@@ -505,8 +505,8 @@ def test_two_occupancies_share_one_source_and_two_households_keep_two(monkeypatc
     household and gets seed 1, shares one, and two households of the generator keep two.
     """
     loads = _ProfileLoads(monkeypatch)
-    first = UtspLpgConnectorConfig.for_household("OccupancyA", household=Households.CHR01_Couple_both_at_Work)
-    second = UtspLpgConnectorConfig.for_household("OccupancyB", household=Households.CHR01_Couple_both_at_Work)
+    first = LpgHouseholdConfig.for_household("OccupancyA", household=Households.CHR01_Couple_both_at_Work)
+    second = LpgHouseholdConfig.for_household("OccupancyB", household=Households.CHR01_Couple_both_at_Work)
     in_one_building = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     in_another_building = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     in_another_building.component_id = ComponentID(name="Occupancy", building="SecondHouse")

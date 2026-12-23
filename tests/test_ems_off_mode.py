@@ -54,8 +54,8 @@ class OffWeek:
         """
         source = cls.ROOT / "energy_systems" / f"{cls.TWIN}.grouped.energy_system.yaml"
         raw_text = source.read_text(encoding="utf-8")
-        assert "USE_LOCAL_LPG" in raw_text
-        text = raw_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
+        assert "USE_COMPUTED_PROFILE" in raw_text
+        text = raw_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE")
         model = select_option(parse_energy_system(text), cls.VARIANT, cls.OPTION)
         energy_system = work / f"{cls.TWIN}.off.energy_system.yaml"
         energy_system.write_text(dump_energy_system(model), encoding="utf-8")

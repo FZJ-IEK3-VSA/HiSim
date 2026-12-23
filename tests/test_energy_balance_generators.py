@@ -113,7 +113,7 @@ def run_household(
 
     twin = (ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
     if predefined_profile:
-        twin = twin.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
+        twin = twin.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE")
     if config_overrides:
         document = yaml.safe_load(twin)
         for component, fields in config_overrides.items():

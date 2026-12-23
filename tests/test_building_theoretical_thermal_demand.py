@@ -8,7 +8,7 @@ import pytest
 
 import hisim.simulator as sim
 from hisim.simulator import SimulationParameters
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import weather
 from hisim.components import building
 from hisim.components import idealized_electric_heater
@@ -38,7 +38,7 @@ def _build_components(
     "weather.Weather",
     "idealized_electric_heater.IdealizedElectricHeater",
     "building.Building",
-    "loadprofilegenerator_utsp_connector.UtspLpgConnector",
+    "lpg_household.LpgHousehold",
 ]:
     """Build the weather, idealized heater, building, and occupancy components.
 
@@ -79,8 +79,8 @@ def _build_components(
     )
 
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
@@ -91,7 +91,7 @@ def _connect_components(
     my_weather: weather.Weather,
     my_idealized_electric_heater: idealized_electric_heater.IdealizedElectricHeater,
     my_building: building.Building,
-    my_occupancy: loadprofilegenerator_utsp_connector.UtspLpgConnector,
+    my_occupancy: lpg_household.LpgHousehold,
 ) -> None:
     """Wire the building's inputs to weather, occupancy, and the heater.
 

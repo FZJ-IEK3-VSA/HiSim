@@ -5,7 +5,7 @@ import time
 import pytest
 
 from hisim import component
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import weather
 from hisim.components import building
 from hisim.config import SizingContext
@@ -89,8 +89,8 @@ def test_building() -> None:
     fft.prepare_together(repo, my_weather, my_residence)
 
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
     fft.prepare_alone(my_occupancy, repo)

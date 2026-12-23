@@ -467,7 +467,7 @@ class DeviceEnergySpecs:
         "GenericHeatPump": (
             DeviceEnergySpec(EnergyFlowRole.HEAT_PUMP_ELECTRICITY, "ElectricityOutput"),
         ),
-        "UtspLpgConnector": (
+        "LpgHousehold": (
             DeviceEnergySpec(EnergyFlowRole.HOUSEHOLD_ELECTRICITY, "ElectricalEnergyConsumption"),
         ),
         "ElectricityMeter": (

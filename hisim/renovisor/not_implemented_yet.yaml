@@ -127,6 +127,12 @@
   note: The heating control in place is not simulated and not priced; the recorded base files carry their own.
   tracked: hisim-renovisor-translator-epc.4
 
+# The cars the household has: their electricity needs a computed driving profile, so the simulation leaves them out. The
+# costs count them, since a plan buys home chargers only for cars beyond those already charged at home.
+- path: home_inventory.already_performed_measures.vehicles.cars
+  note: The household's present cars only count for the home chargers a plan buys; their electricity use is not simulated.
+  tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
+
 # The building's existing insulation layers: the contract's DRAFT rule (calculation-request.md
 # §3.3.3) that lowers an element's typology U-value by them is not implemented. The foundation edge,
 # which HiSim has no model for at all, takes its measure entry below.
@@ -660,10 +666,6 @@
 - measure: diy_sealing_of_air_leaks
   note: No infiltration parameter on Building.
   tracked: hisim-component-physics-4g9.6
-
-- measure: vehicles
-  note: An electric car needs a computed driving profile, which the image has no LoadProfileGenerator for; a fuel car draws nothing from the building's energy system.
-  tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
 
 - measure: air_conditioners
   note: No air-conditioner group in the recorded base files yet.

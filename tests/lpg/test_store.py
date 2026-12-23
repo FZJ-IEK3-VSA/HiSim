@@ -21,14 +21,16 @@ from typing import Any, Callable, ClassVar, Iterator, List, Optional, Sequence, 
 
 import pytest
 
-from hisim.caching import CacheEntryMetadata, ImportClosure
+from hisim.caching import CacheEntryMetadata, CacheLocations, ImportClosure
 from hisim.caching.client import CacheEntry
 from hisim.lpg import result_files
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultFiles, LpgResultReader
-from hisim.lpg.sources import LocalPylpgSource
+from hisim.lpg.sources import LocalPylpgSource, ShippedProfileRequest
 from hisim.lpg.store import LpgProfileStore
+from hisim.preparation.step import FailedRequest
+from hisim.simulationparameters import SimulationParameters
 from tests.lpg.test_calcspec import chr01_calcspec
 
 __authors__ = "Noah Pflugradt"
@@ -77,11 +79,13 @@ class RecordingSource(LocalPylpgSource):
         self.cache_directories: List[str] = []
 
     @contextlib.contextmanager
-    def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[List[LpgResultFiles]]:
+    def result_files_of(
+        self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str
+    ) -> Iterator[Iterator[Union[LpgResultFiles, FailedRequest]]]:
         """Record the batch's seeds and yield one set of files per calcspec, each naming its seed."""
         self.batches.append([calcspec.random_seed for calcspec in calcspecs])
         self.cache_directories.append(cache_directory)
-        yield [LpgResultFiles(str(calcspec.random_seed), "", "", "", "", "") for calcspec in calcspecs]
+        yield (LpgResultFiles(str(calcspec.random_seed), "", "", "", "", "") for calcspec in calcspecs)
 
     @staticmethod
     def install(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -112,7 +116,9 @@ class HeldSource(RecordingSource):
         self.failure = failure
 
     @contextlib.contextmanager
-    def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[List[LpgResultFiles]]:
+    def result_files_of(
+        self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str
+    ) -> Iterator[Iterator[Union[LpgResultFiles, FailedRequest]]]:
         """Report the computation, wait for its end and answer as :class:`RecordingSource`, or raise the failure."""
         self.is_computing.set()
         assert self.may_finish.wait(StoreCall.TIME_LIMIT_IN_SECONDS), "the test never ended the computation"
@@ -152,7 +158,7 @@ class StoreCall(threading.Thread):
         self.calcspecs = [chr01_calcspec(random_seed) for random_seed in random_seeds]
         self.after_the_misses = after_the_misses
         self.has_missed = threading.Event()
-        self.answer: Optional[List[LpgMinuteProfile]] = None
+        self.answer: Optional[List[Union[LpgMinuteProfile, FailedRequest]]] = None
         self.failure: Optional[Exception] = None
         self.start()
 
@@ -175,7 +181,7 @@ class StoreCall(threading.Thread):
         except RuntimeError as failure:
             self.failure = failure
 
-    def profiles(self) -> Optional[List[LpgMinuteProfile]]:
+    def profiles(self) -> Optional[List[Union[LpgMinuteProfile, FailedRequest]]]:
         """Return the call's profiles once it has ended, ``None`` if it failed; a call that does not end fails the test."""
         self.join(self.TIME_LIMIT_IN_SECONDS)
         assert not self.is_alive(), "the store did not answer: a caller waits for a lock nobody releases"
@@ -437,3 +443,65 @@ def test_the_locks_are_empty_files_beside_no_entry_and_a_platform_without_fcntl_
     monkeypatch.setitem(sys.modules, "fcntl", None)
     with LpgProfileStore.exclusive_access_to(calcspecs, str(tmp_path / "windows")):
         assert not (tmp_path / "windows").exists()
+
+
+@pytest.mark.base
+def test_the_producer_answers_calcspecs_in_one_batch_and_shipped_profiles_from_their_files_in_request_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches the phase's producer asking the store once per household, reading a shipped profile through the store, or reordering.
+
+    The calcspecs of seeds 5 and 9 go to the store on the run's cache directories in one batch; the shipped profile
+    between them is read from its files (here naming seed 7), and the answers keep the order of the requests.
+    """
+    RecordingSource.install(monkeypatch)
+    batches: List[List[int]] = []
+    cache_directories: List[Sequence[str]] = []
+
+    def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+        batches.append([calcspec.random_seed for calcspec in calcspecs])
+        assert isinstance(store.cache_locations, CacheLocations)
+        cache_directories.append(store.cache_locations.directories)
+        return [profile_of_seed(calcspec.random_seed) for calcspec in calcspecs]
+
+    monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    parameters.cache_directories = [str(tmp_path)]
+    shipped = ShippedProfileRequest(profile_name="shipped", result_files=LpgResultFiles("7", "", "", "", "", ""))
+
+    profiles = LpgProfileStore.produce_household_results([chr01_calcspec(5), shipped, chr01_calcspec(9)], parameters)
+
+    assert profiles == [profile_of_seed(5), profile_of_seed(7), profile_of_seed(9)]
+    assert batches == [[5, 9]]
+    assert cache_directories == [(str(tmp_path),)]
+    assert LpgProfileStore.produce_household_results([shipped], parameters) == [profile_of_seed(7)]
+    assert batches == [[5, 9]], "no calcspec, no store"
+
+
+@pytest.mark.base
+def test_a_household_that_fails_is_answered_and_the_others_are_computed_and_kept(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches one failed household losing the others of its batch, or its failure swallowed, re-wrapped or cached.
+
+    The generator dies at seed 7 of 5, 7 and 9: 5 and 9 are answered, cached and counted, and only 7 is computed again.
+    """
+    RecordingSource.install(monkeypatch)
+    failure = RuntimeError("the generator died")
+    computed: List[int] = []
+
+    def answer_of(source: LocalPylpgSource, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> Union[LpgResultFiles, FailedRequest]:
+        del source, calculation_index
+        saved = newly_computed_seeds(pathlib.Path(cache_directory))
+        assert saved == sorted({seed for seed in computed if seed != 7}), "a household is saved before the next is computed"
+        computed.append(calcspec.random_seed)
+        return FailedRequest("CHR01: died", failure) if calcspec.random_seed == 7 else LpgResultFiles(str(calcspec.random_seed), "", "", "", "", "")
+
+    monkeypatch.setattr(LocalPylpgSource, "answer_of", answer_of)
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    parameters.cache_directories = [str(tmp_path)]
+    batch = [chr01_calcspec(5), chr01_calcspec(7), chr01_calcspec(9)]
+
+    first = LpgProfileStore.produce_household_results(batch, parameters)
+    assert first == [profile_of_seed(5), FailedRequest("CHR01: died", failure), profile_of_seed(9)]
+    assert newly_computed_seeds(tmp_path) == [5, 9]
+    assert LpgProfileStore.produce_household_results(batch, parameters) == first
+    assert computed == [5, 7, 9, 7]

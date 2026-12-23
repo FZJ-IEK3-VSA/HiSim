@@ -131,9 +131,22 @@ the store that answers a batch of calcspecs from the cache or the source and cou
 `<cache>/lpg/locks/`), the working directories and binaries of a local run (`workspace.py`), the seeds of
 duplicated households, the conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
 series (`run_series.py`). It imports no component, simulator or
-RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase of
-`roadmap/preparation_phase_spec.md` runs it before any component exists. The household component,
-`hisim/components/loadprofilegenerator_utsp_connector.py`, uses it.
+RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase runs it before any
+component exists. The household component, `hisim/components/loadprofilegenerator_utsp_connector.py`, uses it
+through its preparation steps.
+
+### Preparation phase (`hisim/preparation/`)
+Prepares a calculation's fixed input series before sizing (`roadmap/preparation_phase_spec.md`). A configuration class
+declares `PREPARATION_STEPS` (`step.py`: a kind, the requests a configuration makes, the producer of the misses, the
+kinds it reads); the phase (`phase.py`) plans the kinds in order (`plan.py`), asks every configuration through a view
+that refuses its sized fields (`UnsizedConfigView`; `tests/test_preparation_declarations.py` checks every declaring
+class), hands each producer its misses in one call, raises every failure of a kind together (`PreparationError`), and
+files the results in the calculation's store (`store.py`, `PreparedSeriesStore`, keyed by component name). It runs in
+`ConfigurationOutcome.attempt` for an energy-system file (a failure is `EF-4L`), in `Simulator.prepare_series` for a
+Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
+contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
+a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The household is the first user:
+its LPG results and its run series.
 
 ### Connecting components
 Two ways to wire components together:

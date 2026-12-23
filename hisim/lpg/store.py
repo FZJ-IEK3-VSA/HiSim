@@ -1,20 +1,25 @@
-"""The store of LoadProfileGenerator household results: one cache entry per calcspec, the misses computed together.
+"""The store of LoadProfileGenerator household results: one cache entry per calcspec, the misses computed and saved one by one.
 
 :meth:`LpgProfileStore.results_of` answers a batch of calcspecs (:class:`hisim.lpg.calcspec.LpgCalcSpec`) with one
 minute profile each (:class:`hisim.lpg.household_result.LpgMinuteProfile`). It removes duplicates, reads the cache
-hits, hands every miss to the source at once, reads the misses' result files, writes them to the cache and counts
-them in ``<cache>/lpg/newly_computed/<process id>.jsonl``. Processes that share a cache directory compute a household
-once: whoever misses it holds the household's lock file in ``<cache>/lpg/locks`` while it computes and writes the entry.
+hits and hands every miss to the source at once. Each computed household is written to the cache and counted in
+``<cache>/lpg/newly_computed/<process id>.jsonl`` before the next one is taken; one that could not be computed is answered
+with its failure. Processes that share a cache directory compute a household once: whoever misses it holds the
+household's lock file in ``<cache>/lpg/locks`` while it computes and writes the entry.
 
 An entry's key is a producer key (:class:`hisim.caching.keys.CacheKey`): the calcspec's canonical JSON plus the code
 fingerprint of the reader, :mod:`hisim.lpg.result_files` and :mod:`hisim.lpg.household_result`. An edit to the reader
 therefore makes every entry miss once; an edit to the sources or the workspace does not.
+
+:meth:`LpgProfileStore.produce_household_results` is the producer of the preparation phase's
+``LPG_HOUSEHOLD_RESULT``: it answers the computed households through the store and reads the shipped profiles from
+their files.
 """
 
 import contextlib
 import json
 import os
-from typing import ClassVar, Dict, Iterator, List, Sequence, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterator, List, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.caching.client import CacheClient, CacheEntry
@@ -24,7 +29,9 @@ from hisim.lpg import result_files
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultReader
-from hisim.lpg.sources import LocalPylpgSource
+from hisim.lpg.sources import LocalPylpgSource, ShippedProfileRequest
+from hisim.lpg.workspace import PylpgWorkspace
+from hisim.preparation.step import FailedRequest
 
 
 class LpgProfileStore:
@@ -48,6 +55,18 @@ class LpgProfileStore:
     #: The environment variable pytest sets to the id of the running test; recorded with every newly computed
     #: profile, so CI can name the test that computed it.
     RUNNING_TEST_VARIABLE: ClassVar[str] = "PYTEST_CURRENT_TEST"
+
+    #: Logged beside a failure of the local LoadProfileGenerator, never in place of it. The predefined
+    #: profile is not a degraded version of the requested household but a different one, so whoever switches to it
+    #: has to know that the numbers stop being comparable.
+    UNREACHABLE_SOURCE_GUIDANCE: ClassVar[str] = (
+        "Occupancy profile could not be obtained in USE_LOCAL_LPG mode; the underlying error follows this message.\n"
+        "\n"
+        "USE_LOCAL_LPG generates the profile locally with pylpg. If it cannot run here, set\n"
+        "data_acquisition_mode on UtspLpgConnectorConfig to\n"
+        "  USE_PREDEFINED_PROFILE - use a shipped profile; NOTE this is a DIFFERENT household\n"
+        "                           and results are not comparable with computed ones."
+    )
 
     def __init__(self, cache_locations: Union[CacheLocations, str, Sequence[str]], source: LocalPylpgSource) -> None:
         """Bind the store to the cache it reads and writes and to the source that computes its misses.
@@ -85,27 +104,28 @@ class LpgProfileStore:
         """
         return CacheClient.from_environment().lookup_producer(self.key_of(calcspec), self.cache_locations)
 
-    def results_of(self, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
-        """Return the minute profile of every calcspec, in their order: cached ones read, the others computed together.
+    def results_of(self, calcspecs: Sequence[LpgCalcSpec]) -> List[Union[LpgMinuteProfile, FailedRequest]]:
+        """Return the minute profile of every calcspec, in their order: cached ones read, the others computed.
 
         Equal calcspecs are looked up and computed once. For the misses the store waits until no other process
         computes them (:meth:`exclusive_access_to`) and looks them up again. What is still missing goes to the source
-        in one call, is read from its result files, written to the cache and counted (:meth:`count_newly_computed`).
-        Example: two processes need CHR01 and the cache is empty; the first computes it, the second waits and reads
-        the first one's entry. A failure of the source is raised unchanged.
+        in one call, and each household is saved as soon as its answer is there (:meth:`compute`). Example: two
+        processes need CHR01 and the cache is empty; the first computes it, the second waits and reads the first
+        one's entry.
 
         Args:
             calcspecs: the households, in any order, duplicates allowed.
 
         Returns:
-            List[LpgMinuteProfile]: one profile per calcspec, in the order given.
+            List[Union[LpgMinuteProfile, FailedRequest]]: per calcspec, in the order given, its profile or the failure
+            of its computation.
         """
         entries: Dict[LpgCalcSpec, CacheEntry] = {calcspec: self.entry_of(calcspec) for calcspec in calcspecs}
-        profiles: Dict[LpgCalcSpec, LpgMinuteProfile] = {}
+        answers: Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]] = {}
         for calcspec, entry in entries.items():
             if entry.exists:
                 log.information(f"LPG data taken from cache. Lpg cache filepath {entry.path}")
-                profiles[calcspec] = self.read_entry(entry.path)
+                answers[calcspec] = self.read_entry(entry.path)
         misses = [calcspec for calcspec, entry in entries.items() if not entry.exists]
         if misses:
             # The misses' entries all lie in the first writable cache directory, where the source computes too.
@@ -115,15 +135,11 @@ class LpgProfileStore:
                     entries[calcspec] = self.entry_of(calcspec)
                     if entries[calcspec].exists:
                         log.information(f"LPG data was computed by another process in the meantime. Lpg cache filepath {entries[calcspec].path}")
-                        profiles[calcspec] = self.read_entry(entries[calcspec].path)
-                still_missing = [calcspec for calcspec in misses if calcspec not in profiles]
+                        answers[calcspec] = self.read_entry(entries[calcspec].path)
+                still_missing = {calcspec: entries[calcspec] for calcspec in misses if calcspec not in answers}
                 if still_missing:
-                    log.information(f"LPG data is not in the cache; {len(still_missing)} profiles are computed by {self.source.NAME}.")
-                    for calcspec, profile in zip(still_missing, self.computed_profiles_of(still_missing, cache_directory)):
-                        self.write_entry(entries[calcspec], profile)
-                        profiles[calcspec] = profile
-                    self.count_newly_computed(cache_directory, still_missing)
-        return [profiles[calcspec] for calcspec in calcspecs]
+                    answers.update(self.compute(still_missing, cache_directory))
+        return [answers[calcspec] for calcspec in calcspecs]
 
     @classmethod
     @contextlib.contextmanager
@@ -158,30 +174,78 @@ class LpgProfileStore:
                 fcntl.flock(lock_file, fcntl.LOCK_EX)  # released when the file is closed
             yield
 
-    def computed_profiles_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> List[LpgMinuteProfile]:
-        """Have the source compute the calcspecs and read their minute profiles before its working directories go.
+    @classmethod
+    def produce_household_results(
+        cls, requests: Sequence[Union[LpgCalcSpec, ShippedProfileRequest]], simulation_parameters: Any
+    ) -> List[Union[LpgMinuteProfile, FailedRequest]]:
+        """Return the minute profile of every request, in their order: the preparation phase's producer of household results.
+
+        The calcspecs are answered together by a store on the run's cache directories (:meth:`results_of`), whose
+        misses the local LoadProfileGenerator computes in working directories numbered from
+        :meth:`hisim.lpg.workspace.PylpgWorkspace.default_base_index`. A shipped profile is read from its files. A
+        household that could not be computed is answered with its failure, and :attr:`UNREACHABLE_SOURCE_GUIDANCE` is
+        logged.
+
+        Example: ``produce_household_results([calcspec_of_chr01, ShippedProfileRequest(...)], parameters)`` gives the
+        computed CHR01 and the shipped profile, in that order.
 
         Args:
-            calcspecs: the households the cache does not hold.
+            requests: the households, calcspecs and shipped profiles in any order.
+            simulation_parameters: the run's ``SimulationParameters``, for its cache directories.
+
+        Returns:
+            List[Union[LpgMinuteProfile, FailedRequest]]: per request, in the order given, its profile or its failure.
+        """
+        calcspecs = [request for request in requests if isinstance(request, LpgCalcSpec)]
+        computed: Iterator[Union[LpgMinuteProfile, FailedRequest]] = iter(())
+        if calcspecs:
+            store = cls(simulation_parameters.cache_locations(), LocalPylpgSource(PylpgWorkspace.default_base_index()))
+            answers = store.results_of(calcspecs)
+            if any(isinstance(answer, FailedRequest) for answer in answers):
+                log.error(cls.UNREACHABLE_SOURCE_GUIDANCE)
+            computed = iter(answers)
+        return [
+            next(computed) if isinstance(request, LpgCalcSpec) else LpgResultReader.minute_profile(request.result_files)
+            for request in requests
+        ]
+
+    def compute(self, missing: Dict[LpgCalcSpec, CacheEntry], cache_directory: str) -> Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]]:
+        """Have the source compute the missing households and save each one as soon as its answer is there.
+
+        A household is read, written to the cache and counted before the source is asked for the next answer, so a
+        household that fails, or a run that is stopped, loses none of the households computed before it.
+
+        Args:
+            missing: the households the cache does not hold, with the entry each is written to.
             cache_directory: the cache directory the source computes below.
 
         Returns:
-            List[LpgMinuteProfile]: one profile per calcspec, in their order.
+            Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]]: each household's profile or its failure.
         """
-        with self.source.result_files_of(calcspecs, cache_directory) as files_of_the_calcspecs:
-            return [LpgResultReader.minute_profile(files) for files in files_of_the_calcspecs]
+        log.information(f"LPG data is not in the cache; {len(missing)} profiles are computed by {self.source.NAME}.")
+        answers: Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]] = {}
+        with self.source.result_files_of(list(missing), cache_directory) as answers_of_the_source:
+            for (calcspec, entry), answer in zip(missing.items(), answers_of_the_source):
+                if isinstance(answer, FailedRequest):
+                    answers[calcspec] = answer
+                    continue
+                profile = LpgResultReader.minute_profile(answer)
+                self.write_entry(entry, profile)
+                self.count_newly_computed(cache_directory, calcspec)
+                answers[calcspec] = profile
+        return answers
 
-    def count_newly_computed(self, cache_directory: str, calcspecs: Sequence[LpgCalcSpec]) -> str:
-        """Append one line per newly computed calcspec to this process's count below the cache directory.
+    def count_newly_computed(self, cache_directory: str, calcspec: LpgCalcSpec) -> str:
+        """Append one line for a newly computed calcspec to this process's count below the cache directory.
 
-        Each line is a JSON object with the calcspec, the source's name and the running test's id (``null`` outside
+        The line is a JSON object with the calcspec, the source's name and the running test's id (``null`` outside
         a test), so that a workflow run of CI can list the profiles it computed. Example of a line:
         ``{"calcspec": {"household": {"name": "CHR01 Couple both at Work", ...}, ...}, "source": "LOCAL_PYLPG",
         "test": "tests/lpg/test_store.py::test_x (call)"}``.
 
         Args:
-            cache_directory: the cache directory the profiles were computed for.
-            calcspecs: the newly computed households.
+            cache_directory: the cache directory the profile was computed for.
+            calcspec: the newly computed household.
 
         Returns:
             str: the path of the count, ``<cache>/lpg/newly_computed/<process id>.jsonl``.
@@ -189,11 +253,13 @@ class LpgProfileStore:
         directory = os.path.join(cache_directory, *self.NEWLY_COMPUTED_DIRECTORY)
         os.makedirs(directory, exist_ok=True)
         path = os.path.join(directory, f"{os.getpid()}.jsonl")
-        test = os.environ.get(self.RUNNING_TEST_VARIABLE)
+        line = {
+            "calcspec": json.loads(calcspec.canonical_json()),
+            "source": self.source.NAME,
+            "test": os.environ.get(self.RUNNING_TEST_VARIABLE),
+        }
         with open(path, "a", encoding="utf-8") as count:
-            for calcspec in calcspecs:
-                line = {"calcspec": json.loads(calcspec.canonical_json()), "source": self.source.NAME, "test": test}
-                count.write(json.dumps(line) + "\n")
+            count.write(json.dumps(line) + "\n")
         return path
 
     @staticmethod

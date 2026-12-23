@@ -1,7 +1,7 @@
 """Helper functions for testing."""
 import dataclasses
 from types import SimpleNamespace
-from typing import Any, ClassVar, Optional, Sequence, Tuple, Type
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Type
 
 import pandas as pd
 import yaml
@@ -19,8 +19,13 @@ from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
 from hisim.energy_system.wiring import WiredSystem
+from hisim.lpg.calcspec import LpgCalcSpec
+from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.store import LpgProfileStore
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.preparation.phase import PreparationPhase
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
@@ -438,3 +443,89 @@ def add_global_index_of_components(list_of_components: list) -> None:
         list_of_components=list_of_real_components,
         number_of_fake_inputs=number_of_fake_inputs,
     )
+
+
+def prepare_components(*components: Any) -> PreparedSeriesStore:
+    """Runs the preparation phase for components built outside a simulator and hands each of them the store.
+
+    A test that calls ``i_prepare_simulation()`` on a bare component calls this first, because the component looks its
+    series up in the calculation's prepared series; the simulator does the
+    same for the components it adds. The phase runs with the first component's simulation parameters.
+
+    Example::
+
+        occupancy = UtspLpgConnector(config=config, my_simulation_parameters=parameters)
+        prepare_components(occupancy)
+        occupancy.i_prepare_simulation()
+
+    Args:
+        components: the components, in the order whose LPG households are numbered.
+
+    Returns:
+        PreparedSeriesStore: the store the components were handed.
+    """
+    store = PreparedSeriesStore()
+    PreparationPhase.run([component.config for component in components], components[0].my_simulation_parameters, store)
+    for component in components:
+        component.set_prepared_series(store)
+    return store
+
+
+class LocalLpgStandIn:
+    """Answers every household the local LoadProfileGenerator would compute with a constant profile of a stated yearly sum.
+
+    A test of a setup or a file in ``USE_LOCAL_LPG`` mode installs it so the preparation phase stays fast, offline and
+    writes no cache entry: the profile store's ``results_of`` is replaced, so neither the cache nor the generator is
+    asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
+    so the yearly electricity fact of a common year is the stated sum. It reports one car, CHR01's ``Car1``, that stays
+    at home, so a setup that counts its cars from the profile finds one.
+
+    Example: ``seen = LocalLpgStandIn.install(monkeypatch, 4_658.0)`` makes the CHR01 occupancy of 2021 contribute
+    4,658 kWh/a, and ``seen`` lists the calcspecs the phase asked for.
+    """
+
+    #: The minutes of a common year, over which the stated yearly sum is spread.
+    MINUTES_PER_COMMON_YEAR: ClassVar[int] = 365 * 24 * 60
+    #: The minutes of the profile: a year and the first day of the next, as the generator delivers.
+    MINUTES_OF_THE_PROFILE: ClassVar[int] = 366 * 24 * 60
+
+    @classmethod
+    def install(cls, monkeypatch: Any, consumption_in_kwh_per_year: float) -> List[LpgCalcSpec]:
+        """Replace the profile store's lookup and return the list that collects every calcspec asked for.
+
+        Args:
+            monkeypatch: pytest's monkeypatch fixture.
+            consumption_in_kwh_per_year: the yearly electricity of every household, in kWh.
+
+        Returns:
+            List[LpgCalcSpec]: filled as the phase asks for profiles.
+        """
+        seen: List[LpgCalcSpec] = []
+        minutes = cls.MINUTES_OF_THE_PROFILE
+        profile = LpgMinuteProfile(
+            start_time="2021-01-01T00:00:00",
+            persons_at_high_activity=[1.0] * minutes,
+            persons_at_low_activity=[0.0] * minutes,
+            electricity_per_minute_in_kwh=[consumption_in_kwh_per_year / cls.MINUTES_PER_COMMON_YEAR] * minutes,
+            electricity_without_flexible_appliances_per_minute_in_kwh=[0.0] * minutes,
+            warm_water_per_minute_in_liter=[0.0] * minutes,
+            inner_device_heat_gains_per_minute_in_kwh=[0.0] * minutes,
+            flexibility={},
+            car_states={},
+            car_locations={
+                "LoadTypeName": "Location - Car1",
+                "HouseKey": {"HouseholdName": "CHR01 Couple both at Work"},
+                "TimeResolution": "00:01:00",
+                "StartTime": "2021-01-01T00:00:00",
+                "Values": ["Home"] * minutes,
+            },
+            driving_distances={"Values": [0.0] * minutes},
+        )
+
+        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+            del store
+            seen.extend(calcspecs)
+            return [profile for _calcspec in calcspecs]
+
+        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+        return seen

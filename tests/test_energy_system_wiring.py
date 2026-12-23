@@ -35,6 +35,7 @@ from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import (
     EnergySystemFormatError,
+    EnergySystemPreparationError,
     EnergySystemWiringError,
 )
 from hisim.energy_system.executor import EnergySystemExecutor
@@ -655,12 +656,14 @@ def test_mixing_wires_and_feeds_between_one_pair_is_rejected(tmp_path: Path) -> 
 
 
 @pytest.mark.base
-def test_a_component_whose_constructor_refuses_its_configuration_is_rejected(tmp_path: Path) -> None:
-    """Catches a construction failure surfacing as a bare traceback out of a component module.
+def test_a_configuration_the_preparation_cannot_prepare_is_rejected_at_its_entry(tmp_path: Path) -> None:
+    """Catches a preparation failure surfacing as a bare traceback out of a component module.
 
     A configuration can be complete, correctly typed and still impossible — a load profile that
-    does not exist, a device the catalogue has never heard of — and the author needs to be told
-    which entry of which file caused it.
+    does not exist — and the author needs to be told which entry of which file caused it. The
+    preparation phase reads the profile before anything is sized or built,
+    so it refuses the entry (``EF-4L``); a constructor's
+    refusal (``EF-33``) is pinned in ``tests/rules/test_wiring.py``.
     """
     entries = """  occupancy:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
@@ -669,11 +672,11 @@ def test_a_component_whose_constructor_refuses_its_configuration_is_rejected(tmp
       name_of_predefined_loadprofile: NoSuchHousehold
 """
 
-    with pytest.raises(EnergySystemWiringError) as failure:
+    with pytest.raises(EnergySystemPreparationError) as failure:
         Systems.build(entries, tmp_path)
 
-    assert failure.value.error_id.value == "EF-33"
-    assert "occupancy" in str(failure.value)
+    assert failure.value.error_id.value == "EF-4L"
+    assert failure.value.location == "components.occupancy"
     assert "NoSuchHousehold" in str(failure.value)
 
 

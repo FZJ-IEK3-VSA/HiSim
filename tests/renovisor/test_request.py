@@ -891,7 +891,7 @@ class TestTheBounds:
         assert Bounds.of_item("solar_thermal_system.faces.used_area_in_percent", stage_zero=True) == Bounds.FACE_SHARE
 
     def test_any_number_of_cars_is_accepted_while_cars_are_not_simulated(self) -> None:
-        """HiSim simulates no car of the request, it only prices home chargers, so no number of cars is refused, electric or not.
+        """No number of cars is refused, electric or not: HiSim simulates no car of the request, it only prices home chargers.
 
         ``vehicles.cars`` holds every car of the household; the work that models cars decides its own limit.
         """

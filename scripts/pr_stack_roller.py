@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import threading
+import urllib.parse
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 DEFAULT_REPO = "FZJ-IEK3-VSA/HiSim"
@@ -393,7 +394,7 @@ class GitHubClient:
                 "api",
                 "-X",
                 "DELETE",
-                f"repos/{self.repo}/issues/{pr_number}/labels/{label}",
+                f"repos/{self.repo}/issues/{pr_number}/labels/{urllib.parse.quote(label)}",
             ]
         )
 

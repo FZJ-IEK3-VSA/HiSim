@@ -1,0 +1,99 @@
+"""Tests of the command that says which pull request can be merged next (``scripts/pr_stack/next_up.py``)."""
+
+import json
+import subprocess
+from typing import Any, Dict, List, Sequence
+
+import pytest
+
+from scripts.pr_stack.next_up import NextClient, ReadyRule, next_pull_requests
+from scripts.pr_stack_roller import parse_pr_snapshot
+
+pytestmark = pytest.mark.base
+
+
+def _check(workflow: str = "tests", conclusion: str = "SUCCESS", status: str = "COMPLETED") -> Dict[str, Any]:
+    """One check of a pull request as ``gh pr view`` lists it."""
+    url = "https://github.com/o/r/actions/runs/1/job/2"
+    return {"name": f"{workflow} job", "workflowName": workflow, "status": status, "conclusion": conclusion, "detailsUrl": url}
+
+
+def _pull_request(number: int = 7, **fields: Any) -> Dict[str, Any]:
+    """A pull request that can be merged, as ``gh`` describes it, with some fields replaced."""
+    return {
+        "number": number, "headRefName": f"branch-{number}", "baseRefName": "main", "headRefOid": "a", "state": "OPEN", "isDraft": False,
+        "labels": [{"name": "reviewed: opus"}], "statusCheckRollup": [_check()], "mergeable": "MERGEABLE", **fields,
+    }
+
+
+class FakeGitHub:
+    """Answers the ``gh`` calls of :class:`NextClient` and records the label changes."""
+
+    def __init__(self, *pull_requests: Dict[str, Any]) -> None:
+        """Hold the open pull requests."""
+        self.pull_requests = {item["number"]: item for item in pull_requests}
+        self.changes: List[str] = []
+        self.client = NextClient(runner=self.answer)
+        self.client.SECONDS_BETWEEN_ATTEMPTS = 0.0  # type: ignore[misc]
+
+    def answer(self, cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Answer one command like ``gh``."""
+        out = ""
+        if cmd[1:3] == ["pr", "list"]:
+            out = json.dumps(list(self.pull_requests.values()))
+        elif cmd[1:3] == ["pr", "view"]:
+            out = json.dumps(self.pull_requests[int(cmd[3])])
+        elif cmd[1] == "api":
+            self.changes.append(f"{cmd[3]} {cmd[4].split('/issues/')[1]}")
+        return subprocess.CompletedProcess(list(cmd), 0, out, "")
+
+
+@pytest.mark.parametrize(
+    ("fields", "missing"),
+    [
+        ({}, []),
+        ({"isDraft": True}, ["it is a draft"]),
+        ({"labels": [{"name": "run-ci"}]}, ["no review"]),
+        ({"statusCheckRollup": [_check(), _check("quality", "FAILURE")]}, ["CI failed: quality job"]),
+        ({"statusCheckRollup": [_check(), _check("quality", "", "IN_PROGRESS")]}, ["CI is running"]),
+        ({"statusCheckRollup": [_check(conclusion="SKIPPED")]}, ["CI is idle"]),
+        ({"statusCheckRollup": [_check("docs-build"), _check(conclusion="SKIPPED")]}, ["the tests did not run"]),
+        ({"statusCheckRollup": [_check(), _check("nightly-status", "FAILURE")]}, []),
+        ({"mergeable": "CONFLICTING"}, ["conflicts with main"]),
+        ({"mergeable": "UNKNOWN"}, ["GitHub has not worked out yet whether it conflicts"]),
+    ],
+    ids=["ready", "draft", "not reviewed", "failed", "running", "skipped", "tests skipped", "nightly failed", "conflict", "unknown"],
+)
+def test_what_a_pull_request_misses(fields: Dict[str, Any], missing: List[str]) -> None:
+    """Catches a pull request being called ready although one condition is open, or held up by a fault of main."""
+    raw = _pull_request(**fields)
+    assert ReadyRule.missing(parse_pr_snapshot(raw), raw["mergeable"]) == missing
+
+
+def test_the_label_follows_the_state() -> None:
+    """Catches a ready pull request without the label, a label that is no longer true, and one on a stacked pull request."""
+    label = [{"name": "reviewed: opus"}, {"name": ReadyRule.LABEL}]
+    github = FakeGitHub(
+        _pull_request(7), _pull_request(8, labels=label, mergeable="CONFLICTING"), _pull_request(9, labels=label, baseRefName="branch-7"),
+        _pull_request(10, labels=label),
+    )
+
+    result = next_pull_requests(github.client, dry_run=False)
+
+    assert [entry["pr"] for entry in result["ready"]] == [7, 10]
+    assert result["ready"][0]["after_it"] == [9]
+    assert github.changes == ["POST 7/labels", "DELETE 8/labels/ready%20to%20merge", "DELETE 9/labels/ready%20to%20merge"]
+
+
+def test_an_unknown_conflict_changes_no_label() -> None:
+    """Catches the label flickering while GitHub works out whether a pull request conflicts."""
+    github = FakeGitHub(_pull_request(labels=[{"name": "reviewed: opus"}, {"name": ReadyRule.LABEL}], mergeable="UNKNOWN"))
+
+    assert not next_pull_requests(github.client, dry_run=False)["label_changes"] and not github.changes
+
+
+def test_a_dry_run_changes_no_label() -> None:
+    """Catches a dry run that sets the label it only reports."""
+    github = FakeGitHub(_pull_request())
+
+    assert next_pull_requests(github.client, dry_run=True)["label_changes"] == ["#7: 'ready to merge' set"] and not github.changes

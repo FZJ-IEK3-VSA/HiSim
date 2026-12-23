@@ -10,6 +10,7 @@ import pathlib
 import re
 import socket
 import socketserver
+import ssl
 import threading
 import time
 import traceback
@@ -22,6 +23,7 @@ from pylpg import lpg_execution
 
 from hisim import log
 from hisim.loadtypes import LpgSourceKind
+from hisim.lpg import service as service_module
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultFileNames, LpgResultReader
@@ -32,7 +34,7 @@ from hisim.lpg.workspace import PylpgWorkspace
 from hisim.preparation.step import FailedRequest
 from hisim.simulationparameters import SimulationParameters
 from scripts.compare_lpg_profiles import ProfileComparison
-from tests.lpg.service_stand_in import PylpgServiceStandIn, ScriptedJob
+from tests.lpg.service_stand_in import Disturbance, PylpgServiceStandIn, ScriptedJob
 from tests.lpg.test_calcspec import chr01_calcspec
 from tests.lpg.test_result_files import SyntheticResultFolder
 
@@ -177,7 +179,7 @@ def test_a_504_is_a_failed_job_and_is_not_asked_for_again(tmp_path: pathlib.Path
     )
     assert isinstance(answers[1], LpgMinuteProfile)
     asked = service.submissions_and_polls()
-    assert asked.count("submit") == 2 and asked.count("ask 1") == (1 if job.asking_answers else 0) and asked.count("ask 2") == 3
+    assert asked.count("submit") == (2 if job.asking_answers else 5) and asked.count("ask 1") == (4 if job.asking_answers else 0) and asked.count("ask 2") == 3
 
 
 def test_a_job_that_does_not_end_in_time_fails_with_where_it_stands(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -228,6 +230,7 @@ def test_a_request_waits_no_longer_than_the_time_left() -> None:
 def test_a_service_that_does_not_answer_fails_the_batch(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a refused connection or an answer that never comes ending in anything but the source's own error."""
     monkeypatch.setattr(LpgServiceClient, "REQUEST_TIMEOUT_IN_SECONDS", 0.05)
+    monkeypatch.setattr(LpgServiceClient, "PAUSES_BEFORE_REPEATS_IN_SECONDS", (0.001,))
     with PylpgServiceStandIn.socket_path() as path, socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         source = PylpgServiceSource(LpgServiceClient(f"unix://{path}"))
         reason = "GET /api/v1/pylpg/versions: the pylpg service gave no complete answer"
@@ -330,6 +333,129 @@ def test_a_result_without_a_required_file_is_refused_by_name(tmp_path: pathlib.P
     service.jobs = {1: ScriptedJob(files_left_out=(LpgResultFileNames.WARM_WATER,))}
     with service.install(monkeypatch) as source:
         assert "lacks Results/SumProfiles.HH1.Warm Water.csv" in Batch.failure(source, tmp_path / "cache", 1).message
+
+
+@pytest.mark.parametrize("request_name", ["versions", "measures", "submit", "ask 1", "manifest 1", "download 1"])
+@pytest.mark.parametrize("disturbance", list(Disturbance))
+def test_a_request_that_breaks_off_is_sent_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture, request_name: str, disturbance: Disturbance
+) -> None:
+    """Catches one dropped connection in half an hour of waiting failing a household, half a zip taken for the whole, or a silent repeat."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.disturbances = {request_name: [disturbance] * 3}
+    # A simulation of an earlier test in this process may have left the logger at a level that prints no warning.
+    monkeypatch.setattr(log.logger, "logging_level", log.LogPrio.WARNING)
+    with service.install(monkeypatch) as source:
+        profile = Batch.read(source, tmp_path / "cache", 1)[0]
+
+    asked = [service.name_of(method, path) for method, path in service.requests]
+    assert asked.count(request_name) == 4 and asked.count("submit") == (4 if request_name == "submit" else 1)
+    assert profile.electricity_per_minute_in_kwh == [0.25, 0.125]
+    printed = capfd.readouterr()
+    assert [f"({number} of 3)" in printed.out + printed.err for number in (1, 2, 3)] == [True] * 3
+    assert service.KEY not in printed.out + printed.err
+
+
+def test_a_read_that_keeps_breaking_off_fails_after_the_last_pause(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a run that asks for ever, or pauses that do not grow."""
+    pauses_in_seconds: List[float] = []
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.disturbances = {"versions": [Disturbance.DROPPED] * 9}
+    with service.install(monkeypatch) as source:
+        monkeypatch.setattr(service_module, "time", types.SimpleNamespace(sleep=pauses_in_seconds.append, monotonic=time.monotonic))
+        assert "gave no complete answer (RemoteDisconnected" in Batch.failure(source, tmp_path / "cache", 1).message
+
+    assert pauses_in_seconds == [0.001, 0.002, 0.003]
+    assert len(service.requests) == 4
+
+
+def test_a_submission_that_keeps_breaking_off_fails_its_household_alone(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a repeat that asks for another calcspec, or one lost submission ending the batch."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.disturbances = {"submit": [Disturbance.DROPPED] * 4}
+    with service.install(monkeypatch) as source:
+        answers = Batch.answers(source, tmp_path / "cache", 1, 2)
+
+    assert isinstance(answers[0], FailedRequest)
+    assert "POST /api/v1/pylpg/pylpg-20261221-1/simulations: the pylpg service gave no complete answer (RemoteDisconnected" in answers[0].message
+    assert isinstance(answers[1], LpgMinuteProfile)
+    assert [calcspec["CalcSpec"]["RandomSeed"] for calcspec in service.submitted] == [1, 1, 1, 1, 2]
+    assert all(calcspec == service.submitted[0] for calcspec in service.submitted[:4])
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410])
+def test_a_refused_submission_is_not_sent_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    """Catches a calcspec the service cannot take, or a wrong key, submitted four times."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.jobs = {1: ScriptedJob(refused_with=status)}
+    with service.install(monkeypatch) as source:
+        assert f"answered {status}" in Batch.failure(source, tmp_path / "cache", 1).message
+
+    assert service.submissions_and_polls() == ["submit"]
+
+
+@pytest.mark.parametrize("request_name", ["submit", "ask 1"])
+def test_no_request_is_sent_again_after_the_wait_for_the_batch_has_ended(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request_name: str
+) -> None:
+    """Catches the pauses stretching the wait for a batch beyond its deadline."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.disturbances = {request_name: [Disturbance.DROPPED] * 9}
+    with service.install(monkeypatch) as source:
+        monkeypatch.setattr(LpgServiceClient, "PAUSES_BEFORE_REPEATS_IN_SECONDS", (0.001, PylpgServiceSource.DEADLINE_IN_SECONDS))
+        assert ": the pylpg service gave no complete answer" in Batch.failure(source, tmp_path / "cache", 1).message
+
+    assert service.submissions_and_polls().count(request_name) == 2
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 410, 500, 503])
+def test_a_refusal_is_final(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    """Catches a wrong key or a retired version asked for again."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.jobs = {1: ScriptedJob(asking_answers=status)}
+    with service.install(monkeypatch) as source:
+        assert f"answered {status}" in Batch.failure(source, tmp_path / "cache", 1).message
+
+    assert service.submissions_and_polls() == ["submit", "ask 1"]
+
+
+@pytest.mark.parametrize("piece_in_bytes", [8, 1024 * 1024])
+def test_a_refusal_whose_text_is_cut_off_keeps_its_status(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, piece_in_bytes: int) -> None:
+    """Catches a wrong key told, and asked for again, as a broken connection because the text that explains it did not arrive whole."""
+    monkeypatch.setattr(LpgServiceClient, "PIECE_IN_BYTES", piece_in_bytes)
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.disturbances = {"versions": [Disturbance.CUT]}
+    with service.install(monkeypatch) as source:
+        monkeypatch.setenv(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE, "another-key")
+        message = Batch.failure(source, tmp_path / "cache", 1).message
+
+    assert "the pylpg service answered 401: {" in message and "is unknown or revoked" in message
+    assert len(service.requests) == 1
+
+
+def test_a_refusal_whose_text_never_comes_keeps_its_status() -> None:
+    """Catches the wait for the text of a refusal ending in the error of the wait."""
+
+    class Silent:
+        """An answer that sends one piece and then nothing in time."""
+
+        pieces = [b"half"]
+
+        def read(self, _size: int) -> bytes:
+            """Return the piece, then run out of time."""
+            if not self.pieces:
+                raise TimeoutError("timed out")
+            return self.pieces.pop()
+
+    assert LpgServiceClient.body_of_refusal(cast(Any, Silent())) == b"half"
+
+
+def test_an_untrusted_certificate_is_final() -> None:
+    """Catches a server that cannot prove who it is offered the key again and again."""
+    refused = LpgServiceClient.no_answer("GET", "/versions", ssl.SSLCertVerificationError("self-signed certificate"))
+
+    assert not refused.may_pass
+    assert LpgServiceClient.no_answer("GET", "/versions", ConnectionResetError()).may_pass
 
 
 class KeyWatch:

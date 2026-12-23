@@ -6,6 +6,7 @@ reaches through its real ``unix`` address.
 """
 
 import contextlib
+import enum
 import hashlib
 import http.client
 import http.server
@@ -59,6 +60,19 @@ class ScriptedJob:
     description: Dict[str, Any] = field(default_factory=dict)
 
 
+class Disturbance(enum.Enum):
+    """What goes wrong on the way of one answer."""
+
+    #: The connection closes without an answer.
+    DROPPED = "dropped"
+    #: The connection closes after half of the answer.
+    CUT = "cut"
+    #: The proxy in front of the service answers instead of it: ``502``.
+    BAD_GATEWAY = "bad gateway"
+    #: The proxy got no answer from the service in time: ``504``.
+    GATEWAY_TIMEOUT = "gateway timeout"
+
+
 class PylpgServiceStandIn:
     """The scripted service: which jobs it knows, what it was asked, and whether the key was right."""
 
@@ -90,17 +104,23 @@ class PylpgServiceStandIn:
         self.polls: Dict[int, int] = {}
         #: The address every answer with a status of 300 to 399 names as the new place, if any.
         self.redirects_to: Optional[str] = None
+        #: What goes wrong with the next answers to a request, by the request's :meth:`name_of`.
+        self.disturbances: Dict[str, List[Disturbance]] = {}
+
+    @staticmethod
+    def name_of(method: str, path: str) -> str:
+        """Return a request's name: ``versions``, ``measures``, ``submit``, ``ask 1``, ``manifest 1`` or ``download 1``, by seed."""
+        words = {"": "ask", "result": "download", "result?type=manifest": "manifest"}
+        _before, found, rest = path.partition("/simulations")
+        if not found:
+            return path.rpartition("/")[2]
+        seed, _slash, tail = rest.removeprefix("/job-").partition("/")
+        return "submit" if method == "POST" else f"{words[tail]} {seed}"
 
     def submissions_and_polls(self) -> List[str]:
-        """Return what was asked about jobs, in order: ``submit``, ``ask 1``, ``download 1`` and so on, by seed."""
-        words = {"": "ask", "/result": "download", "/result?type=manifest": "manifest"}
-        told = []
-        for method, path in self.requests:
-            _before, found, rest = path.partition("/simulations")
-            if found:
-                seed, _slash, tail = rest.removeprefix("/job-").partition("/")
-                told.append("submit" if method == "POST" else f"{words[f'/{tail}' if tail else '']} {seed}")
-        return told
+        """Return the names of the requests about jobs, in order."""
+        names = [self.name_of(method, path) for method, path in self.requests]
+        return [name for name in names if name not in ("versions", "measures")]
 
     def answer(self, method: str, path: str, key: Optional[str], body: bytes) -> Tuple[int, bytes]:
         """Answer one request with a status and a body, as the client guide describes them."""
@@ -202,12 +222,20 @@ class PylpgServiceStandIn:
                 """Answer one request; the names of the methods below are the base class's."""
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 status, content = service.answer(self.command, self.path, self.headers.get("X-Api-Key"), body)
+                ahead = service.disturbances.get(service.name_of(self.command, self.path), [])
+                disturbance = ahead.pop(0) if ahead else None
+                if disturbance is Disturbance.DROPPED:
+                    return
+                if disturbance is Disturbance.BAD_GATEWAY:
+                    status, content = service.problem(502, "the backend is starting")
+                if disturbance is Disturbance.GATEWAY_TIMEOUT:
+                    status, content = service.problem(504, "the backend is busy")
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(content)))
                 if service.redirects_to is not None and 300 <= status < 400:
                     self.send_header("Location", service.redirects_to)
                 self.end_headers()
-                self.wfile.write(content)
+                self.wfile.write(content[: len(content) // 2] if disturbance is Disturbance.CUT else content)
 
             do_GET = respond  # noqa: N815  # the name the base class calls
             do_POST = respond  # noqa: N815  # likewise
@@ -237,6 +265,7 @@ class PylpgServiceStandIn:
             PylpgServiceSource: the source.
         """
         monkeypatch.setattr(PylpgServiceSource, "POLL_INTERVAL_IN_SECONDS", 0.001)
+        monkeypatch.setattr(LpgServiceClient, "PAUSES_BEFORE_REPEATS_IN_SECONDS", (0.001, 0.002, 0.003))
         if self.over_socket:
             monkeypatch.delenv(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE, raising=False)
             with self.socket_path() as path, self.running(socketserver.ThreadingUnixStreamServer, path):

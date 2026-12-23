@@ -48,7 +48,7 @@ jobs:
 
       - name: Run Pants tests
         run: |
-          MARKER_EXPR="not nightly and not utsp and not verification"
+          MARKER_EXPR="not nightly and not local_lpg and not verification"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; then
             pants --no-pantsd --stats-log test :: -- -m "$MARKER_EXPR"
           else

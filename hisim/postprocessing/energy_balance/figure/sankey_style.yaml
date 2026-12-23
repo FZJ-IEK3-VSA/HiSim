@@ -63,6 +63,7 @@ port_names:
   ApplianceElectricityNotReleasedIndoorsInWatt: "Appliance electricity\nnot released indoors"
   TransmissionLossOpaqueInWatt: "Transmission, opaque"
   VentilationLossInWatt: "Ventilation"
+  AiringLossInWatt: "Window airing"
   TransmissionLossWindowsAndDoorsInWatt: "Transmission,\nwindows and doors"
   GainsLostThroughWindowsInWatt: "Gains lost through windows"
   StandbyHeatLoss: "Standby loss"

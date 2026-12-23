@@ -22,7 +22,10 @@ hisim-emitter-design-point-by-generator-f3c5 and the v1 translator did not (the 
 pump since bead hisim-renovisor-kept-emitter-design-point-f080). Since contract ``a2dc2f4`` the
 package's PV is a fourth: the roof share is gone from the contract, and the v2 mockup states the
 array as one face record of 12 030 W, the power v1's 60 % share came to on this house (12 029.54 W,
-which HiSim's roof-area law gave at sizing), where the v1 file states the share.
+which HiSim's roof-area law gave at sizing), where the v1 file states the share. Since bead
+hisim-renovisor-drop-52c-rating-floor-3c7r the package's heat-pump rating flow temperature is a
+fifth: the v1 translator enforced a 52 °C floor even on floor heating, whereas the current
+translator rates the heat pump at the floor-heating design flow temperature of 35 °C.
 """
 
 from pathlib import Path
@@ -82,6 +85,13 @@ class TestTheMockupUnderBothSchemaVersions:
     V1_SHARE: ClassVar[Tuple[str, float]] = ("share_of_maximum_pv_potential", 0.6)
     V2_POWER: ClassVar[Tuple[str, float]] = ("power_in_watt", 12030.0)
 
+    #: The heat pump's rating flow temperature: v1 enforced a 52 °C floor; bead
+    #: hisim-renovisor-drop-52c-rating-floor-3c7r dropped that floor so floor heating rates at 35 °C.
+    HP_CONFIG_PATH: ClassVar[Tuple[str, str, str]] = ("components", "MoreAdvancedHeatPumpHPLib", "config")
+    HP_RATING_FLOW_FIELD: ClassVar[str] = "flow_temperature_in_celsius"
+    V1_HP_RATING_FLOW_C: ClassVar[float] = 52.0
+    V2_HP_RATING_FLOW_C: ClassVar[float] = 35.0
+
     @classmethod
     def recorded(cls, file_name: str) -> Dict[str, Any]:
         """Return one of the v1 translator's files for the v1 mockup, as parsed YAML."""
@@ -106,6 +116,11 @@ class TestTheMockupUnderBothSchemaVersions:
         if with_package:
             v1_pv, v2_pv = (document[self.PV_CONFIG_PATH[0]][self.PV_CONFIG_PATH[1]][self.PV_CONFIG_PATH[2]] for document in (v1, v2))
             assert (v1_pv.pop(self.V1_SHARE[0]), v2_pv.pop(self.V2_POWER[0])) == (self.V1_SHARE[1], self.V2_POWER[1])
+            v1_hp, v2_hp = (document[self.HP_CONFIG_PATH[0]][self.HP_CONFIG_PATH[1]][self.HP_CONFIG_PATH[2]] for document in (v1, v2))
+            assert (v1_hp.pop(self.HP_RATING_FLOW_FIELD), v2_hp.pop(self.HP_RATING_FLOW_FIELD)) == (
+                self.V1_HP_RATING_FLOW_C,
+                self.V2_HP_RATING_FLOW_C,
+            )
         assert v2 == v1
 
     def test_the_v1_mockup_is_refused_by_its_schema_version_alone(self) -> None:

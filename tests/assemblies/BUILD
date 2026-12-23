@@ -1,5 +1,6 @@
 files(name="mock_assemblies", sources=["mock_assemblies/**/*"])
 files(name="sim_yamls", sources=["*.yaml"])
+files(name="contract_module_files", sources=["test_library_contract_*.py"])
 
 python_sources(
     overrides={
@@ -27,4 +28,9 @@ python_tests(
         "hisim:schemas",
         "scripts:scripts",
     ],
+    overrides={
+        "test_library_contracts.py": {
+            "dependencies": [":contract_module_files"],
+        },
+    },
 )

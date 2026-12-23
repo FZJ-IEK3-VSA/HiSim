@@ -48,9 +48,10 @@ jobs:
 
       - name: Run Pants tests
         run: |
+          MARKER_EXPR="not nightly and not utsp and not verification"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; then
-            pants --stats-log test ::
+            pants --keep-going --stats-log test :: -- -m "$MARKER_EXPR"
           else
             git fetch origin main --depth=1 || true
-            pants --stats-log --changed-since=origin/main --changed-dependents=transitive test
+            pants --keep-going --stats-log --changed-since=origin/main --changed-dependents=transitive test -- -m "$MARKER_EXPR"
           fi

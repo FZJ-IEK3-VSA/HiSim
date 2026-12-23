@@ -3984,7 +3984,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"rising with inflation and expected to equal 56\""
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"rising with inflation and expected to equal 56\" Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"45 \u20ac/t in 2020, rising with inflation and expected to equal 56\""
     },
     {
       "id": "src_web_epa_publications_monitoring_assessment_climate_change_air_em",
@@ -11898,6 +11898,247 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes and countries than this batch. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.zfk.de/unternehmen/klarer-trend-der-grundversorgung-bei-einem-stadtwerk-zahlen-gaskunden-rund-600-euro-mehr, https://www.vzbv.de/sites/default/files/2026-05/26-04-30_Stn_vzbv_VerbraucherInnen%20bei%20der%20Stilllegung%20von%20Gasnetzen%20sch%C3%BCtzen.pdf, https://www.topagrar.com/energie/news/pelletspreise-konnten-zum-jahreswechsel-steigen-20032353.html, https://www.lobbyregister.bundestag.de/media/a3/75/838114/Stellungnahme-Gutachten-SG2609010007.pdf, https://www.bdew.de/media/documents/Nettowaermeerz_D_2024_online_o_jaehrlich_FS_04042025.pdf.",
       "estimate_batch": "2026-12-22_de_energy_prices"
+    },
+    {
+      "id": "src_web_ine_dyngs_prensa_ipc1126_htm",
+      "citation": "ine.es: Nota de Prensa: \u00cdndice de Precios de Consumo (IPC). \u00cdndice de Precios de Consumo Armonizado (IPCA). Noviembre 2026.",
+      "url": "https://www.ine.es/dyngs/Prensa/IPC1126.htm",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"La tasa de variaci\u00f3n anual del IPC del mes de noviembre se situ\u00f3 en el 4,0%\""
+    },
+    {
+      "id": "src_web_lamoncloa_serviciosdeprensa_notasprensa_transicion_ecologica",
+      "citation": "lamoncloa.gob.es: 240924-plan-energia-clima-PNIEC.pdf",
+      "url": "https://www.lamoncloa.gob.es/serviciosdeprensa/notasprensa/transicion-ecologica/Documents/2024/240924-plan-energia-clima-PNIEC.pdf",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"81% de energ\u00eda renovable en la generaci\u00f3n el\u00e9ctrica.\""
+    },
+    {
+      "id": "src_web_papernest_termometro_energetico_noviembre_2026",
+      "citation": "papernest.es: El fr\u00edo, y no el precio, explica dos tercios de la subida de la factura de la luz en noviembre, que ya roza los 100 euros",
+      "url": "https://www.papernest.es/termometro-energetico/noviembre-2026/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"El pool cerr\u00f3 noviembre en 167,9 \u20ac/MWh\""
+    },
+    {
+      "id": "src_web_ree_es_datos_mercados_componentes_precio_energia_cierre_desg",
+      "citation": "apidatos.ree.es: REData: Componentes del precio final, monthly 2026",
+      "url": "https://apidatos.ree.es/es/datos/mercados/componentes-precio-energia-cierre-desglose?start_date=2026-01-01T00:00&end_date=2026-11-30T23:59&time_trunc=month&geo_ids=8741",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"\"type\":\"Mercado diario\"\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_selectra_autoconsumo_tarifas_pvpc",
+      "citation": "selectra.es: Precio de autoconsumo en PVPC hoy | 22/12/2026",
+      "url": "https://selectra.es/autoconsumo/tarifas/pvpc",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"precio medio de excedentes\""
+    },
+    {
+      "id": "src_web_papernest_estudios_tur_gas_octubre_2026",
+      "citation": "papernest.es: La TUR sube un 22,4% en octubre y encarece en 115 euros al a\u00f1o la factura de un hogar medio",
+      "url": "https://www.papernest.es/estudios/tur-gas-octubre-2026/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"deber\u00e1 recuperarse mediante incrementos adicionales del Cn a partir de enero de 2027\""
+    },
+    {
+      "id": "src_web_ocu_vivienda_y_energia_gas_luz_informe_tarifa_tur_gas",
+      "citation": "ocu.org: Tarifa TUR de gas | OCU",
+      "url": "https://www.ocu.org/vivienda-y-energia/gas-luz/informe/tarifa-tur-gas",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"generar una deuda que los consumidores tendr\u00e1n que empezar a pagar a partir de abril de 2027\""
+    },
+    {
+      "id": "src_web_tarifaluzhora_noticias_diesel_2026_precio_gasolina_brecha_im",
+      "citation": "tarifaluzhora.es: El di\u00e9sel encadena 5 semanas de bajadas pero sigue 23 c\u00e9ntimos m\u00e1s caro que la gasolina: por qu\u00e9",
+      "url": "https://tarifaluzhora.es/noticias/diesel-2026-precio-gasolina-brecha-impuestos",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"un 39,6 % m\u00e1s que el 23 de febrero\" Excerpt: \"23 de febrero de 2026 1,471 \u20ac 1,423 \u20ac\""
+    },
+    {
+      "id": "src_web_europa_document_download_906e60ca_8b6a_44e7_8589_652854d2fd3_2",
+      "citation": "energy.ec.europa.eu: European Commission, Weekly Oil Bulletin, price history (rows of Spain 2026)",
+      "url": "https://energy.ec.europa.eu/document/download/906e60ca-8b6a-44e7-8589-652854d2fd3f_en?filename=Weekly_Oil_Bulletin_Prices_History_maticni_4web.xlsx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"2026-12-14 | 1445.259349 | 1659.969331 | 1234.553\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_interempresas_produccion_aceite_613432_biocombustibles_solid",
+      "citation": "interempresas.net: Los biocombustibles s\u00f3lidos para calefacci\u00f3n mantienen su competitividad en precio frente a gas natural - Aceite / Almazaras",
+      "url": "https://www.interempresas.net/Produccion-Aceite/613432-biocombustibles-solidos-calefaccion-mantienen-competitividad-precio-frente-gas-natural.html",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"6,95 c\u20ac/kWh para el pellet a granel\" Excerpt: \"3,34 c\u20ac/kWh para la astilla de madera\""
+    },
+    {
+      "id": "src_web_avebiom_wp_content_uploads_2026_10_ipb_indice_precios_pellet",
+      "citation": "avebiom.org: IPB-indice-precios-PELLET-3T2026.pdf",
+      "url": "https://avebiom.org/wp-content/uploads/2026/10/IPB-indice-precios-PELLET-3T2026.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"5,13 5,32 5,14 4,92 4,87 5,06 5,55 5,39 5,53 8,76 8,04 7,24 7,04\""
+    },
+    {
+      "id": "src_web_avebiom_wp_content_uploads_2026_10_ipb_indice_precios_astill",
+      "citation": "avebiom.org: IPB-indice-precios-ASTILLA-3T2026.pdf",
+      "url": "https://avebiom.org/wp-content/uploads/2026/10/IPB-indice-precios-ASTILLA-3T2026.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"2,41 2,47 2,50 2,48 2,48 2,56 2,51 2,59 2,99 2,94 3,21 3,31\""
+    },
+    {
+      "id": "src_web_gasteizhoy_coronacion_precios_biomasa",
+      "citation": "gasteizhoy.com: Los vecinos de Coronaci\u00f3n pagar\u00e1n m\u00e1s a Giroa por la energ\u00eda de biomasa, denuncia EH Bildu",
+      "url": "https://www.gasteizhoy.com/coronacion-precios-biomasa/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"por la actualizaci\u00f3n del IPC y del precio de referencia\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_globalwitness_en_campaigns_fossil_fuels_heating_homes_with_g",
+      "citation": "globalwitness.org: The expense of gas - hydrogen could cost double | Global Witness",
+      "url": "https://globalwitness.org/en/campaigns/fossil-fuels/heating-homes-with-gas-is-expensive-heating-with-hydrogen-could-cost-double/",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"roughly 18 Euro Cents/kWh in 2020, dropping to around 10 Euro Cents/kWh in 2050\""
+    },
+    {
+      "id": "src_web_miteco_es_prensa_ultimas_noticias_2026_noviembre_el_gobierno",
+      "citation": "miteco.gob.es: El Gobierno aprueba la transposici\u00f3n de la normativa europea que introduce un nuevo mercado de emisiones para edificios y transporte por carretera",
+      "url": "https://www.miteco.gob.es/es/prensa/ultimas-noticias/2026/noviembre/el-gobierno-aprueba-la-transposicion-de-la-normativa-europea-que.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"est\u00e1 previsto para el 1 de enero de 2028\""
+    },
+    {
+      "id": "src_web_tarifaluzhora_noticias_calefaccion_2026_co2_gas_gasoleo_ets2",
+      "citation": "tarifaluzhora.es: No es un impuesto. Si usas gas o gas\u00f3leo en casa: este cambio del BOE puede subir tu factura desde 2028",
+      "url": "https://tarifaluzhora.es/noticias/calefaccion-2026-co2-gas-gasoleo-ets2",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"si el precio supera los 45 \u20ac por tonelada, en euros de 2020\""
+    },
+    {
+      "id": "src_web_europa_news_other_reads_news_commission_welcomes_agreement_k",
+      "citation": "climate.ec.europa.eu: Commission welcomes agreement on key safeguards for the new emissions trading system for buildings and road transport - Climate Action",
+      "url": "https://climate.ec.europa.eu/news-other-reads/news/commission-welcomes-agreement-key-safeguards-new-emissions-trading-system-buildings-and-road-2026-06-11_en",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"when the system launches in 2028\" Excerpt: \"doubling the number of allowances to be injected if the ETS2 price rises above a certain level\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bnef_insights_commodities_eu_ets_ii_pricing_scenarios",
+      "citation": "about.bnef.com: EU ETS II Pricing Scenarios | BloombergNEF",
+      "url": "https://about.bnef.com/insights/commodities/eu-ets-ii-pricing-scenarios/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"could see carbon prices reach \u20ac122 per metric ton of CO2 in 2030 and an average of \u20ac99/t between 2027 and 2030\" Excerpt: \"as low as \u20ac45/t on average in this decade\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bertelsmann_stiftung_en_topics_latest_news_2026_how_the_pric",
+      "citation": "bertelsmann-stiftung.de: How the price of CO2 will affect heating costs in Europe",
+      "url": "https://www.bertelsmann-stiftung.de/en/topics/latest-news/2026/how-the-price-of-co2-will-affect-heating-costs-in-europe",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"at an anticipated entry price of around 60 EUR/t CO2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_carbon_pulse_429704",
+      "citation": "carbon-pulse.com: EU ETS2 prices to hit \u20ac180 in mid-2030s, says analyst \u00ab Carbon Pulse",
+      "url": "https://carbon-pulse.com/429704/",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"forecast to start trading at around \u20ac80 per tonne in 2027 before rising sharply to eventually reach \u20ac180 per tonne in 2034\""
+    },
+    {
+      "id": "src_web_brusselstimes_2354284_eu_reshapes_carbon_market_rules_with_s",
+      "citation": "brusselstimes.com: EU reshapes carbon market rules with stricter controls ahead of 2028 launch",
+      "url": "https://www.brusselstimes.com/2354284/eu-reshapes-carbon-market-rules-with-stricter-controls-ahead-of-2028-launch",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"from 20 million to 40 million allowances\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_uni_koeln_en_p_20227",
+      "citation": "ewi.uni-koeln.de: EU ETS2 Could Increase Energy Prices for Households \u2014 EWI",
+      "url": "https://ewi.uni-koeln.de/en/?p=20227",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"from about \u20ac120/t CO\u2082-eq in 2027 to over \u20ac200/t CO\u2082-eq by 2035\" Excerpt: \"the CO\u2082 price path increases from about \u20ac120/t CO\u2082-eq in 2027 to over \u20ac200/t CO\u2082-eq by 2035\""
+    },
+    {
+      "id": "src_web_zew_fileadmin_ftp_gutachten_zew_shortstudy_carbon_pricingin",
+      "citation": "zew.de: ZEW_shortstudy_Carbon-Pricingin-the-EU-and-ETS2.pdf",
+      "url": "https://www.zew.de/fileadmin/FTP/gutachten/ZEW_shortstudy_Carbon-Pricingin-the-EU-and-ETS2.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"starts at approximately 78 EUR/tCO\u2082 in 2028 and rises to about 360 EUR/tCO\u2082 by 2045\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_es_escalation_and_co2",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): price escalation rates of household energy carriers and ETS2 price paths in Spain",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.elespanol.com/sociedad/20260613/ue-marca-normas-quiere-frenar-auge-precios-combustibles-edificios-transporte-partir/1003744281843_0.html.",
+      "estimate_batch": "2026-12-22_es_escalation_and_co2"
     }
   ]
 }

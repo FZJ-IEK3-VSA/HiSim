@@ -1,1 +1,1 @@
-files(name="files", sources=["*.yaml"])
+files(name="files", sources=["*.yaml", "*.md"])

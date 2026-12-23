@@ -94,22 +94,19 @@ def calculation_inputs(**overrides: Any) -> CarProfileInputs:
         CarProfileInputs: the inputs.
     """
     minutes = 2 * 24 * 60
-    car_location: List[Optional[str]] = ["Home"] * minutes
+    location_codes = [1] * minutes
     distances = [0.0] * minutes
     for minute in range(8 * 60, 8 * 60 + 30):
-        car_location[minute] = None
+        location_codes[minute] = 0
         distances[minute] = 500.0
     for minute in range(8 * 60 + 30, 17 * 60):
-        car_location[minute] = "Workplace"
+        location_codes[minute] = 2
     fields: Dict[str, Any] = {
-        "lpg_time_resolution": "00:01:00",
-        "car_location": tuple(car_location),
+        "location_code_per_minute": tuple(location_codes),
         "driven_distance_per_minute_in_meters": tuple(distances),
     }
     fields.update(overrides)
-    content_hash = CarProfileInputs.content_hash(
-        fields["lpg_time_resolution"], fields["car_location"], fields["driven_distance_per_minute_in_meters"]
-    )
+    content_hash = CarProfileInputs.content_hash(fields["location_code_per_minute"], fields["driven_distance_per_minute_in_meters"])
     arguments: Dict[str, Any] = {
         "profile_content_hash": content_hash,
         "profile_start": "2021-01-01T00:00:00",
@@ -220,12 +217,12 @@ def test_the_profile_enters_the_key_by_its_hash() -> None:
 
     assert CanonicalJson.dumps(base) == CanonicalJson.dumps(same)
     assert CanonicalJson.dumps(base) != CanonicalJson.dumps(other_profile)
-    locations = list(base.car_location)
-    locations[600] = "Shopping"
-    other_place = calculation_inputs(car_location=tuple(locations))
+    locations = list(base.location_code_per_minute)
+    locations[600] = 0
+    other_place = calculation_inputs(location_code_per_minute=tuple(locations))
     assert CanonicalJson.dumps(base) != CanonicalJson.dumps(other_place)
     assert "driven_distance_per_minute_in_meters" not in CanonicalJson.dumps(base)
-    assert "car_location" not in CanonicalJson.dumps(base)
+    assert "location_code_per_minute" not in CanonicalJson.dumps(base)
     one_day = dataclasses.replace(base, timesteps=24)
     assert CanonicalJson.dumps(one_day) != CanonicalJson.dumps(base)
     july = dataclasses.replace(base, window_start="2021-07-01T00:00:00")
@@ -260,18 +257,16 @@ def test_the_produced_profile_is_hourly_and_in_standard_time() -> None:
     [
         ({"seconds_per_timestep": 30, "timesteps": 5760}, "whole multiple"),
         ({"seconds_per_timestep": 90, "timesteps": 1920}, "whole multiple"),
-        ({"lpg_time_resolution": "00:05:00", "seconds_per_timestep": 900, "timesteps": 192}, "one value per 60 s"),
     ],
     ids=[
         "sub-minute-timestep",
         "timestep-not-a-whole-number-of-minutes",
-        "profile-not-minutely",
     ],
 )
 def test_a_run_the_producer_cannot_cut_a_profile_for_is_refused_when_the_inputs_are_built(
     overrides: Dict[str, Any], refusal: str
 ) -> None:
-    """A timestep shorter than or not a multiple of the profile's minute, or a coarser profile, is refused.
+    """A timestep shorter than or not a multiple of the profile's minute is refused.
 
     Catches: such a run reaching the producer, where it fails as a pandas length error that names
     neither the car nor the cause.
@@ -288,8 +283,8 @@ def test_a_missing_distance_is_hashed_instead_of_stopping_the_key() -> None:
     itself would turn into a number.
     """
     distances: List[Optional[float]] = [0.0, None, 2.0]
-    with_gap = CarProfileInputs.content_hash("00:01:00", ["Home"] * 3, distances)  # type: ignore[arg-type]
-    without_gap = CarProfileInputs.content_hash("00:01:00", ["Home"] * 3, [0.0, 0.0, 2.0])
+    with_gap = CarProfileInputs.content_hash([1] * 3, distances)  # type: ignore[arg-type]
+    without_gap = CarProfileInputs.content_hash([1] * 3, [0.0, 0.0, 2.0])
 
     assert with_gap != without_gap
 

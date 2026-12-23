@@ -842,7 +842,7 @@ class PylpgServiceSource:
     def is_read(name: str) -> bool:
         """Return whether the reader reads a file of the result folder.
 
-        Example: ``Results/SumProfiles.HH1.Electricity.csv`` and ``Results/Carstate.Car 2, 22kW.HH1.json`` are read,
+        Example: ``Results/SumProfiles.HH1.Electricity.csv`` and ``Results/CarLocation.Car 2, 22kW.HH1.json`` are read,
         ``Results.HH1/TransportationDeviceStates.json`` is not.
 
         Args:
@@ -852,10 +852,9 @@ class PylpgServiceSource:
             bool: whether it is one of the files :class:`hisim.lpg.result_files.LpgResultFileNames` names.
         """
         patterns: Tuple[str, ...] = (
-            LpgResultFileNames.CAR_STATES_PATTERN,
             LpgResultFileNames.CAR_LOCATIONS_PATTERN,
             LpgResultFileNames.DRIVING_DISTANCES_PATTERN,
         )
-        return name in (*LpgResultFileNames.required(), LpgResultFileNames.FLEXIBILITY) or any(
+        return name in (*LpgResultFileNames.required(), LpgResultFileNames.FLEXIBILITY_EVENTS) or any(
             fnmatch.fnmatchcase(name, pattern) for pattern in patterns
         )

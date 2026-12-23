@@ -9,7 +9,7 @@ from pylpg.lpgdata import Households
 from hisim.components.loadprofilegenerator_utsp_connector import LpgDataAcquisitionMode, UtspLpgConnectorConfig
 from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.calcspec import LpgCalcSpec
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgHouseholdResult
 from hisim.lpg.store import LpgProfileStore
 from hisim.preparation.step import FailedRequest
 from hisim.simulationparameters import SimulationParameters
@@ -47,7 +47,7 @@ class RealHouseholds:
         return parameters
 
     @classmethod
-    def profiles(cls, count: int, parameters: SimulationParameters) -> List[LpgMinuteProfile]:
+    def profiles(cls, count: int, parameters: SimulationParameters) -> List[LpgHouseholdResult]:
         """Return the profiles of ``count`` equal households with the seeds 1, 2, ... a run gives them, each checked.
 
         Args:
@@ -55,7 +55,7 @@ class RealHouseholds:
             parameters: the run's parameters, from :meth:`parameters`.
 
         Returns:
-            List[LpgMinuteProfile]: one profile per household, in the order of the seeds.
+            List[LpgHouseholdResult]: one profile per household, in the order of the seeds.
 
         Raises:
             AssertionError: if a household failed, with the source's message, or if a series lacks a minute or is all zeros.
@@ -67,9 +67,9 @@ class RealHouseholds:
         return [cls.checked(answer) for answer in LpgProfileStore.produce_household_results(calcspecs, parameters)]
 
     @classmethod
-    def checked(cls, answer: Union[LpgMinuteProfile, FailedRequest]) -> LpgMinuteProfile:
+    def checked(cls, answer: Union[LpgHouseholdResult, FailedRequest]) -> LpgHouseholdResult:
         """Return the answer if it is a profile whose series all have a value for each minute and are more than zeros."""
-        assert isinstance(answer, LpgMinuteProfile), str(answer)
+        assert isinstance(answer, LpgHouseholdResult), str(answer)
         for name in cls.MINUTE_SERIES:
             series = getattr(answer, name)
             assert len(series) == cls.MINUTES, name

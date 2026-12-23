@@ -25,7 +25,7 @@ from hisim import log
 from hisim.loadtypes import LpgSourceKind
 from hisim.lpg import service as service_module
 from hisim.lpg.calcspec import LpgCalcSpec
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgHouseholdResult
 from hisim.lpg.result_files import LpgResultFileNames, LpgResultReader
 from hisim.lpg.service import LpgServiceClient, LpgServiceError, PylpgServiceSource, ServiceAnswer, ServiceJob
 from hisim.lpg.sources import LocalPylpgSource
@@ -63,22 +63,22 @@ class Batch:
         return sorted(path.name for path in root.iterdir()) if root.is_dir() else []
 
     @classmethod
-    def answers(cls, source: PylpgServiceSource, cache_directory: pathlib.Path, *seeds: int) -> List[Union[LpgMinuteProfile, FailedRequest]]:
+    def answers(cls, source: PylpgServiceSource, cache_directory: pathlib.Path, *seeds: int) -> List[Union[LpgHouseholdResult, FailedRequest]]:
         """Read every household of a batch, checking that one folder is on disk at a time, and return the profiles and failures."""
-        answers: List[Union[LpgMinuteProfile, FailedRequest]] = []
+        answers: List[Union[LpgHouseholdResult, FailedRequest]] = []
         with source.result_files_of(cls.calcspecs(*seeds), str(cache_directory)) as result_files:
             for files in result_files:
                 assert len(cls.on_disk(cache_directory)) == 1
-                answers.append(files if isinstance(files, FailedRequest) else LpgResultReader.minute_profile(files))
+                answers.append(files if isinstance(files, FailedRequest) else LpgResultReader.household_result(files))
         assert not cls.on_disk(cache_directory)
         assert len(answers) == len(seeds)
         return answers
 
     @classmethod
-    def read(cls, source: PylpgServiceSource, cache_directory: pathlib.Path, *seeds: int) -> List[LpgMinuteProfile]:
+    def read(cls, source: PylpgServiceSource, cache_directory: pathlib.Path, *seeds: int) -> List[LpgHouseholdResult]:
         """Return the profiles of a batch in which no household fails."""
         answers = cls.answers(source, cache_directory, *seeds)
-        profiles = [answer for answer in answers if isinstance(answer, LpgMinuteProfile)]
+        profiles = [answer for answer in answers if isinstance(answer, LpgHouseholdResult)]
         assert len(profiles) == len(answers), answers
         return profiles
 
@@ -177,7 +177,7 @@ def test_a_504_is_a_failed_job_and_is_not_asked_for_again(tmp_path: pathlib.Path
         f"CHR01 Couple both at Work (seed 1): LpgServiceError: {request}: the pylpg service answered 504: "
         f'{{"title": "Gateway Timeout", "status": 504, "detail": "{detail}"}}'
     )
-    assert isinstance(answers[1], LpgMinuteProfile)
+    assert isinstance(answers[1], LpgHouseholdResult)
     asked = service.submissions_and_polls()
     assert asked.count("submit") == (2 if job.asking_answers else 5) and asked.count("ask 1") == (4 if job.asking_answers else 0) and asked.count("ask 2") == 3
 
@@ -192,7 +192,7 @@ def test_a_job_that_does_not_end_in_time_fails_with_where_it_stands(tmp_path: pa
 
     assert isinstance(answers[0], FailedRequest)
     assert "(seed 1): LpgServiceError: not ended after 0.2 s (status running, queue_position 3, workers_active 0; job job-1" in answers[0].message
-    assert isinstance(answers[1], LpgMinuteProfile), "the second job ended in time"
+    assert isinstance(answers[1], LpgHouseholdResult), "the second job ended in time"
 
 
 @pytest.mark.parametrize("asking_takes_in_seconds", [0.15, 30.0])
@@ -298,7 +298,7 @@ def test_a_malformed_answer_fails_its_household_alone(tmp_path: pathlib.Path, mo
 
     assert isinstance(answers[0], FailedRequest) and isinstance(answers[0].error, LpgServiceError)
     assert answers[0].message.startswith("CHR01 Couple both at Work (seed 1): LpgServiceError: ")
-    assert isinstance(answers[1], LpgMinuteProfile)
+    assert isinstance(answers[1], LpgHouseholdResult)
 
 
 @pytest.mark.parametrize("channels", [5, "prod", ["prod"], None, {}, {"prod": None}, {"prod": ["a"]}, {"prod": "a b"}])
@@ -378,7 +378,7 @@ def test_a_submission_that_keeps_breaking_off_fails_its_household_alone(tmp_path
 
     assert isinstance(answers[0], FailedRequest)
     assert "POST /api/v1/pylpg/pylpg-20261221-1/simulations: the pylpg service gave no complete answer (RemoteDisconnected" in answers[0].message
-    assert isinstance(answers[1], LpgMinuteProfile)
+    assert isinstance(answers[1], LpgHouseholdResult)
     assert [calcspec["CalcSpec"]["RandomSeed"] for calcspec in service.submitted] == [1, 1, 1, 1, 2]
     assert all(calcspec == service.submitted[0] for calcspec in service.submitted[:4])
 
@@ -635,22 +635,25 @@ def test_the_request_is_the_local_sources_without_this_machines_paths() -> None:
 
 def test_the_files_read_are_the_readers_and_none_is_scratch() -> None:
     """Catches a file the reader needs left packed, 3 GB of others unpacked, or one read that the service leaves out of its zip."""
-    read = [*LpgResultFileNames.required(), LpgResultFileNames.FLEXIBILITY]
-    read += [f"Results/{kind}.Car 2, 22kW Charging Power, avg. Speed 30 km_h.HH1.json" for kind in ("Carstate", "CarLocation", "DrivingDistance")]
+    read = [*LpgResultFileNames.required(), LpgResultFileNames.FLEXIBILITY_EVENTS]
+    read += [f"Results/{kind}.Car 2, 22kW Charging Power, avg. Speed 30 km_h.HH1.json" for kind in ("CarLocation", "DrivingDistance")]
+
+    unread = ("Results.HH1/TransportationDeviceStates.json", "Results/Sum.Electricity.HH1.json", "Results/Carstate.Car 2, 22kW.HH1.json")
 
     assert all(PylpgServiceSource.is_read(name) for name in read)
-    assert not any(PylpgServiceSource.is_read(name) for name in ("Results.HH1/TransportationDeviceStates.json", "Results/Sum.Electricity.HH1.json"))
+    assert not any(PylpgServiceSource.is_read(name) for name in unread)
     scratch = ("Temporary Files/Sum.csv", f"Temporary Files/{LpgResultFileNames.ELECTRICITY}", "profilegenerator.db3", "Results/Results.HH1.db3")
     assert not any(PylpgServiceSource.is_read(name) for name in scratch)
 
 
 def test_a_profile_of_the_service_equals_the_one_read_from_the_same_files_locally(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a value or a file lost on the way through the zip. Whether the service computes the same needs the real one."""
-    local = LpgResultReader.minute_profile(SyntheticResultFolder.write(tmp_path / "local"))
+    local = LpgResultReader.household_result(SyntheticResultFolder.write(tmp_path / "local"))
     with PylpgServiceStandIn(tmp_path / "service").install(monkeypatch) as source:
         remote = Batch.read(source, tmp_path / "cache", 1)[0]
 
-    assert not ProfileComparison.differences(vars(local), vars(remote))
+    assert not ProfileComparison.differences(local, remote)
+    assert remote == local
 
 
 class ServiceRuns:
@@ -705,7 +708,7 @@ def test_a_failure_of_the_service_is_answered_beside_its_own_guidance_and_the_ot
         failed, delivered = LpgProfileStore.produce_household_results(Batch.calcspecs(*ServiceRuns.SEEDS), ServiceRuns.parameters(tmp_path / "cache"))
 
     assert isinstance(failed, FailedRequest) and "(seed 1): LpgServiceError: simulation_error: no" in failed.message
-    assert isinstance(delivered, LpgMinuteProfile)
+    assert isinstance(delivered, LpgHouseholdResult)
     assert told == [PylpgServiceSource.FAILURE_GUIDANCE]
     assert "Nothing was computed locally instead" in told[0] and "lpg_source: LOCAL_PYLPG" in told[0]
     assert ServiceRuns.counted(tmp_path / "cache") == {2: True}

@@ -466,16 +466,16 @@ def setup_function(
     # How many cars there are is a property of the LPG result, not of any configuration, so the
     # occupancy is still what decides the count. Each car is then built from (parameters, config)
     # like every other component and finds its own driving profile through the repository.
-    my_car_information = GenericCarInformation(my_occupancy_instance=my_occupancy)
+    my_car_information = GenericCarInformation(my_occupancy.computed_household_results())
     charging_station_set = ChargingStationSets.Charging_At_Home_with_11_kW
 
     # create all cars, each with a configuration of its own naming the profile it drives by
     my_cars: List[generic_car.Car] = []
-    for idx, car_information_dict in enumerate(my_car_information.data_dict_for_car_component.values()):
+    for idx, car_profile_key in enumerate(my_car_information.driving_profiles):
         my_car_config = generic_car.CarConfig.for_household(
-            name=car_information_dict["car_name"] + f"_{idx}",
-            household_name=car_information_dict["household_name"],
-            car_name=car_information_dict["car_name"],
+            name=car_profile_key.car_name + f"_{idx}",
+            household_name=car_profile_key.household_name,
+            car_name=car_profile_key.car_name,
         )
         my_car_config.occupancy_identity = my_occupancy_config.identity()
         my_cars.append(

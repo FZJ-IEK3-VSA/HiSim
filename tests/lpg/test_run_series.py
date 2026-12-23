@@ -13,7 +13,7 @@ from typing import List
 import numpy as np
 import pytest
 
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgHouseholdResult
 from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, OccupancySeries, SummedOccupancySeries
 from hisim.window_offset import WindowOffsetError
 
@@ -27,7 +27,7 @@ class Profiles:
     START_TIME = "2021-01-01T00:00:00"
 
     @classmethod
-    def of(cls, high: List[float], low: List[float], electricity_in_kwh: List[float], water_in_liter: List[float], heat_in_kwh: List[float]) -> LpgMinuteProfile:
+    def of(cls, high: List[float], low: List[float], electricity_in_kwh: List[float], water_in_liter: List[float], heat_in_kwh: List[float]) -> LpgHouseholdResult:
         """Return a profile of the given series, without flexibility events or a car.
 
         Args:
@@ -38,9 +38,9 @@ class Profiles:
             heat_in_kwh: the devices' heat gains per minute, in kWh.
 
         Returns:
-            LpgMinuteProfile: the profile.
+            LpgHouseholdResult: the profile.
         """
-        return LpgMinuteProfile(
+        return LpgHouseholdResult(
             start_time=cls.START_TIME,
             persons_at_high_activity=high,
             persons_at_low_activity=low,
@@ -48,28 +48,26 @@ class Profiles:
             electricity_without_flexible_appliances_per_minute_in_kwh=[value / 2 for value in electricity_in_kwh],
             warm_water_per_minute_in_liter=water_in_liter,
             inner_device_heat_gains_per_minute_in_kwh=heat_in_kwh,
-            flexibility={},
-            car_states={},
-            car_locations={},
-            driving_distances={},
+            cars=[],
+            flexibility_events=[],
         )
 
     @classmethod
-    def constant(cls, days: int) -> LpgMinuteProfile:
+    def constant(cls, days: int) -> LpgHouseholdResult:
         """Return a profile of ``days`` whole days with one resident awake and 0.001 kWh, 1 l and 0.0005 kWh per minute.
 
         Args:
             days: the number of days.
 
         Returns:
-            LpgMinuteProfile: the profile.
+            LpgHouseholdResult: the profile.
         """
         minutes = days * 1440
         return cls.of([1.0] * minutes, [0.0] * minutes, [0.001] * minutes, [1.0] * minutes, [0.0005] * minutes)
 
 
 def run_series(
-    minute_profile: LpgMinuteProfile,
+    minute_profile: LpgHouseholdResult,
     seconds_per_timestep: int,
     days: int = 1,
     clipped: bool = False,

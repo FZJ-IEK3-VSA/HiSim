@@ -7,6 +7,6 @@ nothing of ``hisim.component``, the simulator, the components or ``hisim.renovis
 before any component exists.
 
 This ``__init__`` imports nothing and lists no module, so importing one module of the package loads only that module,
-and adding a module does not move the cache key of a producer that imports another one (the car's driving profile
-fingerprints this file, :mod:`hisim.components.generic_car_profile`).
+and adding a module does not move the cache key of a producer that imports another one. The keys of the household results
+and of the cars' driving series fingerprint this file.
 """

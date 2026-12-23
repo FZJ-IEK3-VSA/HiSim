@@ -33,7 +33,7 @@ from hisim.components.loadprofilegenerator_utsp_connector import (
     UtspLpgConnectorConfig,
 )
 from hisim.lpg.calcspec import LpgCalcSpec
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHouseholdResult
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
@@ -114,17 +114,17 @@ class ApartmentGenerator:
         self.requested_seeds: List[int] = []
 
     @classmethod
-    def profile_of(cls, seed: int) -> LpgMinuteProfile:
+    def profile_of(cls, seed: int) -> LpgHouseholdResult:
         """Return the profile the generator gives the apartment with ``seed``; its values are described on the class.
 
         Args:
             seed: the apartment's random seed.
 
         Returns:
-            LpgMinuteProfile: the apartment's profile, from 1 January 2021 00:00 on the wall clock.
+            LpgHouseholdResult: the apartment's profile, from 1 January 2021 00:00 on the wall clock.
         """
         units = seed
-        return LpgMinuteProfile(
+        return LpgHouseholdResult(
             start_time="2021-01-01T00:00:00",
             persons_at_high_activity=[float(units)] * cls.MINUTES_PER_PROFILE,
             persons_at_low_activity=[0.0] * cls.MINUTES_PER_PROFILE,
@@ -132,10 +132,8 @@ class ApartmentGenerator:
             electricity_without_flexible_appliances_per_minute_in_kwh=[0.0] * cls.MINUTES_PER_PROFILE,
             warm_water_per_minute_in_liter=[float(units)] * cls.MINUTES_PER_PROFILE,
             inner_device_heat_gains_per_minute_in_kwh=[0.0] * cls.MINUTES_PER_PROFILE,
-            flexibility={"seed": seed},
-            car_states={"seed": seed},
-            car_locations={"seed": seed},
-            driving_distances={"seed": seed},
+            cars=[LpgCarRecord(f"Car {seed}", "CHR01", location_code_per_minute=[1], driven_distance_per_minute_in_meter=[float(seed)])],
+            flexibility_events=[LpgFlexibilityEvent(f"Dryer {seed}", "Dryers", seed, seed, 1, [float(seed)], [0.0], [0.0])],
         )
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -145,7 +143,7 @@ class ApartmentGenerator:
             monkeypatch: pytest's monkeypatch fixture.
         """
 
-        def compute(store: LpgProfileStore, missing: Dict[LpgCalcSpec, CacheEntry], cache_directory: str) -> Dict[LpgCalcSpec, LpgMinuteProfile]:
+        def compute(store: LpgProfileStore, missing: Dict[LpgCalcSpec, CacheEntry], cache_directory: str) -> Dict[LpgCalcSpec, LpgHouseholdResult]:
             """Record each calcspec's seed, cache its profile and return it."""
             del cache_directory
             answers = {}
@@ -417,9 +415,8 @@ def test_a_profile_from_the_cache_gives_the_series_of_the_cold_run(tmp_path: pat
 
     assert generator.runs == 1
     assert_bit_identical(Runs.series(warm), Runs.series(cold))
-    assert warm.car_data_dict == cold.car_data_dict == {"car_states": [{}], "car_locations": [{}], "driving_distances": [{}]}
-    assert [profile.flexibility for profile in warm.computed_minute_profiles()] == [{}]
-    assert warm.computed_minute_profiles() == cold.computed_minute_profiles()
+    assert [(result.cars, result.flexibility_events) for result in warm.computed_household_results()] == [([], [])]
+    assert warm.computed_household_results() == cold.computed_household_results()
 
 
 @pytest.mark.base
@@ -613,10 +610,5 @@ def test_a_household_missing_from_the_cache_after_hits_is_counted_once(tmp_path:
 
     assert generator.requested_seeds == [1, 2, 3, 3]
     assert_bit_identical(Runs.series(partial), Runs.series(cold))
-    seed_of_each_apartment = [{"seed": seed} for seed in (1, 2, 3)]
-    assert partial.car_data_dict == {
-        "car_states": seed_of_each_apartment,
-        "car_locations": seed_of_each_apartment,
-        "driving_distances": seed_of_each_apartment,
-    }
-    assert [profile.flexibility for profile in partial.computed_minute_profiles()] == seed_of_each_apartment
+    assert [[car.car_name for car in result.cars] for result in partial.computed_household_results()] == [["Car 1"], ["Car 2"], ["Car 3"]]
+    assert partial.computed_household_results() == cold.computed_household_results()

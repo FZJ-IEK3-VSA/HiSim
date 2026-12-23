@@ -505,9 +505,9 @@ def test_the_nsrdb_time_zone_handling_moves_the_weather_cache_key(
     before = probe.code_fingerprint()
     source = probe.source(ProducerCopy.PRODUCER)
     edited = source.replace(
-        "turn = int((place_offset_in_hours - rows_offset_in_hours) * rows_per_hour)",
-        "turn = 0",
+        "source_rows = np.arange(len(rows)) - int((place_offset_in_hours - rows_offset_in_hours) * rows_per_hour)",
+        "source_rows = np.arange(len(rows))",
     )
-    assert edited != source, "the line moved; point this test at the line that turns the rows"
+    assert edited != source, "the line moved; point this test at the line that moves the rows"
     probe.write(ProducerCopy.PRODUCER, edited)
     assert probe.code_fingerprint() != before

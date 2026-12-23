@@ -1227,11 +1227,13 @@ def in_standard_time(
     1 January. The weather has to stand in the same clock, or the sun rises at the wrong hour of the household's day. The
     labels carry their offset from UTC, so the sun position calculated for them is that of the right instant.
 
-    A row keeps its instant. Rows that stand in UTC begin at 01:00 for a place at UTC+1; the hour before is that of
-    31 December 23:00 UTC of the year before, which the file does not hold. The last hour of the file's own
-    31 December, which falls into the next year, takes its place.
+    A row keeps its instant. Rows that stand in UTC begin at 01:00 for a place at UTC+1; the hour before belongs to the
+    year before, which the file does not hold, and gets the values of the hour after it. The file's last hour falls into the
+    next year and is dropped. At a place behind the rows' clock the last hour is repeated and the first one dropped. If
+    several hours are missing, each gets the values of the nearest one.
 
-    Example: with rows in UTC for a place at UTC+1, the row of 21 June 11:30 UTC is labelled 21 June 12:30+01:00.
+    Example: with rows in UTC for a place at UTC+1, the row of 21 June 11:30 UTC is labelled 21 June 12:30+01:00. The hours
+    from 00:00 and from 01:00 on 1 January both hold the file's first hour.
 
     Args:
         rows: the rows in the file's order, a whole number of them per hour, from 1 January on. Their index is not read.
@@ -1242,7 +1244,7 @@ def in_standard_time(
             middle of their hour.
 
     Returns:
-        pd.DataFrame: the same rows, turned by the difference of the two clocks and labelled in the place's standard time.
+        pd.DataFrame: as many rows, moved by the difference of the two clocks and labelled in the place's standard time.
 
     Raises:
         ValueError: if the rows are not a whole year.
@@ -1250,15 +1252,16 @@ def in_standard_time(
     rows_per_hour = next((len(rows) // hours for hours in (365 * 24, 366 * 24) if len(rows) and len(rows) % hours == 0), None)
     if rows_per_hour is None:
         raise ValueError(f"The {len(rows)} rows of the weather file are not a year of 365 or 366 days with the same number of rows in every hour.")
-    turn = int((place_offset_in_hours - rows_offset_in_hours) * rows_per_hour)
-    turned = rows.iloc[(np.arange(len(rows)) - turn) % len(rows)].copy()
-    turned.index = pd.date_range(
+    source_rows = np.arange(len(rows)) - int((place_offset_in_hours - rows_offset_in_hours) * rows_per_hour)
+    source_hours = np.clip(source_rows // rows_per_hour, 0, len(rows) // rows_per_hour - 1)
+    moved = rows.iloc[source_hours * rows_per_hour + source_rows % rows_per_hour].copy()
+    moved.index = pd.date_range(
         pd.Timestamp(f"{year}-01-01", tz=datetime.timezone(datetime.timedelta(hours=place_offset_in_hours)))
         + pd.Timedelta(minutes=minutes_to_first_label),
         periods=len(rows),
         freq=pd.Timedelta(hours=1) / rows_per_hour,
     )
-    return turned
+    return moved
 
 
 def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:

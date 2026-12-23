@@ -106,19 +106,24 @@ class TestTheRawFrame:
         day = frame.loc["2019-06-21 07:30:00+00:00":"2019-06-21 17:30:00+00:00", "DNI"]  # type: ignore[misc]  # pandas slices by label
         assert day.to_numpy() == pytest.approx(800.0, rel=0.01)
 
-    def test_the_hour_the_file_does_not_hold_takes_the_same_hour_of_its_own_year(self, tmp_path: pathlib.Path) -> None:
-        """The hour from 23:00 UTC on 31 December is stamped in the next year; the row of 1 January 00:00 stands in.
+    def test_the_hours_the_file_does_not_hold_are_filled_from_its_own_year(self, tmp_path: pathlib.Path) -> None:
+        """The irradiance from 23:00 UTC on 31 December is stamped in the next year; the row of 1 January 00:00 stands in.
 
-        In Bilbao it is the first hour of 1 January, which the frame therefore starts with.
+        In Dublin that is the frame's last hour. In Bilbao it falls into the next year, and the frame's first hour, which
+        belongs to the year before in UTC, repeats the second one.
         """
-        rows = CloudlessYear.rows("Bilbao")
-        rows.loc[0, ["global_irradiance", "direct_irradiance"]] = (7.0, 0.0)
-        frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", rows), 2019)
+        last_and_first = {}
+        for place in ("Dublin", "Bilbao"):
+            rows = CloudlessYear.rows(place)
+            rows.loc[0, ["global_irradiance", "direct_irradiance", "temperature"]] = (7.0, 0.0, -3.0)
+            frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, place, rows), 2019)
+            assert (str(frame.index[0])[:16], str(frame.index[-1])[:16]) == ("2019-01-01 00:00", "2019-12-31 23:30")
+            assert not frame.isna().any().any()
+            last_and_first[place] = (frame["GHI"].iloc[-1], frame.iloc[:2].to_numpy().tolist(), frame.iloc[2:4].to_numpy().tolist())
 
-        assert str(frame.index[0]) == "2019-01-01 00:00:00+01:00"
-        assert str(frame.index[-1]) == "2019-12-31 23:30:00+01:00"
-        assert frame["GHI"].iloc[1] == pytest.approx(7.0)
-        assert not frame.isna().any().any()
+        assert last_and_first["Dublin"][0] == pytest.approx(7.0)
+        assert last_and_first["Bilbao"][0] == 0.0
+        assert last_and_first["Bilbao"][1] == last_and_first["Bilbao"][2]
 
     def test_a_file_without_the_places_standard_time_is_refused(self, tmp_path: pathlib.Path) -> None:
         """Older ERA5 exports have no such column; the error says what to add."""

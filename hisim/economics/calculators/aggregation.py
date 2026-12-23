@@ -271,7 +271,7 @@ def aggregate_timeline(
         co2_result: Finished CO2 accounting, passed to :func:`build_breakdowns`.
         parameters: Economic parameters; supply the interest rate, the horizon and the annuity factor.
         annual_heat_demand_in_kwh: Annual useful heat for the per-kWh figure; for a staged plan the equivalent annual
-            heat of its horizon (`StagedEvaluator._equivalent_annual_heat`). None or zero suppresses the figure.
+            heat of its horizon (`PlanSideFigures.equivalent_annual_heat`). None or zero suppresses the figure.
 
     Returns:
         A `TimelineAggregation`.

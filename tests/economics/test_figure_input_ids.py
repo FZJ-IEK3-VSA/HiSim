@@ -310,6 +310,13 @@ class TestPlanSideFigures:
         stages = [replace(result, delivered_heat_provenance_ids=[index]) for index in (10, 11, 12)]
         assert PlanSideFigures.delivered_heat_ids(stages, active=(0, 1, 1), horizon=2) == [11]
 
+    @pytest.mark.parametrize("heat, expected", [([9000.0, 9000.0], 9000.0), ([9000.0, None], None), ([9000.0, 6000.0], 7522.167488)])
+    def test_the_equivalent_annual_heat(self, heat, expected):
+        """By hand, 9,000 kWh in year 1 and 6,000 in year 2 at 3 %: (9,000 x 1.03 + 6,000) / (1.03 + 1) = 7,522.17 kWh/a."""
+        parameters = EconomicParameters(observation_period_in_years=2, interest_rate=0.03)
+        found = PlanSideFigures.equivalent_annual_heat(heat, active=(0, 0, 1), parameters=parameters)
+        assert found == (expected if expected is None else pytest.approx(expected))
+
 
 class TestTheCompletenessCheck:
     """`LedgerCompleteness.side_figure_problems` finds a figure stripped of its ids."""

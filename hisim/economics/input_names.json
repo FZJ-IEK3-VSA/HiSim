@@ -134,6 +134,7 @@
     "modernization_levy.cap_low_rent_threshold_in_euro_per_m2": "modernisation levy, rent below which the low-rent cap applies",
     "modernization_levy.heating_cap_in_euro_per_m2_per_month": "modernisation levy for heating, cap per m2 and month",
     "modernization_levy.duration_in_years": "modernisation levy, duration",
+    "modernization_levy.cap_window_in_years": "modernisation levy, years within which the caps hold for all increases together",
     "modernization_levy.heating_measure_component_types": "modernisation levy, what counts as a heating measure",
     "modernization_levy.maintenance_deduction_share": "modernisation levy, share of the cost deducted as maintenance"
   },

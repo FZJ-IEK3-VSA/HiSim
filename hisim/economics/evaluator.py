@@ -408,6 +408,7 @@ def _levy_basis_by_subject(
             modernization_cost_in_euro=record.modernization_cost_in_euro,
             subsidies_received_in_euro=signed_subsidies.pop(subject, zero).as_revenue(),
             avoided_maintenance_in_euro=record.avoided_maintenance_in_euro,
+            avoided_maintenance_provenance_ids=record.avoided_maintenance_provenance_ids,
         )
         for subject, record in subjects.items()
     ]
@@ -448,32 +449,6 @@ class TimelineBuildResult:
     replacement_flows: List[Tuple[str, int, UncertainValue]] = field(default_factory=list)
     #: Per-subject provenance ids backing `replacement_flows`, carried onto `LifecycleCostResult`.
     replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
-
-
-def _levy_summary(outcome: Optional[ModernizationLevyOutcome]) -> Optional[ModernizationLevySummary]:
-    """Return the result-side summary of a ruleset's levy outcome, or None when there is no levy.
-
-    Keeps what a reader needs beside the levy amount: the two legs, whether a ceiling decided the figure and which
-    mechanism decided it in each band slot. A ruleset without a levy and a levy of zero both yield None.
-
-    Args:
-        outcome: What `AllocationRuleset.modernization_levy_outcome` returned.
-
-    Returns:
-        The record for `LifecycleCostResult.modernization_levy`, or None.
-    """
-    if outcome is None or outcome.total_in_euro.maximum <= 0:
-        return None
-    return ModernizationLevySummary(
-        annual_amount_in_euro=outcome.total_in_euro,
-        general_leg_in_euro=outcome.general_levy_in_euro,
-        heating_leg_in_euro=outcome.heating_levy_in_euro,
-        cap_in_euro_per_m2_per_month=outcome.cap_in_euro_per_m2_per_month,
-        # Which mechanism set the levy in each of the three worlds; the record is immutable, so
-        # the per-slot value passes through unchanged and "did a ceiling decide the headline
-        # figure" is derived from it on the summary.
-        binding_mechanism_by_slot=outcome.binding_mechanism_by_slot,
-    )
 
 
 class EconomicEvaluator:
@@ -702,7 +677,6 @@ class EconomicEvaluator:
         modernization_cost = UncertainValue.exact(0.0)
         anyway_credit_total = UncertainValue.exact(0.0)
         anyway_credits: Dict[str, AnywayCredit] = {}
-        levy_credit_provenance_ids: List[int] = []
         # Per-measure levy basis for the §559/§559e split (§6.4): asset class, modernization
         # cost and anyway credit on one record per subject; the subsidy leg is read off the
         # finished timeline.
@@ -815,7 +789,7 @@ class EconomicEvaluator:
                 sunk_cost = sunk_cost + replaced_outcome.sunk_cost
                 sunk_cost_ids[subject] = list(ProvenanceLedger.union_of_ids([sunk_cost_ids.get(subject, ()), replaced_outcome.sunk_cost_provenance_ids]))
                 if replaced_outcome.credit_entry is not None:
-                    levy_credit_provenance_ids.extend(replaced_outcome.credit_entry.provenance_ids)
+                    levy_subject.avoided_maintenance_provenance_ids += replaced_outcome.credit_entry.provenance_ids
                     if self.book_anyway_credit:
                         timeline.add(replaced_outcome.credit_entry)
                     credit_factor = level.add_credit(
@@ -967,7 +941,9 @@ class EconomicEvaluator:
                 modernization_cost=modernization_cost,
                 subsidies=nominal_support_from_entries(timeline.entries),
                 avoided_maintenance=anyway_credit_total,
-                provenance_ids=ModernizationLevySubjectBasis.basis_provenance_ids(timeline.entries, levy_credit_provenance_ids),
+                provenance_ids=ModernizationLevySubjectBasis.basis_provenance_ids(
+                    timeline.entries, [record_id for subject in levy_subjects.values() for record_id in subject.avoided_maintenance_provenance_ids]
+                ),
                 by_subject=_levy_basis_by_subject(timeline, levy_subjects),
             ),
             raw_flexibility_value_by_carrier=energy_result.raw_flexibility_value_by_carrier,
@@ -1051,6 +1027,7 @@ class EconomicEvaluator:
 
         # Actor allocation (§6).
         levy_summary: Optional[ModernizationLevySummary] = None
+        allocation_context: Optional[AllocationContext] = None
         if perspective.actor_scope != ActorScope.SYSTEM:
             rented = perspective.actor_scope in (ActorScope.LANDLORD, ActorScope.TENANT)
             ruleset = get_ruleset(rented, params.country)
@@ -1073,7 +1050,7 @@ class EconomicEvaluator:
             # The levy's ceiling verdict, asked of the ruleset that just applied it. The amount is
             # on the timeline; whether a cap decided it is not, and the landlord statement has to
             # say so.
-            levy_summary = _levy_summary(ruleset.modernization_levy_outcome(allocation_context))
+            levy_summary = ModernizationLevyOutcome.summary_of(ruleset.modernization_levy_outcome(allocation_context))
             if rented and inputs.living_area_in_m2 is not None:
                 # The change of the warm rent is stated per m2 of living area, with or without a levy.
                 ledger.record(TenancyFact.LIVING_AREA.record(inputs.living_area_in_m2, inputs.stated_origins.get(TenancyFact.LIVING_AREA.value)))
@@ -1140,6 +1117,7 @@ class EconomicEvaluator:
             # can state the multiplication rather than leaving a reader to guess at the basis.
             anyway_credits=build.anyway_credits,
             modernization_levy=levy_summary,
+            allocation_context=allocation_context,
             # The assumption set the report's assumptions section publishes — escalation rates as
             # the fallback chains resolved them, the tariff terms actually billed, and the heat
             # demand every per-kWh heat figure divides by.

@@ -59,16 +59,18 @@ from hisim.economics.facts import (
     QuotedPurchase,
 )
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import Perspective, SubsidyMode
+from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_charges import StageCharges
+from hisim.economics.staged_levy import StagedLevy, StagePurchases
 from hisim.economics.staged_operational import OperationalRebasing
 from hisim.economics.staged_register import StagedRegister
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.results import (
     AnywayCredit,
     LifecycleCostResult,
+    ModernizationLevySummary,
     ReferenceAreas,
     ResolvedRate,
     TariffAssumption,
@@ -141,8 +143,10 @@ class StagedCategories:
       operational payment is kept while the earning installation is in the house (`StageCharges.leaves_house_in`), and
       rebased to a piece's share of the energy where the active stage carries the subject in pieces
       (`staged_operational.OperationalRebasing`).
-    - Everything else (energy, maintenance, fixed operation, feed-in, CO2 price, levy, replacement reserve) is taken
-      from the stage active in the entry's year.
+    - The modernisation levy (a landlord's rent increase) is taken from no stage's evaluation: each stage's purchases
+      raise the rent from its start on, whatever stage is active later (`staged_levy.StagedLevy`).
+    - Everything else (energy, maintenance, fixed operation, feed-in, CO2 price, replacement reserve) is taken from the
+      stage active in the entry's year.
 
     Every stage's evaluation is already in the money of the plan's year 0 (`YearZeroPriceLevel`), so the splice only
     escalates from year 0 to the stage's year. A later stage's subsidies and modernisation-levy basis are valued at the
@@ -184,10 +188,12 @@ class _SplicedTimeline:
     Attributes:
         timeline: The spliced, sign-validated timeline.
         stage_by_entry: One stage index per entry of `timeline`, in timeline order.
+        modernization_levy: All rent increases of the plan together, or None without one.
     """
 
     timeline: CashFlowTimeline
     stage_by_entry: Tuple[int, ...]
+    modernization_levy: Optional[ModernizationLevySummary] = None
 
 
 @dataclass(frozen=True)
@@ -199,10 +205,12 @@ class _SpliceTerms:
             without quotes.
         financing: The perspective's financing plan, or None for cash; each stage's loan is taken out on what the stage
             books (`StagedEvaluator._stage_loan`).
+        actor_scope: Whose costs the perspective states; only a rented house has rent increases.
     """
 
     quoted_by_stage: Tuple[FrozenSet[str], ...] = ()
     financing: Optional[FinancingPlan] = None
+    actor_scope: ActorScope = ActorScope.SYSTEM
 
 
 @dataclass(frozen=True)
@@ -757,10 +765,10 @@ class StagedEvaluator:
 
         spliced = self._splice(
             ordered, tuple(per_stage), tuple(charged_by_stage), evaluator, parameters, active_by_year,
-            _SpliceTerms(quoted_by_stage=quoted_by_stage, financing=perspective.financing),
+            _SpliceTerms(quoted_by_stage=quoted_by_stage, financing=perspective.financing, actor_scope=perspective.actor_scope),
         )
         plan = self._aggregate(
-            ordered, tuple(per_stage), spliced.timeline, perspective, parameters, active_by_year, ledger
+            ordered, tuple(per_stage), spliced, perspective, parameters, active_by_year, ledger
         )
         reference = per_stage[0]
         return StagedResult(
@@ -1641,8 +1649,8 @@ class StagedEvaluator:
         Entries are appended stage by stage, each stage in its own evaluation's order, so a one-stage plan reproduces
         its original timeline entry for entry. A second pass handles what cannot be decided entry by entry: residual
         values are written down from the plan's own last installation of each subject and put back where the stage's
-        own residual stood, and the operating view's replacement reserve is re-levelized from the re-dated replacement
-        schedule.
+        own residual stood, the rent increases of all stages are booked after the last stage's entries, and the operating
+        view's replacement reserve is re-levelized from the re-dated replacement schedule.
 
         Args:
             stages: The plan as given.
@@ -1666,6 +1674,7 @@ class StagedEvaluator:
         residual_slots: Dict[str, int] = {}
         reserve_flows: List[Tuple[int, UncertainValue]] = []
         reserve_flow_ids: List[Tuple[int, ...]] = []
+        purchases: List[StagePurchases] = []
         leaving = [self._leaving_years(stages, index, charged_by_stage) for index in range(len(stages))]
         for index, stage in enumerate(stages):
             quoted = terms.quoted_by_stage[index] if index < len(terms.quoted_by_stage) else frozenset()
@@ -1682,7 +1691,10 @@ class StagedEvaluator:
             reserve_flows.extend(stage_flows)
             reserve_flow_ids.append(stage_ids)
             loan = self._stage_loan(per_stage[index], stage.from_year, charges, terms.financing, evaluator.subsidy_catalog, horizon)
+            purchases.append(StagePurchases(stage.from_year, per_stage[index], charges, tuple(loan)))
             for entry in per_stage[index].timeline.entries:
+                if entry.category is CostCategory.MODERNIZATION_LEVY:
+                    continue
                 if entry.category is CostCategory.RESIDUAL_VALUE:
                     if index in active_indices:
                         residual_slots[entry.subject] = len(spliced)
@@ -1704,6 +1716,9 @@ class StagedEvaluator:
                     owners.append(index)
             spliced.extend(loan)
             owners.extend([index] * len(loan))
+        levy = StagedLevy.of_plan(purchases, terms.actor_scope, parameters, ledger)
+        spliced.extend(levy.entries)
+        owners.extend(levy.owners)
         placed = [(owner, entry) for owner, entry in zip(owners, spliced) if entry is not None]
         residuals = self._residual_entries(placed, stages, leaving, evaluator, parameters, ledger)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
@@ -1714,7 +1729,7 @@ class StagedEvaluator:
             else []
         )
         reserve_ids = ProvenanceLedger.union_of_ids((*reserve_flow_ids, discounting))
-        return self._assemble(spliced, owners, residual_slots, residuals, reserve, reserve_ids)
+        return replace(self._assemble(spliced, owners, residual_slots, residuals, reserve, reserve_ids), modernization_levy=levy.summary)
 
     @staticmethod
     def _assemble(
@@ -2211,7 +2226,7 @@ class StagedEvaluator:
         self,
         stages: Tuple[Stage, ...],
         per_stage: Tuple[LifecycleCostResult, ...],
-        timeline: CashFlowTimeline,
+        spliced: _SplicedTimeline,
         perspective: Perspective,
         parameters: EconomicParameters,
         active: Tuple[int, ...],
@@ -2227,7 +2242,7 @@ class StagedEvaluator:
         Args:
             stages: The plan as given.
             per_stage: Each stage's own evaluation.
-            timeline: The spliced timeline.
+            spliced: The spliced timeline and the plan's rent increases.
             perspective: The accounting frame, for the id and actor scope.
             parameters: The assumptions.
             active: Which stage is active in each horizon year (`_active_by_year`).
@@ -2236,6 +2251,7 @@ class StagedEvaluator:
         Returns:
             The plan's `LifecycleCostResult`.
         """
+        timeline = spliced.timeline
         horizon = parameters.observation_period_in_years
         # Year 1 is where the document's energy table and the monthly figure are read, so the
         # physical context comes from the state the house is in then.
@@ -2246,7 +2262,7 @@ class StagedEvaluator:
             for subject_facts in stage.inputs.cost_facts:
                 facts_by_subject[subject_facts.subject] = subject_facts.facts
         co2 = PlanSideFigures.splice_co2(per_stage, active, horizon)
-        equivalent_heat = self._equivalent_annual_heat(stages, active, parameters)
+        equivalent_heat = PlanSideFigures.equivalent_annual_heat([stage.inputs.annual_heat_demand() for stage in stages], active, parameters)
         aggregation = aggregate_timeline(
             timeline=timeline,
             actor_scope=perspective.actor_scope,
@@ -2296,7 +2312,7 @@ class StagedEvaluator:
                 year_one.annual_energy_attribution_by_subject_in_kwh
             ),
             anyway_credits=anyway_credits,
-            modernization_levy=last.modernization_levy,
+            modernization_levy=spliced.modernization_levy,
             # The plan's heat demand is the one its heat-cost figure divided by — the equivalent
             # annual heat of the whole horizon, not the last stage's — so the published assumption
             # and the heat-cost derivation that reads it state the division the KPI made.
@@ -2306,33 +2322,3 @@ class StagedEvaluator:
                 else None
             ),
         )
-
-    @staticmethod
-    def _equivalent_annual_heat(
-        stages: Tuple[Stage, ...], active: Tuple[int, ...], parameters: EconomicParameters
-    ) -> Optional[float]:
-        """Return the plan's heat as one annual figure: the annuity of its discounted per-year heat.
-
-        The plan's levelized cost of heat is NPV(costs) / NPV(heat), with each year's heat that of the stage active in
-        it. The aggregation divides `total_npv x annuity` by this figure, `annuity x sum_y heat_active[y] x df_y` over
-        years 1..T with the discount factors `CashFlowTimeline.npv` uses, so the annuity cancels. When every year's
-        heat is the same, that figure is returned unchanged, to avoid rounding and match the unstaged evaluation.
-
-        Args:
-            stages: The plan as given.
-            active: Which stage is active in each horizon year (`_active_by_year`).
-            parameters: The assumptions: interest rate, horizon and annuity factor.
-
-        Returns:
-            The equivalent annual heat in kWh/a, or None when any active stage states no heat (the heat-cost figure is
-                then omitted).
-        """
-        years = range(1, parameters.observation_period_in_years + 1)
-        stated = [stages[active[year]].inputs.annual_heat_demand() for year in years]
-        heat_by_year = [heat for heat in stated if heat is not None]
-        if len(heat_by_year) < len(stated):
-            return None
-        if len(set(heat_by_year)) == 1:
-            return heat_by_year[0]
-        discounted = sum(heat * parameters.discount_factor(year) for year, heat in zip(years, heat_by_year))
-        return parameters.annuity_factor() * discounted

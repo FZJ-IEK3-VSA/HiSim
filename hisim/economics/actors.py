@@ -19,7 +19,7 @@ from typing import ClassVar, FrozenSet, Iterable, List, Mapping, Optional, Proto
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
-from hisim.economics.results import LevyBindingMechanism
+from hisim.economics.results import LevyBindingMechanism, ModernizationLevySummary
 from hisim.economics.sources import FieldEvidence
 from hisim.economics.timeline import (
     Actor,
@@ -54,6 +54,8 @@ class ModernizationLevySubjectBasis:
     modernization_cost_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     subsidies_received_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     avoided_maintenance_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
+    #: The records of the anyway credit that `avoided_maintenance_in_euro` is, since a staged evaluation books no entry of it.
+    avoided_maintenance_provenance_ids: Tuple[int, ...] = ()
 
     #: The year-0 categories whose sum is the modernization cost of the levy basis.
     MODERNIZATION_COST_CATEGORIES: ClassVar[FrozenSet[CostCategory]] = frozenset(
@@ -215,6 +217,14 @@ class AllocationRuleset(Protocol):
         """
         ...  # pylint: disable=unnecessary-ellipsis
 
+    def rent_increases(self, purchases: Sequence[Tuple[int, AllocationContext]]) -> List["RentIncrease"]:
+        """Return the rent increase each of several modernizations of one house causes; empty where the law has no levy.
+
+        Each item is the first year the increase is paid in and the facts of that modernization, in ascending years. A
+        staged plan asks this once for all its stages, since the statutory caps hold for the increases together.
+        """
+        ...  # pylint: disable=unnecessary-ellipsis
+
     def levy_rule_records(self) -> List[ParameterProvenance]:
         """Return one ledger record per parameter of the levy rule the levy is computed with; empty without a levy."""
         ...  # pylint: disable=unnecessary-ellipsis
@@ -249,6 +259,10 @@ class OwnerOccupierRuleset:
         """None: an owner-occupier charges no rent increase to themselves."""
         return None
 
+    def rent_increases(self, purchases: Sequence[Tuple[int, AllocationContext]]) -> List["RentIncrease"]:  # pylint: disable=unused-argument
+        """No increases: an owner-occupier charges no rent."""
+        return []
+
     def levy_rule_records(self) -> List[ParameterProvenance]:
         """No records: an owner-occupier has no levy rule."""
         return []
@@ -267,6 +281,10 @@ class ModernizationLevyParameters:
     come from ``allocation_DE_2024.json``. ``duration_in_years = None`` means the increase never ends, which is the
     statutory default.
 
+    The caps limit by how much the rent rises within `cap_window_in_years` years (§559 Abs. 3a: six), so increases that
+    begin less than that apart share them. Example: an increase that begins in year 1 uses up the caps for one of year 5,
+    but not for one of year 7.
+
     §559e adds a second rate and cap for heating measures: 10 % per year instead of 8 %, with the resulting increase
     limited to 0.50 EUR/m²/month on top of the general cap. `heating_measure_component_types` lists the
     `loadtypes.ComponentType` enum names that count as heating measures; an empty set means none do.
@@ -282,6 +300,7 @@ class ModernizationLevyParameters:
     heating_cap_in_euro_per_m2_per_month: float = 0.50  # §559e cap on the heating-attributable increase
     #: `ComponentType` names the §559e rate applies to; empty = no §559e measures (see class doc).
     heating_measure_component_types: FrozenSet[str] = frozenset()
+    cap_window_in_years: int = 6  # the years within which all increases together stay below the caps (§559 Abs. 3a)
 
     #: Unit of each field as the ledger records it: "1/a" a rate per year, "EUR/(m2*month)" euro per m2 of living area
     #: and month, "1" a share, "a" years, None a categorical value.
@@ -295,6 +314,7 @@ class ModernizationLevyParameters:
         "heating_levy_rate_per_year": "1/a",
         "heating_cap_in_euro_per_m2_per_month": "EUR/(m2*month)",
         "heating_measure_component_types": None,
+        "cap_window_in_years": "a",
     })
     #: The value recorded for `duration_in_years` = None, the statutory permanent rent increase.
     PERMANENT_DURATION: ClassVar[str] = "permanent"
@@ -303,7 +323,7 @@ class ModernizationLevyParameters:
         """Return each field as the ledger records it: its name, its value and its unit.
 
         Example: the shipped parameters give ``("levy_rate_per_year", 0.08, "1/a")`` first and
-        ``("heating_measure_component_types", "DISTRICT_HEATING,HEAT_PUMP,...", None)`` last. A number is a float, the
+        ``("cap_window_in_years", 6.0, "a")`` last. A number is a float, the
         permanent duration is "permanent" without a unit, and the §559e list is its names sorted and joined by commas,
         because a record holds a number or a string.
 
@@ -342,6 +362,9 @@ class ModernizationLevyOutcome:
     total_in_euro: UncertainValue
     uncapped_general_levy_in_euro: UncertainValue
     uncapped_heating_levy_in_euro: UncertainValue
+    #: The capped (heating, general) legs of each world in euro per year, before any reordering into bands: what the
+    #: increase uses up of the caps in that world.
+    legs_by_slot: PerSlot[Tuple[float, float]]
     heating_cap_in_euro_per_year: Optional[float] = None
     total_cap_in_euro_per_year: Optional[float] = None
     #: The general §559 Abs. 3a ceiling that applied, in EUR per m² and month, or None when no
@@ -354,6 +377,139 @@ class ModernizationLevyOutcome:
     binding_mechanism_by_slot: PerSlot[Optional[str]] = field(
         default_factory=lambda: PerSlot(None, None, None)
     )
+
+    @staticmethod
+    def summary_of(outcome: Optional["ModernizationLevyOutcome"]) -> Optional[ModernizationLevySummary]:
+        """Return what a result states of a rent increase beside its cash flows, or None without an increase.
+
+        Example: a levy of 384 euro a year below the caps gives the amount, its two legs, the general cap per m2 and month
+        and, for each world, the sentence naming the rate that set it.
+
+        Args:
+            outcome: The increase, or None where the law has no levy.
+
+        Returns:
+            The summary, or None for None and for an increase of zero.
+        """
+        if outcome is None or outcome.total_in_euro.maximum <= 0:
+            return None
+        return ModernizationLevySummary(
+            annual_amount_in_euro=outcome.total_in_euro,
+            general_leg_in_euro=outcome.general_levy_in_euro,
+            heating_leg_in_euro=outcome.heating_levy_in_euro,
+            cap_in_euro_per_m2_per_month=outcome.cap_in_euro_per_m2_per_month,
+            binding_mechanism_by_slot=outcome.binding_mechanism_by_slot,
+        )
+
+    @staticmethod
+    def legs_together(outcomes: Sequence["ModernizationLevyOutcome"]) -> PerSlot[Tuple[float, float]]:
+        """Return the summed (heating, general) legs of several increases in each world; zeros for none.
+
+        Example: increases of (0, 384) and (187, 0) euro in every world give (187, 384).
+        """
+        summed: PerSlot[Tuple[float, float]] = PerSlot((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
+        for outcome in outcomes:
+            summed = summed.zip(outcome.legs_by_slot, lambda so_far, legs: (so_far[0] + legs[0], so_far[1] + legs[1]))
+        return summed
+
+    @staticmethod
+    def together(outcomes: Sequence["ModernizationLevyOutcome"]) -> "ModernizationLevyOutcome":
+        """Return several increases paid at the same time as one: their legs and totals summed world by world.
+
+        Bands are formed after the sum, so the total of increases that share a cap stays below it in every world. The
+        caps are those of the last increase; the verdict of a world names every cap that cut one of the increases, else the
+        rate of the largest.
+
+        Args:
+            outcomes: The increases, at least one, in the order they begin.
+
+        Returns:
+            Their sum; a single increase unchanged.
+        """
+        if len(outcomes) == 1:
+            return outcomes[0]
+        legs = ModernizationLevyOutcome.legs_together(outcomes)
+        largest_first = sorted(outcomes, key=lambda outcome: -outcome.total_in_euro.best_estimate)
+        verdicts: PerSlot[List[Optional[str]]] = PerSlot([], [], [])
+        for outcome in largest_first:
+            verdicts = verdicts.zip(outcome.binding_mechanism_by_slot, lambda found, verdict: [*found, verdict])
+        return replace(
+            outcomes[-1],
+            general_levy_in_euro=legs.map(lambda pair: pair[1]).envelope(),
+            heating_levy_in_euro=legs.map(lambda pair: pair[0]).envelope(),
+            total_in_euro=legs.map(lambda pair: pair[0] + pair[1]).envelope(),
+            uncapped_general_levy_in_euro=UncertainValue.sum(outcome.uncapped_general_levy_in_euro for outcome in outcomes),
+            uncapped_heating_levy_in_euro=UncertainValue.sum(outcome.uncapped_heating_levy_in_euro for outcome in outcomes),
+            legs_by_slot=legs,
+            binding_mechanism_by_slot=verdicts.map(LevyBindingMechanism.of_several),
+        )
+
+
+@dataclass(frozen=True)
+class RentIncrease:
+    """The rent increase one modernization causes, and the years it is paid in.
+
+    Example: insulation of 4,800 euro bought in year 0 raises the rent by 384 euro a year from year 1 on. The increase
+    is permanent, so `last_year` is None, and a heat pump bought later adds an increase of its own.
+
+    Attributes:
+        first_year: The first year the tenant pays it, at least 1.
+        last_year: The last one, or None for a permanent increase.
+        outcome: Its amount after the caps.
+        provenance_ids: The records it is computed from: those of its own basis and rule and, since they share the caps,
+            those of the increases that began within the cap window before it.
+    """
+
+    first_year: int
+    last_year: Optional[int]
+    outcome: ModernizationLevyOutcome
+    provenance_ids: Tuple[int, ...]
+
+    def is_paid_in(self, year: int) -> bool:
+        """Return whether the tenant pays the increase in a year."""
+        return self.first_year <= year and (self.last_year is None or year <= self.last_year)
+
+    @staticmethod
+    def largest(increases: Sequence["RentIncrease"], horizon_years: int) -> Optional[ModernizationLevyOutcome]:
+        """Return all increases together in the last year they are highest, or None when none is paid within the horizon.
+
+        Example: 384 euro from year 1 and 187 euro from year 4 on are 571 euro.
+        """
+        paid = [[increase.outcome for increase in increases if increase.is_paid_in(year)] for year in range(horizon_years, 0, -1)]
+        together = [ModernizationLevyOutcome.together(outcomes) for outcomes in paid if outcomes]
+        return max(together, key=lambda outcome: outcome.total_in_euro.best_estimate, default=None)
+
+    @staticmethod
+    def entries(increases: Sequence["RentIncrease"], horizon_years: int) -> List[CashFlowEntry]:
+        """Return one transfer pair per year for all increases paid in it: the tenant pays, the landlord receives.
+
+        The pair nets to zero in the best-estimate slot. Its amount is nominal and not escalated. All increases of a year
+        are one pair, and so are the §559 and §559e legs: with a banded basis a single leg can come out with its slots out
+        of order, while the sum stays below the caps in every slot.
+
+        Args:
+            increases: The increases, in the order they begin.
+            horizon_years: The last year of the period.
+
+        Returns:
+            The tenant's and the landlord's entry of every year with an increase, in year order.
+        """
+        entries: List[CashFlowEntry] = []
+        for year in range(1, horizon_years + 1):
+            paid = [increase for increase in increases if increase.is_paid_in(year)]
+            amount = ModernizationLevyOutcome.together([increase.outcome for increase in paid]).total_in_euro if paid else UncertainValue.exact(0.0)
+            if amount.maximum <= 0:
+                continue
+            tenant = CashFlowEntry(
+                year=year,
+                amount_in_euro=amount,
+                category=CostCategory.MODERNIZATION_LEVY,
+                subject="modernization levy",
+                payer=Actor.TENANT,
+                provenance_ids=ProvenanceLedger.union_of_ids(increase.provenance_ids for increase in paid),
+            )
+            entries += [tenant, replace(tenant, amount_in_euro=tenant.amount_in_euro.as_revenue(), payer=Actor.LANDLORD)]
+        return entries
 
 
 def _heating_measure_component_types(raw: List[str], path: str) -> FrozenSet[str]:
@@ -546,7 +702,7 @@ class DE2024Ruleset:
         """Load the ruleset from ``allocation_DE_2024.json``.
 
         The ``modernization_levy`` block, including the §559e fields (``heating_levy_rate_per_year``,
-        ``heating_cap_in_euro_per_m2_per_month``, ``heating_measure_component_types``), and the
+        ``heating_cap_in_euro_per_m2_per_month``, ``heating_measure_component_types``) and ``cap_window_in_years``, and the
         ``co2_cost_split_tiers`` block are mandatory; ``maintenance_apportionable_share`` defaults to 0.5.
 
         Args:
@@ -580,6 +736,7 @@ class DE2024Ruleset:
             heating_measure_component_types=_heating_measure_component_types(
                 levy_raw["heating_measure_component_types"], path
             ),
+            cap_window_in_years=levy_raw["cap_window_in_years"],
         )
         tiers = [
             Co2CostSplitTier(
@@ -855,7 +1012,7 @@ class DE2024Ruleset:
         heating, general = pools[True], pools[False]
         return (heating[0], heating[1], heating[2]), (general[0], general[1], general[2])
 
-    def compute_modernization_levy(self, ctx: AllocationContext) -> ModernizationLevyOutcome:
+    def compute_modernization_levy(self, ctx: AllocationContext, sharing_caps: Sequence[ModernizationLevyOutcome] = ()) -> ModernizationLevyOutcome:
         """Return the annual rent increase, split into its §559 and §559e legs and capped.
 
         Both paragraphs use :meth:`levy_basis` and differ in rate and cap: §559 charges 8 %/year of the general pool,
@@ -868,8 +1025,13 @@ class DE2024Ruleset:
         landlord's total increase. The heating leg is cut only when it alone exceeds the general cap. Caps apply per
         slot, so a cap can bind in the expensive world and not in the cheap one.
 
+        Example with an earlier increase: at 100 m² the general cap is 3,600 euro a year. A renovation worth 1,000 euro a
+        year adds only 600 if an increase of 3,000 began within the cap window before it.
+
         Args:
             ctx: Levy basis facts, per-measure breakdown, living area and current cold rent.
+            sharing_caps: The earlier increases that began within the cap window; what they use up of a cap is not
+                available to this one.
 
         Returns:
             The two capped legs and the total as annual nominal euro bands, the two uncapped legs, and the resolved
@@ -878,6 +1040,7 @@ class DE2024Ruleset:
         heating_parts, general_parts = self.levy_pools(ctx)
         heating = self.levy_basis(*heating_parts).scale(self.levy.heating_levy_rate_per_year)
         general = self.levy_basis(*general_parts).scale(self.levy.levy_rate_per_year)
+        raw_pairs: PerSlot[Tuple[float, float]] = heating.per_slot().zip(general.per_slot())
         if ctx.living_area_in_m2 is None:
             return ModernizationLevyOutcome(
                 general_levy_in_euro=general,
@@ -885,35 +1048,38 @@ class DE2024Ruleset:
                 total_in_euro=general + heating,
                 uncapped_general_levy_in_euro=general,
                 uncapped_heating_levy_in_euro=heating,
+                legs_by_slot=raw_pairs,
             )
         months_of_area = 12.0 * ctx.living_area_in_m2
         heating_cap = self.levy.heating_cap_in_euro_per_m2_per_month * months_of_area
         cap_rate = self.general_cap_rate(ctx)
         total_cap = cap_rate * months_of_area
-        raw_pairs: PerSlot[Tuple[float, float]] = heating.per_slot().zip(general.per_slot())
+        # What the earlier increases leave of the heating cap and of the general cap, in each world.
+        rooms: PerSlot[Tuple[float, float]] = ModernizationLevyOutcome.legs_together(sharing_caps).map(
+            lambda used: (max(0.0, heating_cap - used[0]), max(0.0, total_cap - (used[0] + used[1])))
+        )
 
-        def cap_pair(raw: Tuple[float, float]) -> Tuple[float, float]:
+        def cap_pair(raw: Tuple[float, float], room: Tuple[float, float]) -> Tuple[float, float]:
             """Cap one world's heating and general legs in order."""
-            heating_raw, general_raw = raw
-            heating_slot = min(heating_raw, heating_cap, total_cap)
-            general_slot = min(general_raw, total_cap - heating_slot)
-            return heating_slot, general_slot
+            heating_slot = min(raw[0], *room)
+            return heating_slot, min(raw[1], room[1] - heating_slot)
 
-        capped = raw_pairs.map(cap_pair)
+        capped = raw_pairs.zip(rooms, cap_pair)
 
-        def verdict(raw: Tuple[float, float], slots: Tuple[float, float]) -> str:
+        def verdict(cut: Tuple[Tuple[float, float], Tuple[float, float]], room: Tuple[float, float]) -> str:
             """Return one world's binding-mechanism sentence."""
+            raw, slots = cut
             return self._binding_mechanism(
                 heating_raw=raw[0],
                 general_raw=raw[1],
                 heating_capped=slots[0],
                 general_capped=slots[1],
-                heating_cap=heating_cap,
-                total_cap=total_cap,
+                heating_cap=room[0],
+                total_cap=room[1],
                 cap_rate=cap_rate,
             )
 
-        verdicts = raw_pairs.zip(capped, verdict)
+        verdicts = raw_pairs.zip(capped).zip(rooms, verdict)
         mechanisms: PerSlot[Optional[str]] = PerSlot(
             low=verdicts.low,
             best_estimate=verdicts.best_estimate,
@@ -925,6 +1091,7 @@ class DE2024Ruleset:
             total_in_euro=capped.map(lambda policy: policy[0] + policy[1]).envelope(),
             uncapped_general_levy_in_euro=general,
             uncapped_heating_levy_in_euro=heating,
+            legs_by_slot=capped,
             heating_cap_in_euro_per_year=heating_cap,
             total_cap_in_euro_per_year=total_cap,
             cap_in_euro_per_m2_per_month=cap_rate,
@@ -954,8 +1121,8 @@ class DE2024Ruleset:
             general_raw: The §559 leg before any cap, in euro per year.
             heating_capped: The §559e leg after both caps.
             general_capped: The §559 leg after both caps.
-            heating_cap: The §559e ceiling for this context, in euro per year.
-            total_cap: The general ceiling for this context, in euro per year.
+            heating_cap: What the §559e ceiling leaves for this increase, in euro per year.
+            total_cap: What the general ceiling leaves for it, in euro per year.
             cap_rate: The general ceiling in EUR per m² and month, used in the wording.
 
         Returns:
@@ -1006,50 +1173,44 @@ class DE2024Ruleset:
             for name, value, unit in self.levy.recorded_values()
         ]
 
+    def rent_increases(self, purchases: Sequence[Tuple[int, AllocationContext]]) -> List[RentIncrease]:
+        """Return the rent increase each of several modernizations causes, under caps they share within the cap window.
+
+        Example: a renovation whose increase begins in year 1 at the general cap leaves nothing for one of year 4, while
+        one of year 7 has the whole cap again, since the six years of §559 Abs. 3a BGB are over.
+
+        Args:
+            purchases: The first year an increase is paid in and the facts of its modernization, in ascending years.
+
+        Returns:
+            The increases in the same order, without modernizations whose cost leaves nothing to levy; empty for a
+                ruleset without a levy. An increase the caps cut to zero is included, as its verdict names the cap.
+        """
+        increases: List[RentIncrease] = []
+        for first_year, ctx in purchases if self.apply_modernization_levy else ():
+            sharing = [earlier for earlier in increases if first_year - earlier.first_year < self.levy.cap_window_in_years]
+            outcome = self.compute_modernization_levy(ctx, [earlier.outcome for earlier in sharing])
+            if outcome.uncapped_general_levy_in_euro.maximum > 0 or outcome.uncapped_heating_levy_in_euro.maximum > 0:
+                duration = self.levy.duration_in_years
+                ids = ProvenanceLedger.union_of_ids([ctx.levy_provenance_ids, *(earlier.provenance_ids for earlier in sharing)])
+                increases.append(RentIncrease(first_year, first_year + duration - 1 if duration else None, outcome, ids))
+        return increases
+
     def modernization_levy_entries(self, ctx: AllocationContext) -> List[CashFlowEntry]:
         """Return the §559/§559e levy as transfer pairs: the tenant pays a rent increase, the landlord receives it.
 
-        Each levy year gets a positive TENANT entry and a mirrored negative LANDLORD entry, so the pair nets to zero in
-        the best-estimate slot. The amount is a fixed nominal rent increase, not escalated. The §559 and §559e
-        legs are booked as one pair: with a banded basis a single leg can come out with its slots out of order while
-        the sum cannot, so per-paragraph figures are read from :meth:`compute_modernization_levy`, not from entries.
-        Both entries cite `ctx.levy_provenance_ids`.
+        The increase begins in year 1; :meth:`RentIncrease.entries` books it. Per-paragraph figures are read from
+        :meth:`compute_modernization_levy`, not from entries.
 
         Args:
             ctx: Supplies the levy basis, the living area and current rent for the caps, the horizon and the records the
-                levy is computed from.
+                levy is computed from, which both entries of a pair cite.
 
         Returns:
             Two entries per levy year in nominal euro, from year 1 for the levy duration or the horizon, whichever is
                 shorter (a duration of None runs to the horizon). Empty when the levy is zero in every slot.
         """
-        annual_levy = self.compute_modernization_levy(ctx).total_in_euro
-        if annual_levy.maximum <= 0:
-            return []
-        duration = self.levy.duration_in_years or ctx.horizon_years
-        entries: List[CashFlowEntry] = []
-        for year in range(1, min(duration, ctx.horizon_years) + 1):
-            entries.append(
-                CashFlowEntry(
-                    year=year,
-                    amount_in_euro=annual_levy,
-                    category=CostCategory.MODERNIZATION_LEVY,
-                    subject="modernization levy",
-                    payer=Actor.TENANT,
-                    provenance_ids=ctx.levy_provenance_ids,
-                )
-            )
-            entries.append(
-                CashFlowEntry(
-                    year=year,
-                    amount_in_euro=annual_levy.as_revenue(),
-                    category=CostCategory.MODERNIZATION_LEVY,
-                    subject="modernization levy",
-                    payer=Actor.LANDLORD,
-                    provenance_ids=ctx.levy_provenance_ids,
-                )
-            )
-        return entries
+        return RentIncrease.entries(self.rent_increases([(1, ctx)]), ctx.horizon_years)
 
 
 def get_ruleset(actor_scope_is_rented: bool, country: str, base_path: Optional[str] = None) -> AllocationRuleset:

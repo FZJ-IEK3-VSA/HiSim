@@ -450,6 +450,88 @@ def test_emissions_are_partial_over_a_part_year_or_on_an_unreviewed_factor(autho
     assert value["provenance"] == (Provenance.PARTIAL.value if reasons else Provenance.SIMULATED.value)
 
 
+class NotSimulated:
+    """The figures a measure HiSim does not simulate could change, and a full-year run that states them all."""
+
+    ENERGY = ("energy_demand_in_kilowatt_hour_per_year", "emissions_in_kg_co2_per_year", "self_sufficiency_in_percent")
+    ROOMS = (
+        "summer_heat_protection", "comfort/heating", "comfort/cooling", "underheating/degree_hours_below_threshold_in_kelvin_hours",
+        "generator_reach/design_day_supply_temperature_in_celsius", "generator_reach/cannot_reach_design_day_supply",
+        "generator_reach/emitter_shortfall_in_hours",
+    )
+    COMPLETE = ("generator_reach/maximal_supply_temperature_in_celsius", "indoor_air_quality", "disruption_days_by_level")
+
+    @staticmethod
+    def leaves(measures) -> dict:
+        """The KPI leaves of a run of a package with the given measures, nested ones as ``field/leaf``."""
+        names = [KpiSources.ENERGY_DEMAND_NAME, KpiSources.SELF_SUFFICIENCY_NAME, ComfortSources.UNDERHEATING_NAME, ComfortSources.OVERHEATING_NAME]
+        names += [*HeatingAdequacySources.UNDERHEATING.values(), *HeatingAdequacySources.GENERATOR_REACH_KPIS.values()]
+        values = KpiBuilder(
+            document=document_of(dict.fromkeys(names, 40.0)),
+            period=a_full_year(),
+            layers=layers_of(),
+            lifecycle_co2=emission_inputs(EvidenceAuthor.HUMAN),
+            country="IE",
+            design_day_supply=DesignDaySupply(
+                required_supply_temperature_in_celsius=55.0, maximal_supply_temperature_in_celsius=60.0, generator="heat pump", source="the record"
+            ),
+            energy_effect_not_simulated=measures,
+        ).build().values
+        return {
+            f"{field}/{leaf}" if "provenance" not in block else field: entry
+            for field, block in values.items()
+            for leaf, entry in (block.items() if "provenance" not in block else [("", block)])
+        }
+
+
+def test_an_unsimulated_measure_makes_every_figure_it_could_change_partial() -> None:
+    """Hydraulic balancing acts on the energy use and on the heating: every simulated figure names it, a constant does not."""
+    leaves = NotSimulated.leaves(("hydraulic_balancing",))
+
+    for name in NotSimulated.ENERGY + NotSimulated.ROOMS:
+        assert (leaves[name]["provenance"], leaves[name]["partial_reasons"]) == (Provenance.PARTIAL.value, ["energy_effect_not_simulated"]), name
+        what = "energy use" if name in NotSimulated.ENERGY else "the rooms and their heating"
+        assert leaves[name]["source"].endswith(f"; leaves out the effect on {what} of hydraulic_balancing, which HiSim does not simulate"), name
+    for name in NotSimulated.COMPLETE:
+        assert leaves[name]["partial_reasons"] == [], name
+
+
+def test_a_measure_that_changes_only_electricity_leaves_the_room_figures_complete() -> None:
+    """A car charged at home changes the electricity bought, not the temperature of the rooms; beside it only the other measure is named."""
+    leaves = NotSimulated.leaves(("vehicles",))
+    assert all(leaves[name]["provenance"] == Provenance.PARTIAL.value for name in NotSimulated.ENERGY)
+    assert all(leaves[name]["provenance"] == Provenance.SIMULATED.value for name in NotSimulated.ROOMS)
+
+    both = NotSimulated.leaves(("vehicles", "window_shading"))
+    assert "of vehicles, window_shading," in both["self_sufficiency_in_percent"]["source"]
+    assert "of window_shading," in both["comfort/cooling"]["source"]
+
+
+def test_the_missing_energy_effect_comes_after_the_other_reasons() -> None:
+    """A one-day run with an unreviewed factor and a measure HiSim does not simulate states all three, in order."""
+    block = KpiBuilder(
+        document=document_of({}),
+        period=one_day(),
+        layers=layers_of(),
+        lifecycle_co2=emission_inputs(EvidenceAuthor.AI),
+        country="IE",
+        energy_effect_not_simulated=("hydraulic_balancing",),
+    ).build()
+
+    assert block.values[KpiField.EMISSIONS.value]["partial_reasons"] == ["short_run", "unreviewed_input", "energy_effect_not_simulated"]
+
+
+def test_without_such_a_measure_every_figure_stays_simulated() -> None:
+    """The default package: every figure of a full year stays SIMULATED, its source unchanged."""
+    leaves = NotSimulated.leaves(())
+    assert all(leaves[name]["provenance"] == Provenance.SIMULATED.value for name in NotSimulated.ENERGY + NotSimulated.ROOMS)
+    assert not [name for name, leaf in leaves.items() if "leaves out" in leaf["source"]]
+    block = build(document_of({KpiSources.ENERGY_DEMAND_NAME: 3000.0}), a_full_year(), layers_of(), emission_inputs(EvidenceAuthor.HUMAN))
+
+    value = block.values[KpiField.ENERGY_DEMAND.value]
+    assert (value["provenance"], value["partial_reasons"]) == (Provenance.SIMULATED.value, [])
+
+
 def test_emissions_are_absent_without_the_engine() -> None:
     """No engine export means no figure."""
     absent = build(document_of({}), a_full_year(), layers_of(), None)

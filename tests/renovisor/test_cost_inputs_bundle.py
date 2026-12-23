@@ -30,6 +30,7 @@ class Schemas:
     #: The definitions both schemas carry under the same name, which must be equal.
     SHARED_DEFINITIONS: ClassVar[Tuple[str, ...]] = (
         "economicsResultInputValue", "inputValue", "ledgerBand", "derivation", "humanCheck", "inputSource", "sourceExcerpt", "fieldData",
+        "energyEffectNotSimulated",
     )
 
     @staticmethod

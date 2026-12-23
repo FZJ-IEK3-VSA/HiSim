@@ -55,8 +55,20 @@ with every image (owner decision of 2026-12-05).
   `/kpis/embodied_co2_in_kg` only. In `economics_result.json` every band that is not null
   has a pointer at or above it.
 - (§6) A KPI with a cost-database input of author `ai` is `PARTIAL`; `partial_reasons` is a
-  list from the closed set `short_run`, `unreviewed_input`, non-empty exactly when the leaf
-  is `PARTIAL` (D18, D25). On a full-year run the emissions KPI is now `PARTIAL`.
+  list from the closed set `short_run`, `unreviewed_input`, `energy_effect_not_simulated`,
+  non-empty exactly when the leaf is `PARTIAL` (D18, D25). On a full-year run the emissions
+  KPI is now `PARTIAL`.
+- (§6.1) A measure HiSim does not simulate states its energy effect, `none` or
+  `not simulated`, with no default. For a `not simulated` measure the package carries out,
+  every simulated figure of `result.json` it could change is `PARTIAL` with
+  `energy_effect_not_simulated`: energy demand, emissions, self-sufficiency, and the figures of
+  the rooms and their heating unless the measure changes the electricity only;
+  in `economics_result.json` its `by_subject` rows state `energy_effect_not_simulated: true`
+  (every other row `false`), and the top-level `energy_effect_not_simulated` names the measures,
+  the JSON Pointers of the figures that leave their effect out (`figures`) and the marked years
+  of the annual series (`series`), or is `null`. A figure is marked exactly when it rests on
+  simulated energy of a year in which the measure is in the house; a measure of stage 0 marks
+  the reference too; an investment is never marked. Nothing is withheld.
 - (§5.2) Render a headline figure grouped by `by_subject` row; the union of the rows'
   lists equals the total's list.
 
@@ -77,17 +89,22 @@ with every image (owner decision of 2026-12-05).
 - 2026-12-21 (owner, on the build): the stage index beside a request pointer; an energy
   price of the pricing parameters and a value the translator computes are
   `CONFIG_OVERRIDE`. (§9.1)
+- 2026-12-21 (owner, after #145): every catalogue measure is priced; a measure HiSim does
+  not simulate states its energy effect, with no default; the figures that leave it out
+  are flagged in both documents, in versions 14 and 1. (§6.1, §9.1)
 - Where the build differs from what #145 agreed: `request_stage`;
   HiSim's measure names; tables keyed by segment; investment lists with planning and
   removal; a subsidy row lists its whole measure; a null figure has no list; every
-  discounting record; `cost_provenance.json` gains keys and its ids shift; sizes. (§9.2)
+  discounting record; `cost_provenance.json` gains keys and its ids shift; sizes;
+  `energy_effect_not_simulated`. (§9.2)
 
 ## Open
 
 - Evidence for request values: planned, needs a contract field (§4.5; bead
   hisim-cost-request-evidence-fields-3c7e).
-- One question to the frontend: does grouping by `by_subject` row work in the cost views?
-  (§5.2)
+- Questions to the frontend: does grouping by `by_subject` row work in the cost views?
+  (§5.2) Can `facade_surface` and `consumer_unit` get an `installation_year` option? Does the
+  frontend mark the figures `energy_effect_not_simulated` names, and how? (§9.3)
 - On HiSim's side: the state-aid ceiling as an input (bead
   hisim-cost-state-aid-cap-record-4em8); excerpts and field data; loans unmeasured. (§8)
 
@@ -117,6 +134,7 @@ with every image (owner decision of 2026-12-05).
 | see how two ledgers become one table           | One table per document                | §4.4      |
 | change the contract for request values         | Evidence for request values           | §4.5      |
 | implement the KPI label and its reasons        | The KPI label of `result.json`        | §6        |
+| mark figures that leave out a measure's energy effect | The effect HiSim does not simulate | §6.1 |
 | judge the size                                 | Measured: sizes                       | §7.1      |
 | see where the build differs from #145          | Decisions, and what is open           | §9.2      |
 

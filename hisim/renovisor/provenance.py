@@ -280,12 +280,19 @@ class ProvenancedValue:
 
     @classmethod
     def computed(
-        cls, value: Any, source: str, period: Optional[Period] = None, short_run: bool = False, inputs: Sequence[ParameterProvenance] = ()
+        cls,
+        value: Any,
+        source: str,
+        period: Optional[Period] = None,
+        short_run: bool = False,
+        inputs: Sequence[ParameterProvenance] = (),
+        energy_effect_not_simulated: bool = False,
     ) -> "ProvenancedValue":
         """Return a value HiSim computed: ``SIMULATED``, or ``PARTIAL`` with its reasons.
 
         Example: an annual figure of a one-day run is ``PARTIAL`` for ``short_run``; the operational CO2 of a full year
-        whose emission factor is an AI estimate is ``PARTIAL`` for ``unreviewed_input``.
+        whose emission factor is an AI estimate is ``PARTIAL`` for ``unreviewed_input``; the energy demand of a package
+        with hydraulic balancing, which HiSim does not simulate, is ``PARTIAL`` for ``energy_effect_not_simulated``.
 
         Args:
             value: The figure.
@@ -293,15 +300,18 @@ class ProvenancedValue:
             period: The simulated period behind it, or ``None``.
             short_run: Whether the figure was extrapolated from a period shorter than a year.
             inputs: The records of the figure's inputs, for the unreviewed-input rule (:meth:`is_unreviewed`).
+            energy_effect_not_simulated: Whether a measure the package carries out would change the figure and HiSim does
+                not simulate its effect on energy use.
 
         Returns:
             The value with its provenance and reasons.
         """
-        reasons = tuple(
-            reason
-            for reason, applies in ((PartialReason.SHORT_RUN, short_run), (PartialReason.UNREVIEWED_INPUT, any(cls.is_unreviewed(record) for record in inputs)))
-            if applies
-        )
+        applies = {
+            PartialReason.SHORT_RUN: short_run,
+            PartialReason.UNREVIEWED_INPUT: any(cls.is_unreviewed(record) for record in inputs),
+            PartialReason.ENERGY_EFFECT_NOT_SIMULATED: energy_effect_not_simulated,
+        }
+        reasons = tuple(reason for reason in PartialReason if applies[reason])
         return cls(value=value, provenance=Provenance.PARTIAL if reasons else Provenance.SIMULATED, source=source, period=period, partial_reasons=reasons)
 
     @staticmethod

@@ -736,13 +736,67 @@
         }
       }
     },
+    "energyEffectNotSimulated": {
+      "description": "Which figures leave out the effect on energy use of a measure HiSim does not simulate, or null when the plan carries out none. A measure that changes energy use but has no physics in HiSim yet (hydraulic balancing lowers the use, an air conditioner raises it) is priced, so its investment, maintenance and replacements are in every figure, while the energy the plan is priced with is simulated without it. Nothing is withheld: each figure is the price of the plan with its energy as simulated, and `figures` and `series` mark exactly those that simulating the effect would change. The by_subject rows of the measures state energy_effect_not_simulated true.",
+      "type": ["object", "null"],
+      "required": ["code", "measure_ids", "figures", "series", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {"type": "string", "enum": ["energy_effect_not_simulated"]},
+        "measure_ids": {
+          "description": "The catalogue measures whose effect on energy use is missing, sorted; each is the measure_id of a by_subject row of the plan.",
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string"}
+        },
+        "figures": {
+          "description": "The JSON Pointers of the figures the missing effect would change. A pointer covers everything beneath it. A figure is named when it rests on simulated energy of a year in which such a measure is in the house, so a year-1 figure is named only when the measure is in place in year 1, and a figure of the reference only when the measure is part of stage 0. A difference of `comparison` is named when it rests on a year in which the plan has left stage 0; before, both sides lack the same effect. No investment is ever named, and no figure that is null for want of a price. Empty when no published figure rests on the affected energy.",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "series": {
+          "description": "The marked years of the annual series, whose rows are the years 0..T: the figure `member` of every row from `from_year` to `to_year` is marked, and a row outside every range is complete. Example: {\"series\": \"/plan/annual\", \"member\": \"/by_group/Energy\", \"from_year\": 4, \"to_year\": 20} marks /plan/annual/4/by_group/Energy to /plan/annual/20/by_group/Energy. `member` is empty for a series of bare figures (co2/by_year_in_kg).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "series",
+              "member",
+              "from_year",
+              "to_year"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "series": {
+                "type": "string",
+                "description": "The JSON Pointer of the array."
+              },
+              "member": {
+                "type": "string",
+                "description": "The rest of the pointer beneath one row."
+              },
+              "from_year": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "to_year": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "note": {"type": "string"}
+      }
+    },
     "partialReasons": {
       "type": "array",
-      "description": "Why a KPI leaf of result.json is labelled PARTIAL: `short_run` (the simulated period is shorter than a year and the figure was extrapolated), `unreviewed_input` (at least one input of the KPI is a cost-database value, origin DATABASE_ENTRY, of author `ai`). Empty exactly when the leaf's `provenance` is not PARTIAL; in the order given here.",
+      "description": "Why a KPI leaf of result.json is labelled PARTIAL: `short_run` (the simulated period is shorter than a year and the figure was extrapolated), `unreviewed_input` (at least one input of the KPI is a cost-database value, origin DATABASE_ENTRY, of author `ai`), `energy_effect_not_simulated` (the package carries out a measure that changes energy use and HiSim does not simulate, so the figure leaves out its effect; on the energy demand, the emissions and the self-sufficiency for every such measure, on the figures of the rooms and their heating for those that act there). Empty exactly when the leaf's `provenance` is not PARTIAL; in the order given here.",
       "items": {
         "enum": [
           "short_run",
-          "unreviewed_input"
+          "unreviewed_input",
+          "energy_effect_not_simulated"
         ]
       },
       "uniqueItems": true

@@ -387,8 +387,12 @@ line names.
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
 - `result.json` states `schema_version: 1` (renovisorissues #145; it stated none before). Every KPI leaf carries
   `partial_reasons`, empty unless the leaf is `PARTIAL`: `short_run` (the period is shorter than a year and the
-  figure was extrapolated) and `unreviewed_input` (an input is a cost-database value whose author is `ai`, such as
-  the Irish emission factors; D18), so the operational CO2 is `PARTIAL` on a full-year run too. The document ends
+  figure was extrapolated), `unreviewed_input` (an input is a cost-database value whose author is `ai`, such as
+  the Irish emission factors; D18), so the operational CO2 is `PARTIAL` on a full-year run too, and
+  `energy_effect_not_simulated` (the package carries out a measure that changes energy use and HiSim does not
+  simulate; every figure it could change leaves that effect out and its `source` names the measures: the energy
+  demand, the emissions, the self-sufficiency, and the figures of the rooms and their heating unless the measure
+  changes the electricity only). The document ends
   with `input_values`, `input_sources` and `value_inputs` in the shape of `economics_result.json`'s
   (`hisim/renovisor/result_inputs.py`): the operational CO2 lists per carrier its emission factor and the energy
   bought, the embodied carbon per layer the material's footprint and the element's area. Its ids are the
@@ -558,11 +562,12 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
 
 ```json
 "economics_stage": {
-  "schema_version": 1,
+  "schema_version": 2,
   "measures": ["heating_system"],
   "subjects": {"HeatPump": "heating_system", "GenericBoiler": null},
   "unpriced_subjects": [], "costless_subjects": [], "subject_notes": {},
   "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
+  "energy_effect_not_simulated": [],
   "catalogue": {
     "measure_ids": ["external_insulation", "...", "heating_system", "..."],
     "costless_measure_ids": ["temperature_setpoints"],
@@ -573,10 +578,13 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
 ```
 
 `measures` are the measures the translation acted on (`used` or `approximated`), in catalogue
-order; the five subject keys repeat the report's own; `catalogue` holds the tables a quote is
+order; the five subject keys repeat the report's own; `energy_effect_not_simulated` repeats the
+report's list of the measures whose energy effect HiSim does not simulate (version 2 of the record;
+each is one of `measures`); `catalogue` holds the tables a quote is
 checked against (every measure id, the measures that cost nothing, and per measure the rule naming
 the subject a quote prices). A report written by an image from before the record existed has no
-`economics_stage` and is refused; translate that stage again.
+`economics_stage`, and one with a version-1 record lacks the list; both are refused, translate that
+stage again.
 
 Its `--parameters` file is the document's own `parameters` block, so a reader can feed a
 document's assumptions back in unchanged:
@@ -708,6 +716,24 @@ revenue, as a band: each end pairs the same price world of the plan and the refe
 differences are then sorted into `min <= best <= max`, so a price uncertainty both share cancels
 instead of widening the band. Combining the two evaluations' own bands gives a wider, wrong range. No
 investment enters it, so it is stated when `unpriced_investment` withholds the other differences.
+
+A measure priced in the economics only -- one with no HiSim target (`hisim/renovisor/economics_only.py`) --
+states its energy effect, and there is no default: `none` for a measure that changes no energy use (a
+facade render, a consumer unit, an assessment), `not_simulated` for one that does without HiSim
+simulating it (hydraulic balancing lowers the use, an air conditioner raises it). The second kind is priced
+like any other while the energy the plan is priced with is simulated without its effect. Its
+`by_subject` rows state `energy_effect_not_simulated: true` (every other row `false`), and the
+top-level `energy_effect_not_simulated` names the measures once, with the JSON Pointers of the
+figures that simulating the effect would change (`figures`) and the marked years of the annual
+series (`series`): `{"code": "energy_effect_not_simulated", "measure_ids": [...], "figures": [...],
+"series": [{"series": "/plan/annual", "member": "/by_group/Energy", "from_year": 4, "to_year": 20},
+...], "note": "..."}`, `null` without such a measure. A figure is marked when it rests on simulated
+energy of a year in which the measure is in the house, so an investment never is, a year-1 figure
+only if the measure is in place in year 1, and the reference only for a measure of stage 0
+(`hisim/economics/staged_energy_effect.py`; the full rule: `interface/cost-inputs.md` §6.1). No
+figure is withheld. The measures come from the mapping report's `energy_effect_not_simulated`
+through each stage's record; while `not_implemented_yet.yaml` lists every such measure, none is
+acted on and the key is `null`.
 
 Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 13,
 `hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney

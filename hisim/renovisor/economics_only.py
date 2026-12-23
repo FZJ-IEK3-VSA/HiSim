@@ -127,6 +127,12 @@ class EconomicsOnly:
         ),
     }
 
+    #: The measures that change how much electricity the home buys, generates or uses itself, and nothing in the rooms or
+    #: their heating: the comfort and heating figures of a result are complete without them.
+    ELECTRICITY_ONLY: ClassVar[FrozenSet[str]] = frozenset({
+        "vehicles", "other_electricity_generation", "optimize_behaviour_for_self_consumption_of_pv",
+    })
+
     #: The note of an option in :attr:`EconomicsOnlySpec.priced_by`.
     PRICED_BY_NOTE: ClassVar[str] = "read by the lifecycle economics to choose the measure's price or size"
 
@@ -177,7 +183,8 @@ class EconomicsOnly:
         """Handle one occurrence of an economics-only measure, after recording what it says about the house.
 
         The occurrence names :attr:`TARGET` and declares that it writes no HiSim target. Its line gets the status
-        and the note of its energy effect (:meth:`EconomicsOnlySpec.effect_of`). Every option of
+        and the note of its energy effect (:meth:`EconomicsOnlySpec.effect_of`), and states whether that effect is
+        not simulated, which the report collects into its list of measures whose effect is missing. Every option of
         :attr:`EconomicsOnlySpec.priced_by` the occurrence states gets a ``used`` line, unless a line for it exists
         already. Example: ``chimney_removal`` with ``extent: complete`` becomes an ``approximated`` line with the
         ``NOT_SIMULATED`` note and a ``used`` line for ``extent``.
@@ -195,6 +202,7 @@ class EconomicsOnly:
         context.target(cls.TARGET)
         context.line.status = ReportStatus.worst_of(context.line.status, cls.STATUS[effect])
         context.line.note = cls.NOTES[effect]
+        context.line.energy_effect_not_simulated = effect is EnergyEffect.NOT_SIMULATED
         recorded = {option.name for option in context.line.options}
         for name in spec.priced_by:
             if name in context.measure.options and name not in recorded:

@@ -70,7 +70,12 @@ def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[No
     name = Path(str(request.path)).name
     if not (REPO_ROOT / ".git").exists() and (
         name.startswith("test_system_setups_")
-        or name == "test_simple_air_conditioner_household_building_sizer.py"
+        or name in (
+            "test_simple_air_conditioner_household_building_sizer.py",
+            "test_ledger_completeness_runs.py",
+            "test_simulation_with_and_without_simulation_params.py",
+            "test_write_guard.py",
+        )
     ):
         previous = Path.cwd()
         os.chdir(REPO_ROOT / "tests")

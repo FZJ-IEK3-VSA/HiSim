@@ -3593,5 +3593,3 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
         return []
-
-# decoupled warm-cache benchmark

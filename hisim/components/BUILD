@@ -5,7 +5,7 @@ python_sources(
         "generic_electrolyzer_h2.py": {"dependencies": ["hisim/inputs:root_data"]},
         "generic_electrolyzer_and_h2_storage.py": {"dependencies": ["hisim/inputs:root_data"]},
         "lpg_household.py": {
-            "dependencies": ["hisim/inputs:loadprofiles", "hisim/inputs:smart_devices"]
+            "dependencies": ["hisim/inputs:loadprofiles_predefined", "hisim/inputs:smart_devices"]
         },
     }
 )
@@ -25,5 +25,6 @@ target(
         "hisim/inputs:chp_system",
         "hisim/inputs:price_signal",
         "hisim/inputs:root_data",
+        "hisim/inputs:loadprofiles",
     ],
 )

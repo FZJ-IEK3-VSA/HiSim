@@ -68,7 +68,8 @@ class PanelClient(GitHubClient):
     def _pages(self, path: str) -> List[Any]:
         """Return the items of every page of a listing of this repository."""
         out = self._run_checked(["gh", "api", "--paginate", "--jq", ".[] | @json", f"repos/{self.repo}/{path}?per_page=100"])
-        return [json.loads(line) for line in out.splitlines() if line]
+        # Not splitlines(): a file's diff may hold U+2028, which JSON leaves as it is and splitlines() breaks at.
+        return [json.loads(line) for line in out.split("\n") if line]
 
     def open_pull_requests(self) -> List[PullRequestSnapshot]:
         """List every open pull request in ascending order, without its checks."""

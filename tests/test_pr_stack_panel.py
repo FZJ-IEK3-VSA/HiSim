@@ -37,7 +37,7 @@ class FakeGitHub:
         elif "/files" in path or "/events" in path:
             number = int(path.split("/")[-2])
             items = self.files[number] if "/files" in path else self.events.get(number, [])
-            out = "\n".join(json.dumps(item) for item in items)
+            out = "\n".join(json.dumps(item, ensure_ascii=False) for item in items)
         elif "POST" in cmd:
             self.labelled.append(f"{cmd[4].split('/')[-2]} {path}")
         return subprocess.CompletedProcess(list(cmd), 0, out, "")
@@ -84,6 +84,13 @@ def test_only_the_selected_pull_requests_get_the_label() -> None:
 
     assert result["labelled"] == [{"pr": 7, "reason": "101 changed lines of Python in hisim/"}]
     assert github.labelled == ["7 labels[]=review: panel"]
+
+
+def test_a_line_separator_in_a_diff_is_no_line_end() -> None:
+    """Catches one unusual character in one pull request ending the hourly run for all."""
+    github = FakeGitHub({7: [{**_large()[0], "patch": "+a\u2028b"}]}, {})
+
+    assert [entry["pr"] for entry in github.label()["labelled"]] == [7]
 
 
 def test_a_label_that_was_taken_off_stays_off() -> None:

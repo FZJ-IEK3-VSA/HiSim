@@ -46,9 +46,6 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.components.building import Building
-from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.components.configuration import (
     EmissionFactorsAndCostsForFuelsConfig,
 )
@@ -423,18 +420,17 @@ class ElectricHeating(PhysicsComponent):
         The set temperature is connected only when the heater prepares hot water, because only then does it declare
         the input that reads it.
         """
-        component_class = ElectricHeatingController
-        controller_classname = component_class.get_classname()
+        controller_classname = "ElectricHeatingController"
         connections = [
             ComponentConnection(
                 ElectricHeating.HeatingMode,
                 controller_classname,
-                component_class.OperatingMode,
+                "HeatingMode",
             ),
             ComponentConnection(
                 ElectricHeating.DeltaTemperatureNeededForDHW,
                 controller_classname,
-                component_class.DeltaTemperatureNeededForDHW,
+                "DeltaTemperatureNeededForDHW",
             ),
         ]
         if self.config.with_domestic_hot_water_preparation:
@@ -442,7 +438,7 @@ class ElectricHeating(PhysicsComponent):
                 ComponentConnection(
                     ElectricHeating.SupplyTemperatureSetForDHWInCelsius,
                     controller_classname,
-                    component_class.SupplyTemperatureSetForDHWInCelsius,
+                    "SupplyTemperatureSetForDHWInCelsius",
                 )
             )
         return connections
@@ -452,18 +448,17 @@ class ElectricHeating(PhysicsComponent):
     ):
         """Get building default connections."""
 
-        component_class = Building
-        building_classname = component_class.get_classname()
+        building_classname = "Building"
         return [
             ComponentConnection(
                 ElectricHeating.TheoreticalHeatingDemand,
                 building_classname,
-                component_class.TheoreticalHeatingDemand,
+                "TheoreticalHeatingDemand",
             ),
             ComponentConnection(
                 ElectricHeating.TheoreticalHeatingEnergyDemand,
                 building_classname,
-                component_class.TheoreticalHeatingEnergyDemand,
+                "TheoreticalHeatingEnergyDemand",
             ),
         ]
 
@@ -483,18 +478,17 @@ class ElectricHeating(PhysicsComponent):
             ``WaterInputMassFlowRateReturningDhw``.
         """
 
-        component_class = SimpleDHWStorage
-        hws_classname = component_class.get_classname()
+        hws_classname = "SimpleDHWStorage"
         return [
             ComponentConnection(
                 ElectricHeating.WaterInputTemperatureDhw,
                 hws_classname,
-                component_class.StepMeanWaterTemperatureToHeatGeneratorInCelsius,
+                "StepMeanWaterTemperatureToHeatGeneratorInCelsius",
             ),
             ComponentConnection(
                 ElectricHeating.WaterInputMassFlowRateReturningDhw,
                 hws_classname,
-                component_class.WaterMassFlowRateToHeatGenerator,
+                "WaterMassFlowRateToHeatGenerator",
             ),
         ]
 
@@ -984,14 +978,14 @@ class ElectricHeatingController(L1ControllerComponent):
     ):
         """Get simple_water_storage default connections."""
 
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         return [
             ComponentConnection(
                 ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage,
                 storage_classname,
                 # the tank's start-of-step temperature T0: the controller decides on a value the step's
                 # iteration does not move
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             ),
         ]
 
@@ -1005,8 +999,8 @@ class ElectricHeatingController(L1ControllerComponent):
         return [
             ComponentConnection(
                 ElectricHeatingController.HeatingSeason,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             ),
         ]
 

@@ -26,10 +26,6 @@ from hisim.postprocessing.kpi_computation.kpi_structure import (
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
-from hisim.components.weather import Weather
-from hisim.components.building import Building
-from hisim.components.room_thermostat import RoomThermostat
-from hisim.components.heating_curve import HeatingCurveController
 from hisim import utils
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
@@ -548,8 +544,8 @@ class AirConditioner(cp.PhysicsComponent):
         return [
             cp.ComponentConnection(
                 self.OutdoorAirTemperature,
-                Weather.get_classname(),
-                Weather.TemperatureOutside,
+                "Weather",
+                "TemperatureOutside",
             )
         ]
 
@@ -558,8 +554,8 @@ class AirConditioner(cp.PhysicsComponent):
         return [
             cp.ComponentConnection(
                 self.ModulatingPowerSignal,
-                AirConditionerController.get_classname(),
-                AirConditionerController.ModulatingPowerSignal,
+                "AirConditionerController",
+                "ModulatingPowerSignal",
             )
         ]
 
@@ -1167,8 +1163,8 @@ class AirConditionerController(cp.L1ControllerComponent):
         return [
             cp.ComponentConnection(
                 self.TemperatureIndoorAir,
-                Building.get_classname(),
-                Building.TemperatureIndoorAir,
+                "Building",
+                "TemperatureIndoorAir",
             )
         ]
 
@@ -1182,13 +1178,13 @@ class AirConditionerController(cp.L1ControllerComponent):
         return [
             cp.ComponentConnection(
                 AirConditionerController.EffectiveSetHeatingTemperatureInCelsius,
-                RoomThermostat.get_classname(),
-                RoomThermostat.EffectiveSetHeatingTemperatureInCelsius,
+                "RoomThermostat",
+                "EffectiveSetHeatingTemperatureInCelsius",
             ),
             cp.ComponentConnection(
                 AirConditionerController.EffectiveSetCoolingTemperatureInCelsius,
-                RoomThermostat.get_classname(),
-                RoomThermostat.EffectiveSetCoolingTemperatureInCelsius,
+                "RoomThermostat",
+                "EffectiveSetCoolingTemperatureInCelsius",
             ),
         ]
 
@@ -1202,8 +1198,8 @@ class AirConditionerController(cp.L1ControllerComponent):
         return [
             cp.ComponentConnection(
                 AirConditionerController.HeatingSeason,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             ),
         ]
 

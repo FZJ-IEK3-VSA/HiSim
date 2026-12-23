@@ -99,6 +99,9 @@ class BuildingInformation:
     HEAT_TRANSFER_COEFF_INDOOR_AIR_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN: float = 3.45
     #: Volumetric heat capacity of air [Wh/(m3 K)], used for the ventilation conductance.
     HEAT_CAPACITY_OF_AIR_PER_VOLUME_IN_WATT_HOUR_PER_M3_PER_KELVIN: float = 0.34
+    #: Indoor design temperature the maximum thermal building demand is sized against, in °C: the default initial
+    #: indoor temperature, an estimate without a standard behind it.
+    INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 22.0
     #: Average living area per apartment in Germany in 2021 [m2], from the table at
     #: https://www.umweltbundesamt.de/daten/private-haushalte-konsum/wohnen/wohnflaeche#zahl-der-wohnungen-gestiegen
     AVERAGE_LIVING_AREA_PER_APARTMENT_IN_2021_IN_M2: float = 92.1
@@ -746,7 +749,9 @@ class BuildingInformation:
             self._thermal_bridging_conductance_in_watt_per_kelvin()
         )
 
-        self.heat_conductance_ventilation_in_watt_per_kelvin = self._ventilation_conductance_in_watt_per_kelvin()
+        self.heat_conductance_ventilation_in_watt_per_kelvin = self.ventilation_conductance_in_watt_per_kelvin(
+            float(self.buildingdata_ref["n_air_use"].values[0]) + self.air_infiltration_rate_per_hour
+        )
 
         self.total_heat_conductance_transmission = (
             self.heat_conductance_door_in_watt_per_kelvin
@@ -1117,32 +1122,39 @@ class BuildingInformation:
         """
         return self.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin * self.building_total_area_in_m2
 
-    def _ventilation_conductance_in_watt_per_kelvin(self) -> float:
-        """Return the ventilation heat-transfer conductance of the building [W/K].
+    def ventilation_conductance_in_watt_per_kelvin(self, air_change_rate_per_hour: float) -> float:
+        """Return the heat-transfer conductance of exchanging the heated air volume at a rate, in W/K.
 
-        The conductance is the volumetric heat capacity of air times the total air
-        exchange rate (use plus infiltration, from the TABULA row), the room height and
-        the scaled conditioned floor area. Requires the area pipeline to have run for the
-        scaled conditioned floor area.
+        The conductance is the volumetric heat capacity of air, 0.34 Wh/(m3 K), times the air-change rate, the room
+        height and the scaled conditioned floor area, so the area pipeline has to have run. For example, 8 1/h over
+        300 m3 gives 816 W/K.
+
+        Args:
+            air_change_rate_per_hour: How often the heated air volume is exchanged with outside air, in 1/h.
+
+        Returns:
+            The conductance between the indoor air and the outside, in W/K.
         """
         return (
             self.HEAT_CAPACITY_OF_AIR_PER_VOLUME_IN_WATT_HOUR_PER_M3_PER_KELVIN
-            * (
-                float(self.buildingdata_ref["n_air_use"].values[0])
-                + self.air_infiltration_rate_per_hour
-            )
+            * air_change_rate_per_hour
             * float(self.buildingdata_ref["h_room"].values[0])
             * self.scaled_conditioned_floor_area_in_m2
         )
 
     def get_max_thermal_building_demand(self) -> None:
-        """Calculate max thermal demand."""
+        """Calculate max thermal demand.
+
+        The indoor temperature is the fixed design temperature :attr:`INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS`, not
+        ``initial_internal_temperature_in_celsius``: the initial temperature only starts the run, so a mid-year run
+        cannot silently resize every heater, heat pump and distribution component.
+        """
         if self.buildingconfig.max_thermal_building_demand_in_watt is None:
 
             self.max_thermal_building_demand_in_watt = (
                 self.total_heat_conductance_transmission + self.total_heat_conductance_ventilation
             ) * (
-                self.buildingconfig.initial_internal_temperature_in_celsius
+                self.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS
                 - self.heating_reference_temperature_in_celsius
             )
         else:

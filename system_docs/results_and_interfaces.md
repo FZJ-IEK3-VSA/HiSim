@@ -93,7 +93,8 @@ steps of §5.
 Rules:
 
 - **A public name is referenced through its class constant**, never repeated as a string literal (AGENTS.md,
-  "Guidelines for coding"), so a rename inside HiSim's Python code is one edit. The files that spell the name --
+  "Guidelines for coding"), so a rename inside HiSim's Python code is one edit; only default connections name their
+  partner by string, and `tests/test_default_connection_names.py` fails when such a name no longer exists. The files that spell the name --
   energy-system files, assemblies, goldens -- are renamed as §5 says.
 - **A new public name follows the naming rules from the start**: units in the name (AGENTS.md), `space_heating`
   not `sh` (`coding_style.md` §5). Existing names that break a rule are renamed only in a planned migration, not

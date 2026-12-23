@@ -47,8 +47,7 @@ def test_solar_thermal_system() -> None:
     # Configure weather
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=mysim)
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
 
     # Configure solar thermal
     my_sts_config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
@@ -214,8 +213,7 @@ def test_the_timestep_reads_the_resolved_area() -> None:
         config=weather.WeatherConfig.preset_aachen("Weather"),
         my_simulation_parameters=mysim,
     )
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
 
     unresolved = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
 
@@ -375,8 +373,7 @@ def test_the_timestep_output_equals_the_series_path() -> None:
     repo = sim_repository.SimRepository()
     mysim = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=3600)
     my_weather = weather.Weather(config=weather.WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=mysim)
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
 
     config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
     config.area_m2 = 4
@@ -457,8 +454,7 @@ def test_the_collector_pumps_its_heat_over_the_target_lift_and_its_sensor_reads_
     repo = sim_repository.SimRepository()
     mysim = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=3600)
     my_weather = weather.Weather(config=weather.WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=mysim)
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
     config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
     config.area_m2 = 4
     my_sts = solar_thermal_system.SolarThermalSystem(config=config, my_simulation_parameters=mysim)

@@ -21,6 +21,7 @@ from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import RelativeHumidity, WeatherDataSourceEnum
 from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 pytestmark = pytest.mark.base
 
@@ -210,8 +211,7 @@ def fixture_denver_day(tmp_path_factory: pytest.TempPathFactory) -> weather.Weat
     parameters.cache_dir_path = str(tmp_path_factory.mktemp("denver_cache"))
     config = weather.WeatherConfig.for_location("Weather", weather.LocationEnum.DENVER_INTL_AP, -17.5)
     component: weather.Weather = weather.Weather(my_simulation_parameters=parameters, config=config)
-    component.set_sim_repo(sim_repository.SimRepository())
-    component.i_prepare_simulation()
+    fft.prepare_alone(component, sim_repository.SimRepository())
     return component
 
 
@@ -221,17 +221,18 @@ def test_the_weather_component_reads_a_denver_day_from_the_catalogue(denver_day:
     Catches: a catalogue entry, a content hash, a header read or a window lookup that does not fit the EPW reader.
     """
     assert denver_day.window_offset_in_timesteps == 0
-    assert denver_day.standard_time_labels[0] == pd.Timestamp("2021-01-01 00:00")
-    assert len(denver_day.standard_time_labels) == 8760
-    assert len(denver_day.run_window_of(denver_day.temperature_list)) == 24
+    series = denver_day.year_series
+    assert series.standard_time_labels[0] == pd.Timestamp("2021-01-01 00:00")
+    assert len(series.standard_time_labels) == 8760
+    assert len(denver_day.run_window_of(series.temperature_outside_in_celsius)) == 24
     # The first hour's mean: 85 % from the padded midnight to the 00:30 sample, then the line towards the
     # 83 % of hour 2 at 01:30, of which the hour covers the first 30 of 60 minutes (mean offset 14.5/60).
     expected_first_hour_in_percent = 85.0 + (83.0 - 85.0) * 14.5 / 120.0
     # An exact linear interpolation and mean; 1e-9 leaves room for the summation order only.
-    assert denver_day.relative_humidity_list_in_percent[0] == pytest.approx(expected_first_hour_in_percent, rel=1e-9)
+    assert series.relative_humidity_in_percent[0] == pytest.approx(expected_first_hour_in_percent, rel=1e-9)
     # The station pressure is padded with its first sample too: padded with zero, the first hour's mean would be about
     # three quarters of the next hour's, and the heat pump's defrost would read a pressure of 0 Pa in a 60 s run's first step.
-    assert denver_day.pressure_list[0] == pytest.approx(denver_day.pressure_list[1], rel=0.01)
+    assert series.pressure_in_hectopascal[0] == pytest.approx(series.pressure_in_hectopascal[1], rel=0.01)
 
 
 def test_the_produced_denver_year_puts_the_sun_where_denver_has_it(denver_day: weather.Weather) -> None:
@@ -243,7 +244,7 @@ def test_the_produced_denver_year_puts_the_sun_where_denver_has_it(denver_day: w
     position computed one hour off -- the file's hours taken as UTC−6, or the padding in Berlin time --
     moves the 05:00 hour to before sunrise and fails here.
     """
-    altitude = denver_day.altitude_list
+    altitude = denver_day.year_series.altitude_in_degrees
     june_21 = 171 * 24
 
     assert len(altitude) == 8760

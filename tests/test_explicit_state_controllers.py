@@ -54,7 +54,7 @@ class Memory:
 
     The memory is every instance attribute except the base's two state references, the input and output channels
     (they describe the wiring; a pass writes its values to the step's value vector), the configuration and the
-    simulation parameters (fixed for the run) and the simulation repository (shared by all components). Channels held
+    simulation parameters (fixed for the run), the simulation repository and the prepared series (shared by all components). Channels held
     inside other attributes, such as a part-load helper, are kept by reference, so they compare as the same object.
     """
 

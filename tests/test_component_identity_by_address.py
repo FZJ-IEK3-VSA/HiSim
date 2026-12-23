@@ -187,6 +187,8 @@ def test_two_pv_members_under_different_imports_never_share_a_repository_key() -
     writers_by_key: Dict[Any, Set[str]] = {}
     for component in (the_weather, *members):
         component.set_sim_repo(RecordingRepository(shared, component.component_name, writers_by_key))
+        if component is the_weather:
+            fft.prepare_components(the_weather)
         component.i_prepare_simulation()
     for member in members:
         for channel_name, output_name in Members.WEATHER_CHANNELS.items():

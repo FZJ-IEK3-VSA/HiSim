@@ -23,6 +23,7 @@ from hisim.config import ComponentID, SizingContext
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.loadtypes import HeatDistributionSystemType
+from tests import functions_for_testing as fft
 
 
 @pytest.mark.base
@@ -359,10 +360,9 @@ class TestThreeDayPastHeatingSeason:
         """
         parameters = SimulationParameters.full_year(2021, 900)
         weather = Weather(config=WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=parameters)
-        weather.set_sim_repo(SimRepository())
-        weather.i_prepare_simulation()
+        fft.prepare_alone(weather, SimRepository())
         steps_per_day = parameters.timesteps_per_day
-        series = weather.previous_three_days_average_outside_temperature_list_in_celsius
+        series = weather.year_series.previous_three_days_average_temperature_outside_in_celsius
         seasons = [
             HeatingCurveController.is_heating_season(
                 previous_three_days_average_outside_temperature_in_celsius=series[day_index * steps_per_day],
@@ -395,20 +395,19 @@ class TestThreeDayPastHeatingSeason:
         """Catches a mid-year run reading only June 30 (14.70 °C) and turning July 1 into winter heating season."""
         parameters = SimulationParameters.one_week_july(2021, 60)
         weather = Weather(config=WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=parameters)
-        weather.set_sim_repo(SimRepository())
-        weather.i_prepare_simulation()
+        fft.prepare_alone(weather, SimRepository())
         curve, day_mean, three_day_mean, set_point_output, stsv = TestWiredCurve.curve_with_inputs()
         stsv.set_output_value(set_point_output, 20.0)
         offset = weather.window_offset_in_timesteps
         # Day 0 of July week is 2021-07-01: mean of June 28-30 is ~15.60 °C > 15.0 °C, so every step is off-season.
-        assert weather.previous_three_days_average_outside_temperature_list_in_celsius[offset] == pytest.approx(
+        assert weather.year_series.previous_three_days_average_temperature_outside_in_celsius[offset] == pytest.approx(
             15.60, abs=0.05
         )
         for timestep in range(0, parameters.timesteps, 60):
             row = offset + timestep
-            stsv.set_output_value(day_mean, weather.daily_average_outside_temperature_list_in_celsius[row])
+            stsv.set_output_value(day_mean, weather.year_series.daily_average_temperature_outside_in_celsius[row])
             stsv.set_output_value(
-                three_day_mean, weather.previous_three_days_average_outside_temperature_list_in_celsius[row]
+                three_day_mean, weather.year_series.previous_three_days_average_temperature_outside_in_celsius[row]
             )
             curve.i_simulate(timestep, stsv, False)
             assert stsv.values[curve.heating_season_channel.global_index] == 0.0

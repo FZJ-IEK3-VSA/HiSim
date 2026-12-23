@@ -6,8 +6,10 @@ from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Type
 import pandas as pd
 import yaml
 
+from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.component import ComponentOutput
 from hisim.components.example_component import ExampleComponentConfig
+from hisim.components.weather import WeatherConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.codec import ConfigValueCodec
@@ -25,11 +27,13 @@ from hisim.lpg.store import LpgProfileStore
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.preparation.phase import PreparationPhase
+from hisim.preparation.step import PreparationStep, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
 from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, BuiltSystem, ConfiguredDocument, LoadedDocument, RunResults
+from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 
 #: Conditioned floor area of the default TABULA building (``BuildingConfig.preset_german_single_family_home``,
@@ -469,6 +473,36 @@ def prepare_components(*components: Any) -> PreparedSeriesStore:
     for component in components:
         component.set_prepared_series(store)
     return store
+
+
+def prepare_alone(component: Any, repository: SimRepository) -> None:
+    """Prepares a component built outside a simulator as the simulator does: its repository, its series, its own preparation.
+
+    Example: ``prepare_alone(weather, SimRepository())`` runs the weather's step and publishes the series, so that
+    a PV system of the test with the same repository can read them.
+
+    Args:
+        component: the component.
+        repository: the repository it publishes to.
+    """
+    component.set_sim_repo(repository)
+    prepare_components(component)
+    component.i_prepare_simulation()
+
+
+def weather_cache_entry(config: WeatherConfig, parameters: SimulationParameters) -> CacheEntry:
+    """Return the cache entry a run's weather step looks its series up in, for a test that files a small frame there.
+
+    Args:
+        config: the weather configuration.
+        parameters: the run's parameters, which name the cache directory.
+
+    Returns:
+        CacheEntry: where the entry is or will be, and whether it is there.
+    """
+    [step] = PreparationStep.steps_of(type(config))
+    [request] = step.requests_of(UnsizedConfigView(config, step.kind), parameters, {})
+    return CacheClient.from_environment().lookup_producer(CacheKey.for_producer(step.kind.value, step.key_module, request), parameters.cache_locations())
 
 
 class LocalLpgStandIn:

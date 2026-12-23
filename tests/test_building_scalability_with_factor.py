@@ -82,16 +82,13 @@ def test_building_scalability() -> None:
     my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
-    my_occupancy.set_sim_repo(repo)
-    fft.prepare_components(my_occupancy)
-    my_occupancy.i_prepare_simulation()
+    fft.prepare_alone(my_occupancy, repo)
 
     # Set Weather
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_simulation_parameters
     )
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
 
     number_of_outputs = fft.get_number_of_outputs(
         [my_occupancy, my_weather, my_residence]

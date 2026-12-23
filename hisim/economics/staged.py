@@ -1524,7 +1524,8 @@ class StagedEvaluator:
     def _newly_replaced_classes(cls, stages: Tuple[Stage, ...], index: int) -> FrozenSet[ComponentType]:
         """Return the asset classes stage `index`'s inventory replaces that the stage before did not.
 
-        Each inventory entry names the classes that replace it (`ExistingAsset.replaced_by_asset_classes`). A plan's
+        Each inventory entry names the classes that replace it (`ExistingAsset.replaced_by_asset_classes`); an entry the
+        inventory binds to one part (`ExistingAsset.subject`) speaks for that part only and is left out. A plan's
         stages each carry every measure before them, so only the difference to the previous stage is this stage's own.
 
         Args:
@@ -1538,7 +1539,7 @@ class StagedEvaluator:
         def declared(stage: Stage) -> Set[ComponentType]:
             return {
                 asset_class
-                for asset in cls._inventory(stage.inputs)
+                for asset in cls._inventory(stage.inputs) if asset.subject is None
                 for asset_class in asset.replaced_by_asset_classes
             }
 
@@ -1551,7 +1552,8 @@ class StagedEvaluator:
         The inventory describes the house before the plan, so only a subject the house has had in every stage since the
         reference can be one of its assets. Example: the plan adds an energy management system in year 2 beside the
         house's battery controller, of the same class. When a stage replaces the controller in year 5, the controller is
-        bought anew and the system is not.
+        bought anew and the system is not. A part answered by its own entry only (`ComponentCostFacts.own_register_entry`)
+        is no asset another entry's replacement stands for.
 
         Args:
             stages: The plan as given.
@@ -1565,7 +1567,7 @@ class StagedEvaluator:
         return frozenset(
             facts.subject
             for facts in stages[index].inputs.cost_facts
-            if facts.facts.asset_class in classes and facts.subject in house
+            if facts.facts.asset_class in classes and facts.subject in house and not facts.facts.own_register_entry
         )
 
     @classmethod
@@ -1872,7 +1874,8 @@ class StagedEvaluator:
 
         A part that a stage up to the horizon removed or replaced (`_leaving_years`) is no longer in the house and earns
         nothing. Example: insulation of 4,800 euro with a life of 40 years, bought in year 0, is worth 3,360 euro in
-        year 12, but nothing if a stage of year 5 has no insulation.
+        year 12, but nothing if a stage of year 5 has no insulation. A one-off purchase (`ComponentCostFacts.one_off`)
+        leaves nothing to credit either.
 
         Args:
             placed: The first pass's entries with each one's stage, in timeline order.
@@ -1901,7 +1904,7 @@ class StagedEvaluator:
         for subject in sorted(installations):
             (year, owner), basis = max(installations[subject].items(), key=lambda item: item[0])
             facts = next((part.facts for part in stages[owner].inputs.cost_facts if part.subject == subject), None)
-            if facts is None or leaving[owner].get(subject, horizon + 1) <= horizon:
+            if facts is None or facts.one_off or leaving[owner].get(subject, horizon + 1) <= horizon:
                 continue
             life = ServiceLifeLookup.of_subject(self.database, subject, facts, price_basis_year, parameters.country, ledger)
             fraction = InvestmentDating.residual_fraction(year, float(life.years), horizon)

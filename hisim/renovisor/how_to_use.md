@@ -735,6 +735,45 @@ figure is withheld. The measures come from the mapping report's `energy_effect_n
 through each stage's record; while `not_implemented_yet.yaml` lists every such measure, none is
 acted on and the key is `null`.
 
+What such a measure buys is its cost subject (`hisim/renovisor/economics_only_costs.py`). Its
+`by_subject` row is named by the measure id, and an add-on an option switches on is a row of its own beside it (`roof_covering.reflective_paint`,
+`facade_surface.hydrophobic_coating`, `hygrothermal_assessment.includes_mould_growth`, and
+`other_electricity_generation.wind` / `.hydro`). Each part has an asset class (one per value of the option
+that chooses it, e.g. a roof covering per `type_of_system`; an option nothing states takes the house's own
+value, else a default the mapping report calls `approximated`), a size basis and a renewal rule:
+
+- **size**: an element's area as the Building simulates it (facade finish, window covers), an area the
+  occurrence states, else the element's (window shading), the roof's covering area (over a cold attic the
+  ceiling divided by the cosine of the largest stated roof face's pitch, else of 30 degrees), the conditioned floor
+  area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
+  the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
+  its largest rated cooling capacity, a wind or hydro generator), one unit (a consumer unit, a chimney, a
+  ventilation system), one home charger per electric car charged at home or mixed (`vehicles`, never the
+  car), or one flat job (an assessment);
+- **renewal**: a part every house has (facade finish, roof covering, consumer unit, lamps, household appliances) enters the
+  existing-asset register, dated by the inventory's `installation_year` or at mid-life; a part the house may
+  lack (ventilation, shading, cooling, generators, foundation insulation) does so only when
+  `already_performed_measures` states it, and a wind or hydro generator only when that very power is stated:
+  a wind turbine in the house is no old hydro plant. The entry has the type and the size the inventory
+  states; where it states none, those of the new part, which the mapping report calls `approximated`. A new
+  addition is renewed at the end of its life; an assessment, a survey, a chimney removal, hydraulic
+  balancing and DIY sealing are bought once, never renewed and written down to nothing (`one_off` in
+  `economic_inputs.json`).
+
+A part the house has and the calculation's package does not renew is a cost subject too, named
+`existing_<subject>` (`existing_roof_covering`) and created by no measure. It costs nothing in year 0 and is
+renewed like for like at the end of its service life, so the comparison without renovation pays for a new
+roof when the old one wears out. Example: a slate roof of 1990 with a life of 60 years is renewed in 2050 in
+the comparison; a plan that lays a new covering in year 4 pays for that one instead, and the new
+row's `replaces_subjects` names `existing_roof_covering`. A measure `not_implemented_yet.yaml` lists as a whole
+adds no such subject.
+
+The price is the request's per-m2 `cost` band for an area-sized measure that carries one, else the cost
+database's row for the class; without either the row is `unpriced` and its note names the missing row. A band
+without a row still prices the subject: only its service life is then the engine's fallback, and its
+maintenance and embodied CO2 are unknown, which the note says. The `consumer_unit` row prices the whole job,
+the consumer unit and the electrical installation behind it, and its note says so.
+
 Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 13,
 `hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney
 sweeps), separate from `maintenance_in_euro`, so a subject's category columns keep summing to

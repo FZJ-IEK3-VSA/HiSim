@@ -272,7 +272,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry("hisim.renovisor.contract:ContractFiles._PINNED", "the parsed PINNED.yaml", "path, mtime_ns and size", StateKind.PURE),
-    SurveyEntry("hisim.renovisor.economics:UnknownAge._database", "the shipped immutable cost database", "nothing, a bundled database", StateKind.PURE),
+    SurveyEntry("hisim.renovisor.asset_age:UnknownAge._database", "the shipped immutable cost database", "nothing, a bundled database", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.layers:SimulatedEnvelope._INFORMATION",
         "the computed building information per building configuration, bounded to 256 entries",

@@ -175,7 +175,7 @@ class EconomicsOnly:
         "other_electricity_generation": EconomicsOnlySpec(
             EnergyEffect.NOT_SIMULATED, ("rated_power_wind_in_watt", "rated_power_hydro_in_watt"), None
         ),
-        "external_foundation_insulation": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("material",), None),
+        "external_foundation_insulation": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
     }
 
     @classmethod

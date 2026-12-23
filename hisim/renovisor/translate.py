@@ -490,7 +490,7 @@ class Translator:
             generator_component=BaseFiles.generator_component(base_file_name),
             heating_reference_temperature_in_celsius=_design_temperature(model),
             baseline_twin=plan_twin if base_case is None else RealizedTwin.of(base_case.editor.build()),
-            plan_twin=plan_twin,
+            plan_twin=plan_twin, whitelist=self._whitelist,
         ).build()
         # Every measure the package acts on stands for a cost subject, or the result document would
         # have no row for it (renovisorissues #58).
@@ -563,7 +563,7 @@ class Translator:
         # The economics-only leaves are covered before the stages run: the fail-loud stage below
         # accounts for every leftover leaf, and the builder that reads these leaves needs the
         # translated model, which only exists after it.
-        for path, value, note in EconomicContextBuilder.stated_leaves(request.document):
+        for path, value, note in EconomicContextBuilder.stated_leaves(request.document, self._whitelist):
             report.used(path, self.ECONOMICS_TARGET, value=value, note=note)
         self._cost_blocks(request, raw, report)
         edits: List[Edit] = []

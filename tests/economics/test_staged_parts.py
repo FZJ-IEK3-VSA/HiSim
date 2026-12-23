@@ -449,3 +449,45 @@ class TestTheVerdictReadsTheNameFirst:
     def test_an_increment_sees_only_its_own_entry(self):
         """An entry of the class without a name is the enlarged unit's, not the increment's."""
         assert self._kept([self._asset(2010)], "increment", own_register_entry=True) is None
+
+
+class TestAnEntryTheInventoryBinds:
+    """An inventory entry bound to one part (`ExistingAsset.subject`) speaks for that part, whatever its class."""
+
+    #: One class for the house's old foundation insulation, the new one and the basement's.
+    GROUND = ComponentType.GROUND_EXTERNAL_INSULATION
+
+    @classmethod
+    def _part(cls, subject: str, price_in_euro: float) -> SubjectCostFacts:
+        """One ground insulation answered by its own register entry only."""
+        part = Plans.part(subject, cls.GROUND, price_in_euro)
+        return SubjectCostFacts(subject, replace(part.facts, own_register_entry=True))
+
+    @classmethod
+    def _entry(cls, subject: str, replaced_by: Sequence[ComponentType] = ()) -> ExistingAsset:
+        """The insulation of 2018 with a price of 1,000 EUR, bound to *subject*."""
+        return replace(Plans.asset(cls.GROUND, 2018, replaced_by), subject=subject)
+
+    def test_the_kept_part_is_renewed_until_its_replacement_is_bought(self, evaluate):
+        """Ten years old in 2028: the reference renews it in years 4 and 14, the plan buys the new one in year 3 instead."""
+        kept, new = self._part("existing_foundation", 1000.0), self._part("foundation", 9000.0)
+        replaced = self._entry("foundation", [self.GROUND])
+        result = evaluate(
+            Plans.stage(0, [kept], [self._entry("existing_foundation")]), Plans.stage(3, [new], [replaced]), Plans.stage(5, [new], [replaced])
+        )
+        assert Plans.purchases(result, reference=True) == {"existing_foundation": [(4, 1000.0), (14, 1000.0)]}
+        assert Plans.purchases(result) == {"foundation": [(3, 9000.0), (13, 9000.0)]}
+        # Written off by the stage that buys the replacement, and not again by the one that keeps it.
+        assert result.per_stage[1].sunk_cost_written_off_in_euro.best_estimate > 0.0
+        assert result.per_stage[2].sunk_cost_written_off_in_euro.best_estimate == 0.0
+
+    def test_a_bound_entry_replaces_no_other_part_of_its_class(self, evaluate):
+        """The new foundation's entry names the class the house's own basement insulation has; that one is not bought anew."""
+        basement, new = Plans.part("basement", self.GROUND, 700.0), self._part("foundation", 9000.0)
+        kept_basement = Plans.asset(self.GROUND, 2020)
+        result = evaluate(
+            Plans.stage(0, [basement], [kept_basement]),
+            Plans.stage(3, [basement, new], [kept_basement, self._entry("foundation", [self.GROUND])]),
+        )
+        assert result.charged_subjects_by_stage[1] == {"foundation": 1.0}
+        assert Plans.purchases(result) == {"basement": [(6, 700.0), (16, 700.0)], "foundation": [(3, 9000.0), (13, 9000.0)]}

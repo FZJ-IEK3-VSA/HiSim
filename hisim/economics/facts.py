@@ -177,16 +177,22 @@ class ComponentCostFacts:
     # with the battery. The engine reads that class's `service_life_in_years`; `lifetime_override_in_years` wins.
     lifetime_of_asset_class: Optional[ComponentType] = None
     # True for a subject matched only against the register entry bound to its own name (`ExistingAsset.subject`)
-    # and bought new when no entry is bound to it, whatever else the register holds of its class. Only the
-    # staged evaluator sets it, for the increment a later stage adds to a kept subject: it is part of the unit it
-    # enlarges, so it neither replaces another part nor takes an inventory entry. Every other subject without an
-    # entry of its own is answered by asset class from the entries bound to nobody.
+    # and bought new when no entry is bound to it, whatever else the register holds of its class. The staged
+    # evaluator sets it for the increment a later stage adds to a kept subject: it is part of the unit it enlarges,
+    # so it neither replaces another part nor takes an inventory entry. The RenoVisor translator sets it for a part
+    # whose class other parts of the house share: a planned energy management system is bought although the battery's
+    # controller has that class. Every other subject without an entry of its own is answered by asset class from the
+    # entries bound to nobody.
     own_register_entry: bool = False
     # The share of the house's sold energy that per-kWh (OPERATIONAL) subsidies of this subject are paid on, in
     # (0, 1]. 1.0 for every subject except the pieces of one a staged plan split: the unit a later stage enlarges
     # and each increment are paid on their size share of the energy the enlarged installation sells, so the same
     # kWh is never paid twice.
     share_of_energy_sold: float = 1.0
+    # True for a purchase made once and never renewed, such as an assessment or the removal of a chimney: the engine
+    # books its year-0 investment and nothing after it, no replacement and no residual value at the horizon, whatever
+    # service life its row states. False for every subject that wears out and is bought again.
+    one_off: bool = False
     # Technical attributes consumed by subsidy eligibility conditions (§5.4).
     technical_attributes: Dict[str, Any] = field(default_factory=dict)
     # Where the builder of the facts took a value from, by field (`STATABLE_FIELDS`); the statement of `size` covers
@@ -557,9 +563,11 @@ class ExistingAsset:
     #: starting later, so its first replacement falls one service life after purchase); if replaced, its age in
     #: the year the replacing stage starts, when it is written off and the anyway-cost test is taken.
     stated_age_in_years: Optional[int] = None
-    #: The cost subject this entry is bound to, or None for an entry any subject of its class matches (every
-    #: register of a house). Only the staged evaluator binds entries (`staged_register.StagedRegister`): each to the
-    #: part of a later stage that is this asset or replaces it, so a second part of the class is bought.
+    #: The cost subject this entry is bound to, or None for an entry any subject of its class matches. The register of
+    #: a house binds an entry where several parts share one class: the old foundation insulation to the measure that
+    #: replaces it, so the basement's external insulation does not replace it too. The staged evaluator binds every entry
+    #: of a later stage (`staged_register.StagedRegister`) to the part that is this asset or replaces it, so a second
+    #: part of the class is bought.
     subject: Optional[str] = None
     #: How many units of `size` the entry stands for, e.g. 2 for two home chargers of 11 kW; its like-for-like price from
     #: the device row is that of one unit times this. 1 for every register of a house. Only the staged evaluator sets

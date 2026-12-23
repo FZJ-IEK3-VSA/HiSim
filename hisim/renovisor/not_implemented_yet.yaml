@@ -29,7 +29,7 @@
 # --- The building ---------------------------------------------------------------------------
 
 - path: home_inventory.building_config.general.number_of_storeys
-  note: "Not used yet: the building keeps the shape of its TABULA archetype -- that row's own number of storeys and its roof, floor and facade areas, scaled to the floor area -- so two houses that differ only in their storeys are simulated alike."
+  note: "Not used yet: the building keeps the shape of its TABULA archetype -- that row's own number of storeys and its roof, floor and facade areas, scaled to the floor area -- so two houses that differ only in their storeys are simulated alike. Only the cost of a foundation insulation reads it."
   tracked: hisim-9b0m
 
 - path: home_inventory.building_config.general.number_of_apartments
@@ -37,7 +37,7 @@
   tracked: hisim-renovisor-translator-epc.6
 
 - path: home_inventory.building_config.general.attic
-  note: "Not used: the building keeps the geometry of its TABULA archetype."
+  note: "Not simulated: the building keeps the geometry of its TABULA archetype. Only the cost of a roof covering reads it."
   tracked: hisim-9b0m
 
 - path: home_inventory.building_config.general.basement
@@ -57,7 +57,7 @@
 # (translate._report_orienting_face, _report_face_areas). A face's shading, and every face no
 # simulated record reads, has no target.
 - path: home_inventory.building_config.envelope_details.roof.faces
-  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area, and its shading has no target, since HiSim's PV system and collector are simulated unshaded."
+  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area, and its shading has no target, since HiSim's PV system and collector are simulated unshaded. Beside that, the cost of a roof covering over an unheated attic reads the pitch of the largest face."
   tracked: hisim-8ik8
 
 - path: home_inventory.building_config.envelope_details.facade.cavity_width_in_mm

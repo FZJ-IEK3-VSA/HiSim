@@ -99,7 +99,9 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: `dhw_only` the twins wire whatever the request says no longer approximates the collector, which moves from
 #: `approximated` to `supported` (14 / 10 / 26 became 15 / 9 / 26). The five assessments with Irish cost rows
 #: (batch 2026-12-21_ie_assessments) left the list and are `supported` (15 / 9 / 26 became 20 / 9 / 21).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 9, "not_implemented_yet": 21}
+#: The heating controls and the radiator reflector panels got Irish cost rows and are `approximated`,
+#: since their savings are not simulated (20 / 9 / 21 became 20 / 11 / 19).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 11, "not_implemented_yet": 19}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
@@ -111,7 +113,6 @@ EXPECTED_NOT_IMPLEMENTED = {
     "diy_sealing_of_air_leaks",
     "window_thermal_covers",
     "air_conditioners",
-    "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
     # Contract 12da9bb's measures HiSim has no model for, economics-only (EconomicsOnly.SPECS) and listed until priced.
     "external_foundation_insulation",
@@ -120,7 +121,6 @@ EXPECTED_NOT_IMPLEMENTED = {
     "chimney_removal",
     "dehumidifier",
     "hydraulic_balancing",
-    "radiator_reflector_panels",
     "low_energy_lighting",
     "consumer_unit",
     "other_electricity_generation",

@@ -35,7 +35,6 @@ MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "diy_sealing_of_air_leaks",
     "window_thermal_covers",
     "air_conditioners",
-    "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
     "external_foundation_insulation",
     "facade_surface",
@@ -43,7 +42,6 @@ MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "chimney_removal",
     "dehumidifier",
     "hydraulic_balancing",
-    "radiator_reflector_panels",
     "low_energy_lighting",
     "consumer_unit",
     "other_electricity_generation",
@@ -217,11 +215,10 @@ class TestListedMeasureWritesAndResolution:
     def test_a_listed_measure_discards_its_house_writes_and_occurrence(self) -> None:
         """No measure the whitelist matches at measure level leaves a block or counts as planned."""
         house = anchor_house()
-        house.pop("temperature_control", None)
         before = copy.deepcopy(house)
         applied = apply(
             request_of(house),
-            measures_of({"id": "temperature_control_system", "options": {"type_of_system": "smart_heating_control_system"}}),
+            measures_of({"id": "window_shading", "options": {"type_of_system": "outside_manual_exterior"}}),
             whitelist(),
         )
 

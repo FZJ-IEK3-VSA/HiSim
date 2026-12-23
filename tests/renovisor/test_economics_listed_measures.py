@@ -79,20 +79,20 @@ class TestAListedMeasureIsNotActedOn:
         assert line["note"] == empty_line["note"]
         assert "house is its own base case" in line["note"]
 
-    def test_a_listed_temperature_control_system_does_not_claim_the_package_installs_one(self) -> None:
-        """The building has no heating control and the listed package measure installs nothing, so its none stands."""
+    def test_a_listed_air_conditioner_does_not_claim_the_package_installs_one(self) -> None:
+        """The building has no air conditioner and the listed package measure installs nothing, so its none stands."""
         document = _mockup()
-        document["home_inventory"]["already_performed_measures"]["temperature_control_system"] = "none"
+        document["home_inventory"]["already_performed_measures"]["air_conditioners"] = "none"
         document["package"]["measures"] = [
-            {"id": "temperature_control_system", "options": {"type_of_system": "smart_heating_control_system"}}
+            {"id": "air_conditioners", "options": {"type_of_system": "split"}}
         ]
         translated = _translated(document)
         report = translated.report.to_json()
 
         fields = {row["path"]: row for row in report["fields"]}
-        line = fields["home_inventory.already_performed_measures.temperature_control_system"]
+        line = fields["home_inventory.already_performed_measures.air_conditioners"]
         assert line["status"] == "approximated"
         assert "installs one" not in line.get("note", "")
-        measure = next(row for row in report["measures"] if row["id"] == "temperature_control_system")
+        measure = next(row for row in report["measures"] if row["id"] == "air_conditioners")
         assert measure["status"] == "not_implemented_yet"
         assert measure["targets"] == []

@@ -121,6 +121,12 @@
   note: An assessment the building already had is not priced again, so its scope is not read.
   deliberate: A past assessment carries neither a cost nor an energy flow.
 
+# The heating controls the building has: HiSim's twins are recorded with their own control, and the costs price a new
+# control as an addition, so the kind in place is not read.
+- path: home_inventory.already_performed_measures.temperature_control_system.type_of_system
+  note: The heating control in place is not simulated and not priced; the recorded base files carry their own.
+  tracked: hisim-renovisor-translator-epc.4
+
 # The building's existing insulation layers: the contract's DRAFT rule (calculation-request.md
 # §3.3.3) that lowers an element's typology U-value by them is not implemented. The foundation edge,
 # which HiSim has no model for at all, takes its measure entry below.
@@ -663,10 +669,6 @@
   note: An electric car needs a computed driving profile, which the image has no LoadProfileGenerator for; a fuel car draws nothing from the building's energy system.
   tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
 
-- measure: temperature_control_system
-  note: No night-setback group in the recorded base files yet.
-  tracked: hisim-renovisor-translator-epc.4
-
 - measure: air_conditioners
   note: No air-conditioner group in the recorded base files yet.
   tracked: hisim-renovisor-translator-epc.5
@@ -705,10 +707,6 @@
 
 - measure: hydraulic_balancing
   note: Not modelled; every emitter is simulated as balanced.
-  tracked: hisim-route-e-new-measures-0a81
-
-- measure: radiator_reflector_panels
-  note: No radiator reflector panel in HiSim; the emitters keep their losses.
   tracked: hisim-route-e-new-measures-0a81
 
 - measure: low_energy_lighting

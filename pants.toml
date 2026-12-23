@@ -1,0 +1,37 @@
+[GLOBAL]
+pants_version = "2.34.0"
+backend_packages = [
+  "pants.backend.python",
+  "pants.backend.python.typecheck.mypy",
+]
+
+# Remote cache is OFF by default so laptops and external fork PRs work offline.
+# Cluster runners enable it automatically via PANTS_REMOTE_STORE_ADDRESS /
+# PANTS_REMOTE_CACHE_READ / PANTS_REMOTE_CACHE_WRITE in each runner's .env.
+remote_cache_read = false
+remote_cache_write = false
+remote_cache_warnings = "first_only"
+
+[source]
+root_patterns = ["/"]
+
+[python]
+interpreter_constraints = ["==3.12.*"]
+enable_resolves = true
+default_resolve = "hisim"
+
+[python.resolves]
+hisim = "3rdparty/python/hisim.lock"
+
+[pytest]
+install_from_resolve = "hisim"
+requirements = ["pytest"]
+args = ["-p", "no:xdist"]
+config_discovery = true
+
+[test]
+extra_env_vars = [
+  "HISIM_LPG_BINARY_ROOT",
+  "HISIM_CACHE_DIRECTORIES",
+  "RENOVISOR_LPG_KEY",
+]

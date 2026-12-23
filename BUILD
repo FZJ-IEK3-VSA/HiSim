@@ -1,0 +1,15 @@
+python_requirements(
+    name="reqs",
+    source="requirements.txt",
+    module_mapping={
+        "pyloadprofilegenerator": ["pylpg"],
+        "PyYAML": ["yaml"],
+        "Pillow": ["PIL"],
+        "python-dotenv": ["dotenv"],
+        "ruamel.yaml": ["ruamel"],
+        "oemof.thermal": ["oemof"],
+        "numpy_financial": ["numpy_financial"],
+        "dataclasses_json": ["dataclasses_json"],
+        "ordered_set": ["ordered_set"],
+    },
+)

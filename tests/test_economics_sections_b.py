@@ -179,7 +179,8 @@ class TestMonthlyBurdenSvg:
         rectangles = rects(svg)
         assert rectangles, "the fixture books no recurring flow at all"
         zero_y = self._zero_line(svg)
-        above = [rect for rect in rectangles if rect[1] + rect[3] <= zero_y + 0.001]
+        # A bar's top and height are each printed with one decimal, so their sum may miss the line by 0.1.
+        above = [rect for rect in rectangles if rect[1] + rect[3] <= zero_y + 0.101]
         below = [rect for rect in rectangles if rect[1] >= zero_y - 0.001]
         assert above and below, "the fixture books no credit, so nothing tests the second baseline"
         assert len(above) + len(below) == len(rectangles), "a bar crossed the zero line"

@@ -404,11 +404,12 @@ class TestEconomicContextAndNewSections:
         from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
         from hisim.economics.reporting import _timeline_detail_table
 
+        windows_life = database.get_device_entry(ComponentType.WINDOWS_TRIPLE_GLAZED, 2026, "DE").service_life_in_years
         old_windows = ExistingAsset(
             asset_class=ComponentType.WINDOWS_TRIPLE_GLAZED,
             size=25.0,
             size_unit=Units.SQUARE_METER,
-            installation_year=2026 - 33,  # 2 a of 35 remaining -> credit at year 2
+            installation_year=2026 - int(windows_life) + 2,  # 2 a of the service life remaining -> credit at year 2
             replaced_by_asset_classes=[ComponentType.WINDOWS_TRIPLE_GLAZED],
         )
         inputs = EvaluationInputs(

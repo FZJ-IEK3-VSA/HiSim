@@ -36,6 +36,7 @@ from hisim.components.weather import Weather, WeatherConfig
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
+from hisim.utils import HISIMPATH
 
 # The rig's shared names are imported through the checker's namespace on purpose: the scripts are
 # importable both as ``p3_parity_*`` and as ``scripts.p3_parity_*``, and those are two separate
@@ -259,9 +260,9 @@ class Rig:
     def canary_wiring(cls, work: Path, stem: Optional[str] = None) -> CanaryBuild:
         """Builds one canary setup both ways, far enough to name every port, and reads both.
 
-        Both builds are given their own result and cache directory under the test's temporary
-        directory, for the same reason the rig gives each side of a triple its own: a shared cache
-        would let the second build read what the first one wrote.
+        Both builds are given their own result directory under the test's temporary directory. Unlike the two sides of
+        a triple they share the default cache: only names of ports are compared, which no cached series changes, and
+        with a cache of its own each build would compute the household's calendar year anew, minutes each.
 
         Args:
             work: Where the two builds may write; a test's own temporary directory.
@@ -274,11 +275,12 @@ class Rig:
         from hisim.hisim_main import initialize_from_python  # noqa: PLC0415
 
         setup = stem or cls.CANARY
-        legacy_parameters = ParityWindows.build(cls.WINDOW, work / "python", work / "python-cache")
+        cache = Path(HISIMPATH["cache_dir"])
+        legacy_parameters = ParityWindows.build(cls.WINDOW, work / "python", cache)
         legacy_simulator = initialize_from_python(str(cls.SETUPS / f"{setup}.py"), legacy_parameters, None)
         legacy = cls.resolved_wiring(legacy_simulator)
 
-        declared_parameters = ParityWindows.build(cls.WINDOW, work / "declarative", work / "declarative-cache")
+        declared_parameters = ParityWindows.build(cls.WINDOW, work / "declarative", cache)
         declarative_simulator = build_energy_system(
             cls.ENERGY_SYSTEMS / f"{setup}.energy_system.yaml", declared_parameters
         ).simulator
@@ -527,7 +529,7 @@ def check_participant_targets(stem: str, tmp_path: Path) -> None:
 
     Not a test itself: each participant canary runs it from its own module,
     ``test_p3_parity_participants_<short name>.py``, because each builds a building sizer for real
-    (load profile and all, about 220 s in CI) and ``--dist loadfile`` keeps one module on one
+    (load profile and all, minutes in CI when the profile is not cached) and ``--dist loadfile`` keeps one module on one
     worker. Two cases in one module bounded the extendedbase shard at twice that; one module each
     lets the workers take them side by side (hisim-ci-speed-60sv.10). The modules are deleted with this one
     when P6 retires the rig (hisim-declarative-systems-b3b.22), and

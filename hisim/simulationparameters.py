@@ -3,8 +3,9 @@ from __future__ import annotations
 import math
 import numbers
 import os
-from typing import Any, ClassVar, List, Optional, Sequence, Tuple
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
 import enum
+import urllib.parse
 
 import datetime
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from hisim import log
 from hisim.caching.checkout import CheckoutCache
 from hisim.caching.locations import CacheLocations
 from hisim.caching.settings import CacheSettings
+from hisim.loadtypes import LpgSourceKind
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulation_day import SimulationDay
 
@@ -40,6 +42,14 @@ class CacheDirectoriesError(ValueError):
     Raised by :class:`SimulationParameters` at construction. A relative cache directory would name a
     different directory for every working directory, so two workers sharing a cache would not agree
     on where it is.
+    """
+
+
+class LpgServiceSettingsError(ValueError):
+    """An ``lpg_source`` that is no source, or an ``lpg_service_address`` HiSim would not send a request to.
+
+    Raised by :class:`SimulationParameters` at construction, so a simulation-parameters file with such a value is
+    refused before anything runs.
     """
 
 
@@ -210,6 +220,8 @@ class SimulationParameters:
         weather_year: Optional[int] = None,
         part_load_above_seconds: Optional[float] = None,
         component_trace: Optional[ComponentTraceSettings] = None,
+        lpg_source: Optional[Union[LpgSourceKind, str]] = None,
+        lpg_service_address: Optional[str] = None,
     ):
         """Initialize the SimulationParameters.
 
@@ -283,12 +295,21 @@ class SimulationParameters:
             component_trace: The components the run records call by call (:class:`ComponentTraceSettings`,
                 :mod:`hisim.component_trace`). ``None`` (the default) records nothing, and the simulator does not
                 import the recorder. Recording changes no result.
+            lpg_source: Who computes the households the cache does not hold (:class:`~hisim.loadtypes.LpgSourceKind`):
+                the local LoadProfileGenerator or the backend's pylpg service, as a member or, from a parameters file, by its
+                name (``"PYLPG_SERVICE"``). ``None`` (the default) means
+                :attr:`DEFAULT_LPG_SOURCE`, the local one. The same household has the same profile from both, so the
+                choice is in no cache key. A shipped profile is read from its files whatever this says.
+            lpg_service_address: Where the pylpg service is: ``https://host/prefix``, whose key comes from the environment
+                variable ``RENOVISOR_LPG_KEY``, or ``unix:///path/of/the.sock`` without a key. ``None`` (the default)
+                means :attr:`DEFAULT_LPG_SERVICE_ADDRESS`. Read only with ``lpg_source`` ``PYLPG_SERVICE``.
 
         Raises:
             SimulationWindowError: If the window breaks the window contract.
             WeatherYearError: If ``weather_year`` is not a year in range.
             PartLoadThresholdError: If ``part_load_above_seconds`` is not a step length.
             CacheDirectoriesError: If an entry of ``cache_directories`` or ``cache_dir_path`` is not an absolute path.
+            LpgServiceSettingsError: If ``lpg_source`` is no source or ``lpg_service_address`` no usable address.
         """
         self.start_date: datetime.datetime = start_date
         self.end_date: datetime.datetime = end_date
@@ -336,6 +357,78 @@ class SimulationParameters:
         if component_trace is not None and not isinstance(component_trace, ComponentTraceSettings):
             raise ComponentTraceSettingsError(f"component_trace must be a ComponentTraceSettings or None, not {component_trace!r}.")
         self.component_trace: Optional[ComponentTraceSettings] = component_trace
+        # Where the LoadProfileGenerator's households are computed. Plain attributes for the same round-trip reason as
+        # the six above, and left out of the unique key and the written parameter files: they change no result.
+        self.lpg_source: LpgSourceKind = self.validated_lpg_source(lpg_source)
+        self.lpg_service_address: str = self.validated_lpg_service_address(lpg_service_address)
+
+    #: The source of a run that states none. A test session may set another.
+    DEFAULT_LPG_SOURCE: ClassVar[LpgSourceKind] = LpgSourceKind.LOCAL_PYLPG
+
+    #: The backend's pylpg service, the one server there is.
+    DEFAULT_LPG_SERVICE_ADDRESS: ClassVar[str] = "https://its11205.its.kfa-juelich.de/renoapi"
+
+    @classmethod
+    def validated_lpg_source(cls, lpg_source: Optional[Union[LpgSourceKind, str]]) -> LpgSourceKind:
+        """Return the source, from its name too and :attr:`DEFAULT_LPG_SOURCE` for ``None``, or refuse what is no source.
+
+        A parameters file, YAML or JSON, holds the name; code passes the member. Example: ``"PYLPG_SERVICE"`` and
+        ``LpgSourceKind.PYLPG_SERVICE`` both give the member.
+
+        Args:
+            lpg_source: the source, its name or ``None``.
+
+        Returns:
+            LpgSourceKind: the source.
+
+        Raises:
+            LpgServiceSettingsError: if it is neither a member of :class:`~hisim.loadtypes.LpgSourceKind` nor a member's
+                name; the message lists the names.
+        """
+        if lpg_source is None:
+            return cls.DEFAULT_LPG_SOURCE
+        if isinstance(lpg_source, str) and lpg_source in LpgSourceKind.__members__:
+            return LpgSourceKind[lpg_source]
+        if not isinstance(lpg_source, LpgSourceKind):
+            raise LpgServiceSettingsError(f"lpg_source must be one of {[kind.name for kind in LpgSourceKind]}, not {lpg_source!r}.")
+        return lpg_source
+
+    @classmethod
+    def validated_lpg_service_address(cls, address: Optional[str]) -> str:
+        """Return the service's address, :attr:`DEFAULT_LPG_SERVICE_ADDRESS` for ``None``, or refuse an unusable one.
+
+        Example: ``https://its11205.its.kfa-juelich.de/renoapi`` and ``unix:///run/renovisor/backend.sock`` pass;
+        ``http://...`` would send the key unencrypted, ``https://key@host`` would write one into the parameters, and
+        ``https://host:renoapi`` or an address with a blank would fail only when the first household is asked for.
+
+        Args:
+            address: the address, or ``None``.
+
+        Returns:
+            str: the address, unchanged.
+
+        Raises:
+            LpgServiceSettingsError: if it is neither ``https`` with a host nor ``unix`` with an absolute path, or holds a
+                user, a port that is no number, a query, a fragment, a blank or a character outside ASCII. The message does
+                not repeat the address, which may hold a secret.
+        """
+        if address is None:
+            return cls.DEFAULT_LPG_SERVICE_ADDRESS
+        is_usable = isinstance(address, str) and all("!" <= character <= "~" for character in address) and not set(address) & {"?", "#"}
+        if is_usable:
+            try:
+                parts = urllib.parse.urlsplit(address)
+                is_https = parts.scheme == "https" and bool(parts.hostname) and "@" not in parts.netloc and parts.port != 0
+            except ValueError:  # a port that is no number, or brackets that hold no IPv6 address
+                is_usable = False
+            else:
+                is_usable = is_https or (parts.scheme == "unix" and not parts.netloc and parts.path.startswith("/") and parts.path != "/")
+        if not is_usable:
+            raise LpgServiceSettingsError(
+                "lpg_service_address must be https://host/prefix or unix:///path/of/the.sock, without a user, a query, a "
+                "fragment or a blank. The service's key belongs in the environment variable RENOVISOR_LPG_KEY."
+            )
+        return address
 
     #: The length of the days a window is made of. A window is a whole number of these.
     SECONDS_PER_DAY: ClassVar[int] = SimulationDay.SECONDS_PER_DAY

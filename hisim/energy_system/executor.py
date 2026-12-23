@@ -75,6 +75,7 @@ from hisim.simulationparameters import (
     CacheDirectoriesError,
     ComponentTraceSettings,
     ComponentTraceSettingsError,
+    LpgServiceSettingsError,
     PartLoadThresholdError,
     SimulationParameters,
     SimulationWindowError,
@@ -163,7 +164,8 @@ class SimulationParametersReader:
                 ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
                 range, if ``part_load_above_seconds`` is not a step length, if a cache directory is not an absolute
-                path, or if ``component_trace`` is not a valid :class:`ComponentTraceSettings` mapping.
+                path, if ``component_trace`` is not a valid :class:`ComponentTraceSettings` mapping, or if
+                ``lpg_source`` or ``lpg_service_address`` is unusable.
         """
         prepared = dict(values)
         for key in cls.DATE_KEYS:
@@ -175,7 +177,10 @@ class SimulationParametersReader:
             if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
                 prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
             return SimulationParameters(**prepared)
-        except (TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, CacheDirectoriesError, ComponentTraceSettingsError) as error:
+        except (
+            TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, CacheDirectoriesError, ComponentTraceSettingsError,
+            LpgServiceSettingsError,
+        ) as error:
             raise EnergySystemFormatError(
                 EnergySystemErrorId.MALFORMED_BLOCK,
                 location,

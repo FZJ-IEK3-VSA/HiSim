@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 
 from hisim.components import loadprofilegenerator_utsp_connector as lpg_connector
-from hisim.lpg.store import LpgProfileStore
+from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.workspace import PylpgWorkspace
 from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
@@ -113,7 +113,7 @@ def test_the_guidance_names_the_configured_mode_and_the_way_out() -> None:
     that the predefined profile is a *different* household is the clause most easily lost in a
     later edit, and the one whose absence caused the original defect to go unnoticed for so long.
     """
-    guidance = LpgProfileStore.UNREACHABLE_SOURCE_GUIDANCE
+    guidance = LocalPylpgSource.FAILURE_GUIDANCE
 
     assert "USE_LOCAL_LPG" in guidance
     assert "USE_PREDEFINED_PROFILE" in guidance

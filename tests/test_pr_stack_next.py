@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
-from scripts.pr_stack.checks import parse_pr_snapshot
+from scripts.pr_stack.checks import CI_WORKFLOWS, parse_pr_snapshot
 from scripts.pr_stack.next_up import NextClient, ReadyRule, next_pull_requests
 
 pytestmark = pytest.mark.base
@@ -20,7 +20,7 @@ def _check(workflow: str = "tests", conclusion: str = "SUCCESS", status: str = "
 
 def _green(*without: str) -> List[Dict[str, Any]]:
     """The successful checks of a complete CI, without those of some workflows."""
-    return [_check(workflow) for workflow in ReadyRule.REQUIRED_WORKFLOWS if workflow not in without]
+    return [_check(workflow) for workflow in CI_WORKFLOWS if workflow not in without]
 
 
 def _pull_request(number: int = 7, **fields: Any) -> Dict[str, Any]:
@@ -69,11 +69,12 @@ class FakeGitHub:
         ({"statusCheckRollup": [*_green(), _check(conclusion="CANCELLED", run=6), _check(conclusion="SKIPPED", run=7)]}, []),
         ({"statusCheckRollup": [*_green(), {"__typename": "StatusContext", "context": "old", "state": "SUCCESS"}]}, []),
         ({"statusCheckRollup": [*_green(), {"__typename": "StatusContext", "context": "old", "state": "PENDING"}]}, ["CI is running"]),
+        ({"statusCheckRollup": [*_green(), {"__typename": "StatusContext", "context": "old", "state": "ERROR"}]}, ["CI failed: old"]),
         ({"mergeable": "CONFLICTING"}, ["conflicts with main"]),
         ({"mergeable": "UNKNOWN"}, ["GitHub has not worked out yet whether it conflicts"]),
     ],
     ids=["ready", "draft", "not reviewed", "failed", "running", "skipped", "tests skipped", "nightly failed", "older failure",
-         "newer failure", "idle runs after it", "commit status", "waiting commit status", "conflict", "unknown"],
+         "newer failure", "idle runs after it", "commit status", "waiting commit status", "commit status in error", "conflict", "unknown"],
 )
 def test_what_a_pull_request_misses(fields: Dict[str, Any], missing: List[str]) -> None:
     """Catches a pull request being called ready although one condition is open, or held up by a fault of main."""

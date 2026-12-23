@@ -11,7 +11,7 @@ import json
 import time
 from typing import Any, List, Sequence, Tuple
 
-from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot
+from scripts.pr_stack.checks import CI_WORKFLOWS, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot
 from scripts.pr_stack.client import StackClient
 
 
@@ -28,8 +28,6 @@ class ReadyRule:
     #: The reviewer sets one of these once every finding is settled, and takes it off when the content changes.
     REVIEWED_LABEL_PREFIX = "reviewed:"
     MAIN = "main"
-    #: The workflows that must have succeeded. Each reports a success also when the pull request changes nothing it tests.
-    REQUIRED_WORKFLOWS = ("tests", "quality", "golden-check")
     #: What GitHub says about conflicts until it has worked them out.
     UNKNOWN = "UNKNOWN"
 
@@ -48,7 +46,7 @@ class ReadyRule:
             missing.append("no review")
         own_checks = newest_checks(pull_request.checks)
         succeeded = {check.workflow for check in own_checks if check.conclusion == "SUCCESS"}
-        not_run = [workflow for workflow in cls.REQUIRED_WORKFLOWS if workflow not in succeeded]
+        not_run = [workflow for workflow in CI_WORKFLOWS if workflow not in succeeded]
         evaluation = classify_pr(pull_request)
         if evaluation.phase == "FAILED":
             missing.append("CI failed: " + ", ".join(sorted({check.name for check in evaluation.failed_checks})))

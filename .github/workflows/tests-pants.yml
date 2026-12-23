@@ -52,6 +52,8 @@ jobs:
 
       - name: Run Pants tests
         run: |
+          mkdir -p /var/cache/hisim-pants/hisim-cache
+          export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache
           MARKER_EXPR="not nightly and not local_lpg and not verification"
           SHARD="${{ matrix.shard }}/8"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; then

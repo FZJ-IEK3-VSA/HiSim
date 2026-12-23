@@ -23,6 +23,7 @@ files(
         "setup.cfg",
         "pyproject.toml",
         "pytest.ini",
+        "mypy.ini",
         ".beads/issues.jsonl",
     ],
 )

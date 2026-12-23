@@ -8,6 +8,7 @@ python_sources(
                 ":mock_assemblies",
                 ":sim_yamls",
                 ":assemblies",
+                "energy_systems:files",
                 "energy_systems/assemblies:library",
                 "hisim:schemas",
             ]
@@ -19,5 +20,5 @@ python_test_utils(name="test_utils")
 
 python_tests(
     name="tests",
-    dependencies=[":sim_yamls", "hisim:schemas"],
+    dependencies=[":sim_yamls", "energy_systems:files", "hisim:schemas"],
 )

@@ -1,0 +1,41 @@
+# Every pull request shows whether the last scheduled verification of main succeeded.
+#
+# WHY. Pull requests run three weeks of the year, not the full year, and none of the nightly assembly
+# tests. A failure of the scheduled runs shows only on the Actions page, where nobody has to look. This
+# check turns red on every pull request instead, until a later run on main succeeds.
+#
+# WHAT IT READS. The last finished run of nightly-main.yml, assemblies-nightly.yml and weekly-cold-cache.yml;
+# a run that failed or is overdue fails the check, a cancelled one is passed over (scripts/nightly_status.py).
+#
+# A red check here says nothing about the pull request itself, which its other checks judge. After the fix
+# is merged, start the failed workflow on main by hand; checks that ran before stay red until re-run.
+
+name: nightly-status
+
+on:
+  pull_request:
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  nightly-status:
+    name: the last nightly on main succeeded
+    # For pull requests to main and stacked ones labeled 'run-ci', like the other workflows. No other label starts it.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+    # A few seconds of work: not on the self-hosted runners, whose queue it would wait in.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look up the last scheduled runs on main
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/nightly_status.py

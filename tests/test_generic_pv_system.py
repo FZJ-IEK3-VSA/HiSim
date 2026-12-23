@@ -520,7 +520,7 @@ def test_the_system_loss_reduces_the_electricity_in_every_mode(mode: str) -> Non
 
 @pytest.mark.base
 def test_the_default_system_loss_is_the_product_of_its_sourced_parts() -> None:
-    """PVWatts V5, Table 6: eight parts in percent, multiplied as Eqn. 9 says and rounded to 14 %."""
+    """The eight parts of PVWatts V5, Table 6, in percent, multiplied as Eqn. 9 says and rounded, give 14 %."""
     parts_in_percent = {
         "soiling": 2.0,
         "shading": 3.0,

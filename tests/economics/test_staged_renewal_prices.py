@@ -128,7 +128,7 @@ class TestThePriceOfTheRenewal:
         stages = [Windows.stage(0, old), Windows.stage(4, new)]
         plan = RenewalPrices.of_plan(stages, replaces)
 
-        assert plan.notes == {} and list(plan.stages) == stages
+        assert not plan.notes and list(plan.stages) == stages
 
     def test_the_mapping_calls_the_part_priced(self) -> None:
         """Its row then has a price and the new note, and the plan's own unpriced measure keeps its flag and note."""
@@ -179,6 +179,6 @@ class TestThePlan:
         before = self.evaluate(database, stages)
         after = self.evaluate(database, RenewalPrices.of_plan(stages, Windows.REPLACES).stages)
 
-        assert self.purchases(before.reference.timeline) == {}
+        assert not self.purchases(before.reference.timeline)
         assert self.purchases(after.reference.timeline) == {Windows.OLD: [(due_in, 6000.0)]}
         assert self.purchases(after.plan.timeline) == {Windows.NEW: [(due_in - 1, 12000.0)]}

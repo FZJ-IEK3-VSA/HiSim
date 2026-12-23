@@ -9,7 +9,6 @@ space-heating charge or a cooling charge runs. Its configuration
 live beside it. The heat pump it commands is :mod:`hisim.components.more_advanced_heat_pump.heat_pump`.
 """
 
-import importlib
 import math
 from enum import Enum, unique
 from dataclasses import dataclass
@@ -38,7 +37,6 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.components import weather, simple_water_storage, heating_curve
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
 from hisim.loadtypes import (
@@ -566,22 +564,22 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Returns:
             The three connections from the heating curve.
         """
-        curve_classname = heating_curve.HeatingCurveController.get_classname()
+        curve_classname = "HeatingCurveController"
         return [
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SpaceHeatingSupplyTemperatureSetInCelsius,
                 curve_classname,
-                heating_curve.HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius,
+                "SpaceHeatingSupplyTemperatureSetInCelsius",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.HeatingSeason,
                 curve_classname,
-                heating_curve.HeatingCurveController.HeatingSeason,
+                "HeatingSeason",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius,
                 curve_classname,
-                heating_curve.HeatingCurveController.CondensationFloorTemperatureInCelsius,
+                "CondensationFloorTemperatureInCelsius",
             ),
         ]
 
@@ -590,12 +588,12 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     ):
         """Get default connections."""
         connections = []
-        weather_classname = weather.Weather.get_classname()
+        weather_classname = "Weather"
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.DailyAverageOutsideTemperature,
                 weather_classname,
-                weather.Weather.DailyAverageOutsideTemperatures,
+                "DailyAverageOutsideTemperatures",
             )
         )
         return connections
@@ -605,30 +603,29 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     ):
         """Get simple hot water storage default connections."""
         connections = []
-        hws_classname = simple_water_storage.SimpleHotWaterStorage.get_classname()
+        hws_classname = "SimpleHotWaterStorage"
         # the sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off
         # decision cannot cycle with the temperatures the buffer publishes to its circuits
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput,
                 hws_classname,
-                simple_water_storage.SimpleHotWaterStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-        buffer = simple_water_storage.SimpleHotWaterStorage
         connections.append(
             ComponentConnection(
                 controller.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
                 hws_classname,
-                buffer.WaterTemperatureAtEndOfStepInCelsius,
+                "WaterTemperatureAtEndOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 controller.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius,
                 hws_classname,
-                buffer.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
+                "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
             )
         )
         return connections
@@ -642,31 +639,26 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             ``DeliveredThermalPowerSpaceHeatingInWatt`` (the heat pump's ``ThermalOutputPowerSH``) and
             ``ThermalPowerAtMinimumLoadSpaceHeatingInWatt``.
         """
-        # The heat pump's module imports this controller for its own default connections, so this import waits for the call.
-        from hisim.components.more_advanced_heat_pump.heat_pump import (  # pylint: disable=import-outside-toplevel
-            MoreAdvancedHeatPumpHPLib,
-        )
-
         return [
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioSh,
+                "MoreAdvancedHeatPumpHPLib",
+                "ActualPartLoadRatioSh",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ElectricalPowerAtFullLoadSpaceHeatingInWatt,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt,
+                "MoreAdvancedHeatPumpHPLib",
+                "ElectricalPowerAtFullLoadSpaceHeatingInWatt",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.DeliveredThermalPowerSpaceHeatingInWatt,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH,
+                "MoreAdvancedHeatPumpHPLib",
+                "ThermalOutputPowerSH",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ThermalPowerAtMinimumLoadSpaceHeatingInWatt,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ThermalPowerAtMinimumLoadSpaceHeatingInWatt,
+                "MoreAdvancedHeatPumpHPLib",
+                "ThermalPowerAtMinimumLoadSpaceHeatingInWatt",
             ),
         ]
 
@@ -674,24 +666,20 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         self,
     ):
         """Get energy management system default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.controller_l2_energy_management_system"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "L2GenericEnergyManagementSystem")
         connections = []
-        ems_classname = component_class.get_classname()
+        ems_classname = "L2GenericEnergyManagementSystem"
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SimpleHotWaterStorageTemperatureModifier,
                 ems_classname,
-                component_class.SpaceHeatingWaterStorageTemperatureModifier,
+                "SpaceHeatingWaterStorageTemperatureModifier",
             )
         )
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ElectricalPowerTargetFromEnergyManagerInWatt,
                 ems_classname,
-                component_class.HeatPumpElectricalPowerTargetInWatt,
+                "HeatPumpElectricalPowerTargetInWatt",
             )
         )
         return connections

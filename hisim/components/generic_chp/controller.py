@@ -9,7 +9,6 @@ CHP is controlled by both (i) thermal demand and (ii) electricity demand - it is
 # Owned
 import dataclasses
 import datetime
-import importlib
 from dataclasses import dataclass
 from typing import ClassVar, List
 from dataclasses_json import dataclass_json
@@ -418,36 +417,28 @@ class L1CHPController(cp.L1ControllerComponent):
 
     def get_default_connections_simple_water_storage(self):
         """Sets default connections for the boiler."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.simple_water_storage"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "SimpleHotWaterStorage")
         connections = []
-        boiler_classname = component_class.get_classname()
+        boiler_classname = "SimpleHotWaterStorage"
         # the sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off
         # decision cannot cycle with the temperatures the buffer publishes to its circuits
         connections.append(
             cp.ComponentConnection(
                 L1CHPController.HotWaterStorageTemperature,
                 boiler_classname,
-                component_class.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         return connections
 
     def get_default_connections_from_building(self):
         """Sets default connections for the boiler."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.building"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "Building")
         connections = []
-        building_classname = component_class.get_classname()
+        building_classname = "Building"
         connections.append(
             cp.ComponentConnection(
                 L1CHPController.BuildingTemperature,
                 building_classname,
-                component_class.TemperatureMeanThermalMass,
+                "TemperatureMeanThermalMass",
             )
         )
         return connections

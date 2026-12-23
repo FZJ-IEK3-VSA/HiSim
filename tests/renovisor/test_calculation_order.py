@@ -221,11 +221,12 @@ def canonical_bytes(path: Path, temporary_root: Path, run_directory: Path) -> by
 
 
 def canonical_log(path: Path, temporary_root: Path, run_directory: Path) -> bytes:
-    """Return comparable bytes of a simulation log, dropping only cache-state and timing lines."""
+    """Return comparable bytes of a simulation log, dropping only cache-state and timing lines and the time in front of each message."""
     lines = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if any(marker in line for marker in VOLATILE_LOG_MARKERS):
             continue
+        line = re.sub(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ", "", line)
         line = line.replace(str(run_directory), "<result-directory>").replace(str(temporary_root), "<temporary-directory>")
         lines.append(re.sub(r"\d+(?:\.\d+)?s\b", "<seconds>", line))
     return "\n".join(lines).encode("utf-8")

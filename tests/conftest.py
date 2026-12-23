@@ -51,14 +51,20 @@ def _isolate_cache_environment(tmp_path_factory: pytest.TempPathFactory) -> Iter
     stray-file guard runs its ``git status`` outside every function-scoped fixture anyway, through a
     ``subprocess.run`` it bound at import.)
     """
+    preserved_sandbox_cache = (
+        os.environ.get(CacheSettings.Variables.DIRECTORIES) if not (REPO_ROOT / ".git").exists() else None
+    )
     patcher = pytest.MonkeyPatch()
     for attribute in vars(CacheSettings.Variables).values():
         if isinstance(attribute, str) and attribute.startswith("HISIM_CACHE"):
             patcher.delenv(attribute, raising=False)
     if not (REPO_ROOT / ".git").exists():
-        sandbox_cache = tmp_path_factory.getbasetemp() / "sandbox_cache"
-        sandbox_cache.mkdir(parents=True, exist_ok=True)
-        patcher.setenv(CacheSettings.Variables.DIRECTORIES, str(sandbox_cache))
+        if preserved_sandbox_cache:
+            patcher.setenv(CacheSettings.Variables.DIRECTORIES, preserved_sandbox_cache)
+        else:
+            sandbox_cache = tmp_path_factory.getbasetemp() / "sandbox_cache"
+            sandbox_cache.mkdir(parents=True, exist_ok=True)
+            patcher.setenv(CacheSettings.Variables.DIRECTORIES, str(sandbox_cache))
     yield
     patcher.undo()
 

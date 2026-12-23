@@ -499,7 +499,7 @@ class TestTheNewInsulationMeasuresOfRouteE:
 
         assert InventoryHouse.of(stated) == InventoryHouse.of(inventory)
 
-    def test_a_foundation_edge_writes_nothing_and_is_listed(self) -> None:
+    def test_a_foundation_edge_writes_nothing_and_is_priced_only(self) -> None:
         """EN ISO 13370 gives edge insulation as a perimeter correction the request has no inputs for."""
         entry = {"id": "external_foundation_insulation", "options": {"material": "cellular_glass_boards"}}
 
@@ -507,8 +507,7 @@ class TestTheNewInsulationMeasuresOfRouteE:
 
         assert not applied.layers
         assert applied.house == anchor_house()
-        assert applied.measures[0].status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert "EN ISO 13370" in (applied.measures[0].note or "")
+        assert applied.measures[0].status is ReportStatus.APPROXIMATED
 
 
 @pytest.mark.base

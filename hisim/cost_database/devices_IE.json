@@ -2071,53 +2071,6 @@
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Interior insulation of heated-basement walls."
     },
     {
-      "component_type": "GROUND_EXTERNAL_INSULATION",
-      "valid_from_year": 2026,
-      "specific_investment": {
-        "value": {
-          "min": 170,
-          "best_estimate": 290,
-          "max": 460
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.0,
-        "best_estimate": 0.002,
-        "max": 0.005
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 40,
-      "embodied_co2": {
-        "value": 14.0,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "energy_related_cost_share": 1.0,
-      "anyway_threshold_years_override": 5.0,
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Perimeter insulation of ground-contacting components; excavation included."
-    },
-    {
       "component_type": "WINDOWS_TRIPLE_GLAZED",
       "valid_from_year": 2026,
       "specific_investment": {
@@ -2210,53 +2163,6 @@
         "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_renovisor_contract_measure_costs_36af54a", "src_ai_estimates", "src_iwu_2015_hinz_component_costs"]}
       },
       "notes": "Priced per m2 of door (renovisorissues #74). Price: the RenoVisor contract's Irish band for energy-efficient doors, 500-1500 EUR/m2, best estimate the midpoint. Embodied CO2: the earlier AI estimate of 120 kg per door over IWU's mean front-door area of 2.79 m2 (single-family houses, n = 170). Service life, maintenance and the remaining fields: AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a."
-    },
-    {
-      "component_type": "AIR_SEALING",
-      "valid_from_year": 2026,
-      "specific_investment": {
-        "value": {
-          "min": 9,
-          "best_estimate": 14,
-          "max": 20
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.0,
-        "best_estimate": 0.002,
-        "max": 0.005
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 25,
-      "embodied_co2": {
-        "value": 0.5,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "energy_related_cost_share": 1.0,
-      "anyway_threshold_years_override": 5.0,
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a."
     },
     {
       "component_type": "VENTILATION_SYSTEM",
@@ -2686,53 +2592,6 @@
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Interior insulation of heated-basement walls."
     },
     {
-      "component_type": "GROUND_EXTERNAL_INSULATION",
-      "valid_from_year": 2035,
-      "specific_investment": {
-        "value": {
-          "min": 205,
-          "best_estimate": 350,
-          "max": 550
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.0,
-        "best_estimate": 0.002,
-        "max": 0.005
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 40,
-      "embodied_co2": {
-        "value": 14.0,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "energy_related_cost_share": 1.0,
-      "anyway_threshold_years_override": 5.0,
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Perimeter insulation of ground-contacting components; excavation included."
-    },
-    {
       "component_type": "WINDOWS_TRIPLE_GLAZED",
       "valid_from_year": 2035,
       "specific_investment": {
@@ -2825,53 +2684,6 @@
         "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_renovisor_contract_measure_costs_36af54a", "src_ai_estimates", "src_iwu_2015_hinz_component_costs"]}
       },
       "notes": "Priced per m2 of door (renovisorissues #74). Price: the 2026 contract band carried forward by the AI estimate's own 2026-2035 escalation of the per-door price (min x 2650/2300, best x 3900/3400, max x 5900/5200). Embodied CO2: the earlier AI estimate of 120 kg per door over IWU's mean front-door area of 2.79 m2 (single-family houses, n = 170). Service life, maintenance and the remaining fields: AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a."
-    },
-    {
-      "component_type": "AIR_SEALING",
-      "valid_from_year": 2035,
-      "specific_investment": {
-        "value": {
-          "min": 11,
-          "best_estimate": 16,
-          "max": 24
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.0,
-        "best_estimate": 0.002,
-        "max": 0.005
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 25,
-      "embodied_co2": {
-        "value": 0.5,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "energy_related_cost_share": 1.0,
-      "anyway_threshold_years_override": 5.0,
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a."
     },
     {
       "component_type": "VENTILATION_SYSTEM",
@@ -7007,6 +6819,238 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-21_ie_home_charger (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_home_charger.json). Final household price incl. VAT, before grants, for one charger. Rests on Irish pages. That a home charger counts as a fixture for VAT is read from Revenue's general list, which does not name it."
+    },
+    {
+      "component_type": "AIR_SEALING",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 4.0,
+          "best_estimate": 13.0,
+          "max": 45.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0.0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 17.0,
+      "embodied_co2": {
+        "value": 0.7,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": 5.0,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_air_sealing_and_foundation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_air_sealing_and_foundation.json). Final household price incl. VAT, before subsidies, per m2 of floor area of the house. Built up from an Irish draught-proofing price and British prices per part; the evidence is weak."
+    },
+    {
+      "component_type": "GROUND_EXTERNAL_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 100.0,
+          "best_estimate": 200.0,
+          "max": 380.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0.0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 40.0,
+      "embodied_co2": {
+        "value": 13.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": 5.0,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_air_sealing_and_foundation"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_air_sealing_and_foundation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_air_sealing_and_foundation.json). Final household price incl. VAT, before subsidies, per m2 of insulated strip, 1 m high. No Irish price was found; it is built up from Dutch and German prices of the parts."
     }
   ]
 }

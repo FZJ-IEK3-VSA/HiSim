@@ -628,7 +628,7 @@
       "retrieved": "2026-07-07",
       "kind": "EXPERT_ESTIMATE",
       "author": "human",
-      "notes": "Backs the engine defaults of EconomicParameters (horizon 20 a, interest 3 %/a, general and investment price escalation 2 %/a, feed-in escalation 0 %/a, CO2 damage cost 250 EUR/t, anyway threshold 2 a), the fallback service life of 20 a of a replaced asset without a database row, the VAT rate 0 and the energy-related cost share 1 of a subject without a device row, the tenant's CO2-price share 1 where no CO2KostAufG tier applies and the apportionable maintenance share 0 of a rented building outside Germany, the default loan of a financing plan (financed share 100 %, interest 4 %/a, term 20 a, annuity, no repayment grant), the escalation defaults files of DE and AT, the Austrian CO2 path points, and the subsidy context's answers nobody states (an owner-occupier applicant living in the dwelling as main residence, one dwelling unit, no commercial floor area, no heritage protection). No source states these values; rated judgement until the data track sources each one. Pending team review (roadmap/cost_module_issues.md Q2)."
+      "notes": "Backs the engine defaults of EconomicParameters (horizon 20 a, interest 3 %/a, general and investment price escalation 2 %/a, feed-in escalation 0 %/a, CO2 damage cost 250 EUR/t, anyway threshold 2 a, and 5 a for the envelope classes and whole-house ventilation: roadmap/cost_module_issues.md item 12 (c)), the fallback service life of 20 a of a replaced asset without a database row, the VAT rate 0 and the energy-related cost share 1 of a subject without a device row, the tenant's CO2-price share 1 where no CO2KostAufG tier applies and the apportionable maintenance share 0 of a rented building outside Germany, the default loan of a financing plan (financed share 100 %, interest 4 %/a, term 20 a, annuity, no repayment grant), the escalation defaults files of DE and AT, the Austrian CO2 path points, and the subsidy context's answers nobody states (an owner-occupier applicant living in the dwelling as main residence, one dwelling unit, no commercial floor area, no heritage protection). No source states these values; rated judgement until the data track sources each one. Pending team review (roadmap/cost_module_issues.md Q2)."
     },
     {
       "id": "src_expert_eu_ets2_corridor",
@@ -1189,7 +1189,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\""
+      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\" Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"reduced rate of Value-Added Tax (VAT) applies to construction services. The supply of constr\""
     },
     {
       "id": "src_web_homebuilding_advice_house_rendering_costs",
@@ -2320,6 +2320,127 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states, such as the 2026 points of the paths, are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_nl_escalation_and_co2"
+    },
+    {
+      "id": "src_web_selectra_energy_guides_home_heating_draught_proofing",
+      "citation": "selectra.ie: How Do I Draught Proof My House?",
+      "url": "https://selectra.ie/energy/guides/home-heating/draught-proofing",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Full house service \u20ac500 - over \u20ac1,000 Includes all windows, doors, and a chimney, depending on ho\" Excerpt: \"Full house service \u20ac500 - over \u20ac1,000 Includes all\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_draught_proofing_cost",
+      "citation": "checkatrade.com: How Much Does Draught Proofing Cost In 2026? | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/draught-proofing-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Window (applying strips or caulk/sealant) Per window \u00a350\" Excerpt: \"Loft hatch (applying strips around the edges) Per loft hatch \u00a350\""
+    },
+    {
+      "id": "src_web_greencalculus_factors_construction_material_embodied_carbon",
+      "citation": "greencalculus.com: Embodied Carbon Factors | Construction Materials",
+      "url": "https://greencalculus.com/factors/construction-material-embodied-carbon-factors/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Average plastics (mixed stream) \u2014 Module A1-A3 cradle-to-gate, primary virgin production (embodied carbon)\" Excerpt: \"XPS \u2014 extruded polystyrene \u2014 Module A1-A3 (embodied carbon) 93.84 kg CO2e per m3 CO\u2082e OEKOBAUDAT_2024\""
+    },
+    {
+      "id": "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+      "citation": "regelhulpenvoorbedrijven.nl: woningbouw.xlsx",
+      "url": "https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"49 | egw-tus-enk-mid | 4 | WB441a | Goede verbetering luchtdichtheid (qv10~0,7) | naad- en kierdichting uitgebreid, kozijnafdichting | 1 | won | 56.89 | 56.89 | | 3407.41 | 1263.29 | | 1263.29 | | | 4670.7 | 4670.7 | 1008.87 | 5679.57 | 5679.57\" Excerpt: \"Investeringskosten exclusief btw structureel kostenniveau, peildatum juni 2026 bij uitvoering van \u00e9\u00e9n of een beperkt aantal maatregelen voor \u00e9\u00e9n of enkele woningen.\""
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_p_property_insulat",
+      "citation": "revenue.ie: PROPERTY INSULATION (Private dwellings/Non-residential immovable goods)",
+      "url": "https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/P/property-insulation-private-dwellings-nonresidential-immovable-goods-.aspx",
+      "publication_year": 2021,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Reduced rate\" Excerpt: \"Supply and installation, subject to the two-thirds rule.\""
+    },
+    {
+      "id": "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor",
+      "citation": "assets.publishing.service.gov.uk: ghg-conversion-factors-2026-full-set.xlsx",
+      "url": "https://assets.publishing.service.gov.uk/media/6a29392bade52dc0882218a8/ghg-conversion-factors-2026-full-set.xlsx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Plastics: average plastic rigid | tonnes | 3351.9645500000001 | 1913.3966600000001\" Excerpt: \"Metal: steel cans | tonnes | 2861.5825100000002 | 1821.58251\" Excerpt: \"Plastics: PS (incl. forming) | tonnes | 4374.3868499999999 | 2667.3454900000002\" Excerpt: \"Plastics: HDPE (incl. forming) | tonnes | 3092.8926999999999 | 1768.47219\" Excerpt: \"Concrete | tonnes | 118.80307000000001 | 3.2239800000000001\" Excerpt: \"Aggregates | tonnes | 7.80307 | 2.21 | 3.2239800000000001\""
+    },
+    {
+      "id": "src_web_enter_blog_perimeterdammung_fur_kellerraume",
+      "citation": "enter.de: \ud83c\udfe0 Perimeterd\u00e4mmung: Kosten, Aufbau & F\u00f6rderung | Enter",
+      "url": "https://www.enter.de/blog/perimeterdammung-fur-kellerraume",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Gesamt Altbau 60\u2013150 \u20ac pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_slimster_isolatie_isolatiematerialen_xps_isolatie",
+      "citation": "slimster.nl: XPS isolatie \u2192 Mogelijkheden & kosten 2026 - Slimster",
+      "url": "https://slimster.nl/isolatie/isolatiematerialen/xps-isolatie/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"XPS funderingsisolatie \u20ac35 - 60\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_dublincity_ga_node_12025",
+      "citation": "dublincity.ie: The works | Dublin City Council",
+      "url": "https://www.dublincity.ie/ga/node/12025",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"External wall insulation below ground level\" Excerpt: \"\u20ac4,700\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_haus_keller_nachtraeglich_daemmen",
+      "citation": "gruenes.haus: Keller nachtr\u00e4glich d\u00e4mmen \u00bb M\u00f6glichkeiten, Kosten & Tipps",
+      "url": "https://gruenes.haus/keller-nachtraeglich-daemmen/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Kosten: 250 bis 500 Euro je m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_werkspot_isolatie_prijzen_kosten_huis_isoleren",
+      "citation": "werkspot.nl: Gemiddelde kosten van huis isoleren - Werkspot",
+      "url": "https://www.werkspot.nl/isolatie/prijzen-kosten/huis-isoleren",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"De meeste isolatiematerialen hebben een levensduur van 30 tot 50 jaar. Bij\""
+    },
+    {
+      "id": "src_ai_2026_12_22_ie_air_sealing_and_foundation",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of air sealing and foundation insulation in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_ie_air_sealing_and_foundation"
     }
   ]
 }

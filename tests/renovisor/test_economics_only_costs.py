@@ -1,9 +1,8 @@
 """Tests for the cost subjects of the economics-only measures (``hisim/renovisor/economics_only_costs.py``).
 
 Every economics-only measure states what it buys, its size basis and its renewal rule. The tests take the measure-level
-entries out of ``not_implemented_yet.yaml`` to see the subjects, as the handler's tests do; with the committed list no
-stage acts on these measures and no calculation changes. The parts the house has are tested in
-``test_economics_only_house_parts.py``.
+entries out of ``not_implemented_yet.yaml`` to see the subjects of the listed ones too, as the handler's tests do. The
+parts the house has are tested in ``test_economics_only_house_parts.py``.
 """
 
 import copy
@@ -624,10 +623,25 @@ class TestTheEngine:
         return resolve_device(subject, facts, context, register, ProvenanceLedger(), CostDatabase(), self.PARAMETERS, 2026, 2026)
 
     def test_air_sealing_costs_the_row_s_price_over_the_floor_area(self) -> None:
-        """140 m2 at the row's 9 to 20 EUR/m2."""
+        """140 m2 at the row's 4 to 45 EUR/m2."""
         costing = self.resolve("shallow_air_tightness_measures", facts_of({"id": "shallow_air_tightness_measures"}))
 
-        assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((140.0 * 9.0, 140.0 * 20.0))
+        assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((140.0 * 4.0, 140.0 * 45.0))
+
+    @pytest.mark.parametrize(
+        "measure_id, area_in_m2",
+        [("shallow_air_tightness_measures", 140.0), ("external_foundation_insulation", TestWhatEachMeasureBuys.FOUNDATION_STRIP_AREA_IN_M2)],
+    )
+    def test_a_band_of_the_request_wins_over_the_row_of_a_measure_priced_per_m2(self, measure_id: str, area_in_m2: float) -> None:
+        """Both classes have an Irish row; a request's 20 to 40 EUR/m2 would be ignored if the row were read first."""
+        request = request_with({"id": measure_id, "cost": House.BAND})
+        facts = built(request)[0][measure_id]
+        costing = self.resolve(measure_id, facts)
+
+        assert CostDatabase().has_device_entry(facts.asset_class, "IE")
+        assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((20.0 * area_in_m2, 40.0 * area_in_m2), abs=0.5)
+        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/5/cost"
+        assert ("package.measures[5].cost", House.BAND, True) in EconomicContextBuilder.cost_blocks(request.document)
 
     def test_an_unpriced_subject_without_a_row_resolves_at_zero(self) -> None:
         """The overrides a rowless class needs are all there, so the engine books it rather than failing."""
@@ -658,7 +672,7 @@ class TestTheEngine:
 class TestTheBuilder:
     """The builder puts the subjects into the economic context, and only for measures a stage acts on."""
 
-    ENTRIES = ({"id": "consumer_unit"}, {"id": "shallow_air_tightness_measures"})
+    ENTRIES = ({"id": "consumer_unit"}, {"id": "diy_sealing_of_air_leaks"})
 
     @staticmethod
     def build(request: Request, whitelist: Whitelist) -> EconomicContextResult:
@@ -672,14 +686,14 @@ class TestTheBuilder:
         """With the committed list both measures are ``not_implemented_yet``: no subject, no fact, no register entry."""
         result = self.build(request_with(*self.ENTRIES), Whitelist.load())
 
-        assert {"consumer_unit", "shallow_air_tightness_measures"} & set(result.subjects) == set()
+        assert {"consumer_unit", "diy_sealing_of_air_leaks"} & set(result.subjects) == set()
 
     def test_an_acted_on_measure_s_subject_is_in_the_context(self) -> None:
         """Without the entries both subjects are cost facts of the context, each named by its measure."""
-        result = self.build(request_with(*self.ENTRIES), acting_on("consumer_unit", "shallow_air_tightness_measures"))
+        result = self.build(request_with(*self.ENTRIES), acting_on("consumer_unit", "diy_sealing_of_air_leaks"))
         subjects = {item.subject for item in result.context.extra_cost_facts}
 
-        assert {"consumer_unit", "shallow_air_tightness_measures"} <= subjects
+        assert {"consumer_unit", "diy_sealing_of_air_leaks"} <= subjects
         assert result.subjects["consumer_unit"] == "consumer_unit"
 
 

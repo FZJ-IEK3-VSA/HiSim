@@ -2012,8 +2012,8 @@ class TestTheEconomicsOnlyLeaves:
         assert line is not None
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note == (
-            "HiSim prices this measure from its cost database; a request's cost block is used for "
-            "envelope measures only so far."
+            "HiSim prices this measure from its cost database; a request's cost block is used only for "
+            "insulation, windows, doors and air sealing so far."
         )
 
 

@@ -685,8 +685,8 @@ class EconomicContextBuilder:
     )
 
     #: The per-measure price block the frontend writes out of the contract's material table
-    #: (calculation-request.md §3.4, ``package.measures[i].cost``). Only an envelope measure is
-    #: priced from it so far (:attr:`PRICED_FROM_REQUEST`), in euro per square metre; the array's
+    #: (calculation-request.md §3.4, ``package.measures[i].cost``). It prices the measures of
+    #: :attr:`PRICED_FROM_REQUEST`, in euro per square metre; the array's
     #: band in euro per kWp is not read yet.
     COST_KEY: ClassVar[str] = "cost"
 
@@ -696,11 +696,12 @@ class EconomicContextBuilder:
     COST_SOURCE_KEY: ClassVar[str] = RequestCostBand.SOURCE_KEY
 
     #: The measures whose envelope cost subject that block prices: the insulation measures, which
-    #: add a layer, and the two unit replacements; HiSim's envelope cost overlay prices the same set
-    #: where the block is missing. A block on any other measure is accepted and not read -- HiSim
+    #: add a layer, and the two unit replacements, which HiSim's envelope cost overlay prices where
+    #: the block is missing; and the two economics-only measures priced per m2, which the cost
+    #: database prices where it is missing. A block on any other measure is accepted and not read -- HiSim
     #: prices those measures from its cost database -- and the translator reports it under
     #: :attr:`UNREAD_COST_ITEM` of ``not_implemented_yet.yaml``.
-    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = EnvelopeCostOverlay.MEASURES
+    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = EnvelopeCostOverlay.MEASURES | {"shallow_air_tightness_measures", "external_foundation_insulation"}
 
     #: The ``not_implemented_yet.yaml`` item for a cost block on a measure outside that set. It is
     #: one entry for every measure of the package, which the ``[]`` stands for.
@@ -770,11 +771,11 @@ class EconomicContextBuilder:
         "the sunk cost and the anyway-cost credit of a measure that replaces or insulates it"
     )
 
-    #: The note a cost block on an envelope measure carries.
+    #: The note a cost block on a measure of :attr:`PRICED_FROM_REQUEST` carries.
     COST_USED_NOTE: ClassVar[str] = (
-        "the price band of the envelope subject this measure creates, in euro per square metre of "
-        "its element, times the area the Building simulates: the request's own area when it states "
-        "one, the TABULA row's area scaled to the conditioned floor area when it does not"
+        "the price band of the cost subject this measure creates, in euro per square metre, times its area: for an envelope "
+        "measure its element as the Building simulates it (the request's own area, else the TABULA row's scaled to the "
+        "conditioned floor area), for air sealing the conditioned floor area, for foundation insulation the strip along the outer walls"
     )
 
     #: What the build refuses with when an envelope measure's element has no area at all, priced

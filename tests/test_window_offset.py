@@ -394,7 +394,7 @@ class TestInStandardTime:
 
     @staticmethod
     def hours_seen(rows_per_hour: int, rows_offset: float, place_offset: float, days: int = 365) -> pd.Series:
-        """Return the turned year: per label, the hour of the year of the row it got."""
+        """Return the moved year: per label, the hour of the year of the row it got."""
         rows = pd.DataFrame({"hour": [row / rows_per_hour for row in range(days * 24 * rows_per_hour)]})
         return calculation.in_standard_time(rows, 2024 if days == 366 else 2019, rows_offset_in_hours=rows_offset, place_offset_in_hours=place_offset)["hour"]
 
@@ -409,12 +409,14 @@ class TestInStandardTime:
         assert hours.index[0].utcoffset() == datetime.timedelta(hours=place_offset)
         assert (hours.index[0].hour, hours.index[-1].hour) == (0, 23)
 
-    def test_the_hour_the_file_does_not_hold_is_that_of_its_own_31_december(self) -> None:
-        """For UTC rows of a place at UTC+1, 1 January 00:00 gets the file's last hour and 01:00 its first."""
-        hours = self.hours_seen(1, 0, 1)
+    def test_an_hour_the_file_does_not_hold_repeats_the_nearest_one(self) -> None:
+        """For UTC rows of a place at UTC+1 the first hour is repeated and the last one dropped; west of the rows' clock the other way round."""
+        hours = self.hours_seen(2, 0, 1)
+        assert hours.iloc[:6].tolist() == [0.0, 0.5, 0.0, 0.5, 1.0, 1.5]
+        assert hours.iloc[-1] == 8758.5
 
-        assert hours.iloc[:3].tolist() == [8759.0, 0.0, 1.0]
-        assert hours.iloc[-1] == 8758.0
+        assert self.hours_seen(1, 0, 2).iloc[:4].tolist() == [0.0, 0.0, 0.0, 1.0]
+        assert self.hours_seen(1, 1, 0).iloc[[0, -2, -1]].tolist() == [1.0, 8759.0, 8759.0]
 
     def test_a_leap_year_and_a_mid_hour_label(self) -> None:
         """366 days keep their 31 December, and an hourly mean stands at the middle of its hour."""

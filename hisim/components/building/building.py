@@ -6,7 +6,6 @@ EN ISO 13790). Holds the ``Building`` component together with its ``BuildingStat
 moved verbatim from the former single-module ``building.py``.
 """
 
-import importlib
 import math
 from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
 
@@ -26,8 +25,6 @@ from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.building import solar_gains
 from hisim.components.building.solar_gains import SolarGainsInputs, WindowGeometry, produce_solar_gains
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.room_thermostat import RoomThermostat
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
 from hisim.components.weather import Weather
 from hisim.loadtypes import OutputPostprocessingRules
 from hisim.simulationparameters import SimulationParameters
@@ -217,10 +214,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     # HeatingSeason below, one of the two L2 signals that reach a physics component, an exception listed in
     # system_docs/component_design_principles.md §A: the configured band for its window rule, report and comfort KPIs,
     # the effective band for its theoretical demand.
-    SetHeatingTemperatureInCelsius = RoomThermostat.SetHeatingTemperatureInCelsius
-    SetCoolingTemperatureInCelsius = RoomThermostat.SetCoolingTemperatureInCelsius
-    EffectiveSetHeatingTemperatureInCelsius = RoomThermostat.EffectiveSetHeatingTemperatureInCelsius
-    EffectiveSetCoolingTemperatureInCelsius = RoomThermostat.EffectiveSetCoolingTemperatureInCelsius
+    SetHeatingTemperatureInCelsius = "SetHeatingTemperatureInCelsius"
+    SetCoolingTemperatureInCelsius = "SetCoolingTemperatureInCelsius"
+    EffectiveSetHeatingTemperatureInCelsius = "EffectiveSetHeatingTemperatureInCelsius"
+    EffectiveSetCoolingTemperatureInCelsius = "EffectiveSetCoolingTemperatureInCelsius"
 
     # Inputs -> heating curve
     #: 1 on a day of the heating season, else 0: the heating curve's daily signal. The theoretical demand heats only in
@@ -827,61 +824,61 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         """Get weather default connnections."""
 
         connections = []
-        weather_classname = Weather.get_classname()
+        weather_classname = "Weather"
         connections.append(
             cp.ComponentConnection(
                 Building.Altitude,
                 weather_classname,
-                Weather.Altitude,
+                "Altitude",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.Azimuth,
                 weather_classname,
-                Weather.Azimuth,
+                "Azimuth",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.ApparentZenith,
                 weather_classname,
-                Weather.ApparentZenith,
+                "ApparentZenith",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.DirectNormalIrradiance,
                 weather_classname,
-                Weather.DirectNormalIrradiance,
+                "DirectNormalIrradiance",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.DirectNormalIrradianceExtra,
                 weather_classname,
-                Weather.DirectNormalIrradianceExtra,
+                "DirectNormalIrradianceExtra",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.DiffuseHorizontalIrradiance,
                 weather_classname,
-                Weather.DiffuseHorizontalIrradiance,
+                "DiffuseHorizontalIrradiance",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.GlobalHorizontalIrradiance,
                 weather_classname,
-                Weather.GlobalHorizontalIrradiance,
+                "GlobalHorizontalIrradiance",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.TemperatureOutside,
                 weather_classname,
-                Weather.TemperatureOutside,
+                "TemperatureOutside",
             )
         )
 
@@ -893,19 +890,19 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         """Get the default connections from the LoadProfileGenerator occupancy."""
 
         connections = []
-        utsp_classname = UtspLpgConnector.get_classname()
+        utsp_classname = "UtspLpgConnector"
         connections.append(
             cp.ComponentConnection(
                 Building.HeatingByResidents,
                 utsp_classname,
-                UtspLpgConnector.HeatingByResidents,
+                "HeatingByResidents",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.HeatingByDevices,
                 utsp_classname,
-                UtspLpgConnector.HeatingByDevices,
+                "HeatingByDevices",
             )
         )
         return connections
@@ -915,31 +912,27 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     ):
         """Get heat distribution default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.heat_distribution_system"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "HeatDistribution")
         connections = []
-        hds_classname = component_class.get_classname()
+        hds_classname = "HeatDistribution"
         connections.append(
             cp.ComponentConnection(
                 Building.ThermalPowerDelivered,
                 hds_classname,
-                component_class.ThermalPowerDelivered,
+                "ThermalPowerDelivered",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.HeatReceivedInWatt,
                 hds_classname,
-                component_class.HeatDeliveredInWatt,
+                "HeatDeliveredInWatt",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.HeatRemovedByCoolingInWatt,
                 hds_classname,
-                component_class.HeatDrawnForCoolingInWatt,
+                "HeatDrawnForCoolingInWatt",
             )
         )
         return connections
@@ -949,17 +942,13 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     ):
         """Get electric heating default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.generic_electric_heating"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "ElectricHeating")
         connections = []
-        hds_classname = component_class.get_classname()
+        hds_classname = "ElectricHeating"
         connections.append(
             cp.ComponentConnection(
                 Building.ThermalPowerDelivered,
                 hds_classname,
-                component_class.ThermalOutputShPower,
+                "ThermalOutputShPower",
             )
         )
         # the heater only heats: its heat, >= 0, is also what the building books as space heating received
@@ -967,7 +956,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             cp.ComponentConnection(
                 Building.HeatReceivedInWatt,
                 hds_classname,
-                component_class.ThermalOutputShPower,
+                "ThermalOutputShPower",
             )
         )
         return connections
@@ -982,8 +971,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         return [
             cp.ComponentConnection(
                 Building.HeatingSeason,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             ),
         ]
 
@@ -995,7 +984,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             One connection per set-point input, from the thermostat's output of the same name.
         """
         return [
-            cp.ComponentConnection(name, RoomThermostat.get_classname(), name)
+            cp.ComponentConnection(name, "RoomThermostat", name)
             for name in (
                 Building.SetHeatingTemperatureInCelsius,
                 Building.SetCoolingTemperatureInCelsius,
@@ -1034,7 +1023,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         channel = self.get_channel(self.DEVICE_HEAT_CHANNEL)
         return [
             DynamicComponentConnection(
-                source_component_class=type(source_component),
                 source_class_name=source_component.get_classname(),
                 source_component_field_name=output.field_name,
                 source_load_type=output.load_type,

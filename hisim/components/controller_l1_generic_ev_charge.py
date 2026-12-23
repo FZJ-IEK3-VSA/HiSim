@@ -14,9 +14,6 @@ from hisim.simulationparameters import SimulationParameters
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim import log
-from hisim.components import generic_car
-from hisim.components import advanced_ev_battery_bslib
-from hisim.components import controller_l2_energy_management_system
 from hisim.loadtypes import Units, ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
@@ -318,36 +315,36 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         """Default connections of car in ev charge controller."""
 
         connections: List[cp.ComponentConnection] = []
-        car_classname = generic_car.Car.get_classname()
+        car_classname = "Car"
         connections.append(
             cp.ComponentConnection(
                 L1Controller.ElectricityNeededByCar,
                 car_classname,
-                generic_car.Car.ElectricityOutput,
+                "ElectricityOutput",
             )
         )
-        connections.append(cp.ComponentConnection(L1Controller.CarLocation, car_classname, generic_car.Car.CarLocation))
+        connections.append(cp.ComponentConnection(L1Controller.CarLocation, car_classname, "CarLocation"))
         return connections
 
     def get_default_connections_advanced_battery(self) -> List[cp.ComponentConnection]:
         """Default connections of car battery in ev charge controller."""
 
         connections: List[cp.ComponentConnection] = []
-        battery_classname = advanced_ev_battery_bslib.CarBattery.get_classname()
+        battery_classname = "CarBattery"
         connections.append(
             cp.ComponentConnection(
                 L1Controller.StateOfChargeAtStartOfStep,
                 battery_classname,
                 # the state of charge the step starts with: the controller decides on a value the step's
                 # iteration does not move
-                advanced_ev_battery_bslib.CarBattery.StateOfChargeAtStartOfStep,
+                "StateOfChargeAtStartOfStep",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 L1Controller.AcBatteryChargingPower,
                 battery_classname,
-                advanced_ev_battery_bslib.CarBattery.AcBatteryChargingPower,
+                "AcBatteryChargingPower",
             )
         )
         return connections
@@ -359,12 +356,11 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         Returns:
             The one connection, which stays unconnected in a house without an energy manager.
         """
-        manager_class = controller_l2_energy_management_system.L2GenericEnergyManagementSystem
         return [
             cp.ComponentConnection(
                 L1Controller.SurplusControlIsOff,
-                manager_class.get_classname(),
-                manager_class.SurplusControlIsOff,
+                "L2GenericEnergyManagementSystem",
+                "SurplusControlIsOff",
             )
         ]
 

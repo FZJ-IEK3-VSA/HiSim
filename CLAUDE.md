@@ -138,7 +138,7 @@ RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the p
 ### Connecting components
 Two ways to wire components together:
 1. **Explicit** — call `simulator.connect_input(target_component, "InputFieldName", source_component, "OutputFieldName")` in the setup function.
-2. **Default connections** — a component declares `add_default_connections(...)` listing which other component classes it expects inputs from; `simulator.add_component(comp, connect_automatically=True)` wires these automatically.
+2. **Default connections** — a component declares `add_default_connections(...)` listing which other component classes it expects inputs from, their class and output named by string (no import of the partner; `tests/test_default_connection_names.py` checks the names); `simulator.add_component(comp, connect_automatically=True)` wires these automatically.
 
 ### System setups (`system_setups/`)
 Each `.py` file contains a `setup_function(sim, sim_params)` that instantiates components and connects them — the imperative input. Every setup has a recorded declarative twin in `energy_systems/<stem>.energy_system.yaml`. Simulation parameters (time range, resolution, post-processing options) live in separate `.simulation.json` files like `2021_minutely_plots.simulation.json`, which both modes read.

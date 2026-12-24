@@ -85,8 +85,8 @@ and what a test must prove.
 - `buildingtest` — systematic sweep of the building component. Slow. Avoid.
 - `system_setups` — runs full system setups end to end. Slow. Avoid.
 - `mpc` — model-predictive-control system tests. Slow. Avoid.
-- `local_lpg` — one household computed by the local LoadProfileGenerator and two downloaded from the backend's pylpg service
-  (skipped without `RENOVISOR_LPG_KEY`), minutes per test. Slow. Avoid.
+- `local_lpg` — the one test that computes a household with the local LoadProfileGenerator (two minutes, 5 GB of disk). Never give
+  the marker to a second test: the others take their households from the inputs cache or the pylpg service (`system_docs/testing.md`, "LoadProfileGenerator households").
 - `renovisor_probes` — the RenoVisor tests that read the capability document or the translation map
   (session fixtures in `tests/renovisor/conftest.py`). The first test builds the whole probe set, about
   100 s; run it when you change the translator, the catalogue or the capability document. Run without
@@ -97,7 +97,7 @@ and what a test must prove.
 
 Deselect the slow/networked ones explicitly when running a broader-than-base subset, e.g.:
 ```bash
-pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not system_setups and not mpc and not local_lpg" -n 32 -q
+pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not system_setups and not mpc and not local_lpg and not golden_year" -n 32 -q
 ```
 
 ## Do NOT touch

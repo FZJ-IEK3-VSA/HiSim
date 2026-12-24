@@ -735,6 +735,7 @@ def test_a_failure_of_the_service_is_answered_beside_its_own_guidance_and_the_ot
 def test_the_source_follows_the_parameters() -> None:
     """Catches the service used without being asked for, or the address of the parameters lost."""
     day = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    day.lpg_source = LpgSourceKind.LOCAL_PYLPG
     assert isinstance(LpgProfileStore.source_for(day), LocalPylpgSource)
 
     source = LpgProfileStore.source_for(ServiceRuns.parameters(pathlib.Path("/cache")))

@@ -7,6 +7,7 @@ run without executing any HiSim simulation.
 """
 from __future__ import annotations
 
+import argparse
 import datetime
 import hashlib
 import json
@@ -18,14 +19,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
+from hisim.loadtypes import LpgSourceKind
+from hisim.lpg.service import PylpgServiceSource
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.simulationparameters import SimulationParameters
 from scripts.runner import (
     ChildRuns,
     GoldenConfig,
     ParameterSetConfig,
     RunResult,
     SetupConfig,
+    add_lpg_source_argument,
     build_simulation_parameters,
     config_hash,
     environment_metadata,
@@ -41,6 +47,7 @@ from scripts.runner import (
     run_modes,
     run_one,
     select_pairs,
+    with_lpg_source,
 )
 
 pytestmark = pytest.mark.base
@@ -229,6 +236,35 @@ def test_build_simulation_parameters_sets_fields() -> None:
     assert PostProcessingOptions.COMPUTE_KPIS in params.post_processing_options
     assert PostProcessingOptions.WRITE_KPIS_TO_JSON in params.post_processing_options
     assert len(params.post_processing_options) == 2
+
+
+def test_the_source_of_the_command_line_reaches_every_pair_and_its_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches ``--lpg-source`` lost on the way to a child process, which would compute a household on the CI runner.
+
+    The child is replaced by a program that ends at once, and its command line is kept. Without the option the payload states
+    no source, so the run has the default of ``SimulationParameters``.
+    """
+    payloads: list[dict[str, Any]] = []
+
+    def command(_cls: type[ChildRuns], payload: str) -> list[str]:
+        """Keep the payload and start a program that does nothing."""
+        payloads.append(json.loads(payload))
+        return [sys.executable, "-c", ""]
+
+    monkeypatch.setattr(ChildRuns, "command", classmethod(command))
+    config = _sample_config()
+    parser = argparse.ArgumentParser()
+    add_lpg_source_argument(parser)
+    assert with_lpg_source(config, parser.parse_args([]).lpg_source) is config
+    assert build_simulation_parameters(config.parameter_sets[0], "/tmp/rd").lpg_source is SimulationParameters.DEFAULT_LPG_SOURCE
+
+    for kind in LpgSourceKind:
+        chosen = with_lpg_source(config, parser.parse_args(["--lpg-source", kind.name]).lpg_source)
+        assert len(chosen.parameter_sets) == len(config.parameter_sets) and chosen.setups == config.setups
+        for parameter_set in chosen.parameter_sets:
+            ChildRuns.run_in_child(chosen.setups[0], parameter_set, str(tmp_path / "run"), REPO_ROOT, "python", tmp_path)
+            in_the_child = ParameterSetConfig(**payloads.pop()["parameter_set"])
+            assert build_simulation_parameters(in_the_child, "/tmp/rd").lpg_source is kind
 
 
 def test_build_simulation_parameters_invalid_factory_raises() -> None:
@@ -603,6 +639,39 @@ def test_a_week_without_local_lpg_and_a_local_lpg_full_year_keep_their_limit() -
     assert ChildRuns.timeout_in_seconds(gas, YEAR_60S, REPO_ROOT) == 3 * 397.0
 
 
+def test_a_run_gives_up_on_the_lpg_service_before_anything_stops_the_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Catches a long queue at the service shown as a killed child or a cancelled job instead of the service's own reason.
+
+    The run waits 15 minutes for the service instead of the client's 35. Every child that asks the service has ten minutes
+    more than that, its full-year pairs too, and the golden jobs, some of which run their pair in the job's own process,
+    have at least as much (``timeout-minutes``; a job without one has GitHub's six hours).
+    """
+    waits: list[float] = []
+
+    def note_the_wait(*_arguments: Any) -> None:
+        """Stand in for the simulation."""
+        waits.append(PylpgServiceSource.DEADLINE_IN_SECONDS)
+        raise RuntimeError("no simulation")
+
+    monkeypatch.setattr("hisim.hisim_main.main", note_the_wait)
+    usual = PylpgServiceSource.DEADLINE_IN_SECONDS
+    config = with_lpg_source(load_config(REAL_CONFIG), LpgSourceKind.PYLPG_SERVICE.name)
+    gas = next(setup for setup in config.setups if setup.id == "household_gas_building_sizer")
+    assert "no simulation" in str(run_one(gas, config.parameter_sets[0], str(tmp_path), REPO_ROOT).error)
+    wait = ChildRuns.LPG_YEAR_ALLOWANCE_IN_SECONDS
+    assert waits == [wait] == [900.0]
+    assert PylpgServiceSource.DEADLINE_IN_SECONDS == usual == 2100.0
+
+    with_a_household = {setup.id for setup in config.setups if setup.runs_local_lpg_household(REPO_ROOT)}
+    assert with_a_household
+    for setup, parameter_set in select_pairs(config):
+        if setup.id in with_a_household:
+            assert ChildRuns.timeout_in_seconds(setup, parameter_set, REPO_ROOT) >= wait + ChildRuns.MINIMAL_TIMEOUT_IN_SECONDS
+    for name, job in (("golden-check", "golden"), ("golden-year", "golden-year"), ("golden-update", "update")):
+        workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / f"{name}.yml").read_text(encoding="utf-8"))
+        assert workflow["jobs"][job].get("timeout-minutes", 360) * 60 >= wait + ChildRuns.MINIMAL_TIMEOUT_IN_SECONDS, name
+
+
 def test_every_golden_setup_with_a_local_lpg_household_is_recognised() -> None:
     """The recorded energy systems name a local LPG household exactly where the setups ask for one.
 
@@ -621,9 +690,12 @@ def test_every_golden_setup_with_a_local_lpg_household_is_recognised() -> None:
 
 
 def test_a_child_that_hangs_is_killed_and_fails_its_pair_by_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
-    """A child past its timeout is killed and becomes a run error naming its pair, not a hung CI job."""
+    """A child past its timeout is killed and becomes a run error naming its pair, not a hung CI job.
+
+    The error's last line is printed as the child ends, for a job that is cancelled before the report.
+    """
     hang = "import time; print('hanging', flush=True); time.sleep(60)"
     monkeypatch.setattr(ChildRuns, "command", classmethod(lambda cls, payload: [sys.executable, "-c", hang]))
     monkeypatch.setattr(ChildRuns, "MINIMAL_TIMEOUT_IN_SECONDS", 2.0)
@@ -631,6 +703,7 @@ def test_a_child_that_hangs_is_killed_and_fails_its_pair_by_name(
     config = filter_config(_sample_config(), pairs=[("s1", "p1"), ("s2", "p1")])
     results = run_all(config, tmp_path, REPO_ROOT, "check", jobs=2)
 
+    assert capsys.readouterr().out.splitlines().count("      hanging") == 2
     assert [(r.setup_id, r.parameter_set_id) for r in results] == [("s1", "p1"), ("s2", "p1")]
     for result in results:
         assert result.error is not None

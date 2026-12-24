@@ -107,14 +107,29 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install HiSim package
         run: uv pip install --system -e .
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
       - name: Compare the Python setup with its recorded twin
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: |
-          python scripts/p3_parity_check.py \
+          python scripts/p3_parity_check.py --lpg-source PYLPG_SERVICE \
             --setup "${{ matrix.setup }}" \
             --window "${{ matrix.window }}" \
             --rel-tol "${{ inputs.rel_tol }}" \
             --abs-tol "${{ inputs.abs_tol }}" \
             --json "verdicts/${{ matrix.setup }}-${{ matrix.window }}.json"
+      # What the closing job lpg-profile-cap adds up.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: p3-parity-${{ matrix.setup }}-${{ matrix.window }}
       - name: Upload this triple's verdict
         if: always()
         uses: actions/upload-artifact@v7
@@ -189,3 +204,18 @@ jobs:
         uses: ./.github/actions/resource-monitor
         with:
           mode: report
+
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [discover, parity]
+    if: always()
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"

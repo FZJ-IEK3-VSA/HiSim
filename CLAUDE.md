@@ -34,12 +34,15 @@ pip install -e .
 pytest                                          # all tests
 pytest tests/test_example_component.py          # single test file
 pytest -m base                                  # only base tests
-pytest -m "not buildingtest and not system_setups"  # exclude slow tests
+pytest -m "not buildingtest and not system_setups and not golden_year"  # exclude slow tests
 ```
 
-Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `local_lpg` (one household from the local LoadProfileGenerator, two from the backend's pylpg service; its own CI job), `assemblies` (every test under
-`tests/assemblies/` but the nightly tier; needs the local LPG; its own CI job), `nightly` (the assembly
-Latin hypercube tier and all but one sweep of each `monotone` entry; run daily at 02:00 UTC by `.github/workflows/assemblies-nightly.yml`, not per PR), `renovisor_probes` (the
+Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `local_lpg` (the one test that computes a household with the
+local LoadProfileGenerator; its own CI job; all others take theirs from the inputs cache or the pylpg service,
+`system_docs/testing.md`), `assemblies` (every test under
+`tests/assemblies/` but the nightly tier; its own CI job), `nightly` (the assembly
+Latin hypercube tier and all but one sweep of each `monotone` entry; run daily at 02:00 UTC by `.github/workflows/assemblies-nightly.yml`, not per PR), `golden_year` (one
+full-year golden run per file under `tests/golden_year/`, run by Pants), `renovisor_probes` (the
 tests that read RenoVisor's capability document, translation map or path-verification report; its own CI job,
 one process, so the whole probe set is translated once), `verification` (the building-model verification suite; skips unless
 `HISIM_VERIFICATION_DATA` names the private reference-data folder)

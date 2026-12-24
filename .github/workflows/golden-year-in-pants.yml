@@ -12,6 +12,7 @@
 # - 15 shards, an odd number on purpose. Pants deals the files out in the order of their names, in which a long
 #   60 s year and a short 900 s year alternate; with 16 shards every second one would get only long years
 #   (38 minutes for the longest shard with nothing cached, instead of 24).
+# - The households come from the cache or the pylpg service, by the rules of tests-pants.yml.
 # - Pushes to `main` run every year, which fills the cache for the pull requests.
 # - Pull requests targeting main run it, and stacked ones once labeled 'run-ci', like the other workflows. A
 #   stacked one runs what differs from its base branch. Pull requests from forks are skipped, so untrusted code
@@ -64,10 +65,22 @@ jobs:
         with:
           fetch-depth: 0
 
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        id: lpg
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
+
       - name: Run Pants golden-year targets
         env:
           BASE: ${{ github.base_ref || 'main' }}
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+          LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
         run: |
+          # An absolute path, because a test runs in a sandbox. It is the same on every runner: it is part of a result's key.
+          LPG_COUNTS="$GITHUB_WORKSPACE/results/lpg_newly_computed"
           mkdir -p /var/cache/hisim-pants/hisim-cache-v2
           export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-v2
           MARKER_EXPR="not nightly and not local_lpg and not verification"
@@ -76,12 +89,35 @@ jobs:
             pants --no-pantsd --stats-log \
               --process-execution-local-parallelism=1 \
               --tag=golden_year \
-              test --shard="$SHARD" tests/golden_year:: -- -m "$MARKER_EXPR"
+              test --shard="$SHARD" tests/golden_year:: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
           else
             git fetch origin "$BASE"
             pants --no-pantsd --stats-log \
               --process-execution-local-parallelism=1 \
               --changed-since="origin/$BASE" --changed-dependents=transitive \
               --tag=golden_year \
-              test --shard="$SHARD" -- -m "$MARKER_EXPR"
+              test --shard="$SHARD" -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
           fi
+
+      # What the closing job lpg-profile-cap adds up.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: golden-year-in-pants-${{ matrix.shard }}
+
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [golden-year]
+    if: always() && needs.golden-year.result != 'skipped'
+    runs-on: [self-hosted, hisim-local]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"

@@ -57,6 +57,7 @@ try:  # run as a script from scripts/ ...
     from runner import (  # type: ignore[import-not-found]
         GoldenConfig,
         RunResult,
+        add_lpg_source_argument,
         composed_twin_of,
         filter_config,
         load_config,
@@ -64,6 +65,7 @@ try:  # run as a script from scripts/ ...
         run_all,
         run_modes,
         select_pairs,
+        with_lpg_source,
     )
 except ModuleNotFoundError:  # ... or imported as scripts.golden_check (tests)
     from scripts.golden_kpis import (
@@ -80,6 +82,7 @@ except ModuleNotFoundError:  # ... or imported as scripts.golden_check (tests)
     from scripts.runner import (
         GoldenConfig,
         RunResult,
+        add_lpg_source_argument,
         composed_twin_of,
         filter_config,
         load_config,
@@ -87,6 +90,7 @@ except ModuleNotFoundError:  # ... or imported as scripts.golden_check (tests)
         run_all,
         run_modes,
         select_pairs,
+        with_lpg_source,
     )
 
 #: The name of the energy-management system's KPI that quotes one of its aggregator input ports.
@@ -487,6 +491,7 @@ def check_modes(
     pairs: Optional[list[tuple[str, str]]] = None,
     jobs: int = 1,
     run_modes_fn: ModesRunFn = run_modes,
+    lpg_source: Optional[str] = None,
 ) -> int:
     """Check the pairs in every mode of ``modes`` from one pool of runs, one report per mode.
 
@@ -496,10 +501,11 @@ def check_modes(
     CI shard runs a pair's Python setup, its YAML twin and its composed file side by side.
     ``composed`` mode reads the golden through :data:`MODE_REFERENCE_RENAME` and lists the pairs
     whose setup has no composed file as skipped. Returns ``1`` if any mode's check fails
-    (subject to ``advisory``), else ``0``; every mode is always reported.
+    (subject to ``advisory``), else ``0``; every mode is always reported. ``lpg_source`` is who computes a household the
+    inputs cache lacks (:func:`with_lpg_source`).
     """
     config = load_config(config_path)
-    config = filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs)
+    config = with_lpg_source(filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs), lpg_source)
     subdirs = {mode: config.check_subdir + MODE_SUFFIX[mode] for mode in modes}
 
     missing = _unready_goldens(config, golden_dir)
@@ -569,6 +575,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Report divergences but always exit 0 (never block).",
     )
+    add_lpg_source_argument(parser)
     parsed = parser.parse_args(argv)
     if parsed.jobs < 1:
         parser.error("--jobs must be at least 1")
@@ -591,5 +598,6 @@ if __name__ == "__main__":
             advisory=args.advisory,
             pairs=args.pairs,
             jobs=args.jobs,
+            lpg_source=args.lpg_source,
         )
     )

@@ -21,6 +21,8 @@
 # AGGREGATE_JOBS are the jobs that run after a failure on purpose and fail because a job they wait
 # for did not succeed: golden-year's and golden-check's summaries and the bless's collect job.
 # Their failure says nothing of their own, so a lost run job beside them still gets its re-run.
+# lpg-profile-cap is one too: it fails when the lost job was the only one to report a count. If it
+# fails for the cap itself, it fails again in the re-run, as the counts of the other jobs stay.
 # A new job of that kind goes into the list.
 #
 # THE RETRY LIMIT. run_attempt < 3 stops a loop. A re-run made with GITHUB_TOKEN may not start
@@ -70,6 +72,7 @@ jobs:
             golden-year summary
             golden-check summary
             assemble goldens and open PR
+            lpg-profile-cap
         run: |
           set -euo pipefail
           lost=0; aggregate=0; other=0

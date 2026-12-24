@@ -1,9 +1,10 @@
 # Spec: every HiSim run prepares its fixed input series in one phase before sizing
 
 Status: built, in the pull requests of §9, except PR 20; PR 10 (CI on the service) is not merged yet.
-D1 to D21 (owner, 2026-12-21) and D22 to D25 with the amendments of the same day (owner, 2026-12-22) are decided. §1
-describes HiSim before the epic, with the names of that time. What §4 marks as proposed was not decided by the owner one
-by one; it was built that way, and "as built" marks where the code differs from the proposal. Owner: Noah Pflugradt.
+D1 to D21 (owner, 2026-12-21) and D22 to D25 with the amendments of the same day (owner, 2026-12-22) are decided; D25
+was amended once more on 2026-12-24. §1 describes HiSim before the epic, with the names of that time. What §4 marks as
+proposed was not decided by the owner one by one; it was built that way, and "as built" marks where the code differs
+from the proposal. Owner: Noah Pflugradt.
 Epic: `hisim-preparation-phase-de29` under `hisim-caching-hi1` (§9).
 Builds on: `roadmap/cache_service_spec.md` (producer keys, §3 and §12), the UTSP removal (#1552), renovisorissues #146
 (the backend's pylpg service).
@@ -72,6 +73,8 @@ preparation phase; CI fails above a small cap and names the jobs. Reason: a chan
 stop at review.
 
 *Amendment (owner, 2026-12-22):* withdrawn by D25.
+
+*Amendment (owner, 2026-12-24):* in force again as a one-time alarm; see the amendment of D25.
 
 **D7 — HiSim keeps no archive of LPG profiles** (owner, 2026-12-21). The LPG is deterministic: the same pylpg
 version and the same seed reproduce a profile. The caches (HiSim's and the service's) are an optimisation only.
@@ -148,6 +151,8 @@ moving a household entry before another one changes both profiles (§4.7, §10).
 
 *Amendment (owner, 2026-12-22):* withdrawn by D25.
 
+*Amendment (owner, 2026-12-24):* in force again as a one-time alarm; see the amendment of D25.
+
 **D19 — The controllable device publishes its own heat release; the household's heat must not contain it a second
 time** (owner, 2026-12-21). The device component's spec first checks whether the LPG can write a heat-gain file
 without the flexible appliances. If it can, the household reads that file beside the electricity
@@ -189,6 +194,10 @@ deterministic and its seeds are fixed (D7, D17), so a CI run computes a profile 
 household, another period or mobility, another position in the file, a new LPG release. An empty CI cache or an edit to
 the reader is answered from the service's cache. A cap checked after the run prevents no computation. CI lists the newly
 computed households in the workflow run's summary and does not fail for them.
+
+*Amendment (owner, 2026-12-24):* the limit stays, as a one-time alarm: a workflow run fails when more than 5 households
+were computed anew for it, summed over its jobs (D18), 10 in the nightly runs. It prevents no computation. The service keeps
+what it computed, so a repeated run is green. D6 and D18 hold again in this sense.
 
 ## 3. Terms
 
@@ -488,7 +497,8 @@ configuration's step got.
   id, to `<cache>/lpg/newly_computed/<process id>.jsonl`. Its field `newly_computed` is true for every run of the local
   LPG and for a submission the service answers with `202` (a new job), and false for `200` with `cached: true` (computed
   before; #146's client guide, §2 and §5). Every CI job that runs tests uploads these files as an artifact, and the workflow run lists the
-  calcspecs in its summary. Nothing fails because of the list. The shared CI cache never keeps these files
+  calcspecs in its summary. The run fails once when more than 5 are newly computed, 10 in the nightly
+  runs (D25 as amended). The shared CI cache never keeps these files
   (`.github/actions/hisim-cache`), so a list belongs to the run that wrote it.
 - **Tests (D21).** Built in PR 10, whose branch is not below this one.
   - `SimulationParameters.lpg_source` gets its default from a class constant, `LOCAL_PYLPG`, so a plain run
@@ -510,9 +520,14 @@ configuration's step got.
     (`tests/test_system_setups_households_for_building_sizer.py`) keep their assertions and get their profiles
     from the service.
   - The other tests that compute a household (30 test files name the mode of a computed household; the assemblies and nightly tiers)
-    are served from the restored inputs cache today and from the service after PR 10.
-  - Without the key (a fork's PR, a developer without one) a test whose profile is not in the local cache is
-    skipped with that reason (bead `w9k4`).
+    are served from the restored inputs cache and, since PR 10, from the service.
+  - Without the key (a fork's PR, a Dependabot PR, a developer) a test whose profile is not in the local cache is
+    skipped with that reason. In every other CI run a missing key fails the job before its tests start.
+  - As built (PR 10): the rules are the pytest plugin `tests/lpg_session.py`, and the tests whose generator is a
+    stand-in name `LOCAL_PYLPG`. The session writes its own count with the test's name, beside the store's. The
+    golden scripts take `--lpg-source`, as they run outside pytest. The workflows share
+    `.github/actions/lpg-households`; a called workflow leaves the closing job to its caller, so the nightly and the
+    weekly run are each counted as one.
 
 ### 4.8 No command runs only the phase (D24)
 
@@ -623,7 +638,7 @@ cache files. It is not built: an ordinary run prepares what it needs.
 - **The batch.** A fake source records the calls: all jobs are submitted before the first wait, two failed jobs
   are both in the one error, and sizing was not called.
 - **The list of new households (D25).** The store's counter: a hit and a `200 cached` count nothing, a `202` counts one.
-  The summary names a calcspec reported by two jobs once.
+  The summary names a calcspec reported by two jobs once. A run above the limit fails and says that a repeated run has nothing new.
 - **Local refusal.** A test not marked `local_lpg` that reaches `LocalPylpgSource` fails with the named error.
 - **Keys.** The digest of one fixed weather, PV and solar-gains request is the same before and after its PR.
 
@@ -739,7 +754,7 @@ are in PR 7 (60 goldens), PR 8 (the same 60) and PR 17 (the car setup's two full
 | 7 | Seeds count upwards (D17): `LpgCalcSpec.numbered`, `number_requests`; `lpg_duplicate_seeding.py`, the guid variation and the `guid` field go; golden update | **change**: every golden on a computed LPG profile |
 | 8 | pylpg 0.2.0: bindings, LPG 11.0.0 in the calcspec, `RELEASE_IN_DOWNLOAD_URL`, test image, re-bless (`pegf`) | **change** |
 | 9 | `PylpgServiceSource`, `SimulationParameters.lpg_service_address` and `lpg_source` (D5, D9), `RENOVISOR_LPG_KEY` (`r6b2`) | same (parity with local, both on LPG 11.0.0) |
-| 10 | CI on the service (D18, D21): the session's source, the local refusal, the one smoke test, the six `local_lpg` tests moved, the list of newly computed households in the run's summary (D25), the key as the repository secret `RENOVISOR_LPG_KEY`, which must exist before the merge (`w9k4`) | same |
+| 10 | CI on the service (D18, D21): the session's source, the local refusal, the one smoke test, the six `local_lpg` tests moved, the list of newly computed households in the run's summary and the alarm above 5, or 10 at night (D25 as amended), the key as the repository secret `RENOVISOR_LPG_KEY`, which must exist before the merge (`w9k4`) | same |
 | 11 | The connector's dead code (D12): the forecast, the flexibility dictionary, the two warm-water inputs, `cars`, `result_dir_path`, `${utsp_results}`, the flag `profile_with_washing_machine_and_dishwasher`; twins re-recorded | same |
 | 12 | The weather's step; the weather publishes to the SimRepository from the prepared result until PR 15 | same |
 | 13 | The PV system's step | same |
@@ -781,7 +796,7 @@ fixed input series in one phase before sizing", parent `hisim-caching-hi1`, area
 | `hisim-lpg-seeds-count-upwards-7j7o` (task, P2) | LPG seeds count upwards within a calculation; the duplicate seeding is deleted; goldens updated | 7 |
 | `hisim-pylpg-0-2-pegf` (existing; now before the service) | pylpg 0.2.0 | 8 |
 | `hisim-lpg-service-mode-r6b2` (existing, reparented; its seed rule replaced by D17, its mode by `lpg_source`) | The service source, the address and the source field | 9 |
-| `hisim-lpg-ci-new-profile-cap-w9k4` (existing, reparented; D21, D25) | CI on the service, one local smoke test, the list of new households instead of a cap (D25) | 10 |
+| `hisim-lpg-ci-new-profile-cap-w9k4` (existing, reparented; D21, D25) | CI on the service, one local smoke test, the list of new households and the alarm above the limit (D25 as amended) | 10 |
 | `hisim-connector-dead-code-oact` (chore, P3) | The connector's dead inputs, fields, flexibility leftovers and the washing-machine flag are removed | 11 |
 | `hisim-weather-preparation-step-keou` (task, P2) | The weather series is a preparation step | 12 |
 | `hisim-pv-preparation-step-jsjg` (task, P2) | The PV power ratios are a preparation step | 13 |
@@ -839,8 +854,11 @@ service).
 - **An extra data source per car.** `CarDriving` is evaluated once per pass. Its cost is not measured; the system
   with a car is one twin.
 - **The service becomes a dependency of CI.** From PR 10 on every LPG-backed test of every job needs the backend
-  to be reachable, not only one job. An outage fails or skips them all; which of the two is for bead `w9k4` to
-  state.
+  to be reachable, not only one job. During an outage a test whose profile is in the inputs cache runs as always, and
+  every other one fails after the client's repeats (PR 10): a skip would let a change pass untested.
+- **CI downloads results.** A result of CHR01 with a car has 168 MB (measured, 2021 and 2024), and each job of a run
+  with a cold cache downloads it itself, as the jobs share no cache before their end. Since the request names its
+  files (2026-12-22) it has 38 MB, and CHR05 with two cars 41 MB.
 - **The multi-zone building meets D15.** One household component per unit is a system with several providers of the LPG
   result. A car names its occupancy since PR 17; any other step that reads a household's result would have to do the
   same.

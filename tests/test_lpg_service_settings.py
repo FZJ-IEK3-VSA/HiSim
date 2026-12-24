@@ -14,6 +14,7 @@ from hisim.energy_system.executor import SimulationParametersReader
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
 from hisim.loadtypes import LpgSourceKind
 from hisim.simulationparameters import LpgServiceSettingsError, SimulationParameters
+from tests.lpg_session import LpgSession
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -37,8 +38,9 @@ class Files:
         return SimulationParametersReader.read(path)
 
 
-def test_a_run_that_says_nothing_computes_locally(tmp_path: pathlib.Path) -> None:
-    """Catches a plain run that needs a key."""
+def test_a_run_that_says_nothing_computes_locally(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a plain run that needs a key. The test session sets another default for itself (``tests/lpg_session.py``)."""
+    monkeypatch.setattr(SimulationParameters, "DEFAULT_LPG_SOURCE", LpgSession.SHIPPED_DEFAULT_SOURCE)
     parameters = Files.read(tmp_path)
 
     assert parameters.lpg_source is LpgSourceKind.LOCAL_PYLPG
@@ -47,9 +49,9 @@ def test_a_run_that_says_nothing_computes_locally(tmp_path: pathlib.Path) -> Non
 
 def test_the_default_source_is_read_when_the_parameters_are_built(monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches the default bound at import, so that a test session could not set the service for all its runs."""
-    monkeypatch.setattr(SimulationParameters, "DEFAULT_LPG_SOURCE", LpgSourceKind.PYLPG_SERVICE)
-
-    assert SimulationParameters.one_day_only(year=2021).lpg_source is LpgSourceKind.PYLPG_SERVICE
+    for source in LpgSourceKind:
+        monkeypatch.setattr(SimulationParameters, "DEFAULT_LPG_SOURCE", source)
+        assert SimulationParameters.one_day_only(year=2021).lpg_source is source
 
 
 def test_a_file_names_the_source_and_the_address(tmp_path: pathlib.Path) -> None:

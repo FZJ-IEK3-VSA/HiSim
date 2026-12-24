@@ -21,9 +21,10 @@ __status__ = "development"
 
 @pytest.mark.local_lpg
 def test_the_local_load_profile_generator_computes_one_household(tmp_path: pathlib.Path) -> None:
-    """Catches a pylpg that no longer installs, starts or finishes, and a result file HiSim needs that it no longer writes."""
+    """Catches a pylpg that no longer installs, starts or finishes, a result file HiSim needs that it no longer writes, and another profile."""
     parameters = RealHouseholds.parameters(tmp_path, LpgSourceKind.LOCAL_PYLPG)
 
-    RealHouseholds.profiles(1, parameters)
+    [profile] = RealHouseholds.profiles(1, parameters)
 
+    assert RealHouseholds.hash_of(profile) == RealHouseholds.FIRST_SHA256
     assert RealHouseholds.sources_counted(tmp_path) == ["LOCAL_PYLPG"]

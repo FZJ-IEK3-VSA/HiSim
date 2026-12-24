@@ -25,6 +25,7 @@ import pytest
 
 from hisim.caching import CacheEntryMetadata, CacheLocations, ImportClosure
 from hisim.caching.client import CacheEntry
+from hisim.loadtypes import LpgSourceKind
 from hisim.lpg import result_files
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHouseholdResult
@@ -562,6 +563,7 @@ def test_a_household_that_fails_is_answered_and_the_others_are_computed_and_kept
 
     monkeypatch.setattr(LocalPylpgSource, "answer_of", answer_of)
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    parameters.lpg_source = LpgSourceKind.LOCAL_PYLPG
     parameters.cache_directories = [str(tmp_path)]
     batch = [chr01_calcspec(5), chr01_calcspec(7), chr01_calcspec(9)]
 

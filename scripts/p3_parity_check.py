@@ -55,6 +55,8 @@ from hisim.energy_system.parity import (
     WiringDiff,
     WiringParityHarness,
 )
+from hisim.loadtypes import LpgSourceKind
+from hisim.simulationparameters import SimulationParameters
 
 try:  # importable both as ``scripts.p3_parity_check`` (tests) and as a script from ``scripts/``
     from p3_parity_matrix import covered_setups  # type: ignore[import-not-found]
@@ -76,6 +78,7 @@ try:  # importable both as ``scripts.p3_parity_check`` (tests) and as a script f
         Verdict,
         last_line,
     )
+    from runner import add_lpg_source_argument  # type: ignore[import-not-found]
 except ModuleNotFoundError:  # pragma: no cover - depends on how scripts/ is on the path
     from scripts.p3_parity_matrix import covered_setups
     from scripts.p3_parity_renamings import DeclaredPortRenamings
@@ -96,6 +99,7 @@ except ModuleNotFoundError:  # pragma: no cover - depends on how scripts/ is on 
         Verdict,
         last_line,
     )
+    from scripts.runner import add_lpg_source_argument
 
 
 class Paths:
@@ -472,6 +476,7 @@ def parse_arguments(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         default=None,
         help="run nothing; print one table from the verdict JSON files under this directory",
     )
+    add_lpg_source_argument(parser)
     return parser.parse_args(argv)
 
 
@@ -497,6 +502,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 1
         print(f"\n{without_parity} of {covered} triple(s) did not reach parity.")
         return 1 if without_parity else 0
+    if arguments.lpg_source is not None:
+        # Both sides of every triple run in this process and build their parameters from the class's default.
+        SimulationParameters.DEFAULT_LPG_SOURCE = LpgSourceKind[arguments.lpg_source]
     tolerance = Tolerance(arguments.rel_tol, arguments.abs_tol)
     checker = ParityChecker(tolerance, DeclaredPortRenamings.port_renaming())
     stems = discover(arguments.setup)

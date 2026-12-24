@@ -21,6 +21,8 @@ of its own pair. The child is this file, run as a script with :data:`ChildRuns.C
 """
 from __future__ import annotations
 
+import argparse
+import contextlib
 import datetime
 import functools
 import hashlib
@@ -32,11 +34,12 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional, Sequence, cast
+from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, cast
 
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin, rename_address
+from hisim.loadtypes import LpgSourceKind
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
@@ -119,11 +122,11 @@ class SetupConfig:
         return bool(HorizonVocabulary.runs_factory(self.horizons, factory))
 
     def runs_local_lpg_household(self, repo_root: Path) -> bool:
-        """Whether this setup computes a household with the local LoadProfileGenerator.
+        """Whether this setup has a computed LoadProfileGenerator household, whichever source computes it.
 
         The answer is read from the setup's recorded energy system (:func:`resolve_twin_path`),
         not from running it: a household is a ``LpgHousehold`` entry, and it is computed
-        locally when its configuration, preset and ``config`` block applied, has the data
+        when its configuration, preset and ``config`` block applied, has the data
         acquisition mode ``USE_COMPUTED_PROFILE``. Example: ``household_gas_building_sizer`` records
         ``data_acquisition_mode: USE_COMPUTED_PROFILE`` on its ``Household`` and is recognised;
         ``basic_household`` uses its preset's shipped profile (``USE_PREDEFINED_PROFILE``) and is
@@ -137,7 +140,7 @@ class SetupConfig:
             repo_root: The repository the setup's path and its recorded energy system lie in.
 
         Returns:
-            True when at least one household of the setup is computed by the local LPG.
+            True when at least one household of the setup is computed.
 
         Raises:
             FileNotFoundError: if the setup's file exists but its recorded energy system does not.
@@ -184,6 +187,10 @@ class ParameterSetConfig:
     seconds_per_timestep: int
     post_processing_options: list[str]
     nondeterministic: bool = False
+    #: Who computes a LoadProfileGenerator household that is not in the inputs cache (a member name of
+    #: ``hisim.loadtypes.LpgSourceKind``), or ``None`` for the default of ``SimulationParameters``. Not a key of
+    #: ``golden_config.json``, as it changes no KPI: the command line sets it (:func:`with_lpg_source`).
+    lpg_source: Optional[str] = None
 
 
 @dataclass
@@ -379,6 +386,32 @@ def filter_config(
     )
 
 
+def add_lpg_source_argument(parser: argparse.ArgumentParser) -> None:
+    """Add ``--lpg-source`` to the command line of a script that runs golden pairs."""
+    parser.add_argument(
+        "--lpg-source",
+        choices=[kind.name for kind in LpgSourceKind],
+        default=None,
+        help="Who computes a LoadProfileGenerator household that is not in the inputs cache: this machine (the default) or "
+        "the backend's pylpg service, which needs the key in RENOVISOR_LPG_KEY. CI uses the service.",
+    )
+
+
+def with_lpg_source(config: GoldenConfig, lpg_source: Optional[str]) -> GoldenConfig:
+    """Return the config with the source of the LoadProfileGenerator households set in every parameter set.
+
+    Example: with ``"PYLPG_SERVICE"`` every pair, in this process or a child, asks the service for a household the inputs
+    cache lacks; with ``None`` the config is returned as it is.
+
+    Args:
+        config: the config of the run.
+        lpg_source: a member name of :class:`~hisim.loadtypes.LpgSourceKind`, or ``None``.
+    """
+    if lpg_source is None:
+        return config
+    return replace(config, parameter_sets=[replace(parameter_set, lpg_source=lpg_source) for parameter_set in config.parameter_sets])
+
+
 def select_pairs(config: GoldenConfig) -> list[tuple[SetupConfig, ParameterSetConfig]]:
     """Return every ``(setup, parameter_set)`` pair the config's horizons allow, in config order.
 
@@ -420,6 +453,8 @@ def build_simulation_parameters(
     factory = cast("Callable[[int, int], SimulationParameters]", getattr(SimulationParameters, parameter_set.factory))
     params = factory(parameter_set.year, parameter_set.seconds_per_timestep)
     params.result_directory = result_directory
+    if parameter_set.lpg_source is not None:
+        params.lpg_source = LpgSourceKind[parameter_set.lpg_source]
     for name in parameter_set.post_processing_options:
         params.post_processing_options.append(PostProcessingOptions[name])
     return params
@@ -541,6 +576,25 @@ def read_layout_faults(result_directory: Path) -> list[str]:
     return [str(fault) for fault in document.get("faults", [])] + [f"overlap left: {overlap}" for overlap in document.get("overlaps", [])]
 
 
+@contextlib.contextmanager
+def shorter_wait_for_the_lpg_service() -> Iterator[None]:
+    """Let a golden run give up on the pylpg service early enough to report the service's own reason.
+
+    The client waits 35 minutes for its households, but the golden-year and golden-update jobs end after 30 and a child after 10 at the least
+    (:meth:`ChildRuns.timeout_in_seconds`), so a long queue would show as a cancelled job or a killed child. Inside the block
+    the wait is :data:`ChildRuns.LPG_YEAR_ALLOWANCE_IN_SECONDS`, which the child's timeout adds on top of its own time.
+    """
+    # Imported lazily like the rest of the execution stack.
+    from hisim.lpg.service import PylpgServiceSource
+
+    usual = PylpgServiceSource.DEADLINE_IN_SECONDS
+    PylpgServiceSource.DEADLINE_IN_SECONDS = ChildRuns.LPG_YEAR_ALLOWANCE_IN_SECONDS
+    try:
+        yield
+    finally:
+        PylpgServiceSource.DEADLINE_IN_SECONDS = usual
+
+
 def run_one(
     setup: SetupConfig,
     parameter_set: ParameterSetConfig,
@@ -575,21 +629,22 @@ def run_one(
         from hisim import hisim_main
 
         rename: Optional[Mapping[str, str]] = None
-        if mode in ("yaml", "composed"):
-            from hisim.energy_system.executor import build_energy_system
+        with shorter_wait_for_the_lpg_service():
+            if mode in ("yaml", "composed"):
+                from hisim.energy_system.executor import build_energy_system
 
-            if mode == "composed":
-                path, composed = resolve_composed_path(setup, repo_root)
-                rename = composed.rename
+                if mode == "composed":
+                    path, composed = resolve_composed_path(setup, repo_root)
+                    rename = composed.rename
+                else:
+                    path = resolve_twin_path(setup, repo_root)
+                built = build_energy_system(str(path), params)
+                built.simulator.run_all_timesteps()
+            elif setup.is_energy_system_file():
+                run_energy_system_file(resolve_setup_path(setup, repo_root), params)
             else:
-                path = resolve_twin_path(setup, repo_root)
-            built = build_energy_system(str(path), params)
-            built.simulator.run_all_timesteps()
-        elif setup.is_energy_system_file():
-            run_energy_system_file(resolve_setup_path(setup, repo_root), params)
-        else:
-            setup_path = resolve_setup_path(setup, repo_root)
-            hisim_main.main(str(setup_path), params)
+                setup_path = resolve_setup_path(setup, repo_root)
+                hisim_main.main(str(setup_path), params)
 
         kpi_path = Path(result_directory) / "all_kpis.json"
         if not kpi_path.exists():
@@ -729,6 +784,8 @@ class ChildRuns:
     #: four local-LPG week pairs started together finished after 156, 304, 462 and 593 s, while the
     #: same pairs take about 20 s with a warm cache (job 118081280128). The last of four children waits
     #: for four LPG years, about 620 s; 900 s covers that with 45 % to spare for a slower runner.
+    #: With the pylpg service it is also how long a run waits for the service
+    #: (:func:`shorter_wait_for_the_lpg_service`), so the child is never killed while it still waits.
     LPG_YEAR_ALLOWANCE_IN_SECONDS = 900.0
 
     #: Whether a timed-out child is killed together with every process it started (POSIX), or alone
@@ -768,9 +825,11 @@ class ChildRuns:
         its window from it. A pair that covers less than a full year and runs a local LPG household
         (:meth:`SetupConfig.runs_local_lpg_household`) therefore needs time on a cache miss that its
         recorded wall time does not contain, and gets :data:`LPG_YEAR_ALLOWANCE_IN_SECONDS`. A
-        full-year pair gets nothing: its recorded time already contains the LPG year. A pair without
-        a local LPG household gets nothing either. Example: ``household_gas_building_sizer`` gets
-        900 s for its week and nothing for its full year; ``basic_household`` gets nothing.
+        full-year pair gets nothing: its recorded time already contains the LPG year. It gets the
+        allowance when the pylpg service computes the household, because the time in the service's queue is in
+        no recorded time. A pair without a computed household gets nothing either. Example:
+        ``household_gas_building_sizer`` gets 900 s for its week and, computed locally, nothing for its full
+        year; ``basic_household`` gets nothing.
 
         Args:
             setup: The pair's setup.
@@ -780,7 +839,8 @@ class ChildRuns:
         Returns:
             :data:`LPG_YEAR_ALLOWANCE_IN_SECONDS` or 0.
         """
-        if HorizonVocabulary.FACTORY_HORIZONS.get(parameter_set.factory) == "year":
+        asks_the_service = parameter_set.lpg_source == LpgSourceKind.PYLPG_SERVICE.name
+        if HorizonVocabulary.FACTORY_HORIZONS.get(parameter_set.factory) == "year" and not asks_the_service:
             return 0.0
         return cls.LPG_YEAR_ALLOWANCE_IN_SECONDS if setup.runs_local_lpg_household(repo_root) else 0.0
 
@@ -875,7 +935,7 @@ class ChildRuns:
             return result
         if returncode is None:
             allowance = (
-                f", plus {lpg_year_allowance_in_seconds:g} s for computing its household's full "
+                f", plus {lpg_year_allowance_in_seconds:g} s for getting its household's full "
                 "LoadProfileGenerator year"
                 if lpg_year_allowance_in_seconds
                 else ""
@@ -937,6 +997,9 @@ class ChildRuns:
                     f"{result.setup_id} / {result.parameter_set_id} ({result.duration_s} s)",
                     flush=True,
                 )
+                if result.error is not None:
+                    # Now, not only in the report at the end, which a job cancelled at its own limit never writes.
+                    print(f"      {result.error.strip().splitlines()[-1]}", flush=True)
         return [result for result in results if result is not None]
 
     @classmethod

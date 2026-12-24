@@ -231,7 +231,8 @@ class TestRunning:
 
         assert not faults("print('fine')")
         assert faults("print(*range(100), sep='\\n'); raise SystemExit(1)") == [str(number) for number in range(60, 100)]
-        assert faults("raise SystemExit(3)") == ["it ended with 3 and printed nothing"]
+        for code in (2, 7):  # mypy ends with 2 when it cannot read its configuration, semgrep with 7
+            assert faults(f"raise SystemExit({code})") == [f"it ended with {code} and printed nothing"]
 
     def test_the_packages_and_programs_of_the_tools_folder_come_first(self, tmp_path: Path) -> None:
         """Otherwise the installed versions would lint."""

@@ -305,9 +305,24 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry("hisim.renovisor.tabula:ArchetypeEnvelope._cached", "one archetype envelope", "code, floor area and door area", StateKind.PURE),
-    SurveyEntry("hisim.renovisor.tabula:TabulaIndex.bands", "the TABULA age bands", "country and typology", StateKind.PURE),
-    SurveyEntry("hisim.renovisor.tabula:TabulaIndex.codes", "the generic-example codes", "nothing, the processed table", StateKind.PURE),
-    SurveyEntry("hisim.renovisor.tabula:TabulaIndex.rows_by_code", "the processed TABULA rows", "the code", StateKind.PURE),
+    SurveyEntry(
+        "hisim.renovisor.tabula:TabulaIndex.bands",
+        "the TABULA age bands",
+        "country and typology, from the processed table and tabula_corrections.yaml",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.renovisor.tabula:TabulaIndex.codes",
+        "the generic-example codes",
+        "nothing, the processed table and tabula_corrections.yaml",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.renovisor.tabula:TabulaIndex.rows_by_code",
+        "the processed TABULA rows with their corrections",
+        "the code, from the processed table and tabula_corrections.yaml",
+        StateKind.PURE,
+    ),
     SurveyEntry(
         "hisim.renovisor.translate:BatteryCapacityLaw._daily_kilowatt_hours",
         "the CHR01 profile's mean daily electricity",

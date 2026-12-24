@@ -238,12 +238,20 @@ def test_build_simulation_parameters_sets_fields() -> None:
     assert len(params.post_processing_options) == 2
 
 
-def test_the_source_of_the_command_line_reaches_every_pair_and_its_child() -> None:
+def test_the_source_of_the_command_line_reaches_every_pair_and_its_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches ``--lpg-source`` lost on the way to a child process, which would compute a household on the CI runner.
 
-    The payload a child gets is the parameter set as a dict; without the option it states no source, so the run has the
-    default of ``SimulationParameters``.
+    The child is replaced by a program that ends at once, and its command line is kept. Without the option the payload states
+    no source, so the run has the default of ``SimulationParameters``.
     """
+    payloads: list[dict[str, Any]] = []
+
+    def command(_cls: type[ChildRuns], payload: str) -> list[str]:
+        """Keep the payload and start a program that does nothing."""
+        payloads.append(json.loads(payload))
+        return [sys.executable, "-c", ""]
+
+    monkeypatch.setattr(ChildRuns, "command", classmethod(command))
     config = _sample_config()
     parser = argparse.ArgumentParser()
     add_lpg_source_argument(parser)
@@ -254,7 +262,8 @@ def test_the_source_of_the_command_line_reaches_every_pair_and_its_child() -> No
         chosen = with_lpg_source(config, parser.parse_args(["--lpg-source", kind.name]).lpg_source)
         assert len(chosen.parameter_sets) == len(config.parameter_sets) and chosen.setups == config.setups
         for parameter_set in chosen.parameter_sets:
-            in_the_child = ParameterSetConfig(**json.loads(json.dumps(asdict(parameter_set))))
+            ChildRuns.run_in_child(chosen.setups[0], parameter_set, str(tmp_path / "run"), REPO_ROOT, "python", tmp_path)
+            in_the_child = ParameterSetConfig(**payloads.pop()["parameter_set"])
             assert build_simulation_parameters(in_the_child, "/tmp/rd").lpg_source is kind
 
 
@@ -653,8 +662,10 @@ def test_a_run_gives_up_on_the_lpg_service_before_anything_stops_the_run(monkeyp
     assert waits == [wait] == [900.0]
     assert PylpgServiceSource.DEADLINE_IN_SECONDS == usual == 2100.0
 
+    with_a_household = {setup.id for setup in config.setups if setup.runs_local_lpg_household(REPO_ROOT)}
+    assert with_a_household
     for setup, parameter_set in select_pairs(config):
-        if setup.runs_local_lpg_household(REPO_ROOT):
+        if setup.id in with_a_household:
             assert ChildRuns.timeout_in_seconds(setup, parameter_set, REPO_ROOT) >= wait + ChildRuns.MINIMAL_TIMEOUT_IN_SECONDS
     for name, job in (("golden-check", "golden"), ("golden-year", "golden-year"), ("golden-update", "update")):
         workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / f"{name}.yml").read_text(encoding="utf-8"))

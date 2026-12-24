@@ -122,11 +122,11 @@ class SetupConfig:
         return bool(HorizonVocabulary.runs_factory(self.horizons, factory))
 
     def runs_local_lpg_household(self, repo_root: Path) -> bool:
-        """Whether this setup computes a household with the local LoadProfileGenerator.
+        """Whether this setup has a computed LoadProfileGenerator household, whichever source computes it.
 
         The answer is read from the setup's recorded energy system (:func:`resolve_twin_path`),
         not from running it: a household is a ``LpgHousehold`` entry, and it is computed
-        locally when its configuration, preset and ``config`` block applied, has the data
+        when its configuration, preset and ``config`` block applied, has the data
         acquisition mode ``USE_COMPUTED_PROFILE``. Example: ``household_gas_building_sizer`` records
         ``data_acquisition_mode: USE_COMPUTED_PROFILE`` on its ``Household`` and is recognised;
         ``basic_household`` uses its preset's shipped profile (``USE_PREDEFINED_PROFILE``) and is
@@ -140,7 +140,7 @@ class SetupConfig:
             repo_root: The repository the setup's path and its recorded energy system lie in.
 
         Returns:
-            True when at least one household of the setup is computed by the local LPG.
+            True when at least one household of the setup is computed.
 
         Raises:
             FileNotFoundError: if the setup's file exists but its recorded energy system does not.
@@ -580,7 +580,7 @@ def read_layout_faults(result_directory: Path) -> list[str]:
 def shorter_wait_for_the_lpg_service() -> Iterator[None]:
     """Let a golden run give up on the pylpg service early enough to report the service's own reason.
 
-    The client waits 35 minutes for its households, but a golden job ends after 30 and a child after 10 at the least
+    The client waits 35 minutes for its households, but the golden-year and golden-update jobs end after 30 and a child after 10 at the least
     (:meth:`ChildRuns.timeout_in_seconds`), so a long queue would show as a cancelled job or a killed child. Inside the block
     the wait is :data:`ChildRuns.LPG_YEAR_ALLOWANCE_IN_SECONDS`, which the child's timeout adds on top of its own time.
     """

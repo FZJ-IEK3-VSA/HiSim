@@ -71,7 +71,7 @@ regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of th
 can be placed in, the three values of `building_config.general.retrofit_status` as HiSim simulates
 them: the TABULA row (`001`, `002`, `003`; `001` with a `fallback` note where the band lacks `002`), the
 U-value the `Building` uses for each element and its origin sentence, the air infiltration rate, the
-thermal-bridging surcharge (`hisim_default_for_zero_row` where the row says 0, every NL row), and what
+thermal-bridging surcharge (`hisim_default_for_zero_row` where the row says 0 and HiSim's corrections do not confirm it, every NL row), and what
 the refurbished variants did to each part of the envelope as occurrences of `measures.yaml` measures,
 with the row's figures as `tabula` provenance, plus the flat `already_performed_measures` object a
 frontend can paste. The spec, its schema and a worked example are the interface bundle

@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Sequence, Tuple
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, classify_pr, parse_pr_snapshot, workflows_without_success
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, ci_result_counts, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.checkout import Checkout
 from scripts.pr_stack.ci_start import CiRule
 from scripts.pr_stack.follow import Follower, FollowClient, WrongStack
@@ -128,6 +128,7 @@ class Stack:
         if item["state"] != "OPEN":
             return {"mergeCommit": {"oid": self.merge_commits.get(number)}, **item}
         head = self.head(number)
+        self.git("push", "-q", "-f", "origin", f"{head}:refs/pull/{number}/head")  # GitHub keeps this reference at the last commit
         before = self.heads_before.get(number, head)
         if head != before and self.late_answers:
             self.late_answers -= 1
@@ -403,6 +404,14 @@ def test_the_next_one_is_tested_before_the_merge_and_not_after_it(stack: Stack) 
     assert stack.git("show", f"{tested}:text").splitlines()[4:] == ["late fix", *Stack.LINES[5:8], "changed by 2"]
     assert not stack.label_changes, "the push itself starts the CI"
 
+    stack.heads_before[2] = before
+    follower = stack.follower()
+    stack.commit("branch-1", 5, "one more")
+    assert follower.ci_starter.start_next()["started"] == 2
+    tested = stack.head(2)
+    assert follower.ci_starter.start_next()["held"][CiRule.NOT_STARTED] == [2] and stack.head(2) == tested
+    stack.heads_before.clear()
+
     stack.pull_requests[2]["statusCheckRollup"] = _checks()
     assert _starts(stack)["started"] is None
     stack.merge(1)
@@ -461,14 +470,37 @@ def test_a_success_stands_until_the_one_below_is_settled(stack: Stack) -> None:
     assert _starts(stack)["started"] == 2
 
 
-def test_only_the_next_in_line_are_tested_again(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
-    """#3 also lacks a commit of #2, but its result counts until #2 is far enough down."""
-    monkeypatch.setattr(CiRule, "MAXIMAL_AHEAD", 1)
+def test_nothing_runs_again_above_one_that_is_not_settled(stack: Stack) -> None:
+    """#3 also lacks a commit of #2, but #2 waits for its review and may change once more."""
     stack.commit("branch-2", 4, "late fix")
-    _ready_to_test(stack, 1, 2, 3)
+    _ready_to_test(stack, 1, 3)
     before = stack.head(3)
     assert _starts(stack)["started"] is None
     assert stack.head(3) == before
+    _ready_to_test(stack, 2)
+    assert _starts(stack)["started"] == 3
+
+
+def test_what_a_person_has_to_settle_is_printed_once(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
+    """Whoever watches the output is woken by it. A repeated CI that fails again is a new problem."""
+    def problems(follower: Follower) -> List[int]:
+        """Look once and return the pull requests named."""
+        follower.start_next_ci()
+        lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        return [line["needs_a_person"] for line in lines if "needs_a_person" in line]
+
+    _ready_to_test(stack, 1, 2, 3)
+    follower = stack.follower()
+    assert problems(follower) == []
+    stack.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
+    stack.pull_requests[3]["statusCheckRollup"] = _checks("FAILURE")
+    follower = stack.follower()
+    assert problems(follower) == [1, 3]
+    assert problems(follower) == []
+    stack.pull_requests[1]["statusCheckRollup"] = _checks()
+    assert problems(follower) == []
+    stack.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
+    assert problems(stack.follower()) == [1, 3]
 
 
 def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -> None:
@@ -476,9 +508,12 @@ def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -
     stack.commit("branch-1", 4, "late", file="other")
     _ready_to_test(stack, 1, 2)
     stack.pull_requests[2]["statusCheckRollup"] = _checks()[:len(CI_WORKFLOWS)]
+    stack.heads_before[2], stack.late_answers = stack.head(2), 4
 
     result = _starts(stack)
 
+    assert not stack.late_answers, "a run by hand began before GitHub showed the pushed commit"
+    stack.heads_before.clear()
     tested = stack.head(2)
     assert (result["started"], result["merged_in"]) == (2, 1)
     assert stack.git("log", "-1", "--format=%s", tested) == "Merge #1 into the pull request above it [skip ci]"
@@ -492,13 +527,12 @@ def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -
     assert workflows_without_success(pull_request, PANTS_WORKFLOWS) == []
 
 
-@pytest.mark.parametrize(("file", "counts"), [("notes.md", True), (".beads/issues.jsonl", True), ("notes.json", False)])
+@pytest.mark.parametrize(("file", "counts"), [("roadmap/notes.md", True), (".beads/issues.jsonl", True), ("notes.json", False), ("system_docs/testing.md", False)])
 def test_texts_changed_on_both_sides_need_no_ci(stack: Stack, file: str, counts: bool) -> None:
-    """Almost every pull request changes the list of beads; no test of the program reads it."""
-    (stack.clone / ".beads").mkdir()
+    """Almost every pull request changes the list of beads, and no test reads it. One does read ``system_docs/testing.md``."""
     for number, line in ((1, 0), (2, 8)):
         stack.git("switch", "-q", f"branch-{number}")
-        (stack.clone / ".beads").mkdir(exist_ok=True)
+        (stack.clone / file).parent.mkdir(exist_ok=True)
         if number == 2:
             stack.git("merge", "-q", "--no-edit", "branch-1")
         stack.commit(f"branch-{number}", line, f"text of {number}", file)
@@ -838,3 +872,180 @@ def test_a_pull_request_without_a_commit_is_left_alone() -> None:
     client = FollowClient(repo="o/r", runner=lambda cmd: pytest.fail(f"asked {cmd}"))
     raw = {"number": 1, "headRefName": "a", "baseRefName": "main"}
     assert not client.carried_checks.fill_in(parse_pr_snapshot(raw)).checks
+
+
+def _unfinished(*workflows: str) -> List[Dict[str, Any]]:
+    """The checks of a complete CI in which some workflows still run."""
+    return [{**check, "status": "IN_PROGRESS", "conclusion": ""} if check["name"] in workflows else check for check in _checks()]
+
+
+def _cancelled(*workflows: str) -> List[Dict[str, Any]]:
+    """The checks of a complete CI in which some workflows were cancelled."""
+    return [{**check, "conclusion": "CANCELLED"} if check["name"] in workflows else check for check in _checks()]
+
+
+@pytest.mark.parametrize(
+    ("checks", "counts"),
+    [
+        (_checks(), True), (_unfinished("tests"), True), (_unfinished(*PANTS_WORKFLOWS), True), (_cancelled(*PANTS_WORKFLOWS), True),
+        (_unfinished(*PANTS_WORKFLOWS)[len(CI_WORKFLOWS):], False),
+        ([*_cancelled("golden-check"), {**_checks()[0], "name": "docs", "workflowName": "docs-build", "status": "QUEUED", "conclusion": ""}], False),
+        ([*_checks(), {**_checks("CANCELLED")[0], "name": "another job"}], False),
+        ([*_checks(), {**_checks("FAILURE")[0], "name": "docs", "workflowName": "docs-build"}], False),
+        (_checks("FAILURE"), False), ([], False),
+    ],
+    ids=["over", "runs", "only Pants runs", "Pants cancelled", "Pants without the CI",
+         "one cancelled while another runs", "one job cancelled", "another workflow failed", "failed", "none"],
+)
+def test_when_a_push_may_skip_the_ci(checks: List[Dict[str, Any]], counts: bool) -> None:
+    """Only while every required workflow succeeded or runs; the one that is missing would never start after the push."""
+    raw = {"number": 1, "headRefName": "a", "baseRefName": "main", "statusCheckRollup": checks}
+    assert ci_result_counts(parse_pr_snapshot(raw)) is counts
+
+
+def test_a_ci_cancelled_after_the_merge_starts_again(stack: Stack) -> None:
+    """The last commit says ``[skip ci]``, so the label alone would start nothing. A commit without it is pushed first."""
+    stack.pull_requests[2]["statusCheckRollup"] = _unfinished("tests")
+    stack.merge()
+    stack.follow()
+    skipping = stack.head(2)
+    _ready_to_test(stack, 2)
+    stack.pull_requests[2]["statusCheckRollup"] = _cancelled("tests")
+    stack.heads_before.clear()
+
+    result = _starts(stack)
+
+    assert (result["started"], result["merged_in"], result["workflows"]) == (2, None, [])
+    assert stack.git("log", "-1", "--format=%P %s", stack.head(2)) == f"{skipping} Run the CI on this content"
+    assert stack.git("diff", skipping, stack.head(2)) == ""
+    assert not stack.label_changes, "GitHub starts the CI of a pull request to main at a push"
+
+
+def test_files_main_changed_as_well_are_tested_together(stack: Stack) -> None:
+    """#1 targets ``main``, which got another line of the same file. It is not ready until the CI ran on both together."""
+    stack.commit("main", 4, "from elsewhere")
+    stack.pull_requests[1]["labels"] = [{"name": "reviewed: opus"}]
+    before = stack.head(1)
+    follower = stack.follower()
+    follower.renew_labels()
+    assert not stack.label_changes
+
+    result = follower.ci_starter.start_next()
+
+    assert result["started"] == 1
+    assert stack.git("rev-list", "--parents", "-n", "1", stack.head(1)).split()[1:] == [before, stack.git("rev-parse", "origin/main")]
+    assert stack.git("log", "-1", "--format=%s", stack.head(1)) == "Merge main into the pull request"
+    follower.renew_labels()
+    assert stack.label_changes == ["POST 1/labels"], "ready: it holds main now, and its CI succeeded; the push alone started it"
+
+
+def test_other_files_from_main_bring_no_commit(stack: Stack) -> None:
+    """Each merge into ``main`` would otherwise start the CI of every pull request that targets it."""
+    stack.commit("main", 4, "from elsewhere", file="other")
+    _ready_to_test(stack, 1)
+    before = stack.head(1)
+    assert _starts(stack)["held"][CiRule.SUCCEEDED] == [1] and stack.head(1) == before
+
+
+def test_a_branch_without_the_workflow_file_gets_it_from_main(stack: Stack) -> None:
+    """A workflow can be started by hand only on a branch that holds its file. The CI result still counts."""
+    (stack.clone / ".github" / "workflows").mkdir(parents=True)
+    stack.git("switch", "-q", "main")
+    for file in PANTS_WORKFLOWS.values():
+        stack.commit("main", 0, "name: x", f".github/workflows/{file}")
+    _ready_to_test(stack, 1)
+    stack.pull_requests[1]["statusCheckRollup"] = _checks()[:len(CI_WORKFLOWS)]
+
+    result = _starts(stack)
+
+    assert (result["started"], len(result["workflows"])) == (1, 2)
+    assert stack.git("log", "-1", "--format=%s", stack.head(1)) == "Merge main into the pull request [skip ci]"
+    assert [line.split()[1] for line in stack.started] == [stack.head(1)] * 2
+
+
+def test_a_correction_below_is_tested_with_the_one_that_failed(stack: Stack) -> None:
+    """Both failed by the same fault. #1 is corrected, so #2 gets the correction and one more run, but not a second one."""
+    stack.commit("branch-1", 4, "the correction", file="other")
+    _ready_to_test(stack, 1, 2, 3)
+    stack.pull_requests[2]["statusCheckRollup"] = _checks("FAILURE")
+    assert "after #1 is merged into it" in stack.follower(dry_run=True).ci_starter.plan()
+    starter = stack.follower().ci_starter
+
+    result = starter.start_next()
+
+    assert (result["started"], result["merged_in"]) == (2, 1)
+    assert stack.git("log", "-1", "--format=%s", stack.head(2)) == "Merge #1 into the pull request above it"
+    held = starter.start_next()["held"]
+    assert held[f"{CiRule.FAILED}{', '.join(sorted((*CI_WORKFLOWS, *PANTS_WORKFLOWS)))}"] == [2]
+
+
+def test_a_failure_is_not_tested_again_while_the_one_below_runs(stack: Stack) -> None:
+    """Its result may still say that the correction was none."""
+    stack.commit("branch-1", 4, "late", file="other")
+    _ready_to_test(stack, 1, 2)
+    stack.pull_requests[1]["statusCheckRollup"] = _unfinished("tests")
+    stack.pull_requests[2]["statusCheckRollup"] = _checks("FAILURE")
+    before = stack.head(2)
+    assert _starts(stack)["started"] is None and stack.head(2) == before
+
+
+@pytest.mark.parametrize("way", ["push", "start"])
+def test_no_command_pushes_to_main(stack: Stack, way: str) -> None:
+    """A reviewed pull request may go from ``main`` itself into a branch of the stack."""
+    before = stack.git("rev-parse", "origin/main")
+    if way == "push":
+        with pytest.raises(RuntimeError, match="Nothing is pushed to main"):
+            Checkout(stack.clone).push(stack.head(1), "main", expected=before)
+    else:
+        _ready_to_test(stack, 1, 2)
+        stack.commit("branch-1", 4, "late fix")
+        stack.pull_requests[2]["headRefName"] = "main"
+        assert stack.follower().ci_starter.start_next()["held"][CiRule.NO_OWN_BRANCH] == [2]
+    stack.git("fetch", "-q", "origin")
+    assert stack.git("rev-parse", "origin/main") == before
+
+
+def test_a_limit_of_questions_does_not_end_the_starts(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It comes with the same code as a missing right, but it passes."""
+    follower = stack.follower()
+    monkeypatch.setattr(follower.client, "_run", lambda cmd: subprocess.CompletedProcess(list(cmd), 1, "", "API rate limit exceeded (HTTP 403)"))
+    with pytest.raises(RuntimeError):
+        follower.start_next_ci()
+    assert follower.starts_ci
+
+
+def test_a_push_the_server_refuses_is_not_repeated(stack: Stack) -> None:
+    """The branch of #2 is protected. It needs a person, and a new commit on it is a new try."""
+    hook = stack.remote / "hooks" / "update"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\n[ \"$1\" != refs/heads/branch-2 ]\n", encoding="utf-8")
+    hook.chmod(0o644)
+    stack.commit("branch-1", 4, "late fix")
+    _ready_to_test(stack, 1, 2)
+    follower = stack.follower()
+    hook.chmod(0o755)
+
+    first, second = (follower.ci_starter.start_next()["held"] for _ in range(2))
+
+    assert first == second
+    (reason,) = [reason for reason in first if reason.startswith(CiRule.REFUSED)]
+    assert first[reason] == [2] and "rejected]" in reason
+    hook.unlink()
+    assert follower.ci_starter.start_next()["started"] is None
+    stack.commit("branch-2", 6, "a new commit")
+    assert follower.ci_starter.start_next()["started"] == 2
+
+
+def test_beads_changed_by_main_as_well_do_not_hold_a_merge(stack: Stack) -> None:
+    """Almost every merge changes the list of beads, and no test reads it."""
+    for branch, line in (("main", 0), ("branch-1", 8)):
+        stack.git("switch", "-q", branch)
+        (stack.clone / ".beads").mkdir(exist_ok=True)
+        stack.commit(branch, line, f"bead of {branch}", ".beads/issues.jsonl")
+        if branch == "main":
+            stack.git("switch", "-q", "branch-1")
+            stack.git("merge", "-q", "--no-edit", "main")
+    stack.commit("main", 1, "another bead", ".beads/issues.jsonl")
+    _ready_to_test(stack, 1)
+    stack.follower().renew_labels()
+    assert "POST 1/labels" in stack.label_changes

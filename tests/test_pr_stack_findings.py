@@ -270,3 +270,27 @@ def test_a_failed_fetch_never_repeats_what_was_said_about_the_token(reviews: Rev
     with pytest.raises(RuntimeError) as failure:
         reviews.fetch(7)
     assert "refused: 404" in str(failure.value) and "abcd" not in str(failure.value)
+
+
+def test_the_wait_names_a_report_that_cannot_be_fetched(
+    reviews: ReviewFolder, removed: List[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Otherwise the command stays silent for hours. The same state is printed once. A script that hangs counts as a failure."""
+    stalled = subprocess.TimeoutExpired("pull_pr_review.py", 600)
+    outcomes: List[Any] = [stalled, stalled, RuntimeError("jugit is away"), None]
+    reviews.verdict_file(7, HEAD).unlink()
+
+    def fetch(*_: Any) -> bool:
+        """Give the next outcome."""
+        outcome = outcomes.pop(0)
+        if outcome:
+            raise outcome
+        return True
+
+    monkeypatch.setattr(ReviewFolder, "fetch", fetch)
+    monkeypatch.setattr(findings.time, "sleep", lambda _seconds: None)
+    command_line.main(["findings", "--wait", "--folder", str(reviews.folder)])
+    states = [json.loads(line)["waiting_for"][0] for line in capsys.readouterr().err.splitlines()]
+    assert [state["next"] for state in states] == [Step.LOOK_AGAIN.value] * 2
+    assert "timed out" in states[0]["because"] and states[1]["because"] == "jugit is away"
+    assert not outcomes and not removed

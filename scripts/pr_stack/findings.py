@@ -293,9 +293,10 @@ def state_of(pull_request: PullRequestSnapshot, reviews: ReviewFolder) -> Dict[s
 def run_findings(args: argparse.Namespace) -> int:
     """Print the state of every pull request that is with the panel; with ``--wait``, only once a report nobody has judged is there.
 
-    While it waits, it looks again after an outage of the network or of GitHub.
+    While it waits, it looks again after an outage of the network or of GitHub, and prints the states when they change.
     """
     client, reviews = StackClient(repo=args.repo), ReviewFolder(args.folder)
+    printed: List[Dict[str, Any]] = []
     while True:
         try:
             pull_requests = client.open_pull_requests()
@@ -310,6 +311,9 @@ def run_findings(args: argparse.Namespace) -> int:
         if not args.wait or not with_panel or any(Step(state["next"]).ends_the_wait for state in states):
             print(json.dumps(states, indent=2))
             return 0
+        if states != printed:
+            print(json.dumps({"waiting_for": states}), file=sys.stderr, flush=True)
+            printed = states
         time.sleep(args.interval)
 
 

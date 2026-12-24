@@ -2,20 +2,22 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Dict, List, Sequence
+from typing import Any, Callable, Dict, List, Sequence, Set
 
 import pytest
 
 from scripts.pr_stack import check
-from scripts.pr_stack.check import Branch, Checks, TextRules, Tools, check_branch
+from scripts.pr_stack.__main__ import main
+from scripts.pr_stack.check import Branch, Checks, CheckClient, PullRequestText, TextRules, Tools, check_branch
 from scripts.pr_stack.follow import Checkout
 
 pytestmark = pytest.mark.base
 
-GOOD_TEXT = f"## Problem\n\nx\n\n## Done\n\ny\n\n## Result\n\nz\n\n{TextRules.FOOTER}\n"
+GOOD_TEXT = "## Problem\n\nx\n\n## What was done\n\ny\n\n## Result\n\nz\n"
 
 
 class Repository:
@@ -45,9 +47,9 @@ class Repository:
             self.git("add", name)
         self.git("commit", "-q", "-m", message)
 
-    def check(self, pull_request_text: str = GOOD_TEXT) -> Dict[str, List[str]]:
+    def check(self, pull_request: PullRequestText = PullRequestText("feature", "main", GOOD_TEXT)) -> Dict[str, List[str]]:
         """Check the branch against ``main``."""
-        return check_branch(Checkout(self.root), "main", Tools(self.root / "tools", self.root), pull_request_text)
+        return check_branch(Checkout(self.root), "main", Tools(self.root / "tools", self.root), pull_request)
 
 
 @pytest.fixture(name="repository")
@@ -70,15 +72,15 @@ class TestTheTexts:
     """The rules for commit messages, pull request texts, beads and the release history."""
 
     def test_a_complete_pull_request_text_has_no_fault(self) -> None:
-        """Headings may be written as headings or in bold."""
-        assert not TextRules.pull_request_text(GOOD_TEXT)
-        assert not TextRules.pull_request_text(GOOD_TEXT.replace("## Done", "**Done.**"))
+        """Headings may be written as headings or in bold, and the second one in short."""
+        for heading in ("## What was done", "## Done", "**Done.**", "**What was done**"):
+            assert not TextRules.pull_request_text(GOOD_TEXT.replace("## What was done", heading))
 
     @pytest.mark.parametrize(
         "old, new, fault",
         [
             ("## Result", "The Result", "the section 'Result' is missing"),
-            (TextRules.FOOTER, "", "the footer that names Claude Code is missing"),
+            ("## What was done", "It is done", "the section 'What was done' is missing"),
             ("x", "https://claude.ai/code/session_01", "it links to an agent session"),
         ],
     )
@@ -99,6 +101,10 @@ class TestTheTexts:
         assert not faults("hisim-a.10", "hisim-a.9", "hisim-b")
         assert faults("hisim-a.9", "hisim-a.10") == ["the bead hisim-a.10 stands after hisim-a.9"]
         assert faults("hisim-a", "hisim-a") == ["the bead hisim-a stands after hisim-a"]
+
+    def test_a_conflict_left_in_the_beads_is_a_fault(self) -> None:
+        """Not an abort of the whole command."""
+        assert TextRules.beads([json.dumps({"id": "hisim-a"}), "<<<<<<< HEAD"]) == ["line 2 is no bead: <<<<<<< HEAD"]
 
     def test_the_release_history_is_left_alone(self) -> None:
         """An entry in a pull request is a fault."""
@@ -122,7 +128,25 @@ class TestWhichChecksRun:
         """All linters, all mypy runs, semgrep and the translation map."""
         names = _names(tmp_path, "hisim/building.py")
         assert {"check_file_size", "check_config_attrs", "check_criteria", "mypy hisim", "mypy tests", "mypy system_setups"} <= set(names)
-        assert {"pylint", "prospector", "semgrep", "translation map"} <= set(names)
+        assert {"pylint", "prospector", "semgrep", "translation map", "recorded energy systems"} <= set(names)
+
+    @pytest.mark.parametrize(
+        "file, expected",
+        [
+            (".semgrep/no_print.yml", {"semgrep"}),
+            ("pylintrc-critical-only", {"pylint"}),
+            (".prospector.yml", {f"prospector {path}" for path in Checks.LINTED}),
+            (Tools.PINS, {"pylint", *(f"prospector {path}" for path in Checks.LINTED)}),
+        ],
+    )
+    def test_a_changed_rule_runs_its_linter_on_everything(self, tmp_path: Path, file: str, expected: Set[str]) -> None:
+        """A new rule can find faults in files the branch does not change; a broken one stops the linter."""
+        assert {name for name in _names(tmp_path, file) if name.startswith(("semgrep", "pylint", "prospector"))} == expected
+
+    def test_a_deleted_python_file_calls_for_pylint(self, tmp_path: Path) -> None:
+        """Other files may still import it."""
+        branch = Branch(tmp_path, (), ("scripts/gone.py",), ())
+        assert "pylint" in Checks(branch, Tools(tmp_path, tmp_path)).selected()
 
     def test_a_price_row_calls_for_the_translation_map_but_no_linter_of_python_files(self, tmp_path: Path) -> None:
         """A price is data, and the map shows it."""
@@ -167,7 +191,22 @@ class TestTheBranch:
     def test_uncommitted_changes_stop_the_check(self, repository: Repository) -> None:
         """The other checks would judge a state that is not pushed."""
         (repository.root / "kept.md").write_text("d\n", encoding="utf-8")
-        assert repository.check() == {"working folder": ["not committed: M kept.md"]}
+        assert repository.check() == {"working folder": ["not committed: kept.md"]}
+
+    def test_a_forgotten_new_file_stops_the_check(self, repository: Repository) -> None:
+        """The linters here would read it, the CI would not have it; a file outside the code is nobody's concern."""
+        repository.commit({"kept.md": "c\n"}, "change")
+        (repository.root / "notes.txt").write_text("mine\n", encoding="utf-8")
+        assert not repository.check()["base"]
+        (repository.root / "hisim" / "new").mkdir(parents=True)
+        (repository.root / "hisim" / "new" / "helper.py").touch()
+        assert repository.check() == {"working folder": ["not added to git: hisim/new/helper.py"]}
+
+    def test_another_branch_than_the_pull_requests_stops_the_check(self, repository: Repository) -> None:
+        """The text of one pull request says nothing about the code of another."""
+        assert repository.check(PullRequestText("other", "main", GOOD_TEXT)) == {
+            "working folder": ["'feature' is checked out, not 'other', the branch of the pull request"]
+        }
 
     def test_a_branch_behind_its_base_is_a_fault(self, repository: Repository) -> None:
         """The base got a commit the branch does not contain; only the remote knows it."""
@@ -240,3 +279,86 @@ class TestRunning:
         assert first.is_dir() and tools.linters() == first and len(calls) == 2
         (tmp_path / Tools.PINS).write_text("pylint==2\n", encoding="utf-8")
         assert tools.linters() != first
+
+    def test_two_runs_that_install_together_do_not_disturb_each_other(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The second one to finish uses the folder of the first."""
+        (tmp_path / Tools.PINS).write_text("pylint==1\n", encoding="utf-8")
+        tools = Tools(tmp_path / "tools", tmp_path)
+
+        def pip(command: Sequence[str], **_options: object) -> "subprocess.CompletedProcess[str]":
+            unfinished = Path(command[command.index("--target") + 1])
+            unfinished.mkdir()
+            shutil.copytree(unfinished, tmp_path / "tools" / unfinished.name)
+            (tmp_path / "tools" / unfinished.name / "pylint").touch()
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        monkeypatch.setattr(check.subprocess, "run", pip)
+        assert [file.name for file in tools.linters().iterdir()] == ["pylint"]
+
+
+class TestTheProgramsThatRun:
+    """Each check starts what the CI starts; the programs themselves are left out."""
+
+    def test_the_commands_of_a_change_of_the_model(self, repository: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A linter without files, or without the option that lets it fail, would pass everything."""
+        repository.commit({"hisim/changed.py": "X = 1\n", "scripts/pr_stack/new.py": "Y = 1\n", "tests/unchanged.py": ""}, "all")
+        started: List[str] = []
+
+        def note(_checks: Checks, arguments: Sequence[str], _packages: object = None) -> List[str]:
+            started.append(" ".join(arguments).replace(f"{sys.executable} ", "").replace("-m ", ""))
+            return []
+
+        monkeypatch.setattr(Checks, "command", note)
+        monkeypatch.setattr(Tools, "linters", lambda _tools: Path("linters"))
+        monkeypatch.setattr(Tools, "semgrep", lambda _tools: Path("sg"))
+        Checks(_branch(repository.root, "hisim/changed.py", "scripts/pr_stack/new.py"), Tools(repository.root, repository.root)).run()
+
+        assert sorted(started) == [
+            "hisim.renovisor map",
+            "mypy --config-file mypy_moderate.ini --disable-error-code import-untyped tests/",
+            "mypy --config-file mypy_moderate.ini system_setups/",
+            "mypy -p hisim --config-file mypy.ini",
+            "mypy -p scripts.pr_stack",
+            "prospector hisim/changed.py",
+            "pylint --jobs 0 --rcfile pylintrc-critical-only hisim/changed.py scripts/pr_stack/new.py tests/unchanged.py",
+            "scripts/check_config_attrs.py",
+            "scripts/check_criteria.py",
+            "scripts/check_file_size.py",
+            "scripts/record_all_setups.py --check",
+            "sg/bin/semgrep --config .semgrep/ --error --metrics=off hisim/",
+        ]
+
+
+class TestTheCommandLine:
+    """The whole command, on the small repository."""
+
+    @staticmethod
+    def _run(repository: Repository, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *arguments: str) -> Any:
+        """Run it in the repository; return its exit code and what it printed."""
+        monkeypatch.chdir(repository.root)
+        code = main(["check", *arguments])
+        return code, json.loads(capsys.readouterr().out)
+
+    def test_the_exit_code_says_whether_there_is_a_fault(
+        self, repository: Repository, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A script that pushes only after a good check relies on it."""
+        repository.commit({"kept.md": "c\n"}, "change")
+        assert self._run(repository, monkeypatch, capsys, "--base", "main") == (
+            0, {"base": "main", "passed": ["base", "commit messages", "release history"], "faults": {}}
+        )
+        (repository.root / "kept.md").write_text("d\n", encoding="utf-8")
+        assert self._run(repository, monkeypatch, capsys, "--base", "main") == (
+            1, {"base": "main", "passed": [], "faults": {"working folder": ["not committed: kept.md"]}}
+        )
+
+    def test_a_pull_request_gives_its_base_and_its_text(
+        self, repository: Repository, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Read from GitHub's answer."""
+        repository.commit({"kept.md": "c\n"}, "change")
+        answer = {"headRefName": "feature", "baseRefName": "main", "body": "## Problem\n## Done\n"}
+        monkeypatch.setattr(CheckClient, "_run_checked", lambda _client, command: json.dumps(answer) if command[3] == "7" else "")
+        code, printed = self._run(repository, monkeypatch, capsys, "--pr", "7")
+        assert code == 1 and printed["base"] == "main"
+        assert printed["faults"] == {"pull request text": ["the section 'Result' is missing"]}

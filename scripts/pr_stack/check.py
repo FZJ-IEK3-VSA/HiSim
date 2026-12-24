@@ -1,11 +1,11 @@
 """The command ``check``: everything a branch has to pass before it is pushed.
 
 It runs the static checks of the CI on what the branch changes, and the rules no CI job knows: the form of the commit
-messages and of the pull request's text, the order of the beads, no entry in the release history. It also renders the
-translation map again, because a price or a translator change that leaves the committed page behind fails a CI job only
-after minutes, and once per pull request above it.
+messages and of the pull request's text, the order of the beads, no entry in the release history. It also generates again
+what the repository holds as a generated file, the translation map and the recorded energy systems, because a change that
+leaves one behind fails a CI job only after minutes, and once per pull request above it.
 
-It runs no tests and no simulations; those are the CI's.
+It runs no tests; those are the CI's.
 """
 
 from __future__ import annotations
@@ -63,8 +63,8 @@ class TextRules:
 
     BEADS = ".beads/issues.jsonl"
     HISTORY = "HISTORY.rst"
-    FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-    SECTIONS = ("Problem", "Done", "Result")
+    #: The sections of a pull request's text (``system_docs/coding_style.md``, section 10) and how their headings may read.
+    SECTIONS = {"Problem": "Problem", "What was done": "(?:What was )?[Dd]one", "Result": "Result"}
     SESSION_LINK = re.compile(r"Claude-Session:|claude\.ai/(?:code/)?session", re.IGNORECASE)
 
     @classmethod
@@ -78,17 +78,25 @@ class TextRules:
 
         Example: a text without the heading ``## Result`` gives ``["the section 'Result' is missing"]``.
         """
-        faults = [f"the section '{name}' is missing" for name in cls.SECTIONS if not re.search(rf"^(?:#+ *|\*\*){name}\b", text, re.MULTILINE)]
-        if cls.FOOTER not in text:
-            faults.append("the footer that names Claude Code is missing")
+        faults = [
+            f"the section '{name}' is missing" for name, heading in cls.SECTIONS.items()
+            if not re.search(rf"^(?:#+ *|\*\*){heading}\b", text, re.MULTILINE)
+        ]
         if cls.SESSION_LINK.search(text):
             faults.append("it links to an agent session")
         return faults
 
     @classmethod
     def beads(cls, lines: Sequence[str]) -> List[str]:
-        """Return the beads that are not in the string order of their ids, or that appear twice."""
-        ids = [str(json.loads(line)["id"]) for line in lines if line.strip()]
+        """Return the beads that are not in the string order of their ids, or that appear twice, or the first broken line."""
+        ids = []
+        for number, line in enumerate(lines, start=1):
+            if not line.strip():
+                continue
+            try:
+                ids.append(str(json.loads(line)["id"]))
+            except (ValueError, KeyError, TypeError):
+                return [f"line {number} is no bead: {line[:60]}"]
         return [f"the bead {after} stands after {before}" for before, after in zip(ids, ids[1:]) if after <= before]
 
     @classmethod
@@ -140,7 +148,11 @@ class Tools:
                 done = subprocess.run(command, capture_output=True, text=True, check=False)
                 if done.returncode:
                     raise RuntimeError(f"pip could not install {name}:\n{done.stderr.strip()}")
-                packages_folder.rename(target)
+                try:
+                    packages_folder.rename(target)
+                except OSError:
+                    if not target.exists():  # it does when another run has installed the same in the meantime
+                        raise
         return target
 
 
@@ -148,6 +160,11 @@ class Checks:
     """The checks of one branch: which of them its files call for, and how each runs."""
 
     TRANSLATION_MAP = "roadmap/renovisor/translation_map.html"
+    #: What the CI runs prospector on, and the files that change what the linters find in any file.
+    LINTED = ("hisim/", "tests/", "system_setups/", "docs/", "setup.py")
+    PROSPECTOR_RULES = (".prospector.yml", ".pylintrc", Tools.PINS)
+    PYLINT_RULES = ("pylintrc-critical-only", Tools.PINS)
+    SEMGREP_RULES = ".semgrep/"
     LINES_SHOWN = 40
     AT_ONCE = 4
 
@@ -165,24 +182,28 @@ class Checks:
         }
         if TextRules.BEADS in branch.files:
             checks["beads"] = lambda: TextRules.beads((branch.root / TextRules.BEADS).read_text(encoding="utf-8").splitlines())
-        if branch.changed_files and classify_paths(branch.changed_files).run_quality:
+        changed = set(branch.changed_files)
+        gates = classify_paths(changed) if changed else None
+        if gates and gates.run_quality:
             for name in ("check_file_size", "check_config_attrs", "check_criteria"):
                 checks[name] = self._python(f"scripts/{name}.py")
             checks["mypy hisim"] = self._python("-m", "mypy", "-p", "hisim", "--config-file", "mypy.ini")
-            for folder in ("tests", "system_setups"):
-                # Whether an imported package has types depends on its installed version, not on the branch.
-                checks[f"mypy {folder}"] = self._python(
-                    "-m", "mypy", "--config-file", "mypy_moderate.ini", "--disable-error-code", "import-untyped", f"{folder}/"
-                )
+            checks["mypy system_setups"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "system_setups/")
+            # Whether an imported package has types depends on its installed version, not on the branch.
+            checks["mypy tests"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "--disable-error-code", "import-untyped", "tests/")
         if branch.python_files("scripts/pr_stack/"):
             checks["mypy scripts.pr_stack"] = self._python("-m", "mypy", "-p", "scripts.pr_stack")
-        if branch.python_files():
-            checks["pylint"] = self._linter("pylint", "--rcfile", "pylintrc-critical-only", *branch.python_files())
-        linted = branch.python_files("hisim/", "tests/", "system_setups/", "docs/", "setup.py")
-        if linted:
-            checks["prospector"] = self._linter("prospector", *linted)
-        if branch.python_files("hisim/"):
+        if any(name.endswith(".py") for name in changed) or changed & set(self.PYLINT_RULES):
+            checks["pylint"] = self._pylint
+        if changed & set(self.PROSPECTOR_RULES):
+            for path in self.LINTED:
+                checks[f"prospector {path}"] = self._linter("prospector", path)
+        elif branch.python_files(*self.LINTED):
+            checks["prospector"] = self._linter("prospector", *branch.python_files(*self.LINTED))
+        if branch.python_files("hisim/") or any(name.startswith(self.SEMGREP_RULES) for name in changed):
             checks["semgrep"] = self._semgrep
+        if gates and gates.run_goldens:
+            checks["recorded energy systems"] = self._python("scripts/record_all_setups.py", "--check")
         shown_on_the_map = [name for name in branch.changed_files if not name.startswith("tests/")]
         if shown_on_the_map and classify_paths(shown_on_the_map).run_renovisor:
             checks["translation map"] = self._translation_map
@@ -215,6 +236,11 @@ class Checks:
         """Return a check that runs Python with these arguments."""
         return lambda: self.command([sys.executable, *arguments])
 
+    def _pylint(self) -> List[str]:
+        """Run pylint on every Python file of the repository: a name removed in one breaks those that import it."""
+        files = Checkout(self.branch.root).read("ls-files", "*.py").splitlines()
+        return self._linter("pylint", "--jobs", "0", "--rcfile", "pylintrc-critical-only", *files)()
+
     def _linter(self, name: str, *arguments: str) -> Callable[[], List[str]]:
         """Return a check that runs a linter in the version of the CI."""
         return lambda: self.command([sys.executable, "-m", name, *arguments], self.tools.linters())
@@ -222,7 +248,7 @@ class Checks:
     def _semgrep(self) -> List[str]:
         """Run the repository's semgrep rules on ``hisim/``."""
         packages = self.tools.semgrep()
-        return self.command([str(packages / "bin" / "semgrep"), "--config", ".semgrep/", "--error", "--metrics=off", "hisim/"], packages)
+        return self.command([str(packages / "bin" / "semgrep"), "--config", self.SEMGREP_RULES, "--error", "--metrics=off", "hisim/"], packages)
 
     def _translation_map(self) -> List[str]:
         """Render the translation map; if the committed page differs, the new one stays in the working folder."""
@@ -233,43 +259,80 @@ class Checks:
         return [] if same else [f"{self.TRANSLATION_MAP} was out of date; the new page is in the working folder, commit it"]
 
 
+@dataclass(frozen=True)
+class PullRequestText:
+    """What the check needs of a pull request on GitHub."""
+
+    branch: str
+    base: str
+    text: str
+
+
 class CheckClient(StackClient):
-    """The access to GitHub, with the base and the text of a pull request."""
+    """The access to GitHub, with the description of a pull request."""
 
-    def base_and_text(self, pr_number: int) -> Tuple[str, str]:
-        """Return the branch a pull request targets and its description."""
-        found = json.loads(self._run_checked(["gh", "pr", "view", str(pr_number), "--repo", self.repo, "--json", "baseRefName,body"]))
-        return str(found["baseRefName"]), str(found["body"])
+    def text_of(self, pr_number: int) -> PullRequestText:
+        """Return the branch of a pull request, the branch it targets and its description."""
+        found = json.loads(self._run_checked(["gh", "pr", "view", str(pr_number), "--repo", self.repo, "--json", "headRefName,baseRefName,body"]))
+        return PullRequestText(str(found["headRefName"]), str(found["baseRefName"]), str(found["body"]))
 
 
-def check_branch(checkout: Checkout, base: str, tools: Tools, pull_request_text: Optional[str] = None) -> Dict[str, List[str]]:
+class WorkingFolder:
+    """Whether the files the checks read are those a push would bring."""
+
+    #: Where a file git does not know is a fault: the CI does not get it, while the linters here still read it.
+    CODE = ("hisim/", "tests/", "scripts/", "system_setups/", "energy_systems/", "simulation_parameters/", "docs/")
+
+    @classmethod
+    def faults(cls, checkout: Checkout, branch: Optional[str]) -> List[str]:
+        """Return the changed files that are not committed, the new code files not added, and a wrong branch.
+
+        Args:
+            checkout: The working folder.
+            branch: The branch that has to be checked out, if it is known.
+        """
+        faults = []
+        for line in checkout.git("status", "--porcelain", "--untracked-files=all").stdout.splitlines():
+            kind, name = line[:2], line[3:]
+            if kind != "??":
+                faults.append(f"not committed: {name}")
+            elif name.startswith(cls.CODE):
+                faults.append(f"not added to git: {name}")
+        checked_out = checkout.read("branch", "--show-current")
+        if branch is not None and checked_out != branch:
+            faults.append(f"'{checked_out}' is checked out, not '{branch}', the branch of the pull request")
+        return faults
+
+
+def check_branch(checkout: Checkout, base: str, tools: Tools, pull_request: Optional[PullRequestText] = None) -> Dict[str, List[str]]:
     """Check the branch checked out.
 
     Args:
-        checkout: The working folder. Uncommitted changes are a fault: the checks would judge another state than the push.
+        checkout: The working folder. Changes that are not committed are a fault: the checks would judge another state than the push.
         base: The remote branch it is stacked on, for example ``main``.
         tools: The linters.
-        pull_request_text: The description of its pull request, if there is one.
+        pull_request: Its pull request, if there is one.
 
     Returns:
         The faults of each check that ran, by its name; an empty list means it passed.
     """
     checkout.git("fetch", "--quiet", "origin", base)
     base_commit = checkout.read("rev-parse", "FETCH_HEAD")
-    uncommitted = checkout.read("status", "--porcelain", "--untracked-files=no").splitlines()
-    if uncommitted:
-        return {"working folder": [f"not committed: {line.strip()}" for line in uncommitted]}
+    other_state = WorkingFolder.faults(checkout, pull_request.branch if pull_request else None)
+    if other_state:
+        return {"working folder": other_state}
     faults = {"base": [] if checkout.contains("HEAD", base_commit) else [f"the branch does not contain the last commit of {base}"]}
-    if pull_request_text is not None:
-        faults["pull request text"] = TextRules.pull_request_text(pull_request_text)
+    if pull_request is not None:
+        faults["pull request text"] = TextRules.pull_request_text(pull_request.text)
     return {**faults, **Checks(Branch.of_checkout(checkout, base_commit), tools).run()}
 
 
 def run(args: argparse.Namespace) -> int:
     """Carry out the command, print the faults as JSON and return ``1`` if there is one."""
     checkout = Checkout(Path(Checkout(Path.cwd()).read("rev-parse", "--show-toplevel")))
-    base, text = (args.base, None) if args.pr is None else CheckClient(repo=args.repo).base_and_text(args.pr)
-    results = check_branch(checkout, base, Tools(args.tools, checkout.root), text)
+    pull_request = None if args.pr is None else CheckClient(repo=args.repo).text_of(args.pr)
+    base = pull_request.base if pull_request else args.base
+    results = check_branch(checkout, base, Tools(args.tools, checkout.root), pull_request)
     faults = {name: found for name, found in results.items() if found}
     print(json.dumps({"base": base, "passed": [name for name in results if name not in faults], "faults": faults}, indent=2, ensure_ascii=False))
     return 1 if faults else 0

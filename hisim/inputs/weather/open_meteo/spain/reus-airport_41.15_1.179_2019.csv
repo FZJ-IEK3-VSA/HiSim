@@ -1,5 +1,5 @@
-location,longitude,latitude
-Reus airport,1.179,41.15
+location,longitude,latitude,utc_offset_in_hours
+Reus airport,1.179,41.15,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,7.4,63,1019.5,2.44,341,0.0,0.0
 2019,1,1,1,0,7.1,67,1019.3,2.66,340,0.0,0.0

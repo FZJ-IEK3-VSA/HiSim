@@ -94,11 +94,11 @@ class TestTheScript:
 
     def test_an_answer_becomes_a_file(self) -> None:
         """The header names the place, longitude first, and each hour is one row of the values as delivered."""
-        text = OpenMeteoYear.file_text(self.ANSWER, name="Bilbao airport", latitude_in_degrees=43.298, longitude_in_degrees=-2.906)
+        text = OpenMeteoYear.file_text(self.ANSWER, name="Bilbao airport", latitude_in_degrees=43.298, longitude_in_degrees=-2.906, utc_offset_in_hours=1)
 
         assert text.splitlines() == [
-            "location,longitude,latitude",
-            "Bilbao airport,-2.906,43.298",
+            "location,longitude,latitude,utc_offset_in_hours",
+            "Bilbao airport,-2.906,43.298,1",
             "year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance",
             "2019,1,1,0,0,3.4,98,1029.1,1.8,180,0.0,0.0",
             "2019,1,1,1,0,3.7,99,1028.9,1.65,166,5.0,2.0",
@@ -109,7 +109,7 @@ class TestTheScript:
         answer = {"hourly": {**self.ANSWER["hourly"], "surface_pressure": [1029.1, None]}}
 
         with pytest.raises(ValueError, match="no complete weather for Bilbao airport at 2019-01-01T01:00"):
-            OpenMeteoYear.file_text(answer, name="Bilbao airport", latitude_in_degrees=43.298, longitude_in_degrees=-2.906)
+            OpenMeteoYear.file_text(answer, name="Bilbao airport", latitude_in_degrees=43.298, longitude_in_degrees=-2.906, utc_offset_in_hours=1)
 
     def test_the_request_states_the_model_the_units_and_the_clock(self) -> None:
         """Without them Open-Meteo picks a model by itself and gives the wind in km/h."""

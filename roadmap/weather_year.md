@@ -7,6 +7,9 @@ Status: **decided by cmf on 2026-09-27**. Base: origin/main @ faa88f3b.
 
 `Weather.build_calculation_inputs` hands `year=C` to `WeatherSeriesInputs`. Every reader in `hisim/components/weather/calculation.py` stamps the file's rows onto C **by position** (`pd.date_range(f"{year}-01-01 …", periods=N)`):
 
+(The anchors below are those of September. Since 2026-12-22 every reader anchors its rows on 1 January in the place's
+standard time, `in_standard_time`, at 00:00 or, with hourly means, at 00:30; the test reference years and the EPW already did.)
+
 | source | reader | anchor | data year in file | shipped |
 |---|---|---|---|---|
 | DWD_TRY | read_dwd_try_data | Berlin 00:30, 8760 h | none (MM/DD/HH, MEZ) | Aachen TRY, 15 regions |
@@ -58,7 +61,7 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
 - No golden moves while weather_year is unset.
 
 ## Side findings (to be filed as beads)
-- `read_nsrdb_data` labels UTC NSRDB data as Europe/Berlin, probably a 1 h shift.
+- `read_nsrdb_data` labels UTC NSRDB data as Europe/Berlin, probably a 1 h shift. Confirmed and corrected on 2026-12-22.
 - `calculation.interpolate` pads 31 Dec 23:00 of the previous year with 0.0 in every column, a temperature of 0 °C included.
 - `read_dwd_10min_data`: the file is named 2021-2022 but holds 365 days.
 - `Weather.calc_sun_position` (weather.py ~458) looks unused.

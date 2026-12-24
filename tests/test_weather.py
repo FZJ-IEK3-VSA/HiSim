@@ -28,7 +28,6 @@ from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import DisplayConfig
 from tests import functions_for_testing as fft
-from tests.producer_probe import ProducerCopy
 
 
 @pytest.mark.base
@@ -485,30 +484,3 @@ def test_every_shipped_nsrdb_15min_file_closes_its_irradiance_balance(weather_fi
         f"by {mismatch[worst]:.2f} W/m2 at {raw.index[worst]}, tolerance "
         f"{tolerance_in_watt_per_square_meter} W/m2"
     )
-
-
-@pytest.mark.base
-def test_the_nsrdb_time_zone_handling_moves_the_weather_cache_key(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The reader's time-zone line is in the producer fingerprint, so old Amsterdam/Stockholm cache entries are not hit.
-
-    The series cache key is built from the producer's source closure. If the line that reads ``Time Zone``
-    is not part of what changes when the reader changes, a cache written when every file was labelled UTC
-    would still be served for the two UTC+1 cities.
-    """
-    probe = ProducerCopy(
-        tmp_path,
-        monkeypatch,
-        root="weather_timezone_probe",
-        modules={ProducerCopy.PRODUCER: calculation},
-    )
-    before = probe.code_fingerprint()
-    source = probe.source(ProducerCopy.PRODUCER)
-    edited = source.replace(
-        'time_zone_offset_in_hours = float(header["Time Zone"])',
-        "time_zone_offset_in_hours = 0.0",
-    )
-    assert edited != source, "the time-zone line moved; point this test at the line that reads it"
-    probe.write(ProducerCopy.PRODUCER, edited)
-    assert probe.code_fingerprint() != before

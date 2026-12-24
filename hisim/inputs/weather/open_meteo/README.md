@@ -10,7 +10,8 @@ The data comes from the IFS weather model of the European Centre for Medium-Rang
 at a resolution of 9 km. Cite: Zippenfenig, P. (2023). Open-Meteo.com Weather API. Zenodo.
 https://doi.org/10.5281/ZENODO.7970649
 
-**Changes made:** the variables were selected and renamed, and written as CSV. The values are as delivered. Open-Meteo
+**Changes made:** the variables were selected and renamed, the place's offset from UTC was added to the header, and the result was written as
+CSV. The values are as delivered. Open-Meteo
 corrected the temperature to the height of the station, which the request states.
 
 Anyone who passes these files on has to keep the credit, the link to the licence and the note on the changes.
@@ -23,31 +24,33 @@ A file's name states the place, the latitude, the longitude and the year. `Locat
 
 | Station | Province | Place | Latitude, longitude | Height in m | SHA-256 (first 16 digits) |
 |---|---|---|---|---|---|
-| `ES_BI` | Bizkaia | Bilbao airport | 43.298, -2.906 | 39 | `42bc2d35a7f89fcf` |
-| `ES_SS` | Gipuzkoa | San Sebastian airport | 43.357, -1.792 | 8 | `c29e90979502b9d6` |
-| `ES_VI` | Araba/Álava | Vitoria airport | 42.883, -2.724 | 508 | `479eb4c4af0721e4` |
-| `ES_NA` | Navarra | Pamplona airport | 42.77, -1.646 | 452 | `9a52bf3dc5f47e0b` |
-| `ES_LO` | La Rioja | Logrono airport | 42.452, -2.331 | 352 | `29f210600d68b604` |
-| `ES_HU` | Huesca | Huesca airfield | 42.084, -0.325 | 541 | `b90af1886f210343` |
-| `ES_Z` | Zaragoza | Zaragoza airport | 41.661, -1.004 | 247 | `f44c88f39a98fc3b` |
-| `ES_L` | Lleida | Lleida | 41.626, 0.598 | 192 | `4341a7d79b3018a4` |
-| `ES_T` | Tarragona | Reus airport | 41.15, 1.179 | 68 | `97c1668c8aaea0d6` |
-| `ES_GI` | Girona | Girona airport | 41.912, 2.763 | 127 | `a959c476da04b235` |
-| `ES_B` | Barcelona | Barcelona airport | 41.293, 2.07 | 6 | `2cb55d6603625f9e` |
+| `ES_BI` | Bizkaia | Bilbao airport | 43.298, -2.906 | 39 | `6246ae0504b266cf` |
+| `ES_SS` | Gipuzkoa | San Sebastian airport | 43.357, -1.792 | 8 | `01b75b1ecbd661c3` |
+| `ES_VI` | Araba/Álava | Vitoria airport | 42.883, -2.724 | 508 | `98fad53575f4fad1` |
+| `ES_NA` | Navarra | Pamplona airport | 42.77, -1.646 | 452 | `943a92a61c31ead4` |
+| `ES_LO` | La Rioja | Logrono airport | 42.452, -2.331 | 352 | `2254cbfcf228565f` |
+| `ES_HU` | Huesca | Huesca airfield | 42.084, -0.325 | 541 | `5b9612f142502670` |
+| `ES_Z` | Zaragoza | Zaragoza airport | 41.661, -1.004 | 247 | `9dd6049c68dc8548` |
+| `ES_L` | Lleida | Lleida | 41.626, 0.598 | 192 | `508d2e470555a2b2` |
+| `ES_T` | Tarragona | Reus airport | 41.15, 1.179 | 68 | `aa96d3c55c754d8c` |
+| `ES_GI` | Girona | Girona airport | 41.912, 2.763 | 127 | `2190253fe88795eb` |
+| `ES_B` | Barcelona | Barcelona airport | 41.293, 2.07 | 6 | `5e6966141b95ccfc` |
 
 Each was written by `scripts/fetch_open_meteo_weather.py`, for example:
 
 ```bash
 python scripts/fetch_open_meteo_weather.py --name "Bilbao airport" --latitude 43.298 --longitude -2.906 \
-    --elevation 39 --directory hisim/inputs/weather/open_meteo/spain
+    --elevation 39 --utc-offset 1 --directory hisim/inputs/weather/open_meteo/spain
 ```
 
 ## Format
 
-The first two lines hold the place's name, longitude and latitude. Then follow the 8,760 hours of the year, stamped in UTC:
+The first two lines hold the place's name, longitude and latitude, and how many hours its standard time is ahead of UTC.
+Then follow the 8,760 hours of the year, stamped in UTC:
 temperature in °C, relative humidity in %, pressure in hPa, wind speed in m/s at 10 m, wind direction in degrees, and the
 global and direct irradiance on a horizontal surface in W/m². An irradiance is the mean of the hour that ends at the stamp;
-the other values stand at the stamp. HiSim's reader takes this into account (`read_era5_data`).
+the other values stand at the stamp. HiSim's reader takes this into account and lays the year onto the place's standard time
+(`read_era5_data`).
 
 ## Checks
 

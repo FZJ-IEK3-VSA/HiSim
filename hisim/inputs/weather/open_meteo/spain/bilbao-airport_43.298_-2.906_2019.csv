@@ -1,5 +1,5 @@
-location,longitude,latitude
-Bilbao airport,-2.906,43.298
+location,longitude,latitude,utc_offset_in_hours
+Bilbao airport,-2.906,43.298,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,3.4,98,1029.1,1.8,180,0.0,0.0
 2019,1,1,1,0,3.7,99,1028.9,1.65,166,0.0,0.0

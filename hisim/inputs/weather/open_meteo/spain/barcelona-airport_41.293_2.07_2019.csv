@@ -1,5 +1,5 @@
-location,longitude,latitude
-Barcelona airport,2.07,41.293
+location,longitude,latitude,utc_offset_in_hours
+Barcelona airport,2.07,41.293,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,8.5,66,1027.2,2.86,324,0.0,0.0
 2019,1,1,1,0,7.4,71,1027.0,3.12,320,0.0,0.0

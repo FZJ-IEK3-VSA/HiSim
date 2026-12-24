@@ -1,5 +1,5 @@
-location,longitude,latitude
-Lleida,0.598,41.626
+location,longitude,latitude,utc_offset_in_hours
+Lleida,0.598,41.626,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,-0.9,97,1006.6,1.51,82,0.0,0.0
 2019,1,1,1,0,-1.4,97,1006.3,1.57,27,0.0,0.0

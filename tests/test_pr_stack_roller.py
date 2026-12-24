@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import pytest
 
 from scripts import pr_stack_roller as roller
-from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, parse_pr_snapshot
+from scripts.pr_stack.checks import CI_WORKFLOWS, PullRequestSnapshot, classify_pr, parse_pr_snapshot
 
 pytestmark = pytest.mark.base
 
@@ -88,10 +88,11 @@ class FakeGitHubClient(roller.GitHubClient):
         self.reruns: List[int] = []
         self.dispatched_blesses: List[Tuple[str, bool]] = []
         self.unfinished: Dict[str, int] = {}
+        self.asked_about: List[str] = []
 
     def unfinished_runs(self, head_sha: str) -> Dict[str, int]:
         """Return the canned unfinished runs, the same for every commit."""
-        _ = head_sha
+        self.asked_about.append(head_sha)
         return self.unfinished
 
     def fetch_pr(self, pr_number: int) -> PullRequestSnapshot:
@@ -283,6 +284,25 @@ def test_a_result_about_to_be_replaced_does_not_count(checks: List[Any], unfinis
     assert not client.added_labels
 
 
+def test_a_workflow_that_never_ran_is_no_success() -> None:
+    """Catches "all green" on a pull request without any result of the linters, for example because GitHub could not start them."""
+    checks = [_check("a"), _check("b", workflow="golden-check")]
+    client = FakeGitHubClient({7: _make_pr(7, "a", "main", labels=("run-ci",), checks=checks)})
+
+    code, payload, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(7,)), {}, {})
+
+    assert code == roller.EXIT_REAL_FAILURE and payload["without_success"] == {7: ["quality"]}
+
+
+def test_a_ci_a_push_has_started_takes_a_slot() -> None:
+    """Catches more pull requests in the CI than allowed when the runs of one show no checks yet."""
+    client = FakeGitHubClient({7: _make_pr(7, "a", "main"), 8: _make_pr(8, "b", "a")})
+    client.unfinished = {"tests": 6}
+
+    roller.roll_once(client, roller.RollerConfig(pr_numbers=(7, 8), max_slots=1), {}, {})
+    assert not client.added_labels and client.asked_about == ["abc1234"]
+
+
 def test_a_conflict_does_not_end_the_round_of_another_pull_request() -> None:
     """Catches the roller stopping at a conflict although it still has to read the comments of another pull request again."""
     client = FakeGitHubClient({
@@ -340,7 +360,7 @@ def test_roll_once_returns_all_green_when_stack_complete() -> None:
     client = FakeGitHubClient(
         {
             1491: _make_pr(1491, "bot/a", "main", state="MERGED"),
-            1492: _make_pr(1492, "bot/b", "main", checks=[_check("pytest (base)", conclusion="SUCCESS")]),
+            1492: _make_pr(1492, "bot/b", "main", checks=[_check(name, workflow=name) for name in CI_WORKFLOWS]),
         }
     )
     code, payload, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(1491, 1492)), {}, {})

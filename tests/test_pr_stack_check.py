@@ -128,7 +128,7 @@ class TestWhichChecksRun:
         """All linters, all mypy runs, semgrep and the translation map."""
         names = _names(tmp_path, "hisim/building.py")
         assert {"check_file_size", "check_config_attrs", "check_criteria", "mypy hisim", "mypy tests", "mypy system_setups"} <= set(names)
-        assert {"pylint", "prospector", "semgrep", "translation map", "recorded energy systems"} <= set(names)
+        assert {"pylint", "prospector", "semgrep", "translation map", "recorded energy systems", "tests of the whole repository"} <= set(names)
 
     @pytest.mark.parametrize(
         "file, expected",
@@ -142,6 +142,16 @@ class TestWhichChecksRun:
     def test_a_changed_rule_runs_its_linter_on_everything(self, tmp_path: Path, file: str, expected: Set[str]) -> None:
         """A new rule can find faults in files the branch does not change; a broken one stops the linter."""
         assert {name for name in _names(tmp_path, file) if name.startswith(("semgrep", "pylint", "prospector"))} == expected
+
+    @pytest.mark.parametrize("file, runs", [("tests/test_new.py", True), ("scripts/new.py", False), ("hisim/economics/prices.yaml", False)])
+    def test_the_tests_of_the_whole_repository_run_for_code_they_read(self, tmp_path: Path, file: str, runs: bool) -> None:
+        """They read ``hisim/`` and ``tests/``, no scripts and no data."""
+        assert ("tests of the whole repository" in _names(tmp_path, file)) is runs
+
+    @pytest.mark.parametrize("name", Checks.REPOSITORY_TESTS)
+    def test_the_tests_of_the_whole_repository_exist(self, name: str) -> None:
+        """The check leaves out a file that is missing, so a renamed one would no longer run and nobody would notice."""
+        assert (Path(__file__).resolve().parents[1] / name).is_file()
 
     def test_a_deleted_python_file_calls_for_pylint(self, tmp_path: Path) -> None:
         """Other files may still import it."""
@@ -302,7 +312,8 @@ class TestTheProgramsThatRun:
 
     def test_the_commands_of_a_change_of_the_model(self, repository: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
         """A linter without files, or without the option that lets it fail, would pass everything."""
-        repository.commit({"hisim/changed.py": "X = 1\n", "scripts/pr_stack/new.py": "Y = 1\n", "tests/unchanged.py": ""}, "all")
+        repository.commit({"hisim/changed.py": "X = 1\n", "scripts/pr_stack/new.py": "Y = 1\n", "tests/unchanged.py": "",
+                           "tests/test_module_graph.py": ""}, "all")
         started: List[str] = []
 
         def note(_checks: Checks, arguments: Sequence[str], _packages: object = None) -> List[str]:
@@ -321,7 +332,8 @@ class TestTheProgramsThatRun:
             "mypy -p hisim --config-file mypy.ini",
             "mypy -p scripts.pr_stack",
             "prospector hisim/changed.py",
-            "pylint --jobs 0 --rcfile pylintrc-critical-only hisim/changed.py scripts/pr_stack/new.py tests/unchanged.py",
+            "pylint --jobs 0 --rcfile pylintrc-critical-only hisim/changed.py scripts/pr_stack/new.py tests/test_module_graph.py tests/unchanged.py",
+            "pytest -q -p no:cacheprovider tests/test_module_graph.py",
             "scripts/check_config_attrs.py",
             "scripts/check_criteria.py",
             "scripts/check_file_size.py",

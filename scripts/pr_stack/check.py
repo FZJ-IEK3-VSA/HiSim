@@ -5,7 +5,7 @@ messages and of the pull request's text, the order of the beads, no entry in the
 what the repository holds as a generated file, the translation map and the recorded energy systems, because a change that
 leaves one behind fails a CI job only after minutes, and once per pull request above it.
 
-It runs no tests; those are the CI's.
+Of the tests it runs only the few that judge the whole repository (:attr:`Checks.REPOSITORY_TESTS`); the others are the CI's.
 """
 
 from __future__ import annotations
@@ -165,6 +165,20 @@ class Checks:
     PROSPECTOR_RULES = (".prospector.yml", ".pylintrc", Tools.PINS)
     PYLINT_RULES = ("pylintrc-critical-only", Tools.PINS)
     SEMGREP_RULES = ".semgrep/"
+    #: The tests that read the source of all of HiSim and compare it with a rule or a list. New code can break one that no
+    #: file it touches points to. Example: a class that keeps a table in memory has to be listed in ``hisim/calculation_state.py``.
+    REPOSITORY_TESTS = (
+        "tests/rules/test_direct_tests.py",
+        "tests/test_calculation_state.py",
+        "tests/test_component_kinds.py",
+        "tests/test_economics_import_lint.py",
+        "tests/test_energy_port_coverage.py",
+        "tests/test_module_graph.py",
+        "tests/test_no_per_step_finite_checks.py",
+        "tests/test_renovisor_import_lint.py",
+        "tests/test_subcomponent_import_lint.py",
+        "tests/test_time_resolution_tolerances.py",
+    )
     LINES_SHOWN = 40
     AT_ONCE = 4
 
@@ -191,6 +205,8 @@ class Checks:
             checks["mypy system_setups"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "system_setups/")
             # Whether an imported package has types depends on its installed version, not on the branch.
             checks["mypy tests"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "--disable-error-code", "import-untyped", "tests/")
+        if any(name.endswith(".py") and name.startswith(("hisim/", "tests/")) for name in changed):
+            checks["tests of the whole repository"] = self._repository_tests
         if branch.python_files("scripts/pr_stack/"):
             checks["mypy scripts.pr_stack"] = self._python("-m", "mypy", "-p", "scripts.pr_stack")
         if any(name.endswith(".py") for name in changed) or changed & set(self.PYLINT_RULES):
@@ -235,6 +251,11 @@ class Checks:
     def _python(self, *arguments: str) -> Callable[[], List[str]]:
         """Return a check that runs Python with these arguments."""
         return lambda: self.command([sys.executable, *arguments])
+
+    def _repository_tests(self) -> List[str]:
+        """Run the tests that judge the whole repository; one an older branch does not have yet is left out."""
+        present = [name for name in self.REPOSITORY_TESTS if (self.branch.root / name).exists()]
+        return self.command([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *present]) if present else []
 
     def _pylint(self) -> List[str]:
         """Run pylint on every Python file of the repository: a name removed in one breaks those that import it."""

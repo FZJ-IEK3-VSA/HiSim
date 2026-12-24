@@ -292,8 +292,9 @@ def prepared_weather(
 ) -> List[str]:
     """Run ``i_prepare_simulation`` of a weather over ``location`` in ``year``, from a filed cache entry.
 
-    The series come from a small frame filed under the component's own key, so that the test measures
-    what the preparation logs rather than waiting for the producer.
+    The series come from a small frame of zeros, so that the test measures what the preparation logs rather than waiting
+    for the producer. The frame gets a key of its own: under the key of the station's real weather, every later run that
+    shares the cache directory would read the zeros.
 
     Returns:
         The INFO messages logged.
@@ -303,6 +304,7 @@ def prepared_weather(
     config = weather.WeatherConfig.for_location("Weather", location, -10.0)
     component = weather.Weather(my_simulation_parameters=parameters, config=config)
     component.set_sim_repo(sim_repository.SimRepository())
+    monkeypatch.setattr(WeatherSourceFiles, "content_hash", classmethod(lambda *_args: f"{parameters.timesteps} rows of zeros"))
     entry = fft.weather_cache_entry(config, parameters)
     labels = pd.date_range(
         parameters.start_date,

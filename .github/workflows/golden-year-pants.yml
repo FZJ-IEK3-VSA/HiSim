@@ -1,0 +1,74 @@
+# Shadow Pants golden-reference workflow (prototype).
+# Runs per-setup golden targets with exact component dependencies so unchanged
+# setups hit the shared bazel-remote cache instead of re-simulating.
+#
+# Triggered manually via workflow_dispatch while prototyping so pushing this
+# branch does not consume cluster runners automatically.
+
+name: golden (pants prototype)
+
+on:
+  workflow_dispatch:
+    inputs:
+      horizon:
+        description: "Golden horizon to run ('week' or 'year')"
+        type: choice
+        default: week
+        options:
+          - week
+          - year
+      scope:
+        description: "Target scope: 'changed' (affected since origin/main) or 'all' (warm cache)"
+        type: choice
+        default: changed
+        options:
+          - changed
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-pants-${{ github.ref }}-${{ inputs.horizon }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  golden-pants:
+    name: golden-${{ inputs.horizon }} pants (${{ matrix.shard }}/8)
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Run Pants golden targets
+        run: |
+          mkdir -p /var/cache/hisim-pants/hisim-cache-golden
+          export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-golden
+          HORIZON="${{ inputs.horizon }}"
+          SHARD="${{ matrix.shard }}/8"
+          # Full-year 60s runs peak at ~6 GiB RAM: cap local parallelism to 1 for year, 2 for week.
+          if [ "$HORIZON" = "year" ]; then
+            LOCAL_PAR=1
+          else
+            LOCAL_PAR=2
+          fi
+          if [ "${{ inputs.scope }}" = "all" ]; then
+            pants --no-pantsd --stats-log \
+              --process-execution-local-parallelism="$LOCAL_PAR" \
+              --tag="+golden_${HORIZON}" \
+              test --shard="$SHARD" tests/golden_pants::
+          else
+            git fetch origin main || true
+            pants --no-pantsd --stats-log \
+              --process-execution-local-parallelism="$LOCAL_PAR" \
+              --tag="+golden_${HORIZON}" \
+              --changed-since=origin/main --changed-dependents=transitive \
+              test --shard="$SHARD"
+          fi

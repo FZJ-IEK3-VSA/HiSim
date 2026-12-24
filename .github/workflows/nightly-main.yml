@@ -1,9 +1,6 @@
 # Nightly verification of main (warm cache): tests, golden-check, and golden-year.
 #
-# THE FULL YEAR runs here and not on pull requests, which check three weeks of it (golden-check.yml),
-# so a change that only shows over months is found by this run.
-#
-# WHY THE REST. Pull requests already run the tests and the week goldens before merge, so re-running all
+# WHY. Pull requests already run the full test and golden gates before merge, so re-running all
 # 70 jobs on every push to main doubled total runner load (~525 runner-minutes per merge). Instead
 # of re-running on every merge, this workflow verifies main once a night (Tuesday-Sunday at 03:00
 # UTC; Monday at 05:00 UTC is covered by weekly-cold-cache.yml without cache) to catch any rare

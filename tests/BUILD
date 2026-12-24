@@ -174,6 +174,7 @@ python_tests(
         "test_heat_pump_flow_booking.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_heat_pump_minus_ten_year.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_heat_pump_outlet_control.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_heat_pump_outlet_limit_twin.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_heat_pump_pv_mode.py": {"dependencies": ["simulation_parameters:files"]},
         "test_heat_pump_space_heating_minimum_power.py": {"dependencies": ["simulation_parameters:files"]},
         "test_heat_pump_space_heating_part_load.py": {"dependencies": ["simulation_parameters:files"]},

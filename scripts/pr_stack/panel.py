@@ -12,7 +12,8 @@ import json
 import re
 from typing import Any, List, Optional, Sequence
 
-from scripts.pr_stack_roller import GitHubClient, PullRequestSnapshot, parse_pr_snapshot
+from scripts.pr_stack.client import StackClient
+from scripts.pr_stack_roller import PullRequestSnapshot
 
 
 @dataclass(frozen=True)
@@ -62,22 +63,14 @@ class PanelRule:
         return f"{len(moved)} golden references changed" if moved else None
 
 
-class PanelClient(GitHubClient):
-    """The roller's access to GitHub, with the questions the panel rule asks."""
+class PanelClient(StackClient):
+    """The access to GitHub, with the questions the panel rule asks."""
 
     def _pages(self, path: str) -> List[Any]:
         """Return the items of every page of a listing of this repository."""
         out = self._run_checked(["gh", "api", "--paginate", "--jq", ".[] | @json", f"repos/{self.repo}/{path}?per_page=100"])
         # Not splitlines(): a file's diff may hold U+2028, which JSON leaves as it is and splitlines() breaks at.
         return [json.loads(line) for line in out.split("\n") if line]
-
-    def open_pull_requests(self) -> List[PullRequestSnapshot]:
-        """List every open pull request in ascending order, without its checks."""
-        out = self._run_checked(
-            ["gh", "pr", "list", "--repo", self.repo, "--state", "open", "--limit", "1000",
-             "--json", "number,headRefName,baseRefName,headRefOid,state,isDraft,labels"]
-        )
-        return sorted((parse_pr_snapshot(item) for item in json.loads(out)), key=lambda pull_request: pull_request.number)
 
     def changed_files(self, pr_number: int) -> List[ChangedFile]:
         """List every file a pull request changes."""

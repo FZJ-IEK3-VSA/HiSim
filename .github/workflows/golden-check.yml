@@ -43,7 +43,7 @@
 # Gate: BLOCKING. Any KPI divergence or run error, in any mode, fails its shard and the
 # summary job.
 #
-# The heavier full-year pairs run separately, in golden-year.yml, which starts at the same
+# The heavier full-year pairs run separately, in golden-year-in-pants.yml, which starts at the same
 # time as this workflow and does not wait for it.
 
 name: golden-check

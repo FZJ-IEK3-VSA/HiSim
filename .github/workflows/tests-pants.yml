@@ -7,6 +7,7 @@
 # - Pushes to `main` run all targets (`::`) to keep `bazel-remote` warm for every PR.
 # - Pull requests run only targets transitively affected since `origin/main` and hit
 #   `bazel-remote` for unchanged targets.
+# - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-year-in-pants.yml.
 # - Pants keeps the environment of a test beside its cached result, so the key of the pylpg service lies readable in
 #   `bazel-remote`. That is accepted: the key only allows asking for household profiles.
 # - External fork PRs are skipped so untrusted code never runs on the private cluster.
@@ -89,10 +90,10 @@ jobs:
           MARKER_EXPR="not nightly and not local_lpg and not verification"
           SHARD="${{ matrix.shard }}/16"
           if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; }; then
-            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint test --shard="$SHARD" :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year test --shard="$SHARD" :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
           else
             git fetch origin main || true
-            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
           fi
 
       # What the closing job lpg-profile-cap adds up.

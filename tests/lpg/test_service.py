@@ -629,8 +629,26 @@ def test_the_request_is_the_local_sources_without_this_machines_paths() -> None:
 
     assert local.pop("PathToDatabase") == "/calculation/profilegenerator.db3"
     assert local["CalcSpec"].pop("OutputDirectory") == "results"
+    assert request.pop("ResultFiles") == list(PylpgServiceSource.REQUESTED_RESULT_FILES)
     assert request == local
     assert (request["CalcSpec"]["RandomSeed"], request["CalcSpec"]["StartDate"], request["CalcSpec"]["EndDate"]) == (7, "2021-01-01", "2022-01-01")
+
+
+def test_the_requested_files_are_the_agreed_list() -> None:
+    """Catches a changed list, which is part of the service's job id: every household would be computed there again."""
+    assert PylpgServiceSource.REQUESTED_RESULT_FILES == (
+        "Results/SumProfiles.HH1.Electricity.csv",
+        "Results/SumProfiles.NoFlex.HH1.Electricity.csv",
+        "Results/SumProfiles.HH1.Warm Water.csv",
+        "Results/SumProfiles.HH1.Inner Device Heat Gains.csv",
+        "Results/SumProfiles.NoFlex.HH1.Warm Water.csv",
+        "Results/SumProfiles.NoFlex.HH1.Inner Device Heat Gains.csv",
+        "Results/BodilyActivityLevel.High.HH1.json",
+        "Results/BodilyActivityLevel.Low.HH1.json",
+        "Reports/FlexibilityEvents.HH1.json",
+        "Results/CarLocation.Car *.HH1.json",
+        "Results/DrivingDistance.Car *.HH1.json",
+    )
 
 
 def test_the_files_read_are_the_readers_and_none_is_scratch() -> None:

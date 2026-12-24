@@ -441,10 +441,14 @@ configuration's step got.
     sent again too: the job id is a hash of the engine, the version and the calcspec, so the same submission gives the
     same job.
   - **Request.** It is the local source's request without `PathToDatabase` and `CalcSpec.OutputDirectory`, built
-    without the LPG's binaries.
+    without the LPG's binaries, plus `ResultFiles`, the eleven files and patterns the zip shall hold
+    (`REQUESTED_RESULT_FILES`; renovisorissues #146). The list is part of the service's job id: changing it has every
+    household computed there again. That is why it already names two files HiSim does not read yet, the warm water and
+    the heat gains without the flexible appliances. The list stands in `service.py`, since a change of
+    `result_files.py` would move HiSim's own LPG keys.
   - **Key.** It is read from the environment for each request, sent only over `https`, stored in no attribute, and
     blanked out of every answer before anything of it reaches an error or a log.
-  - **Disk.** Only the files the reader reads are unpacked, about 0.1 of 3.5 GB; one household is on disk at a time.
+  - **Disk.** Only the files the reader reads are unpacked; one household is on disk at a time.
     None of them lies below `Temporary Files/`, which the service leaves out of its zip.
 - **The source (D9).** `SimulationParameters.lpg_source` chooses `LocalPylpgSource` or `PylpgServiceSource` for
   every calcspec of the calculation; the default is `LOCAL_PYLPG`, so a run without a key works as today. The
@@ -854,6 +858,7 @@ service).
 - Whether LPG 11.0.0 from pylpg 0.2.0's wheel and from the backend's pylpg commit `4538014e` are the same build, and whether
   the service answers as its guide describes: settled for one household on 2026-12-22, when CHR01 from the service's
   channel `prod` was byte-identical to the local result. CHR05 with two cars failed on the service's limit of 190 MB
-  (204 MB); the backend is asked to leave the files HiSim does not read out of the zip.
+  (204 MB). The backend then let the request name its files (`pylpg-20261222-1`); with HiSim's list the zip of CHR05 has
+  41 MB, and CHR05 as well as a couple with two cars are byte-identical to the local results.
 - Whether the backend wants a progress line for the preparation phase of a RenoVisor run.
 - The run time and memory of one `CarDriving` per car.

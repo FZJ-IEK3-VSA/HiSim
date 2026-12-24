@@ -210,7 +210,8 @@ def test_the_version_the_panel_saw_is_marked_by_its_full_name() -> None:
 
     github.client.record_round("c1", "30 findings, 11 led to a change")
 
-    [marked] = github.marked
+    assert len(github.marked) == 1
+    marked = github.marked[0]
     assert f"statuses/c1{'0' * 38} " in marked and "context=review panel" in marked and "30 findings, 11 led to a change" in marked
 
 

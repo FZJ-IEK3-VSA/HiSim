@@ -6,15 +6,16 @@ request's block wins wherever it is there, and a row the materials team's `measu
 
 import copy
 import os
+import re
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import pytest
 import yaml
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
-from hisim.economics.estimate_batches import EstimateBatch
+from hisim.economics.estimate_batches import BatchEstimate, EstimateBatch
 from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, PriceScope
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
@@ -132,8 +133,12 @@ class TestTheLoader:
 class TestTheShippedRows:
     """The rows the file ships with, held to the batches of estimates they cite."""
 
-    def test_every_row_is_the_value_its_batch_states_and_every_estimate_has_its_row(self) -> None:
-        """A row edited by hand, or an estimate without its row, would part the overlay from its evidence."""
+    #: A thickness in the text of an estimate, one number or two: ``Thickness 150 to 175 mm``, ``foam of 8 cm``.
+    THICKNESS = re.compile(r"(\d+(?:\.\d+)?)(?: (?:to|or|and) (\d+(?:\.\d+)?))? ?(mm|cm)\b")
+
+    @staticmethod
+    def rows_and_estimates() -> Tuple[Dict[str, OverlayRow], Dict[str, BatchEstimate]]:
+        """The shipped rows and the estimates of the batches they cite, both by the parameter's name."""
         rows = {f"{EstimateBatch.OVERLAY_PARAMETER_PREFIX}{row.key}": row for row in EnvelopeCostOverlay.shipped().rows}
         names = {Rows.REGISTRY.entries[source_id].estimate_batch for row in rows.values() for source_id in row.statement.source_ids}
         estimates = {
@@ -141,7 +146,28 @@ class TestTheShippedRows:
             for name in names
             for parameter, estimate in EstimateBatch.load(EstimateBatch.path_of(CostDatabase.DEFAULT_PATH, str(name))).estimates.items()
         }
+        return rows, estimates
 
+    @classmethod
+    def thicknesses_in_mm(cls, text: str) -> List[float]:
+        """The thicknesses a text names, and the middle of each range: ``150 to 175 mm`` gives 150, 175 and 162.5."""
+        found: List[float] = []
+        for low, high, unit in cls.THICKNESS.findall(text):
+            ends = [float(end) * (10.0 if unit == "cm" else 1.0) for end in (low, high) if end]
+            found += [*ends, sum(ends) / len(ends)]
+        return found
+
+    def test_a_reference_thickness_is_one_its_estimate_names(self) -> None:
+        """A mistyped thickness moves every price of its row. The Dutch rows, whose fixed parts depend on it, are held in `test_insulation_price.py`."""
+        rows, estimates = self.rows_and_estimates()
+        for parameter, row in rows.items():
+            if row.reference_thickness_in_mm is not None and row.country is not Country.NL:
+                named = self.thicknesses_in_mm(estimates[parameter].first.reasoning)
+                assert any(abs(row.reference_thickness_in_mm - thickness) <= 0.5 for thickness in named), (parameter, named)
+
+    def test_every_row_is_the_value_its_batch_states_and_every_estimate_has_its_row(self) -> None:
+        """A row edited by hand, or an estimate without its row, would part the overlay from its evidence."""
+        rows, estimates = self.rows_and_estimates()
         assert rows and set(rows) == set(estimates)
         for parameter, row in rows.items():
             assert estimates[parameter].unit == "EUR/m2", parameter
@@ -182,6 +208,7 @@ class TestTheRowChecks:
             ({"price_in_euro_per_m2": {"min": 0, "best_estimate": 55, "max": 80}}, "is positive"),
             ({"reference_thickness_in_mm": None}, "must be the thickness in mm"),
             ({"reference_thickness_in_mm": 0}, "must be the thickness in mm"),
+            ({"reference_thickness_in_mm": True}, "must be the thickness in mm"),
             ({"reference_thickness_in_mm": 400}, "no fixed part"),
             ({"measure": "windows", "materials": None}, "must be null: windows installs no layer"),
             ({"price_scope": "device_only"}, "price_scope must be 'installed'"),
@@ -319,10 +346,13 @@ class TestThePrice:
         assert EnvelopePrice.chosen(None, "windows", "package.measures[0]", None, None) is None
 
     def test_the_request_price_holds_for_the_usual_thickness(self) -> None:
-        """The request names no thickness: 60 EUR/m2 are taken for the usual 100 mm and become 61.4 at 120 mm, and the note says so."""
+        """The request's price names no thickness: 60 EUR/m2 are taken for the usual 100 mm and become 61.4 at 120 mm, and the note says so."""
         price = EnvelopePrice.chosen(self.BAND, "external_insulation", "package.measures[2]", None, PricedLayer("eps_rigid_board", 120))
         assert price is not None and price.band_in_euro_per_m2.best_estimate == pytest.approx(61.45, abs=0.01)
-        assert price.thickness_note is not None and "holds for 100 mm (assumed, because the request names none" in price.thickness_note
+        assert price.thickness_note == (
+            "the price holds for 100 mm (assumed, because the price names no thickness: the measure's usual one), at 120 mm it is 61.4 instead of "
+            "60.0 EUR/m2, by HiSim's amount per centimetre (from Dutch prices at several thicknesses)"
+        )
         assert price.thickness_note in price.override_source("140 m2")
 
     def test_the_thickness_joins_the_note_and_the_report(self) -> None:
@@ -341,16 +371,20 @@ class TestThePrice:
         assert price is not None and price.band_in_euro_per_m2 == UncertainValue.exact(0.0) and price.thickness_note is None
 
     def test_a_row_price_holds_for_its_reference_thickness(self) -> None:
-        """55 EUR/m2 at 40 mm grow with the thickness; at the reference itself the band stays as the row states it."""
+        """55 EUR/m2 at 40 mm grow with the thickness, by an amount one agent estimated; at 40 mm the band stays as the row states it."""
         layer = PricedLayer("wood_fiber_rigid_board", 160)
         price = EnvelopePrice.chosen(None, "basement_ceiling_insulation", "package.measures[2]", Rows.row(), layer)
         assert price is not None and price.band_in_euro_per_m2 == Rows.row().growth(layer.material_id).price_at(Rows.row().price_in_euro_per_m2, 160)
         assert price.band_in_euro_per_m2.best_estimate > 55.0
+        assert price.thickness_note is not None and price.thickness_note.endswith("by HiSim's amount per centimetre (one AI agent's estimate)")
+        still = EnvelopePrice.chosen(None, "basement_ceiling_insulation", "package.measures[2]", Rows.row(), PricedLayer("wood_fiber_rigid_board", 40))
+        assert still is not None and (still.band_in_euro_per_m2, still.thickness_note) == (Rows.row().price_in_euro_per_m2, None)
 
     def test_a_window_price_has_no_thickness(self) -> None:
-        """A unit replacement installs no layer, so its row states none and its growth is refused."""
+        """A unit replacement installs no layer, so its price is the row's and its growth is refused."""
         row = Rows.row(measure="windows", materials=None, reference_thickness_in_mm=None)
-        assert EnvelopePrice.chosen(None, "windows", "package.measures[0]", row, None) is not None
+        price = EnvelopePrice.chosen(None, "windows", "package.measures[0]", row, None)
+        assert price is not None and (price.band_in_euro_per_m2, price.thickness_note) == (row.price_in_euro_per_m2, None)
         with pytest.raises(CostDataError, match="prices no insulation layer"):
             row.growth("eps_rigid_board")
 
@@ -411,7 +445,7 @@ class TestTheTranslator:
     def test_a_measure_with_a_block_ignores_the_overlay(self) -> None:
         """The mockup's band of 50 to 70 EUR/m2, moved from 100 to its 120 mm, prices the facade; the overlay row is not read."""
         facts, result = self._facts(with_cost_block=True)
-        assert "holds for 100 mm (assumed, because the request names none" in result.subject_notes["external_insulation"]
+        assert "holds for 100 mm (assumed, because the price names no thickness" in result.subject_notes["external_insulation"]
         assert [value for path, value, _note in result.approximations if path.endswith("external_insulation_price_in_euro_per_m2")] == [61.45]
         price = EnvelopePrice.chosen(RequestCostBand(50.0, 70.0, "x"), "external_insulation", "package.measures[2]", None, PricedLayer("eps_rigid_board", 120))
         assert price is not None and facts.investment_cost_override_in_euro == price.investment_in_euro(173.0)

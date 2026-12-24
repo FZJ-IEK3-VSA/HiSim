@@ -95,7 +95,7 @@ MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS = -3.0
 
 
 #: What 120 mm of EPS on a facade cost over the usual 100 mm the request's price is taken to hold for: 2 cm more at
-#: 2.0 to 3.6 EUR/m2 each on a whole job of 185.9 EUR/m2 and ten such centimetres (``insulation_price_growth.yaml``).
+#: 2.0 to 3.6 EUR/m2 each on a fixed part of 185.9 EUR/m2 and ten such centimetres (``insulation_price_growth.yaml``).
 FACADE_FACTOR_MINIMUM, FACADE_FACTOR_MAXIMUM = 1.0 + 2 * 2.0 / (185.9 + 20.0), 1.0 + 2 * 3.6 / (185.9 + 36.0)
 
 

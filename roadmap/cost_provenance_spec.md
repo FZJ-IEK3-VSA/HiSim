@@ -690,7 +690,9 @@ and material ids:
   price per m2 used for every thickness makes a thicker layer free. So a price is a fixed part plus an amount per
   centimetre (`hisim/renovisor/insulation_price_growth.yaml`). A row's price grows by the amount in euro from its
   reference thickness. The request's price names no thickness; it is taken to hold for the measure's usual one and
-  grows by the share of the job that grows, and the result says so. The amounts come from the Dutch RVO cost sheet,
+  grows by the share of the job that grows, and the result says so. The best estimate grows by the amount in euro; the
+  lower and the upper end are multiplied by their own ratio, which keeps the lower end of a thin layer above zero
+  (owner, 2026-12-24). The amounts come from the Dutch RVO cost sheet,
   which prices one job at several thicknesses; where it has no such series, one agent estimated them, with a band, and
   the next blind round estimates them again (bead hisim-insulation-amounts-per-cm-blind-5e27).
 - **Sources.** The overlay's source ids resolve against `hisim/cost_database/sources.json`; the same loader rules

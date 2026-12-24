@@ -695,13 +695,16 @@ they overlap, name a material the measure does not take, state a scope other tha
 unknown source. Without a block and a row the measure stays unpriced.
 
 The price of an insulation layer follows its thickness. A price per square metre holds for one thickness: a row states
-it as `reference_thickness_in_mm`, and the request's block, which names none, is taken to hold for the measure's usual
+it as `reference_thickness_in_mm`, and the price of the request's block, which names none, is taken to hold for the measure's usual
 thickness (the default table). `hisim/renovisor/insulation_price_growth.yaml` states per measure and material a fixed
 part and an amount per centimetre. A row's price grows by that amount with the country's VAT, the request's by the share
-of the job that grows, so a low price keeps a positive fixed part. Example: 50 to 70 EUR/m2 for EPS on the facade are
-taken for 100 mm and become 61.4 instead of 60 EUR/m2 at 120 mm. The subject's `note`, its `override_source` and a line
-`house.building.insulation.<measure>_price_in_euro_per_m2` of the mapping report say so. An amount without a series of
-prices behind it is one AI agent's estimate (`from_a_price_series: false`).
+of the job that grows, so a low price keeps a positive fixed part. The best estimate grows by the amount in euro; the
+lower and the upper end are multiplied by their own ratio, which keeps the lower end of a thin layer above zero. Example:
+50 to 70 EUR/m2 for EPS on the facade are taken for 100 mm and become 51.0 to 72.3 EUR/m2 at 120 mm, the best estimate
+61.4 instead of 60. The subject's `note`, its `override_source` and a line
+`house.building.insulation.<measure>_price_in_euro_per_m2` of the mapping report say so, and where the amount comes from:
+one without a series of prices behind it is one AI agent's estimate (`from_a_price_series: false`). The price of
+`external_foundation_insulation`, which is not simulated, does not depend on its thickness.
 
 The embodied CO2 of an insulation layer is one figure in every document: its material's footprint at the installed
 thickness over the area (`layers.LayerCarbon`). The economics book it for the measure's cost subject as

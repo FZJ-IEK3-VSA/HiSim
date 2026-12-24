@@ -1,6 +1,7 @@
 # Storeys, dwelling types and envelope geometry → epic hisim-envelope-geometry-4vho
 
-**Status:** design with every decision taken (owner, 2026-10-06), not implemented. It replaces the draft
+**Status:** design with every decision taken (owner, 2026-10-06), not implemented. A draft of 2026-12-24 (§14) widens it to
+every dimension of a house and is open for discussion. It replaces the draft
 of 2026-09-29, whose geometry rule (a calibrated hybrid) and open decisions D1–D9 are superseded by §9.
 The work is epic **hisim-envelope-geometry-4vho**; **hisim-9b0m** closes when the translator bead deletes the
 `not_implemented_yet` entry. **Until then:** `house.building.number_of_storeys` is
@@ -262,3 +263,98 @@ coded attached); with an explicit `attached_neighbours` the stated value wins ov
 - A demand band from the estimate's uncertainty (hisim-envelope-geometry-4vho.7).
 - PV and solar thermal on the roof plane rather than the top ceiling (hisim-envelope-geometry-4vho.8).
 - Ceiling height, the footprint area as the starting point (GIS), unheated neighbours (hisim-envelope-geometry-4vho.9).
+
+## 14. Draft: one module for all dimensions of a house (2026-12-24, for discussion)
+
+Status: a proposal for the owner and Nicolai Gölz, nothing is built. §1 to §13 stay valid; this section widens them from the
+five element areas to every dimension HiSim works out. Decided so far are only the two points marked "(owner, 2026-12-24)".
+
+### 14.1 Why
+
+The dimensions of one house are worked out in several places, each with rules of its own:
+
+| Dimension | Where today | Rule |
+|---|---|---|
+| Areas of roof, wall, floor, window, door; air volume | `hisim/components/building/information.py` | the TABULA row, scaled linearly to the floor area |
+| Length of the outer walls | `SimulatedEnvelope.exposed_edge_length_in_m` in `hisim/renovisor/layers.py` | wall area over storeys and room height |
+| Walls and floor of a basement | `BasementInsulationArea` in `hisim/renovisor/layers.py` | 2.2 m high below the outer walls, under the whole ground floor |
+| Roof covering, strip along the foundation | `hisim/renovisor/economics_only_costs.py` | area over the cosine of the slope; the length of the outer walls |
+| Roof for solar panels | `hisim/components/generic_pv_system/config.py` | a share of the roof element, also where that is the ceiling under a cold attic |
+
+Two results that do not fit together:
+
+- **Outer walls that cannot enclose their house.** For 4 of 35 detached house types (IE, NL, DE, AT, ES, each at the size of its
+  TABULA row) the length is shorter than a circle around the ground floor. A heated attic counts as 0.7 storeys, though it has
+  hardly any outer wall. Scaling adds to it: walls and floor grow by the same factor, while the outline of a real house grows
+  with the square root of its floor. With every house at 140 m² there are 6.
+- **One roof with two slopes.** The wall and roof planes of #1405 take 45° for every pitched roof (D5 of
+  `roadmap/opaque_solar_and_sky_radiation_spec.md`). The roof costs take the stated slope, else 30°.
+
+### 14.2 The proposal
+
+    the user's statements + the TABULA row
+        -> house geometry (hisim/components/building/geometry.py, §7)
+        -> building description (#1356, #1404)
+        -> simulation, costs, solar panels and collectors
+
+One module works out every dimension, once per house, and says for each where it comes from: stated, estimated or the TABULA
+row's. Nothing else calculates a dimension. It returns the element areas, the air volume, the storeys, the length of the outer
+walls, the ground floor, the walls and floor of a basement, the roof planes with slope and direction, the roof covering and the
+ceiling under a cold attic.
+
+The building description of #1356 and #1404 is where they are handed on. It holds areas, U-values, windows and the air volume,
+and with #1405 the wall and roof planes. It would gain the storeys, the length of the outer walls, the basement and the roof
+covering. A house without a TABULA row has to state them, or a cost that needs one is refused by name.
+
+**All dimensions of one house come from one method.** Taking single ones from §4 repairs nothing. The length of the outer walls
+follows from §4 as the gross wall of one storey over 2.5 m, (0.70 · A_s + q_nb) · f_cx,footprint / 2.5 m:
+
+| Row, at its own size | Ground floor, row | Walls today | A square would need | Walls by §4 | Ground floor by §4 |
+|---|---|---|---|---|---|
+| `NL.N.SFH.01` | 93.0 m² | 24.9 m | 38.6 m | 34.8 m | 68.6 m² |
+| `NL.N.SFH.04` | 104.0 m² | 28.8 m | 40.8 m | 39.6 m | 89.1 m² |
+| `AT.N.SFH.04` | 143.8 m² | 34.7 m | 48.0 m | 33.7 m | 63.7 m² |
+| `DE.N.SFH.01` | 85.5 m² | 29.7 m | 37.0 m | 42.7 m | 102.3 m² |
+
+The Austrian walls of 33.7 m fit a floor of 63.7 m² and not one of 143.8 m². Over the 35 types the length by §4 is 0.63 to 1.44 times
+today's, 1.04 in the median (IE 0.98, NL 1.26, DE 1.11, AT 0.80, ES 0.95).
+
+### 14.3 A basement nobody mentioned
+
+The request says "none", "unconditioned", "conditioned" or nothing. Nothing means unknown, and the TABULA row cannot answer it, since
+it describes a typical house: none of the 42 Irish rows has a cellar, 21 of the 47 Dutch and 10 of the 24 Spanish ones have.
+
+| What is known | What HiSim does |
+|---|---|
+| The stated house contradicts a planned measure, e.g. "none" and basement insulation | refuses it, as it does for a measure the house already has (owner, 2026-12-24) |
+| Nothing is stated, and a measure needs a basement | proposed: calculates, since whoever insulates a basement has one, and reports "basement assumed because of this measure" |
+| Nothing is stated, and two measures need different houses, e.g. a basement ceiling and a foundation without a basement | proposed: refuses both by name |
+
+The same holds for the attic, the shape of the roof and the kind of ground floor (`FITS` in `hisim/renovisor/request.py`). It needs a frontend that
+sends nothing where the user has not answered, never the row's value.
+
+### 14.4 Order of the work
+
+1. The present stack of pull requests is merged. #1356 conflicts with it in 27 files, 12 of them Python setups that #1703 and #1747 delete.
+2. #1356, #1404 and #1405, which change no simulation result.
+3. The module takes over today's rules unchanged (hisim-envelope-geometry-4vho.10). No result moves.
+4. The rules are decided one by one, each with its effect on the results. §4 (hisim-envelope-geometry-4vho.3) is one of them.
+5. #1438 (sun on walls and roof, heat radiated to the sky) comes last, since it changes nearly every house. Its example house needs
+   25 % more cooling, and the cooling demand of Spanish houses is already too high without shutters (hisim-spain-roller-shutters-s6h2).
+
+The refusal in §14.3 needs none of this and can come first (hisim-envelope-geometry-4vho.11).
+
+### 14.5 Open questions
+
+- **Q1. Does §4 apply to every house or only where geometry is stated?** D3 decided the second. Then the 4 types keep walls that are too
+  short until somebody states the storeys. The first is one rule for all, but moves the heating demand of Irish houses by −20 to
+  +18 % (§8). Recommendation: decide in step 4, when the effect on the costs is measured too.
+- **Q2. Which slope has a roof nobody described?** 45° or 30°. Recommendation: one value for simulation, costs and solar panels, with a source
+  per country.
+- **Q3. How large is an assumed basement?** Today it lies under the whole ground floor and is 2.2 m high. Recommendation: keep it, and let the
+  frontend ask for its size.
+- **Q4. Do solar panels go by the roof plane** instead of the ceiling under a cold attic (hisim-envelope-geometry-4vho.8)? Recommendation: yes, with
+  the usable share of a real roof (hisim-pv-sizing-plausible-c620).
+- **Q5. For Nicolai Gölz: does the building description take the added dimensions,** or do they stand beside it? Recommendation: in it, so
+  that a house without a TABULA row states everything in one place. Is `building.expanded.yaml` (#954) still needed once #1404 writes the
+  full description into the realized record?

@@ -3,13 +3,14 @@
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Sequence
 
 import pytest
 
 from scripts.pr_stack import __main__ as command_line
 from scripts.pr_stack import findings
-from scripts.pr_stack.findings import Incomplete, Judgement, LensRow, Report, ReviewFolder, Value, Verdict, lens_summary, rows_of_round
+from scripts.pr_stack.findings import Incomplete, Judgement, LensRow, Report, ReviewFolder, Step, Value, Verdict, lens_summary, rows_of_round
 
 pytestmark = pytest.mark.base
 
@@ -127,7 +128,7 @@ def test_settling_fills_the_table_and_takes_the_label_off(reviews: ReviewFolder,
     assert table[3] == LensRow(7, HEAD, "wiring", "model-a", 1, 2, "valid", "small-fix", "yes", "shown, with an input of 15")
     assert len(removed) == 6 and removed[:3] == removed[3:]
     marked, added, taken_off = removed[:3]
-    assert f"statuses/{HEAD}{'0' * 28} " in marked and "2 findings, 1 led to a change" in marked
+    assert f"statuses/{HEAD}{'0' * 28} " in marked and "description=#7: 2 findings, 1 led to a change" in marked
     assert added.endswith("issues/7/labels -f labels[]=reviewed: panel") and taken_off.endswith("issues/7/labels/review%3A%20panel")
 
 
@@ -203,6 +204,52 @@ def test_findings_waits_for_a_report_nobody_has_judged(
     command_line.main(["findings", "--wait", "--interval", "9", "--folder", str(reviews.folder)])
     assert waited == [9.0, 9.0]
     assert json.loads(capsys.readouterr().out)[0]["findings"] == 2
+    assert not removed
+
+
+def test_the_wait_outlasts_an_outage(
+    reviews: ReviewFolder, removed: List[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GitHub, and after it the script that fetches the report, fail once each. Without ``--wait`` the first ends the command."""
+    reviews.verdict_file(7, HEAD).unlink()
+    listing = findings.StackClient(repo="a/b").open_pull_requests()
+    outcomes: List[Any] = [RuntimeError("no connection"), RuntimeError("no connection"), listing, listing]
+
+    def answer(*_: Any) -> Any:
+        """Give the next outcome of a question to GitHub or of a fetch."""
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, RuntimeError):
+            raise outcome
+        return outcome
+
+    fetches = iter([RuntimeError("jugit is away"), None])
+
+    def fetch(*_: Any) -> bool:
+        """Fail the first time."""
+        failure = next(fetches)
+        if failure:
+            raise failure
+        return True
+
+    monkeypatch.setattr(findings, "StackClient", lambda repo: SimpleNamespace(open_pull_requests=answer))
+    monkeypatch.setattr(ReviewFolder, "fetch", fetch)
+    waited: List[float] = []
+    monkeypatch.setattr(findings.time, "sleep", waited.append)
+    with pytest.raises(RuntimeError, match="no connection"):
+        command_line.main(["findings", "--folder", str(reviews.folder)])
+    command_line.main(["findings", "--wait", "--interval", "9", "--folder", str(reviews.folder)])
+    assert waited == [9.0, 9.0] and not outcomes and not removed
+    assert json.loads(capsys.readouterr().out)[0]["findings"] == 2
+
+
+def test_a_report_in_another_form_ends_the_wait_and_is_named(
+    reviews: ReviewFolder, removed: List[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A person has to read it; the command would wait for ever."""
+    reviews.report_file(7).write_text("# Another form", encoding="utf-8")
+    _fetching(monkeypatch, 0)
+    assert command_line.main(["findings", "--wait", "--folder", str(reviews.folder)]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["next"] == Step.UNREADABLE.value
     assert not removed
 
 

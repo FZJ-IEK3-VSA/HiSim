@@ -129,23 +129,31 @@ class PanelClient(StackClient):
         """Read one file as GitHub lists it."""
         return ChangedFile(path=str(item["filename"]), status=str(item["status"]), changed_lines=int(item["changes"]))
 
-    def record_round(self, head: str, result: str) -> None:
+    @staticmethod
+    def _mark_of(pr_number: int) -> str:
+        """Return how the description of a round's status begins; it tells the rounds of a stack's pull requests apart."""
+        return f"#{pr_number}: "
+
+    def record_round(self, pr_number: int, head: str, result: str) -> None:
         """Mark a commit as the version the panel saw.
 
         Args:
+            pr_number: The pull request.
             head: The commit; its first characters are enough.
             result: What the round gave, for example ``30 findings, 11 led to a change``.
         """
         commit = json.loads(self._run_checked(["gh", "api", f"repos/{self.repo}/commits/{head}"]))["sha"]
         self._run_checked(["gh", "api", "-X", "POST", f"repos/{self.repo}/statuses/{commit}",
-                           "-f", "state=success", "-f", f"context={self.STATUS}", "-f", f"description={result}"])
+                           "-f", "state=success", "-f", f"context={self.STATUS}", "-f", f"description={self._mark_of(pr_number)}{result}"])
 
-    def changed_since_round(self, head: str) -> Optional[List[ChangedFile]]:
+    def changed_since_round(self, pr_number: int, head: str) -> Optional[List[ChangedFile]]:
         """List what a pull request's own commits changed after the version the panel saw.
 
         It goes back from the newest commit along the branch. A merge brings what others reviewed, so its files are left out.
+        The search ends at the round of another pull request: that one lies below in the stack, and its commits are its own.
 
         Args:
+            pr_number: The pull request.
             head: The newest commit of the pull request.
 
         Returns:
@@ -156,8 +164,10 @@ class PanelClient(StackClient):
         commit = head
         for _ in range(self.MAXIMAL_COMMITS):
             statuses = json.loads(self._run_checked(["gh", "api", f"repos/{self.repo}/commits/{commit}/status"]))["statuses"]
-            if any(status["context"] == self.STATUS for status in statuses):
-                return files
+            rounds = [str(status["description"]) for status in statuses if status["context"] == self.STATUS]
+            if rounds:  # one recorded without a number counts for whichever pull request finds it first
+                is_of_another = all(re.match(r"#\d+: ", text) and not text.startswith(self._mark_of(pr_number)) for text in rounds)
+                return None if is_of_another else files
             details = json.loads(self._run_checked(["gh", "api", f"repos/{self.repo}/commits/{commit}"]))
             if len(details["parents"]) == 1:
                 files += [self._changed_file(item) for item in details["files"]]
@@ -175,7 +185,7 @@ class PanelClient(StackClient):
 
     def reason_for_another_round(self, pull_request: PullRequestSnapshot) -> Optional[str]:
         """Return why the panel should look again at a pull request with the label of a finished round, else ``None``."""
-        return PanelRule.reason_for_another_round(self.changed_since_round(pull_request.head_sha) or [])
+        return PanelRule.reason_for_another_round(self.changed_since_round(pull_request.number, pull_request.head_sha) or [])
 
     def still_to_be_asked(self, pull_request: PullRequestSnapshot) -> Optional[str]:
         """Return why the panel still has to look at a pull request without its label, or ``None`` when it need not."""

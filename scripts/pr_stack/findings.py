@@ -248,32 +248,66 @@ def lens_summary(rows: Sequence[LensRow]) -> List[Dict[str, Any]]:
     return sorted(summary, key=lambda line: (-int(line["useful"]), str(line["lens"])))
 
 
+@unique
+class Step(str, Enum):
+    """What comes next for a pull request that is with the panel."""
+
+    WAIT = "wait, the panel's round is not over"
+    LOOK_AGAIN = "look again, its report could not be fetched"
+    UNREADABLE = "read the report yourself, its form has changed"
+    CHECK = "check the findings on the code"
+    SETTLE = "discuss and fix, then: python -m scripts.pr_stack settle"
+
+    @property
+    def ends_the_wait(self) -> bool:
+        """Return whether a person has to look at a report nobody has judged."""
+        return self in (Step.CHECK, Step.UNREADABLE)
+
+
 def state_of(pull_request: PullRequestSnapshot, reviews: ReviewFolder) -> Dict[str, Any]:
     """Fetch the report on a pull request that is with the panel and say what comes next.
 
-    While the panel looks a second time, the newest report is still that of the first round, which is settled.
+    While the panel looks a second time, the newest report is still that of the first round, which is settled. A report
+    that cannot be fetched or read is named and does not keep the others from being shown.
     """
     number = pull_request.number
-    if not reviews.fetch(number) or reviews.is_settled(number, reviews.report(number)):
-        return {"pr": number, "next": "wait, the panel's round is not over"}
-    report = reviews.report(number)
+    try:
+        is_over = reviews.fetch(number)
+        report = reviews.report(number) if is_over else None
+    except (RuntimeError, subprocess.TimeoutExpired) as failure:
+        return {"pr": number, "next": Step.LOOK_AGAIN.value, "because": str(failure)}
+    except ValueError as failure:
+        return {"pr": number, "next": Step.UNREADABLE.value, "because": str(failure)}
+    if report is None or reviews.is_settled(number, report):
+        return {"pr": number, "next": Step.WAIT.value}
     state: Dict[str, Any] = {"pr": number, "report": str(reviews.report_file(number)), "findings": len(report.findings)}
     if not pull_request.head_sha.startswith(report.head):
         state["reviewed_an_older_version"] = report.head
     try:
         reviews.judgements(number, report)
     except Incomplete as missing:
-        return {**state, "next": f"check the findings on the code; {missing}"}
-    return {**state, "next": "discuss and fix, then: python -m scripts.pr_stack settle"}
+        return {**state, "next": Step.CHECK.value, "because": str(missing)}
+    return {**state, "next": Step.SETTLE.value}
 
 
 def run_findings(args: argparse.Namespace) -> int:
-    """Print the state of every pull request that is with the panel; with ``--wait``, only once a report nobody has judged is there."""
+    """Print the state of every pull request that is with the panel; with ``--wait``, only once a report nobody has judged is there.
+
+    While it waits, it looks again after an outage of the network or of GitHub.
+    """
     client, reviews = StackClient(repo=args.repo), ReviewFolder(args.folder)
     while True:
-        with_panel = [item for item in client.open_pull_requests() if PanelRule.LABEL in item.labels and args.pr in (None, item.number)]
+        try:
+            pull_requests = client.open_pull_requests()
+        except RuntimeError as failure:
+            if not args.wait:
+                raise
+            print(json.dumps({"no_answer": str(failure), "next_look_in_seconds": args.interval}), file=sys.stderr, flush=True)
+            time.sleep(args.interval)
+            continue
+        with_panel = [item for item in pull_requests if PanelRule.LABEL in item.labels and args.pr in (None, item.number)]
         states = [state_of(pull_request, reviews) for pull_request in with_panel]
-        if not args.wait or not with_panel or any(str(state["next"]).startswith("check") for state in states):
+        if not args.wait or not with_panel or any(Step(state["next"]).ends_the_wait for state in states):
             print(json.dumps(states, indent=2))
             return 0
         time.sleep(args.interval)
@@ -293,7 +327,7 @@ def run_settle(args: argparse.Namespace) -> int:
             raise Incomplete(f"the report on {report.head} is settled, and the panel was asked again since; wait for the new report")
     except (Incomplete, FileNotFoundError) as missing:
         raise SystemExit(f"#{args.pr} stays with the panel: {missing}") from missing
-    client.record_round(report.head, f"{len(report.findings)} findings, {len(args.acted)} led to a change")
+    client.record_round(args.pr, report.head, f"{len(report.findings)} findings, {len(args.acted)} led to a change")
     client.ensure_label(PanelRule.DONE_LABEL, PanelRule.LABEL_COLOR, PanelRule.DONE_LABEL_DESCRIPTION)
     client.add_label(args.pr, PanelRule.DONE_LABEL)
     client.remove_label(args.pr, PanelRule.LABEL)

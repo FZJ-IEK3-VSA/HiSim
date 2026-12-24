@@ -175,6 +175,7 @@ python_tests(
         "test_hpc_harness_db.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_hpc_harness_run_one.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_hpc_harness_runners.py": {"dependencies": ["energy_systems:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "scripts/duplicate_purposes:duplicate_purposes", "scripts/hpc_harness:hpc_harness", "scripts:data", "scripts:script_files", "scripts:scripts", "simulation_parameters:files", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups", "tests/energy_systems:yamls"]},
+        "test_hpc_harness_server.py": {"dependencies": ["//:reqs#httpx"]},
         "test_hydronics.py": {"dependencies": ["simulation_parameters:files"]},
         "test_job_markers.py": {"dependencies": [".github/workflows:files", ".github:files", "//:repo_metadata", "system_docs:files"]},
         "test_kpi_address.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts", "simulation_parameters:files"]},

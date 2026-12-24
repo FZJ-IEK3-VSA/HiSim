@@ -1470,7 +1470,7 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
     irradiances["DNI"] = calculate_direct_normal_irradiance_in_watt_per_square_meter(
         irradiances["direct_horizontal"], longitude_in_degrees, latitude_in_degrees
     )
-    frame = pd.concat([at_the_stamp, irradiances[["GHI", "DHI", "DNI"]]], axis="columns").reindex(half_hours)
+    frame = pd.concat([at_the_stamp, irradiances[["GHI", "DHI", "DNI"]]], axis="columns", sort=True).reindex(half_hours)
     # Linear interpolation fills the gaps between two samples; the year's first and last half hour take the nearest one.
     frame = frame.interpolate(method="linear", limit_direction="both")
     return in_standard_time(frame, year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours)

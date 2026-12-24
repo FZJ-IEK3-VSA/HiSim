@@ -210,15 +210,11 @@ class TestTheQuotesAgainstTheStages:
 
     def test_a_stage_the_plan_does_not_have_is_refused(self) -> None:
         """Stage 3 of a three-stage plan."""
-        assert self._check(StatedQuote(3, "heating_system", QUOTE, SOURCE)) == [
-            "parameters.investment_overrides.stage.unknown"
-        ]
+        assert self._check(StatedQuote(3, "heating_system", QUOTE, SOURCE)) == ["parameters.investment_overrides.stage.unknown"]
 
     def test_a_measure_the_stage_does_not_carry_out_is_refused(self) -> None:
         """The heat pump is stage 2's, not stage 1's."""
-        assert self._check(StatedQuote(1, "heating_system", QUOTE, SOURCE)) == [
-            "parameters.investment_overrides.measure_id.not_in_stage"
-        ]
+        assert self._check(StatedQuote(1, "heating_system", QUOTE, SOURCE)) == ["parameters.investment_overrides.measure_id.not_in_stage"]
 
     def test_a_costless_measure_is_refused(self) -> None:
         """Changing the set point buys nothing, so no price can be replaced."""

@@ -227,7 +227,7 @@ class RoofDefaults:
 
 
 class DesignTemperatures:
-    """The outside design temperature a heating system is sized for, per country.
+    """The outside design temperature a heating system is sized for, per country with one weather station.
 
     HiSim's weather owns this fact (``WeatherConfig.heating_reference_temperature_in_celsius``,
     a required constructor argument since HiSim #771) and hands it to the building and the
@@ -246,7 +246,8 @@ class DesignTemperatures:
     #:   (I.S. EN 12831 national annex / SEAI heat pump sizing guidance). TO BE REVIEWED
     #: * ``NL``: -10.0 -- the Dutch design temperature (NEN 5060 / ISSO 51). TO BE REVIEWED
     #:
-    #: ES has no entry: it has no TABULA typology and is refused before the weather is built.
+    #: ES has no entry: its design temperatures are one per region
+    #: (:attr:`hisim.renovisor.weather_regions.WeatherRegions.BY_COUNTRY`), and Spain is refused until its prices exist.
     BY_COUNTRY: ClassVar[Dict[str, float]] = {"IE": -3.0, "NL": -10.0}
 
 

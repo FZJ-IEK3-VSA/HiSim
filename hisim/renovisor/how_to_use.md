@@ -307,6 +307,14 @@ Aachen -7 °C of the twin's config block is removed, so the building, the heatin
 generator size at the temperature the `house.building.heating_reference_temperature_in_celsius`
 line names.
 
+A country can also have one station and one design temperature per region: `WeatherRegions.BY_COUNTRY`
+(`hisim/renovisor/weather_regions.py`) holds them, keyed by `location.region`. It lists the eleven
+Spanish provinces between Bilbao and Barcelona by their ISO 3166-2 code (`ES-BI`). In such a country the region
+is required: a missing one is refused with `required.missing`, an unknown one with
+`location.region.unsupported`, and both list the valid codes under `accepted`. A house stated in another
+`climate_zone` than its station's gets a remark on the `location.region` line. Spain itself is still
+refused (`location.country.unsupported`) until its houses and prices are in.
+
 ## The emitters and the heat pump's rating
 
 `roadmap/emitters_and_room_temperature_spec.md` D2, D3, D6, D11, D12, §4.5, §4.6 and §4.8.4 (`hisim/renovisor/emitters.py`):

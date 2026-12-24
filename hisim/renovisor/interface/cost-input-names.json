@@ -304,6 +304,7 @@
     "quoted_purchase_in_euro": "quoted price",
     "anyway_share": "share of the cost that was due anyway",
     "share_of_energy_sold": "share of the energy sold",
+    "purchase_share": "share of the price paid beside another measure of the same year",
     "asset_class": "kind of device",
     "technical_attributes.scop": "seasonal coefficient of performance (SCOP)",
     "technical_attributes.u_value": "U-value",

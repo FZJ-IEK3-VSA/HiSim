@@ -100,7 +100,7 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session
   service into an empty cache, compares them with each other and the first with the same hash, so a difference between
   the two generators shows in CI.
 - **Without a key** in `RENOVISOR_LPG_KEY`, a test whose household is not cached is skipped, and the reason says so.
-  To run it, set the key, or compute the household once on your machine, which puts it into `hisim/inputs/cache`:
+  To run it, set the key, or compute the household once on your machine, which puts it into `.hisim-cache`:
   `hisim energy-system run <energy-system file> <simulation parameters>`. A cached household is used whoever
   computed it.
 - **In CI** the key is a repository secret, and `--lpg-key-required` turns the skip into a failure. GitHub gives no
@@ -108,9 +108,10 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session
   golden or freshness job whose household is not cached fails and names the missing key.
 - **When the service cannot be reached**, a test whose household is not cached fails after the client's repeats. It is
   neither skipped nor computed locally.
-- **At most 5 households may be computed anew in one workflow run**, 10 in the nightly ones. The job
-  `lpg-profile-cap` adds up what the jobs report and names the households and the tests. If a change is meant to
-  alter more, run the workflow again: the service keeps what it computed, so the next run has nothing new.
+- **A workflow run fails when more than 5 households were computed anew for it**, 10 in the nightly ones. The job
+  `lpg-profile-cap` adds up what the jobs report and names each household, the jobs and, where it ran in one, the test.
+  The limit is a one-time alarm and prevents no computation: if a change is meant to alter more, run the workflow again.
+  The service keeps what it computed, so the next run has nothing new and is green.
 
 How the workflows do this is in `.github/actions/lpg-households/action.yml`.
 

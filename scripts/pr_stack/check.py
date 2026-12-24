@@ -22,7 +22,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from scripts.ci_changes import classify_paths
 from scripts.pr_stack.client import StackClient
@@ -199,10 +199,12 @@ class Checks:
 
         Args:
             arguments: The program and its arguments.
-            packages: A folder whose Python packages come before the installed ones.
+            packages: A folder whose Python packages and programs come before the installed ones.
         """
         folders = [str(folder) for folder in (packages, self.branch.root, self.branch.root / "scripts") if folder]
-        environment: Mapping[str, str] = {**os.environ, "PYTHONPATH": os.pathsep.join([*folders, os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)}
+        environment = {**os.environ, "PYTHONPATH": os.pathsep.join([*folders, os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)}
+        if packages:  # semgrep starts a second program from there
+            environment["PATH"] = os.pathsep.join([str(packages / "bin"), os.environ.get("PATH", "")])
         done = subprocess.run(arguments, cwd=self.branch.root, env=environment, capture_output=True, text=True, check=False)
         if done.returncode == 0:
             return []

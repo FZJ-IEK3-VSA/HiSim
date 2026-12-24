@@ -1,6 +1,7 @@
 """Tests of the command that checks a branch before it is pushed (``scripts/pr_stack/check.py``)."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -156,6 +157,12 @@ class TestTheBranch:
         repository.commit({"kept.md": "c\n"}, "change")
         assert repository.check() == {"base": [], "pull request text": [], "commit messages": [], "release history": []}
 
+    def test_the_faults_of_the_commits_reach_the_result(self, repository: Repository) -> None:
+        """A session link in one message and an entry in the release history."""
+        repository.commit({"HISTORY.rst": "new\n"}, "change\n\nClaude-Session: https://example.org/1")
+        found = repository.check()
+        assert len(found["commit messages"]) == 1 and len(found["release history"]) == 1
+
     def test_uncommitted_changes_stop_the_check(self, repository: Repository) -> None:
         """The other checks would judge a state that is not pushed."""
         (repository.root / "kept.md").write_text("d\n", encoding="utf-8")
@@ -186,12 +193,14 @@ class TestRunning:
         assert faults("print(*range(100), sep='\\n'); raise SystemExit(1)") == [str(number) for number in range(60, 100)]
         assert faults("raise SystemExit(3)") == ["it ended with 3 and printed nothing"]
 
-    def test_the_tools_folder_comes_first_on_the_python_path(self, tmp_path: Path) -> None:
+    def test_the_packages_and_programs_of_the_tools_folder_come_first(self, tmp_path: Path) -> None:
         """Otherwise the installed versions would lint."""
         checks = Checks(_branch(tmp_path / "repository"), Tools(tmp_path, tmp_path))
         (tmp_path / "repository").mkdir()
-        code = f"import os; raise SystemExit(os.environ['PYTHONPATH'].split(os.pathsep)[:2] != [{str(tmp_path / 'x')!r}, {str(tmp_path / 'repository')!r}])"
-        assert not checks.command([sys.executable, "-c", code], tmp_path / "x")
+        show = "import os; print(os.environ['PYTHONPATH']); print(os.environ['PATH']); raise SystemExit(1)"
+        python_path, path = checks.command([sys.executable, "-c", show], tmp_path / "x")
+        assert python_path.split(os.pathsep)[:2] == [str(tmp_path / "x"), str(tmp_path / "repository")]
+        assert path.split(os.pathsep)[0] == str(tmp_path / "x" / "bin")
 
     def test_an_outdated_translation_map_is_a_fault_and_the_new_page_stays(self, repository: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
         """A page that renders the same is none."""

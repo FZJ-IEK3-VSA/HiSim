@@ -246,6 +246,9 @@ class CiStarter:
 
     #: How many pull requests GitHub is asked about at the same time.
     QUESTIONS_AT_ONCE = 5
+    #: How many of the next pull requests it asks about together. Most looks end at a start low in the stack, and an answer
+    #: takes a few seconds, so it does not ask about the whole stack first.
+    ASKED_TOGETHER = 10
     #: So long a remembered success is believed; a repeated run on the same commit may have failed since.
     SECONDS_A_RESULT_IS_REMEMBERED = 1800.0
     WORKFLOW_FOLDER = ".github/workflows/"
@@ -329,8 +332,7 @@ class CiStarter:
         pull_requests = CiRule.lowest_first(self.client.open_pull_requests())
         by_branch = {pull_request.head_ref: pull_request for pull_request in pull_requests if pull_request.has_own_branch}
         unknown = [item for item in by_branch.values() if self._remembered(item, by_branch.get(item.base_ref)) is None]
-        with ThreadPoolExecutor(self.QUESTIONS_AT_ONCE) as pool:
-            answers = dict(zip([item.number for item in unknown], pool.map(self._ask, unknown)))
+        answers: Dict[int, Optional[Tuple[PullRequestSnapshot, str]]] = {}
         failed_below: Dict[str, int] = {}  # a branch -> the pull request whose fault it holds
         is_done = {ReadyRule.MAIN}  # the branches that are tested or in the CI, like everything below them
         succeeded: Set[str] = set()  # those among them whose CI is over
@@ -349,8 +351,9 @@ class CiStarter:
             if remembered:
                 decision = Decision(listed, remembered)
             else:
-                answer = answers[listed.number] if listed.number in answers else self._ask(listed)
-                reason, missing = self._reason_by_checks(listed, answer, failed_below)
+                if listed.number not in answers:
+                    answers.update(self._ask_about_the_next(listed, unknown))
+                reason, missing = self._reason_by_checks(listed, answers[listed.number], failed_below)
                 if listed.head_ref in branches_in_ci:
                     decision = Decision(listed, CiRule.RUNNING)
                 elif reason and reason.startswith(CiRule.FAILED) and listed.base_ref in succeeded:
@@ -376,6 +379,18 @@ class CiStarter:
         state, reason, since = self._settled.get(listed.number, ((), "", 0.0))
         is_recent = time.monotonic() - since < self.SECONDS_A_RESULT_IS_REMEMBERED
         return reason if is_recent and state == self._state(listed, below) else None
+
+    def _ask_about_the_next(
+        self, listed: PullRequestSnapshot, unknown: Sequence[PullRequestSnapshot]
+    ) -> Dict[int, Optional[Tuple[PullRequestSnapshot, str]]]:
+        """Return the answers about a pull request and the unknown ones that come after it, several questions at a time.
+
+        One whose remembered reason was dropped during the look is not among the unknown ones and is asked about alone.
+        """
+        position = next((index for index, item in enumerate(unknown) if item.number == listed.number), None)
+        batch = [listed] if position is None else list(unknown[position:position + self.ASKED_TOGETHER])
+        with ThreadPoolExecutor(self.QUESTIONS_AT_ONCE) as pool:
+            return dict(zip([item.number for item in batch], pool.map(self._ask, batch)))
 
     def _ask(self, listed: PullRequestSnapshot) -> Optional[Tuple[PullRequestSnapshot, str]]:
         """Return a pull request with its checks and what GitHub says about conflicts, or ``None`` without an answer.

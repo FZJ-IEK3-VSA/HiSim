@@ -570,3 +570,13 @@ def test_a_cancelled_run_of_another_workflow_needs_the_whole_ci() -> None:
     repository.pull_requests[1]["statusCheckRollup"] = [*_checks("SUCCESS"), documents]
     result = repository.starter().start_next()
     assert (result["started"], result["workflows"], repository.label_calls) == (1, [], ["POST 1/labels"])
+
+
+def test_a_look_asks_only_about_the_next_ones() -> None:
+    """The start is found at #1, so nobody needs to know about the other 29. A look at the whole plan asks once about each."""
+    repository = Repository(30)
+    assert repository.starter().start_next()["started"] == 1
+    assert sorted(repository.looked_at) == list(range(1, CiStarter.ASKED_TOGETHER + 1))
+    repository.looked_at.clear()
+    repository.starter(dry_run=True).plan()
+    assert sorted(repository.looked_at) == list(range(1, 31))

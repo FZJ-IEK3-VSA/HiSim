@@ -150,15 +150,18 @@ class TestTheShippedRows:
 
     @classmethod
     def thicknesses_in_mm(cls, text: str) -> List[float]:
-        """The thicknesses a text names, and the middle of each range: ``150 to 175 mm`` gives 150, 175 and 162.5."""
+        """The thicknesses a text names, of a range its middle alone: ``150 to 175 mm`` gives 162.5, ``foam of 8 cm`` gives 80."""
         found: List[float] = []
         for low, high, unit in cls.THICKNESS.findall(text):
             ends = [float(end) * (10.0 if unit == "cm" else 1.0) for end in (low, high) if end]
-            found += [*ends, sum(ends) / len(ends)]
+            found.append(sum(ends) / len(ends))
         return found
 
     def test_a_reference_thickness_is_one_its_estimate_names(self) -> None:
-        """A mistyped thickness moves every price of its row. The Dutch rows, whose fixed parts depend on it, are held in `test_insulation_price.py`."""
+        """A mistyped thickness, or the end of a range for its middle, moves every price of its row.
+
+        The Dutch rows, whose fixed parts depend on it, are held in `test_insulation_price.py`.
+        """
         rows, estimates = self.rows_and_estimates()
         for parameter, row in rows.items():
             if row.reference_thickness_in_mm is not None and row.country is not Country.NL:

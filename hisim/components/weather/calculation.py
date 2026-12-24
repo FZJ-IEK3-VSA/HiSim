@@ -557,7 +557,8 @@ def read_source_data(inputs: WeatherSeriesInputs) -> pd.DataFrame:
 def resample_to_one_minute(raw_data: pd.DataFrame, inputs: WeatherSeriesInputs) -> Dict[str, pd.Series]:
     """Bring every raw column to a one-minute index by linear interpolation.
 
-    The sub-hourly sources are interpolated between their own samples. The hourly ones go through
+    The sub-hourly sources are interpolated between their own samples, and the last sample is held to the
+    end of the interval it starts (:func:`hold_last_sample`). The hourly ones go through
     :func:`interpolate`, which first pads the series at both ends of the year so that the
     interpolation covers the whole of it. The relative humidity and the station pressure are padded at
     midnight with their first sample, not with zero: a humidity of 0 % or a pressure of 0 Pa is no outdoor
@@ -572,7 +573,7 @@ def resample_to_one_minute(raw_data: pd.DataFrame, inputs: WeatherSeriesInputs) 
     """
     if inputs.data_source in SUB_HOURLY_SOURCES:
         return {
-            column: raw_data[column].resample("1min").asfreq().interpolate(method="linear")
+            column: hold_last_sample(raw_data[column]).resample("1min").asfreq().interpolate(method="linear")
             for column in RAW_COLUMNS
         }
     return {
@@ -581,6 +582,23 @@ def resample_to_one_minute(raw_data: pd.DataFrame, inputs: WeatherSeriesInputs) 
         )
         for column in RAW_COLUMNS
     }
+
+
+def hold_last_sample(samples: pd.Series) -> pd.Series:
+    """Return an evenly spaced series with its last value repeated in the last minute of that value's interval.
+
+    A sample stands for the interval it starts, so a year of samples covers the whole year. Interpolation alone
+    ends at the last sample and leaves the rest of its interval out. Example: a quarter-hourly year ends with the
+    sample of 31 December 23:45; the value is repeated at 23:59, and the one-minute series has all 525 600 minutes.
+
+    Args:
+        samples: the series, indexed at one constant spacing of more than a minute, with at least two samples.
+
+    Returns:
+        pd.Series: the series with one sample more.
+    """
+    end_of_last_interval = samples.index[-1] + (samples.index[-1] - samples.index[-2]) - pd.Timedelta(minutes=1)
+    return pd.concat([samples, pd.Series([samples.iloc[-1]], index=[end_of_last_interval])])
 
 
 def aggregate_to_timestep(columns: Mapping[str, pd.Series], seconds_per_timestep: int) -> Dict[str, List[float]]:
@@ -1361,42 +1379,68 @@ def read_dwd_15min_data(filepath: str, year: int) -> pd.DataFrame:
 
 
 def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
-    """Reads a set of era5 in 60 min resolution.
+    """Read an hourly export in the time convention of the ERA5 reanalysis as a half-hourly raw frame in UTC.
 
     https://cds.climate.copernicus.eu/cdsapp#!/dataset/reanalysis-era5-single-levels?tab=overview
 
+    ERA5 stamps its rows in UTC, whatever the place, and gives the two kinds of columns a different meaning:
+
+    - Temperature, humidity, pressure and wind are the values **at** the stamp.
+    - The irradiances are the means of the hour that **ends** at the stamp.
+
+    The frame therefore has a row at every full and half hour. The first kind stands at the full hour; an irradiance
+    stands at the middle of its hour, where the sun is that produced it. The rows between are interpolated linearly.
+    Example: the global irradiance of the row stamped 12:00 is the mean from 11:00 to 12:00 and stands at 11:30.
+
+    The hour from 23:00 on 31 December is stamped in the next year, which the file does not hold. The row of
+    1 January 00:00 takes its place: it is the same hour a year earlier.
+
     Args:
-        filepath: the data file, whose second row carries the station coordinates.
+        filepath: the data file. Its first row names the columns ``location``, ``longitude`` and ``latitude``, its second
+            row holds their values, and the hourly rows follow below a column header of their own.
         year: the simulated year.
 
     Returns:
-        pd.DataFrame: the hourly raw frame.
+        pd.DataFrame: the raw frame with the columns of :data:`RAW_COLUMNS`, indexed in UTC from 1 January 00:00 to
+        31 December 23:30.
+
+    Raises:
+        ValueError: if a column is missing or has a gap, which the interpolation would fill unnoticed, or if the rows are
+            not the full hours of a 365-day year in order, from 1 January 00:00.
     """
-    # get location
     longitude_in_degrees, latitude_in_degrees = read_station_coordinates(filepath)
-
-    # get data
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
-    data.index = pd.date_range(f"{year}-01-01 00:00:00", periods=8760, freq="h", tz="UTC")
-    data = data.rename(
-        columns={
-            "month": "Month",
-            "day": "Day",
-            "hour": "Hour",
-            "minute": "Minutes",
-            "temperature": "T",
-            "pressure": "Pressure",
-            "wind_direction": "Wdir",
-            "wind_speed": "Wspd",
-            "global_irradiance": "GHI",
-            RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.ERA5]: RelativeHumidity.COLUMN,
-        }
-    )
-    # calculate direct normal
-    data["DHI"] = data["GHI"] - data["direct_irradiance"]
-    data["DNI"] = calculate_direct_normal_irradiance_in_watt_per_square_meter(data["direct_irradiance"], longitude_in_degrees, latitude_in_degrees)
+    humidity_column = RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.ERA5]
+    for column in ("temperature", "wind_speed", "pressure", humidity_column, "global_irradiance", "direct_irradiance"):
+        if column not in data:
+            raise ValueError(f"The weather file {filepath!r} (ERA5) has no column {column!r}.")
+        if data[column].isna().any():
+            first_gap = int(data[column].isna().to_numpy().argmax())
+            raise ValueError(f"The weather file {filepath!r} (ERA5) has no value for {column!r} in its hour {first_gap}, counted from 0.")
+    hours_of_a_year = pd.date_range("2019-01-01", periods=365 * 24, freq="h")
+    stamps = data[["month", "day", "hour", "minute"]].to_numpy()
+    expected_stamps = np.column_stack([hours_of_a_year.month, hours_of_a_year.day, hours_of_a_year.hour, hours_of_a_year.minute])
+    if not np.array_equal(stamps, expected_stamps):
+        raise ValueError(
+            f"The rows of the weather file {filepath!r} (ERA5) are not the {len(hours_of_a_year)} full hours of a 365-day year "
+            f"in order, from 1 January 00:00 UTC; it holds {len(data)} rows."
+        )
 
-    return data
+    half_hours = pd.date_range(f"{year}-01-01 00:00:00", periods=2 * len(data), freq="30min", tz="UTC")
+    full_hours, mid_hours = half_hours[::2], half_hours[1::2]
+    at_the_stamp = data[["temperature", "wind_speed", "pressure", humidity_column]]
+    at_the_stamp = at_the_stamp.set_axis(["T", "Wspd", "Pressure", RelativeHumidity.COLUMN], axis="columns").set_axis(full_hours)
+
+    # The row stamped 01:00 holds the hour from 00:00, whose middle is the first of mid_hours, and so on.
+    irradiances = data[["global_irradiance", "direct_irradiance"]].astype(float).iloc[np.roll(np.arange(len(data)), -1)]
+    irradiances = irradiances.set_axis(["GHI", "direct_horizontal"], axis="columns").set_axis(mid_hours)
+    irradiances["DHI"] = irradiances["GHI"] - irradiances["direct_horizontal"]
+    irradiances["DNI"] = calculate_direct_normal_irradiance_in_watt_per_square_meter(
+        irradiances["direct_horizontal"], longitude_in_degrees, latitude_in_degrees
+    )
+    frame = pd.concat([at_the_stamp, irradiances[["GHI", "DHI", "DNI"]]], axis="columns").reindex(half_hours)
+    # Linear interpolation fills the gaps between two samples; the year's first and last half hour take the nearest one.
+    return frame.interpolate(method="linear", limit_direction="both")
 
 
 def calculate_direct_normal_irradiance_in_watt_per_square_meter(

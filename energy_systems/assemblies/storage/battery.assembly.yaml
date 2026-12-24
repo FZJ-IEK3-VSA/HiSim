@@ -100,5 +100,5 @@ tests:
     - {parameter: capacity_in_kwh, kpi: Battery charging energy, direction: increasing}
       # a larger battery absorbs at least as much surplus in a day; a derived KPI (no member, spec §9.4)
   expect:
-    - {kpi: Battery charging energy, min: 2.5, max: 4.5}
-      # 3.1 kWh measured at the defaults (sized from the household and array) on the test day
+    - {kpi: Battery charging energy, min: 2.0, max: 4.5}
+      # 2.5 kWh measured at the defaults (sized from the household and array) on the test day

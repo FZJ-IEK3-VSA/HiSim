@@ -3,12 +3,14 @@
 import json
 import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
 from scripts.pr_stack.__main__ import main
 from scripts.pr_stack.checks import CI_WORKFLOWS, parse_pr_snapshot
+from scripts.pr_stack.checkout import Checkout, Update
 from scripts.pr_stack.ci_start import CiClient, CiLoad, CiRule, CiStarter
 from scripts.pr_stack.panel import ChangedFile
 
@@ -22,6 +24,23 @@ def _checks(conclusion: str) -> List[Dict[str, Any]]:
          "detailsUrl": "https://github.com/o/r/actions/runs/5/job/2"}
         for name in CI_WORKFLOWS
     ]
+
+
+class UpToDate(Checkout):
+    """A clone in which every pull request holds the one below it, so that nothing is merged or pushed."""
+
+    def __init__(self) -> None:
+        """Take any folder; git is never called."""
+        super().__init__(Path())
+
+    def git(self, *args: str, allowed: Sequence[int] = (0,)) -> subprocess.CompletedProcess[str]:
+        """Answer the fetch."""
+        assert args[0] == "fetch"
+        return subprocess.CompletedProcess(list(args), 0, "", "")
+
+    def merge_below(self, below_head: str, head: str, below_number: int) -> Optional[Update]:
+        """Find nothing to merge."""
+        return None
 
 
 class Repository:
@@ -45,11 +64,16 @@ class Repository:
         self.free_runners = 5
         self.label_calls: List[str] = []
         self.looked_at: List[int] = []
+        #: The questions that fail: the first word of the path or command that differs from the others.
+        self.failing: List[str] = []
+        self.changed_lines = 1
 
     def answer(self, cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
         """Answer one command like ``gh``."""
         path = next((part for part in cmd if part.startswith("repos/")), "")
         out = ""
+        if any(part in " ".join(cmd) for part in self.failing):
+            return subprocess.CompletedProcess(list(cmd), 1, "", "error connecting to api.github.com")
         if cmd[1:3] == ["pr", "list"]:
             out = json.dumps([{key: value for key, value in item.items() if key != "statusCheckRollup"} for item in self.pull_requests.values()])
         elif cmd[1:3] == ["pr", "view"]:
@@ -69,14 +93,14 @@ class Repository:
             out = "\n".join("1" for _ in range(self.free_runners))
         elif "/files" in path:
             names = self.files.get(int(path.split("/")[-2]), ["hisim/a.py"])
-            out = "\n".join(json.dumps({"filename": name, "status": "modified", "changes": 1}) for name in names)
+            out = "\n".join(json.dumps({"filename": name, "status": "modified", "changes": self.changed_lines}) for name in names)
         elif "/labels" in path:
             self.label_calls.append(f"{cmd[3]} {path.split('/issues/')[1]}")
         return subprocess.CompletedProcess(list(cmd), 0, out, "")
 
     def starter(self, dry_run: bool = False) -> CiStarter:
         """Return the command, looking at this repository."""
-        return CiStarter(CiClient(repo="o/r", runner=self.answer), CiRule.MAXIMAL_BRANCHES, dry_run)
+        return CiStarter(CiClient(repo="o/r", runner=self.answer), UpToDate(), CiRule.MAXIMAL_BRANCHES, dry_run)
 
 
 def test_the_lowest_one_starts_and_only_that_one() -> None:
@@ -138,7 +162,7 @@ def test_without_room_no_pull_request_is_asked_for() -> None:
         asked.append(cmd[-1])
         return subprocess.CompletedProcess(list(cmd), 0, "", "")
 
-    result = CiStarter(CiClient(repo="o/r", runner=answer), 6, dry_run=False).start_next()
+    result = CiStarter(CiClient(repo="o/r", runner=answer), UpToDate(), 6, dry_run=False).start_next()
     assert (result["started"], result["no_room"], len(asked)) == (None, "every runner has a job", 1)
 
 
@@ -158,7 +182,7 @@ def test_what_is_not_settled_waits_and_the_next_one_starts(change: Dict[str, Any
     repository.runs = {"in_progress": [(7, "pull_request", "branch-1", 60)]}
     result = repository.starter().start_next()
     assert result["started"] == 3
-    assert result["held"] == {reason: [2]}
+    assert result["held"] == {CiRule.RUNNING: [1], reason: [2]}
 
 
 def test_a_failure_holds_everything_above_it_but_not_another_stack() -> None:
@@ -197,6 +221,7 @@ def test_a_run_that_does_not_start_is_asked_for_once_per_commit() -> None:
     repository = Repository(1)
     starter = repository.starter()
     assert starter.start_next()["started"] == 1
+    repository.pull_requests[1]["statusCheckRollup"] = _checks("SKIPPED")
     assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}
 
 
@@ -208,23 +233,32 @@ def test_a_label_that_is_set_is_taken_off_first() -> None:
     assert repository.label_calls == ["DELETE 1/labels/run-ci", "POST 1/labels"]
 
 
-def test_data_alone_waits_until_it_targets_main() -> None:
-    """A price pull request in the stack has its local tests; the one that targets ``main`` gets the CI in any case."""
-    repository = Repository(2)
-    repository.files = {1: ["hisim/cost_database/a.json"], 2: ["hisim/cost_database/b.json"]}
+def test_data_alone_waits_until_it_is_the_next_in_line() -> None:
+    """A price pull request in the stack has its local tests; the lowest two get the CI in any case."""
+    repository = Repository(4)
+    repository.files = {number: ["hisim/cost_database/a.json"] for number in repository.pull_requests}
     starter = repository.starter()
     assert starter.start_next()["started"] == 1
     repository.runs = {"in_progress": [(7, "pull_request", "branch-1", 60)]}
+    assert starter.start_next()["started"] == 2
+    repository.runs["in_progress"].append((8, "pull_request", "branch-2", 60))
     result = starter.start_next()
-    assert (result["started"], result["held"]) == (None, {CiRule.LOCAL_TESTS: [2]})
+    assert (result["started"], result["held"]) == (None, {CiRule.RUNNING: [1, 2], CiRule.LOCAL_TESTS: [3, 4]})
+    looks = len(repository.looked_at)
+    starter.start_next()
+    assert repository.looked_at[looks:] == [1, 2], "#3 and #4 have not changed"
+    del repository.pull_requests[1]
+    repository.pull_requests[2]["baseRefName"] = "main"
+    assert starter.start_next()["started"] == 3, "it is the next in line now"
 
 
 @pytest.mark.parametrize(
     ("path", "needed"),
-    [("hisim/a.py", True), ("scripts/a.py", True), (".github/workflows/tests.yml", True), ("tests/test_a.py", False), ("hisim/a.json", False), ("README.md", False)],
+    [("hisim/a.py", True), ("scripts/a.py", True), (".github/workflows/tests.yml", True), ("tests/test_a.py", False), ("hisim/a.json", False), ("README.md", False),
+     ("pyproject.toml", True), ("Dockerfile.test", True), ("tests/BUILD", True), ("energy_systems/a.yaml", True), (".github/notes.md", False)],
 )
 def test_which_files_need_the_ci(path: str, needed: bool) -> None:
-    """The program and the CI do; data, texts and tests do not."""
+    """The program, its inputs, the build and the CI do; data, texts and tests do not."""
     assert CiRule.needs_ci([ChangedFile("README.md", "modified", 1), ChangedFile(path, "modified", 1)]) is needed
 
 
@@ -238,12 +272,19 @@ def test_the_order_is_that_of_the_merges() -> None:
     assert [found.number for found in CiRule.lowest_first(listed)] == [4, 5, 1, 2, 3]
 
 
-def test_a_dry_run_sets_no_label(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    """The command line prints what it would start."""
-    repository = Repository(2)
+def test_a_dry_run_shows_every_start_and_sets_no_label(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The command line prints the whole order, not only the first one, also while there is no room."""
+    repository = Repository(4)
+    repository.pull_requests[2]["labels"] = []
+    repository.free_runners = 0
     monkeypatch.setattr("scripts.pr_stack.ci_start.CiClient", lambda repo: CiClient(repo=repo, runner=repository.answer))
+    monkeypatch.setattr("scripts.pr_stack.ci_start.Checkout", lambda _root: UpToDate())
     assert main(["ci", "--dry-run"]) == 0
-    assert json.loads(capsys.readouterr().out)["started"] == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "No CI starts now: every runner has a job.",
+        "CI runs to start, in this order:", "   1. #1 branch-1", "   2. #3 branch-3", "   3. #4 branch-4",
+        "Passed over:", "   no review: #2",
+    ]
     assert not repository.label_calls
 
 
@@ -260,3 +301,57 @@ def test_old_runs_are_not_asked_for() -> None:
     CiClient(repo="o/r", runner=answer).load()
     about_runs = [question for question in asked if "/actions/runs?" in question]
     assert len(about_runs) == len(CiClient.UNFINISHED) and all("created=%3E20" in question for question in about_runs)
+
+
+def test_a_running_ci_is_not_started_again() -> None:
+    """The listing of runs leaves out a run that was repeated a day after it was created; its checks still show it."""
+    repository = Repository(1)
+    repository.pull_requests[1]["statusCheckRollup"] = [{**check, "status": "IN_PROGRESS", "conclusion": ""} for check in _checks("")]
+    result = repository.starter().start_next()
+    assert (result["started"], result["held"], repository.label_calls) == (None, {CiRule.RUNNING: [1]}, [])
+
+
+def test_the_review_panel_is_asked_before_the_ci() -> None:
+    """Its findings lead to changes, and these need another run. The command asks the panel itself."""
+    repository = Repository(1)
+    repository.changed_lines = 500
+    result = repository.starter().start_next()
+    assert (result["started"], result["held"], repository.label_calls) == (None, {CiRule.PANEL_FIRST: [1]}, ["POST 1/labels"])
+
+
+def test_a_label_that_could_not_be_set_is_tried_again() -> None:
+    """After a dropped connection the commit must not count as one whose CI was asked for."""
+    repository = Repository(1)
+    starter = repository.starter()
+    repository.failing = ["-X POST"]
+    with pytest.raises(RuntimeError):
+        starter.start_next()
+    repository.failing = []
+    assert starter.start_next()["started"] == 1
+
+
+def test_one_failed_question_does_not_discard_the_others() -> None:
+    """A look asks about a hundred pull requests; the one without an answer waits for the next look."""
+    repository = Repository(3)
+    repository.failing = ["pr view 1 "]
+    result = repository.starter().start_next()
+    assert (result["started"], result["held"]) == (2, {CiRule.NO_ANSWER: [1]})
+
+
+@pytest.mark.parametrize(
+    "change", [{"labels": [{"name": "reviewed: opus"}, {"name": "review: panel"}]}, {"isDraft": True}], ids=["with the panel", "a draft"]
+)
+def test_a_failure_counts_whatever_else_the_pull_request_waits_for(change: Dict[str, Any]) -> None:
+    """The one above holds the fault in any case."""
+    repository = Repository(2)
+    repository.pull_requests[1].update(change, statusCheckRollup=_checks("FAILURE"))
+    result = repository.starter().start_next()
+    assert result["started"] is None and result["held"][CiRule.BELOW_FAILED.format(number=1)] == [2]
+
+
+def test_a_success_above_a_failure_lifts_the_hold() -> None:
+    """The fault of #1 is corrected in #2, so #3 does not hold it."""
+    repository = Repository(3)
+    repository.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
+    repository.pull_requests[2]["statusCheckRollup"] = _checks("SUCCESS")
+    assert repository.starter().start_next()["started"] == 3

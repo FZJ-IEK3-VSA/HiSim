@@ -119,7 +119,8 @@ No ERA5 file ships, and the importer that wrote ERA5 exports was retired. The re
 (`2m_dewpoint_temperature`) rather than the relative humidity; an export computes the relative humidity
 from it and the 2 m temperature, for example with the Magnus formula over water,
 `RH = 100 * exp(17.625 * Td / (243.04 + Td)) / exp(17.625 * T / (243.04 + T))` with both temperatures in
-degrees Celsius.
+degrees Celsius. The header also has to state `utc_offset_in_hours`, how many hours the place's standard time is ahead
+of UTC; a file without it is refused.
 
 ## EnergyPlus weather file of Denver (`EPW`, `EPW/Denver_Intl_AP/725650TYCST.epw`)
 

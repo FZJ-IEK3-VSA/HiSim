@@ -81,7 +81,6 @@ def test_without_a_key_a_test_is_skipped_unless_one_is_required(monkeypatch: pyt
 def test_what_was_computed_is_counted_with_the_tests_name(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a household the cap job cannot attribute, a cached one counted, or a stand-in's taken for the service's."""
     session = Sessions.with_options(counts_out=tmp_path)
-    session.current_test = Sessions.test("tests/test_x.py::test_y", LpgSession.LOCAL_MARKER)
 
     def submitted(source: PylpgServiceSource, version: str, calcspec: Any, end: float) -> ServiceJob:
         """Answer 202 for the odd seeds and 200 for the even ones."""
@@ -93,6 +92,8 @@ def test_what_was_computed_is_counted_with_the_tests_name(tmp_path: pathlib.Path
     monkeypatch.setattr(PylpgServiceSource, "submitted", submitted)
     monkeypatch.setattr(LocalPylpgSource, "result_folder_of", lambda *_arguments: "folder")
     session.install(monkeypatch)
+    protocol = session.pytest_runtest_protocol(Sessions.test("tests/test_x.py::test_y", LpgSession.LOCAL_MARKER))
+    next(protocol)
     for address in (SimulationParameters.DEFAULT_LPG_SERVICE_ADDRESS, "https://pylpg.invalid/renoapi", "unix:///backend.sock"):
         source = PylpgServiceSource(LpgServiceClient(address))
         for seed in (1, 2):
@@ -100,9 +101,14 @@ def test_what_was_computed_is_counted_with_the_tests_name(tmp_path: pathlib.Path
     assert LocalPylpgSource(1).result_folder_of(1, chr01_calcspec(3), "cache") == "folder"
 
     assert not list(tmp_path.iterdir()), "HiSim's write guard refuses the file while a calculation runs, so it is written after the test"
+    assert not list(protocol), "pytest runs the hook to its end when the test has ended"
+    assert session.current_test is None
+    written = list(tmp_path.glob("*.jsonl"))
+    assert len(written) == 1, "the hook writes the test's households when it has ended"
+    text = written[0].read_text(encoding="utf-8")
     session.write_counts()
-    session.write_counts()
-    lines = [json.loads(line) for path in tmp_path.glob("*.jsonl") for line in path.read_text(encoding="utf-8").splitlines()]
+    assert written[0].read_text(encoding="utf-8") == text, "a household is written once"
+    lines = [json.loads(line) for line in text.splitlines()]
     assert [(line["calcspec"]["random_seed"], line["source"], line["test"]) for line in lines] == [
         (1, "PYLPG_SERVICE", "tests/test_x.py::test_y"),
         (3, "LOCAL_PYLPG", "tests/test_x.py::test_y"),

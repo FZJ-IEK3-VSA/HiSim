@@ -974,7 +974,7 @@
         "id": 271,
         "parameter": "simulation.ELECTRICITY.energy_bought",
         "label": "Electricity bought per year",
-        "value": 13324.025211144077,
+        "value": 13337.492740803527,
         "unit": "kWh/a",
         "origin": "SIMULATION_OUTPUT",
         "evidence_class": null,
@@ -993,7 +993,7 @@
         "id": 272,
         "parameter": "simulation.ELECTRICITY.energy_sold",
         "label": "Electricity sold per year",
-        "value": 986.7454850111103,
+        "value": 982.707701481465,
         "unit": "kWh/a",
         "origin": "SIMULATION_OUTPUT",
         "evidence_class": null,
@@ -1332,7 +1332,7 @@
     "schema_version": 1,
     "kpis": {
       "energy_demand_in_kilowatt_hour_per_year": {
-        "value": 13333.151255809245,
+        "value": 13346.62800980408,
         "provenance": "PARTIAL",
         "source": "all_kpis.json: 'Purchased energy consumption for simulated period'; delivered energy bought over every carrier (Q22), summed by HiSim from 'Total energy from grid', 'Total gas demand from grid', 'Total energy consumption'; scaled to a year by 1 / 0.019165",
         "partial_reasons": [
@@ -1345,7 +1345,7 @@
         }
       },
       "emissions_in_kg_co2_per_year": {
-        "value": 2636.824589285413,
+        "value": 2639.489813405018,
         "provenance": "PARTIAL",
         "source": "lifecycle_costs.json: brownfield_net.lifecycle_co2.operational_co2_by_year_in_kg[1], operational CO2 per year (Q22) with the 'IE' emission factors the cost engine was given; carriers: ELECTRICITY at 0.1979 kg/kWh; the engine extrapolated it from the simulated period (0.019165 of a year)",
         "partial_reasons": [
@@ -1370,7 +1370,7 @@
         "id": 0,
         "parameter": "simulation.ELECTRICITY.energy_bought",
         "label": "Electricity bought per year",
-        "value": 13324.025211144077,
+        "value": 13337.492740803527,
         "unit": "kWh/a",
         "origin": "SIMULATION_OUTPUT",
         "evidence_class": null,

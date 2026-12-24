@@ -12,6 +12,7 @@ import enum
 import gzip
 import json
 import math
+import os
 import subprocess
 import sys
 import types
@@ -67,7 +68,8 @@ def stand_in_wrapper(name: str) -> types.SimpleNamespace:
 def run_diff_command(first: Path, second: Path) -> int:
     """The exit code of ``python -m hisim.component_trace diff-traces first second``."""
     command = [sys.executable, "-m", "hisim.component_trace", "diff-traces", str(first), str(second)]
-    return subprocess.run(command, cwd=REPOSITORY, capture_output=True, check=False).returncode
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    return subprocess.run(command, cwd=REPOSITORY, env=env, capture_output=True, check=False).returncode
 
 
 @pytest.mark.base

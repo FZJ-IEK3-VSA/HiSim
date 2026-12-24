@@ -5,8 +5,9 @@ Ireland and the Netherlands have one station each, named by the country. Spain h
 one number. :class:`WeatherRegions` holds that table; :class:`WeatherSite` is what the translator writes for a dwelling.
 
 Nothing else in the package knows how a region is spelled. To key the table by postcode instead, change
-:attr:`WeatherRegions.LOCATION_KEY` and :meth:`WeatherRegions.find`: the first two digits of a Spanish postcode are the
-province (``48`` is Bizkaia).
+:attr:`WeatherRegions.LOCATION_KEY` and :meth:`WeatherRegions.find` (the first two digits of a Spanish postcode are the
+province, ``48`` is Bizkaia), and what a refusal offers as valid: :meth:`WeatherRegions.codes` and the message in
+:meth:`WeatherRegions.problems`.
 """
 
 from dataclasses import dataclass
@@ -153,7 +154,7 @@ class WeatherRegions:
             return ""
         return (
             f"; the house is stated in climate zone {zone} and the station lies in zone {region.climate_zone}, "
-            "so the weather at the house may differ from the simulated one"
+            "so the weather and the design temperature at the house may differ from the simulated ones"
         )
 
 

@@ -89,9 +89,8 @@ class ProblemCode(str, Enum):
     ``heat_distribution.type_of_system.unsupported``, and dropped v1's
     ``added_insulation.not_allowed``, ``hot_water.conflicting_volumes`` and
     ``tabula.variant_conflict``, whose leaves are gone. HiSim adds the codes of its own checks:
-    ``heating.set_point.not_below_emitter_return`` (owner decision of 2026-12-08),
-    ``heat_distribution.no_water_circuit`` (owner decision of 2026-12-14) and
-    ``location.region.unsupported`` (owner decision of 2026-12-22), among others.
+    ``heating.set_point.not_below_emitter_return``, ``heat_distribution.no_water_circuit`` and
+    ``location.region.unsupported``, among others.
     """
 
     KEY_UNKNOWN = "key.unknown"
@@ -1736,7 +1735,7 @@ class Request:
     Args:
         schema_version: The request schema version; ``2``.
         country: The country the dwelling stands in.
-        postcode: Recorded in the mapping report; there is one weather station per country.
+        postcode: Recorded in the mapping report; it selects no weather station.
         house: The house as the inventory states it, typed: before the package.
         measures: The package, in the order it is applied.
         document: The validated body as it arrived, which the content hash is computed over and the

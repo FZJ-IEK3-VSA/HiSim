@@ -72,7 +72,7 @@ class WeatherBasis:
     #: The component whose configuration carries the weather.
     COMPONENT: ClassVar[str] = "Weather"
 
-    #: The constructor argument naming the country the location was chosen for.
+    #: The constructor argument naming the station: by the country, or by the region where a country has several.
     LOCATION_ARGUMENT: ClassVar[str] = "location"
 
     #: The resolved config key naming the station.
@@ -98,7 +98,7 @@ class WeatherBasis:
 
         Args:
             translated: The translated energy-system model, whose ``Weather`` constructor
-                names the country the location was chosen for.
+                names the station the location selected, e.g. ``IE``, or ``ES_BI`` in a country with several.
             realized: The realized record's model, whose ``Weather`` config holds the station, the
                 data set and the file that was read; ``None`` when the record could not be read.
 

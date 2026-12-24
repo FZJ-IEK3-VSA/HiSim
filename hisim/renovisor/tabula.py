@@ -164,7 +164,7 @@ class TabulaIndex:
     )
 
     #: The region part of a code: a typology of the whole country, unless the country is listed here. TABULA's Spanish
-    #: houses are those of the Mediterranean region (owner decision of 2026-12-22: they stand for the whole served area).
+    #: houses are those of the Mediterranean region; they stand for the whole served area.
     NATIONAL_REGION: ClassVar[str] = "N"
     REGION_BY_COUNTRY: ClassVar[Dict[str, str]] = {"ES": "ME"}
 

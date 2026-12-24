@@ -308,7 +308,7 @@ generator size at the temperature the `house.building.heating_reference_temperat
 line names.
 
 A country can also have one station and one design temperature per region: `WeatherRegions.BY_COUNTRY`
-(`hisim/renovisor/weather_regions.py`) holds them, keyed by `location.region`. It lists the eleven
+(`hisim/renovisor/weather_regions.py`) holds them, one row per region, found by `location.region`. It lists the eleven
 Spanish provinces between Bilbao and Barcelona by their ISO 3166-2 code (`ES-BI`). In such a country the region
 is required: a missing one is refused with `required.missing`, an unknown one with
 `location.region.unsupported`, and both list the valid codes under `accepted`. A house stated in another

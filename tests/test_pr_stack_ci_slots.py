@@ -192,7 +192,7 @@ def test_a_dry_run_sets_no_label(monkeypatch: pytest.MonkeyPatch, capsys: pytest
 
 
 def test_old_runs_are_not_asked_for() -> None:
-    """GitHub keeps some runs queued for good; without a limit of age each would hold a slot."""
+    """Some runs stay queued for good; without a limit of age each would hold a slot."""
     asked: Set[str] = set()
 
     def answer(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:

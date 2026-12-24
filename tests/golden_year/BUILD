@@ -4,7 +4,13 @@ python_sources(
     overrides={
         "runner_helper.py": {
             "dependencies": [
+                "scripts/golden_check.py",
                 "scripts/golden_config.json:data",
+                "scripts/golden_horizons.py",
+                "scripts/golden_kpis.py",
+                "scripts/golden_matrix.py",
+                "scripts/p3_parity_renamings.py",
+                "scripts/runner.py",
             ],
         },
     },
@@ -38,7 +44,7 @@ python_tests(
         "test_golden_year_composed_household_pellets_building_sizer_full_year_900s.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/household_pellets_building_sizer.composed.energy_system.yaml:yamls", "golden_references/household_pellets_building_sizer__full_year_900s.json:files", "hisim/components/advanced_battery_bslib.py", "hisim/components/building", "hisim/components/controller_l1_battery.py", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/fuel_meter.py", "hisim/components/generic_boiler.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather"]},
         "test_golden_year_composed_household_wood_chips_building_sizer_full_year_60s.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/household_wood_chips_building_sizer.composed.energy_system.yaml:yamls", "golden_references/household_wood_chips_building_sizer__full_year_60s.json:files", "hisim/components/advanced_battery_bslib.py", "hisim/components/building", "hisim/components/controller_l1_battery.py", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/fuel_meter.py", "hisim/components/generic_boiler.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather"]},
         "test_golden_year_composed_household_wood_chips_building_sizer_full_year_900s.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/household_wood_chips_building_sizer.composed.energy_system.yaml:yamls", "golden_references/household_wood_chips_building_sizer__full_year_900s.json:files", "hisim/components/advanced_battery_bslib.py", "hisim/components/building", "hisim/components/controller_l1_battery.py", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/fuel_meter.py", "hisim/components/generic_boiler.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather"]},
-        "test_golden_year_coverage.py": {"dependencies": [":test_files", "energy_systems:yamls"]},
+        "test_golden_year_coverage.py": {"dependencies": [":test_files", "energy_systems:yamls", "scripts/golden_horizons.py", "scripts/golden_matrix.py"]},
         "test_golden_year_python_air_conditioned_house_full_year_60s.py": {"dependencies": ["golden_references/air_conditioned_house__full_year_60s.json:files", "system_setups/air_conditioned_house.py"]},
         "test_golden_year_python_air_conditioned_house_full_year_900s.py": {"dependencies": ["golden_references/air_conditioned_house__full_year_900s.json:files", "system_setups/air_conditioned_house.py"]},
         "test_golden_year_python_automatic_default_connections_full_year_60s.py": {"dependencies": ["golden_references/automatic_default_connections__full_year_60s.json:files", "system_setups/automatic_default_connections.py"]},

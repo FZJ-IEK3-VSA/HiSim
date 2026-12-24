@@ -5,7 +5,7 @@
 # length, and the only one at which the part-load rules and the start-of-step nodes act (above
 # 600 s); see golden_references/README.md. A 900 s year has a fifteenth of the 60 s year's steps.
 #
-# NOT ON PULL REQUESTS. There golden-pants.yml runs the same 66 runs against the same goldens, one test
+# NOT ON PULL REQUESTS. There golden-year-in-pants.yml runs the same 66 runs against the same goldens, one test
 # file per run (tests/golden_year/), and takes from the shared cache what a pull request cannot have
 # changed; this workflow computes every run anew. It runs every night on main (nightly-main.yml), on
 # Mondays without a cache (weekly-cold-cache.yml) and by hand on any branch. The conditions on pull
@@ -50,7 +50,7 @@
 name: golden-year
 
 on:
-  # No pull_request trigger: golden-pants.yml runs the same full years on pull requests; see the header.
+  # No pull_request trigger: golden-year-in-pants.yml runs the same full years on pull requests; see the header.
   # main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml.
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.

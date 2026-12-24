@@ -18,7 +18,7 @@
 #   never runs on the private cluster.
 # - golden-year.yml runs the same years without Pants, every night on main.
 
-name: golden (pants)
+name: golden-year-in-pants
 
 on:
   push:
@@ -40,12 +40,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: golden-pants-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
+  group: golden-year-in-pants-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   golden-year:
-    name: golden-year pants (${{ matrix.shard }}/15)
+    name: golden-year-in-pants (${{ matrix.shard }}/15)
     if: >-
       github.event_name != 'pull_request' || (
         github.event.pull_request.head.repo.full_name == github.repository && (

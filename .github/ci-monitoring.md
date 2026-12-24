@@ -82,7 +82,7 @@ The last of those is the one that caught the full-year golden gate. `golden-year
 wait for `quality`, `tests` and `golden-check` in an ordinary job that polled the runs API, so
 the wait held a runner: 28 idle minutes in a good run, an hour when it timed out, once per pull
 request. Since CI moved to the self-hosted runners the full years wait for nothing: on a pull
-request `golden-pants.yml` starts with every other workflow, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
+request `golden-year-in-pants.yml` starts with every other workflow, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
 
 The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs, each running
 four pairs at once, every pair's Python setup, its recorded YAML twin and, where it has one, its

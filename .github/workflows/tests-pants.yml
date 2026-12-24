@@ -7,7 +7,7 @@
 # - Pushes to `main` run all targets (`::`) to keep `bazel-remote` warm for every PR.
 # - Pull requests run only targets transitively affected since `origin/main` and hit
 #   `bazel-remote` for unchanged targets.
-# - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-pants.yml.
+# - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-year-in-pants.yml.
 # - External fork PRs are skipped so untrusted code never runs on the private cluster.
 
 name: tests (pants)

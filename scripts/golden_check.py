@@ -443,7 +443,6 @@ def main(
     ignore_kpis: Optional[re.Pattern] = None,
     pairs: Optional[list[tuple[str, str]]] = None,
     subdir_suffix: str = "",
-    lpg_source: Optional[str] = None,
 ) -> int:
     """Run the (filtered) pairs and compare KPIs to committed goldens.
 
@@ -463,12 +462,11 @@ def main(
 
     ``pairs`` restricts the check to exactly those pairs, in that order (a CI shard).
     ``subdir_suffix`` is appended to the config's ``check_subdir`` for both the runs and the
-    report; YAML mode passes ``-yaml``. ``lpg_source`` is who computes a household the inputs cache
-    lacks (:func:`with_lpg_source`). :func:`check_modes` is the same for several modes
+    report; YAML mode passes ``-yaml``. :func:`check_modes` is the same for several modes
     run side by side.
     """
     config = load_config(config_path)
-    config = with_lpg_source(filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs), lpg_source)
+    config = filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs)
     subdir = config.check_subdir + subdir_suffix
     out_dir = results_root / subdir
 

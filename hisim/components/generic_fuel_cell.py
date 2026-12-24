@@ -94,8 +94,8 @@ class FuelCell(cp.PhysicsComponent):
     Its energy ports: the hydrogen it consumes as a mass flow in kg/s, ``CurrentHydrogenFlowRate`` (``CONSUMPTION`` of
     hydrogen, which the balance counts by its lower heating value), the electricity it produces, ``PowerOutput``
     (``PRODUCTION``), and the difference of the two, ``ConversionLossInWatt`` (``LOSS`` of hydrogen): the heat the cell
-    releases, which nothing uses. The consumption rates are computed in kg/h (its nominal flow is read as kg/h, bead
-    hisim-fuel-cell-hydrogen-flow-q2zc) and the hydrogen, oxygen and water flows are published in kg/s. For example,
+    releases, which nothing uses. The consumption rates are computed in kg/h (its nominal flow is read as kg/h)
+    and the hydrogen, oxygen and water flows are published in kg/s. For example,
     0.6247 kg/h of hydrogen are published as 1.735e-4 kg/s, which the balance counts as 20.82 kW of hydrogen.
     """
 

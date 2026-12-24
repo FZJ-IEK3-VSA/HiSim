@@ -219,7 +219,7 @@ def test_the_fuel_cell_turns_hydrogen_into_electricity_and_loses_the_rest() -> N
     The consumption rates are computed in kg/h and published in kg/s, so the step's flow times the step is the
     hydrogen the cell consumes in kg, and the oxygen and water flows keep their stoichiometric ratio to it. The cell
     is the 10 kW Nedstack stack of ``tests/test_generic_fuel_cell.py``: the preset's 100 kW cell cannot simulate a
-    step (bead hisim-fuel-cell-hydrogen-flow-q2zc). Catches a rate in kg/h published as kg/s (a negative loss), the
+    step. Catches a rate in kg/h published as kg/s (a negative loss), the
     hydrogen port left on a W copy and a loss that does not close the step.
     """
     config = FuelCellConfig(

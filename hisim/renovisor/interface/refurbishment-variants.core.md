@@ -60,8 +60,9 @@ ships with every image (owner decision of 2026-12-05).
 - 2026-12-22 (owner): Spain is served with TABULA's Mediterranean houses
   (`ES.ME.…`) and HiSim's corrections of their rows, once its prices are in;
   until then `ES` stays under `unsupported_countries`. The optional keys `note`
-  (country) and `tabula_row_notes` (variant) tell the user. (§5.9) Open: an installations block (not now), prefill vs show
-  (the frontend's). (§10.3)
+  (country) and `tabula_row_notes` (variant) tell the user. (§5.9)
+- Open: an installations block (not now), prefill vs show (the frontend's).
+  (§10.3)
 
 ## Reading map
 
@@ -70,7 +71,7 @@ ships with every image (owner decision of 2026-12-05).
 | understand what the document is and is not for   | Terms; What the document is for        | §0, §2     |
 | change how it is built                           | How it is produced; Tests              | §3, §11    |
 | change its shape                                 | The shape; `refurbishment-variants.schema.json` | §4 |
-| add or change a TABULA code's mapping            | The mapping; the 44 codes              | §5, §5.7–5.8 |
+| add or change a TABULA code's mapping            | The mapping; the 61 codes              | §5, §5.7–5.9 |
 | see what was decided and what is open            | Decisions; Open                        | §10.2–10.3 |
 | see what the contract cannot express             | Notes for the contract owner           | §9         |
 | serve or consume it                              | Serving and consuming; Worked example  | §7, §8     |

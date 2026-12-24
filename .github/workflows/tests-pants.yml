@@ -5,8 +5,8 @@
 #   its own rootless, non-privileged Podman container (with `/usr/local/bin/pants`, `graphviz`,
 #   shared `/var/cache/hisim-pants`, and gRPC-only egress to `bazel-remote`).
 # - Pushes to `main` run all targets (`::`) to keep `bazel-remote` warm for every PR.
-# - Pull requests run only targets transitively affected since `origin/main` and hit
-#   `bazel-remote` for unchanged targets.
+# - Pull requests targeting main run it, and stacked ones once labeled 'run-ci', like the other workflows. They run
+#   only the targets that what they change can affect, compared with their base branch, and hit `bazel-remote` for the rest.
 # - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-year-in-pants.yml.
 # - Pants keeps the environment of a test beside its cached result, so the key of the pylpg service lies readable in
 #   `bazel-remote`. That is accepted: the key only allows asking for household profiles.
@@ -18,7 +18,8 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
   workflow_dispatch:
     inputs:
       scope:
@@ -33,13 +34,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-pants-${{ github.ref }}
+  group: tests-pants-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   tailor-check:
     name: pants tailor --check
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
     runs-on: [self-hosted, hisim-local]
     timeout-minutes: 5
     continue-on-error: true
@@ -51,7 +58,13 @@ jobs:
 
   pants-test:
     name: pants test (${{ matrix.shard }}/16)
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
     runs-on: [self-hosted, hisim-local]
     timeout-minutes: 30
     strategy:
@@ -80,6 +93,7 @@ jobs:
 
       - name: Run Pants tests
         env:
+          BASE: ${{ github.base_ref || 'main' }}
           RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
           LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
         run: |
@@ -92,8 +106,8 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; }; then
             pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year test --shard="$SHARD" :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
           else
-            git fetch origin main || true
-            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+            git fetch origin "$BASE"
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year --changed-since="origin/$BASE" --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
           fi
 
       # What the closing job lpg-profile-cap adds up.

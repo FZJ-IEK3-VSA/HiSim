@@ -16,13 +16,14 @@ refuses a zero rooftop photovoltaic share while the energy manager is switched o
 refuses an LPG household name the profile registry does not define instead of quietly dropping it,
 the custom-weather setups route a custom weather file through ``WeatherConfig.for_data_file``, and
 one setup also stands in for the fleet in refusing a module-config path it cannot read. Another
-family checks with ``git grep`` that no source tree names a cluster cache path or private cache
+family scans the source trees to ensure none names a cluster cache path or private cache
 variable and verifies that ``SimulationParameters.cache_locations()`` routes occupancy entries into
 the run's declared cache directory.
 """
 import importlib
 import json
 import math
+import re
 import os
 import shutil
 from collections.abc import Iterator
@@ -687,31 +688,28 @@ def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() 
     the cache directories again. The setups must name no cache path and read no environment variable
     of their own: ``SimulationParameters.cache_locations()`` resolves the run's directories alone.
     """
-    import subprocess
-
     root = Path(__file__).resolve().parents[1]
-    result = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-n",
-            "-I",
-            "-i",
-            "-E",
-            "benchtop|hisim_inputs_cache_dir",
-            "--",
-            "system_setups",
-            "hisim",
-            "energy_systems",
-            ":!hisim/inputs",
-        ],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode in (0, 1), result.stderr
-    assert not result.stdout.strip(), f"cluster cache paths or private cache variables found:\n{result.stdout}"
+    forbidden = re.compile(r"benchtop|hisim_inputs_cache_dir", re.IGNORECASE)
+    excluded_dir = root / "hisim" / "inputs"
+    hits = []
+    for tree in ("system_setups", "hisim", "energy_systems"):
+        tree_root = root / tree
+        if not tree_root.is_dir():
+            continue
+        for candidate in sorted(tree_root.rglob("*")):
+            if not candidate.is_file():
+                continue
+            if excluded_dir in candidate.parents:
+                continue
+            if any(part in ("__pycache__", "results") for part in candidate.relative_to(root).parts):
+                continue
+            raw = candidate.read_bytes()
+            if b"\x00" in raw:
+                continue
+            for line_number, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), start=1):
+                if forbidden.search(line):
+                    hits.append(f"{candidate.relative_to(root)}:{line_number}:{line}")
+    assert not hits, "cluster cache paths or private cache variables found:\n" + "\n".join(hits)
 
     setups = sorted((root / "system_setups").glob("*_building_sizer.py"))
     assert setups

@@ -79,7 +79,8 @@ def test_a_household_the_service_only_delivers_is_not_counted(tmp_path: pathlib.
 def test_only_the_smoke_test_may_compute_a_household_on_the_runner(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture) -> None:
     """Catches a local computation of another test, of a script or a child process, or of a source nobody has thought of."""
     allowed = Counts.line(1, "LOCAL_PYLPG", ProfileCap.LOCAL_TEST)
-    assert judged(Counts.write(tmp_path / "smoke", local=[allowed])) == 0
+    of_the_profile_store = Counts.line(1, "LOCAL_PYLPG", f"{ProfileCap.LOCAL_TEST} (call)")
+    assert judged(Counts.write(tmp_path / "smoke", local=[allowed, of_the_profile_store])) == 0
 
     for number, line in enumerate(
         (Counts.line(1, "LOCAL_PYLPG", "tests/test_b.py::test_b"), Counts.line(1, "LOCAL_PYLPG"), Counts.line(1, "ANOTHER_SOURCE")), start=1
@@ -101,7 +102,7 @@ def test_a_run_whose_counts_are_missing_or_broken_does_not_pass(tmp_path: pathli
         folder.mkdir(parents=True)
         (folder / "1.jsonl").write_text(broken + "\n", encoding="utf-8")
         with pytest.raises(ValueError, match="holds a line that is no count of a computed household"):
-            ProfileCap.read(folder.parent)
+            judged(folder.parent)
 
 
 def test_the_report_goes_to_the_jobs_summary(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

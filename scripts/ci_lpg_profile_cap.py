@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Adds up the LoadProfileGenerator households the jobs of one CI workflow run had computed, and fails above a cap.
 
-A change that alters many calcspecs would make the backend's workers compute every household of the test suite anew. It has
-to stop at review instead, so the closing job
-``lpg-profile-cap`` of every workflow that runs simulations calls this script on what the jobs uploaded::
+A change that alters many calcspecs makes the backend's workers compute every household of the test suite anew. The cap is an
+alarm for the review of such a change. It prevents no computation: when it fails, the service has computed the households, so a
+repeated run passes. The closing job ``lpg-profile-cap`` of every workflow that runs simulations calls this script on what the
+jobs uploaded::
 
     python3 scripts/ci_lpg_profile_cap.py --counts counts --cap 5
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,9 +42,9 @@ class ComputedHousehold:
     calcspec: str
     #: ``PYLPG_SERVICE`` or ``LOCAL_PYLPG``.
     source: str
-    #: The CI job that uploaded the line.
+    #: The folder the line came in: the artifact's name, or the upload's scope where the run has a single artifact.
     job: str
-    #: The test it was computed for, or an empty string where the count does not know it (a script, a child process).
+    #: The test it was computed for, or an empty string outside a test. A child process of a test has that test's id.
     test: str
 
     @property
@@ -67,8 +69,11 @@ class ProfileCap:
     #: The one test that may compute a household on the runner.
     LOCAL_TEST: ClassVar[str] = "tests/test_lpg_local_smoke.py::test_the_local_load_profile_generator_computes_one_household"
 
-    @staticmethod
-    def read(counts: Path) -> List[ComputedHousehold]:
+    #: What pytest appends to a test's id in PYTEST_CURRENT_TEST, which the profile store records: ``... (call)``.
+    PHASE_SUFFIX: ClassVar[str] = r" \((setup|call|teardown)\)$"
+
+    @classmethod
+    def read(cls, counts: Path) -> List[ComputedHousehold]:
         """Return the line of every computed household below a folder that holds one folder per job.
 
         A household the service only delivered (``"newly_computed": false``) is left out.
@@ -93,7 +98,8 @@ class ProfileCap:
                 if not fields.get("newly_computed", True):
                     continue
                 job = path.relative_to(counts).parts[0]
-                computed.append(ComputedHousehold(json.dumps(calcspec, sort_keys=True), source, job, fields.get("test") or ""))
+                test = re.sub(cls.PHASE_SUFFIX, "", fields.get("test") or "")
+                computed.append(ComputedHousehold(json.dumps(calcspec, sort_keys=True), source, job, test))
         return computed
 
     @classmethod

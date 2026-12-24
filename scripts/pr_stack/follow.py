@@ -25,6 +25,10 @@ class RealConflict(Exception):
     """The next pull request and ``main`` changed the same lines; a person has to decide."""
 
 
+class WrongStack(Exception):
+    """The list of pull requests is not a stack that was merged into ``main`` step by step; going on would mix them up."""
+
+
 @dataclass(frozen=True)
 class Update:
     """The commit that brings a pull request up to ``main``."""
@@ -81,9 +85,9 @@ class Checkout:
             RealConflict: If both changed the same lines; the message lists the files.
         """
         base = self.read("merge-base", merged_head, next_head)
-        # main's content as a commit on that base: git then finds the base by itself, also in versions without --merge-base.
-        main_on_base = self.read("commit-tree", f"{main}^{{tree}}", "-p", base, "-m", "main on the common base")
-        merged = self.git("merge-tree", "--write-tree", "--name-only", "--no-messages", main_on_base, next_head, allowed=(0, 1))
+        # main's content as a commit on top of the merged pull request: git then finds the common base, or several, by itself.
+        main_on_merged = self.read("commit-tree", f"{main}^{{tree}}", "-p", merged_head, "-m", "main after the merge")
+        merged = self.git("merge-tree", "--write-tree", "--name-only", "--no-messages", main_on_merged, next_head, allowed=(0, 1))
         tree, *conflicting = merged.stdout.split("\n")
         if merged.returncode:
             raise RealConflict(", ".join(sorted(set(filter(None, conflicting)))))
@@ -99,7 +103,11 @@ class Checkout:
 
 
 class FollowClient(NextClient):
-    """The access to GitHub, with the commit a merge created and the change of a pull request's base."""
+    """The access to GitHub, with the commit a merge created, the change of a pull request's base and the wait for a push."""
+
+    #: GitHub shows a pushed commit on the pull request after a few seconds.
+    ATTEMPTS_TO_SEE_A_PUSH = 20
+    SECONDS_BETWEEN_LOOKS = 3.0
 
     def merge_commit(self, pr_number: int) -> str:
         """Return the commit of ``main`` that merged a pull request."""
@@ -111,8 +119,23 @@ class FollowClient(NextClient):
         self._run_checked(["gh", "api", "-X", "PATCH", f"repos/{self.repo}/pulls/{pr_number}", "-f", f"base={ReadyRule.MAIN}"])
 
 
+    def shows(self, pr_number: int, commit: str) -> bool:
+        """Wait until a pull request ends at a pushed commit; return whether it does in the end.
+
+        Until then GitHub still answers with the commit before and its successful checks.
+        """
+        for attempt in range(self.ATTEMPTS_TO_SEE_A_PUSH):
+            if attempt:
+                time.sleep(self.SECONDS_BETWEEN_LOOKS)
+            if self.fetch_pr(pr_number).head_sha == commit:
+                return True
+        return False
+
+
 class Follower:
     """Goes up a stack and prepares each pull request whose predecessor was merged."""
+
+    MAXIMAL_FAILURES = 10
 
     def __init__(self, client: FollowClient, checkout: Checkout, dry_run: bool) -> None:
         """Hold the access to GitHub and to git, and whether to report only."""
@@ -134,7 +157,14 @@ class Follower:
 
         Returns:
             What was done, in plain words; the key ``conflict`` lists files a person has to settle.
+
+        Raises:
+            WrongStack: If the first was not merged into ``main``, or the second was not built on it.
         """
+        if merged.base_ref != ReadyRule.MAIN:
+            raise WrongStack(f"#{merged.number} was merged into {merged.base_ref}, not into {ReadyRule.MAIN}.")
+        if following.base_ref not in (ReadyRule.MAIN, merged.head_ref):  # GitHub itself lets it target main when it deletes the branch
+            raise WrongStack(f"#{following.number} targets {following.base_ref}, not the branch of #{merged.number}; is one missing in the list?")
         report: dict[str, Any] = {"merged": merged.number, "next": following.number}
         main = self.client.merge_commit(merged.number)
         self.checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, following.head_ref, f"refs/pull/{merged.number}/head")
@@ -156,6 +186,7 @@ class Follower:
                 self.client.target_main(following.number)
             if update:
                 self.checkout.git("push", "--quiet", "origin", f"{update.commit}:refs/heads/{following.head_ref}")
+                report["pushed"] = update.commit
         return report
 
     def step(self, numbers: Sequence[int]) -> Tuple[List[dict[str, Any]], int]:
@@ -168,37 +199,74 @@ class Follower:
             What was done, and how many pull requests at the start of the list are settled.
 
         Raises:
-            RuntimeError: If one was closed without a merge, so that nobody knows what the next one should hold.
+            WrongStack: If one was closed without a merge, so that nobody knows what the next one should hold.
         """
         previous: Optional[PullRequestSnapshot] = None
         for position, number in enumerate(numbers):
             current = self.client.fetch_pr(number)
             if current.state == "CLOSED":
-                raise RuntimeError(f"#{number} was closed without a merge; take it off the list or restack what follows it.")
+                raise WrongStack(f"#{number} was closed without a merge; take it off the list or restack what follows it.")
             if current.state != "MERGED":
                 return ([self.prepare(previous, current)] if previous else []), position
             previous = current
         return [], len(numbers)
 
 
-def run(args: argparse.Namespace) -> int:
-    """Carry out the command: once, or with ``--wait`` until every pull request of the list was merged."""
-    client = FollowClient(repo=args.repo)
-    follower = Follower(client, Checkout(Path(__file__).resolve().parents[2]), args.dry_run)
-    left: List[int] = list(args.prs)
-    while True:
-        reports, settled = follower.step(left)
-        left = left[settled:]
+    def once(self, numbers: Sequence[int]) -> Tuple[int, int]:
+        """Carry out one step, print what was done and keep the label ``ready to merge`` true.
+
+        Returns:
+            The exit code, 1 for a conflict, and how many pull requests at the start of the list are settled.
+        """
+        reports, settled = self.step(numbers)
         for report in reports:
             print(json.dumps(report), flush=True)
             if "conflict" in report:
-                return 1
-        if reports and not args.dry_run:
-            print(json.dumps(next_pull_requests(client, dry_run=False)), flush=True)
-        if not args.wait or not left:
-            return 0
-        while client.fetch_pr(left[0]).state == "OPEN":
-            time.sleep(args.interval)
+                return 1, settled
+            if self.dry_run:
+                continue
+            if "pushed" in report and not self.client.shows(report["next"], report["pushed"]):
+                print(json.dumps({"next": report["next"], "label": "left as it is, GitHub does not show the pushed commit yet"}), flush=True)
+                continue
+            print(json.dumps(next_pull_requests(self.client, dry_run=False)), flush=True)
+        return 0, settled
+
+    def until_all_are_merged(self, numbers: Sequence[int], seconds_between_looks: float) -> int:
+        """Carry out one step after each merge until every pull request of the list was merged.
+
+        GitHub not answering once in hours of waiting is normal, so the step is repeated; only when it fails
+        ``MAXIMAL_FAILURES`` times in a row does the command end.
+
+        Returns:
+            The exit code: 0 when all were merged, 1 at a conflict.
+        """
+        left = list(numbers)
+        failures = 0
+        while left:
+            try:
+                if self.client.fetch_pr(left[0]).state != "OPEN":
+                    exit_code, settled = self.once(left)
+                    left = left[settled:]
+                    if exit_code:
+                        return exit_code
+                failures = 0
+            except RuntimeError as failure:
+                failures += 1
+                if failures == self.MAXIMAL_FAILURES:
+                    raise
+                print(json.dumps({"trying_again_after": str(failure)}), flush=True)
+            if left:
+                time.sleep(seconds_between_looks)
+        return 0
+
+
+def run(args: argparse.Namespace) -> int:
+    """Carry out the command: once, or with ``--wait`` until every pull request of the list was merged."""
+    follower = Follower(FollowClient(repo=args.repo), Checkout(Path(__file__).resolve().parents[2]), args.dry_run)
+    exit_code, settled = follower.once(args.prs)
+    if exit_code or not args.wait:
+        return exit_code
+    return follower.until_all_are_merged(args.prs[settled:], args.interval)
 
 
 def add_command(commands: Any) -> None:

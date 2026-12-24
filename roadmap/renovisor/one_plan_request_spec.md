@@ -47,12 +47,21 @@ insulation leaves the device too large, and the report says so.
 planned `photovoltaic_system` lists the whole installation after the measure, and it is compared face by face with the
 installed one. Consequence: no new field is needed.
 
+**D4 — A quote is booked exactly as the user entered it, and says what it covers** (owner, 2026-12-24). HiSim never changes
+the amount. Where a quote and an estimate would pay for the same work, the estimate changes. What a quote covers is asked, not
+guessed, also for one quote for several measures. Consequence: the quote gets new fields (§5), which the contract owner and the
+frontend have to agree to.
+
 ## 3. Terms
 
 - **plan**: the house as it is today, and the measures with their years.
 - **house state**: the house between two years in which something changes. A plan with measures in three different years has four
   states: today's house and one after each of the three years.
 - **kept**: installed in an earlier state and not replaced by a measure of the present one.
+- **quote**: the total installed price a contractor offered the user, with VAT and before any grant (renovisorissues #53). A
+  price per square metre that the frontend copies from the contract's price table is no quote.
+- **shared part**: work that serves more than one measure or that a quote may leave out: the scaffold, a new finish, taking away the old
+  part.
 
 ## 4. Design (proposed)
 
@@ -83,21 +92,83 @@ layer the year it was bought in and no longer has to find it by comparing states
 `economics_result.json` holds today. A kept device that has become too large is named with its rated output and the house's
 heating load.
 
-## 5. What changes and what does not
+## 5. Quotes (proposed)
+
+Today a quote is one entry of `investment_overrides` with a stage, one `measure_id`, an amount and a source. HiSim books the
+amount as stated. Two things cannot be said. One quote for insulation, cladding and scaffold has no place, since an entry names one
+measure. And a quote for the cladding alone does not say whether the scaffold is in it, while HiSim's own price for the
+insulation of the wall holds a scaffold and new render: both are then paid for twice, and the result does not say so.
+
+A quote gets three new fields:
+
+```json
+{
+  "measure_ids": ["external_insulation", "facade_surface"],
+  "amount_in_euro": 38000,
+  "source": "reader's quote",
+  "includes": { "scaffold": "yes", "removal_and_disposal": "unknown" },
+  "parts": [
+    { "measure_id": "external_insulation", "amount_in_euro": 24000 },
+    { "measure_id": "facade_surface", "amount_in_euro": 14000 }
+  ]
+}
+```
+
+- **`measure_ids`** replaces `measure_id`. The amount is booked once, and HiSim adds no price of its own for any of these measures. All of them
+  are installed in the same year; a quote over two years is refused.
+- **`includes`** answers `yes`, `no` or `unknown` for each shared part the measures can have. A missing answer counts as
+  `unknown`. The contract's `measures.yaml` lists the parts of each measure and their wording, so the frontend asks only what makes
+  sense. A heat pump has no scaffold.
+- **`parts`** is optional and splits the amount as the lines of the quote do. The parts add up to the amount, or the request is refused.
+
+**What HiSim does with the answer.** The quote stays as it is; only estimates of the same year move.
+
+| Answer | Another measure of the year that HiSim estimates with this part | The quoted measure itself |
+|---|---|---|
+| `yes` | the part is taken out of its estimate | nothing is added |
+| `no` | its estimate stays whole and pays for the part | the part is added as an estimate of its own, unless another measure of the year pays for it |
+| `unknown` | its estimate stays whole | nothing is added; the result says what may be paid twice or be missing, and about how much |
+
+A finish that is a measure of the plan takes the place of the render in HiSim's estimate for the insulation, whatever the answers are.
+
+Examples, with insulation and cladding of one wall in one year:
+
+- The cladding is quoted with the scaffold. HiSim's estimate for the insulation loses the scaffold, and also the render, because the
+  cladding takes its place.
+- The cladding is quoted and the scaffold is `unknown`. The estimate for the insulation loses only the render. The result says: "The
+  scaffold may be counted twice, about X EUR. Please check your quote."
+- Both are in one quote. HiSim estimates neither.
+
+**Grants** are calculated per measure, so a quote for several measures has to be split. With `parts` the user's own split is used.
+Without them HiSim splits the amount in the ratio of its own prices and marks the split as an estimate; the parts always add up to the quote.
+Where HiSim has no price for one of the measures, no ratio exists: a grant that depends on the cost stays open and the result asks for the
+parts, as it does today for a measure without a price (renovisorissues #77).
+
+**The result** states for each amount whether it is a quote or an estimate, which measures and parts the quote covers, what was taken
+out of an estimate and why.
+
+**What HiSim needs for it.** A price of its own for each shared part. The scaffold has none today: it is inside the prices of render,
+cladding, insulation and roof coverings. The render has one, which holds a scaffold too.
+
+**Not changed:** renewals at the end of a part's life are booked at HiSim's prices, and a quote says nothing about embodied CO2 (#53). The
+share a finish costs beside insulation (`hisim/renovisor/covered_finish.py`) stays for prices from tables, HiSim's and the contract's.
+
+## 6. What changes and what does not
 
 - Results: a plan with all measures in one year gives the same numbers as today. In a plan with several years, the later
   states move where a kept device was sized anew, as in §1.
-- Number of simulations: the same as today, one per state. At the 35 seconds of §7, a plan of three steps with its
+- Number of simulations: the same as today, one per state. At the 35 seconds of §8, a plan of three steps with its
   four states takes a little over two minutes one after the other, and about 40 seconds if the states run at the same time.
 - Public interfaces: the request gets a new version, and the result of a plan is a new document. This needs the contract
   owner, the backend, which today sends one request per step, and the frontend.
+- Quotes: `investment_overrides` gets the fields of §5. An entry with one `measure_id` keeps its meaning, with every answer `unknown`.
 - The same measure may stand in the plan more than once in different years, for example solar modules in 2027 and more in
   2032. Today a second one is refused (`measure.duplicate`).
 - Not changed: the physics, the price data, the weather, which stays the same in all years (Q30), and the energy-system format.
 - No longer needed: the comparison of layers in `staged_kept_layers.py`, the matching of arrays between requests, and the
   case of a kept device that shrinks.
 
-## 6. Verification
+## 7. Verification
 
 - A plan with one year gives the result of today's single request, number by number.
 - In a plan with a heat pump first and insulation later, the heat pump and its tank have the same size in both states, and the
@@ -106,8 +177,12 @@ heating load.
 - Moving a year without changing the order starts no simulation.
 - A contradiction in the last step of a plan is reported before the first simulation.
 - Simulating the states together or one after the other gives the same files.
+- Whatever a quote includes, the result books its amount to the cent, and the parts of a split add up to it.
+- A cladding quote with the scaffold and one without it differ in the plan's total by HiSim's price of the scaffold when the insulation is an
+  estimate.
+- A quote with an `unknown` part changes no other price but names the part and its amount.
 
-## 7. Measured results
+## 8. Measured results
 
 The table of §1, 2026-12-24. Request: `ContractFiles.request_mockup()` with the measures `heating_system`
 (`air_source_heat_pump`), `external_insulation` (160 mm, `stone_wool`) and `rolled_out_attic_insulation` (300 mm,
@@ -115,7 +190,7 @@ The table of §1, 2026-12-24. Request: `ContractFiles.request_mockup()` with the
 839. Each of the two runs took about 35 seconds, 30 of them the simulation, on a
 workstation with a warm cache, both at the same time.
 
-## 8. Open questions
+## 9. Open questions
 
 - **Q1. Where does the year of a planned measure stand?** The option `installation_year` exists for 29 of the 50 measures of the
   catalogue and is missing for 21, for example lighting and radiator reflectors. Either it is added to those, or the entry of
@@ -133,6 +208,15 @@ workstation with a warm cache, both at the same time.
 - **Q5. How long are requests per step still accepted?** Recommendation: until the backend has switched. A request without years is
   read as a plan in which everything happens in the first year, so there is one path in the code.
 
-## 9. Beads
+- **Q6. Do quotes wait for the plan request?** They need not: a quote changes prices only, and the staged command already reads
+  `investment_overrides`. Recommendation: extend that block first. The same entry moves into the plan request later.
+- **Q7. Who lists the shared parts of each measure?** Either the contract's `measures.yaml` or HiSim's capability document.
+  Recommendation: the contract, because the frontend reads the wording of every option there. HiSim's own build fails when the list names a
+  part HiSim has no price for.
+- **Q8. Which shared parts are asked at first?** Recommendation: three, the scaffold, a new finish where no measure of the plan is one, and taking
+  away the old part. Each further one is a question more for the user.
 
-Epic hisim-one-plan-request-p7k2. The work is cut into beads when the draft is agreed.
+## 10. Beads
+
+Epic hisim-one-plan-request-p7k2. The quotes are hisim-quote-coverage-q4n8, the price of the scaffold hisim-scaffold-price-t6w3. The rest is
+cut into beads when the draft is agreed.

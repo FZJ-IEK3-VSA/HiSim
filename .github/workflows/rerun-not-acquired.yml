@@ -46,6 +46,8 @@ on:
       - golden-year-in-pants
       - golden-update
       - assemblies nightly
+      - nightly main
+      - weekly cold cache
       - energy-system-freshness
       - worked-examples
       - p3-parity
@@ -84,7 +86,8 @@ jobs:
             if [ "$runner" = 0 ] && gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' \
                  | grep -q 'not acquired by Runner'; then
               lost=$((lost + 1)); echo "not acquired: $name (job $id)"
-            elif grep -qxF "$name" <<< "$AGGREGATE_JOBS"; then
+            # In nightly main and weekly cold cache a job is called "<calling job> / <name>".
+            elif grep -qxF "${name##* / }" <<< "$AGGREGATE_JOBS"; then
               aggregate=$((aggregate + 1)); echo "aggregate: $name (job $id)"
             else
               other=$((other + 1)); echo "other failure: $name (job $id)"

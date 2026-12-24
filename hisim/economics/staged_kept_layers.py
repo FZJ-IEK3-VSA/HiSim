@@ -22,8 +22,8 @@ class KeptLayers:
     #: The refusal of a plan whose stages disagree about one layer.
     CHANGED_LAYER_MESSAGE: ClassVar[str] = (
         "stages[{index}] ({label!r}) keeps the insulation {subject!r} of the stage before it, but with a thermal resistance of {after:g} m2K/W "
-        "instead of {before:g}: another thickness or material, which no stage pays for. State the same thickness_in_mm (for a cavity fill the "
-        "same fill_extent_in_percent) and material in every stage that carries this measure."
+        "instead of {before:g}: another thickness, material or conductivity, which no stage pays for. State the same thickness_in_mm (for a cavity "
+        "fill the same fill_extent_in_percent), material and declared_thermal_conductivity_in_w_per_m_k in every stage that carries this measure."
     )
 
     @classmethod

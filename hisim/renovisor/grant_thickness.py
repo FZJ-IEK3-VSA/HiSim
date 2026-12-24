@@ -25,8 +25,8 @@ from hisim.renovisor.vocabulary import Country, HeatDistributionType
 class GrantMinimums:
     """What the two countries' grants ask of each insulation measure, as `hisim/subsidy_catalog/` checks it.
 
-    A measure without an entry gets no grant that depends on its thickness. The cavity fill has none, because its
-    thickness is the cavity's width. The tests hold the numbers against the conditions of the shipped catalogues.
+    A measure without an entry keeps its usual thickness. The cavity fill has none although both countries ask something
+    of it, because it is as thick as the cavity. The tests hold the numbers against the conditions of the shipped catalogues.
     """
 
     #: Who pays, as the mapping report names it.
@@ -110,7 +110,7 @@ class LayerLimits:
     #: The decimals a needed thickness keeps, counted in steps, before it is rounded up.
     DECIMALS_OF_A_STEP: ClassVar[int] = 6
 
-    #: Materials spread by hand in coats of a few centimetres. A grant's thickness, 170 mm and more, is no such layer.
+    #: Materials spread by hand in coats of a few centimetres. What a grant needs of them, often 200 mm and more, is no such layer.
     SPREAD_IN_COATS: ClassVar[FrozenSet[str]] = frozenset({
         "lime_cork_clay_based_insulating_plaster",
         "cement_based_insulating_screed_perlite",

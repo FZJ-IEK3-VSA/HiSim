@@ -542,18 +542,20 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   insulation as a correction along the floor's perimeter that needs the insulation's depth or width and the
   perimeter, which neither the request nor the `Building` has.
 - **An insulation layer without a `thickness_in_mm`** is as thick as the country's grant needs, and at least the usual
-  thickness: in Ireland the U-value SEAI asks for (outer wall 0.27, rafters 0.20, attic floor 0.16,
-  floor 0.36 or 0.15 beside new floor heating), in the Netherlands the R-value 3.5 of the new layer, each rounded up to
-  10 mm. The option's line is `defaulted` and states the arithmetic. It starts from the U-value of the house as it is,
-  without the package's other layers, so a later stage does not change the layer. A material that cannot be built so
-  thick keeps the usual thickness, and the line says that the layer alone misses the grant's demand: boards of cork and
-  wood wool have a largest thickness in `materials.yaml`, plaster and screed are spread in coats. Roofs and ceilings take
-  several layers of a board, walls and floors one, whose largest thickness also limits the usual one. A stated thickness
-  never changes, and a cavity fill is as thick as the cavity (`hisim/renovisor/grant_thickness.py`).
-- **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same insulation
-  another thickness or material, the staged calculation stops and names it, since nobody pays for the difference. That
-  happens when the floor is insulated first and underfloor heating follows, for which SEAI asks more of the floor: then
-  state `thickness_in_mm` in both.
+  thickness: in Ireland the U-value SEAI asks for (outer wall 0.27, rafters 0.20, attic floor 0.16, floor 0.36 or 0.15
+  beside new floor heating), in the Netherlands the R-value 3.5 of the new layer (the ISDE pays nothing for the two
+  basement wall measures), each rounded up to 10 mm. The option's line is `defaulted` and states the arithmetic where
+  the grant asks for more than the usual thickness. It starts from the U-value of the house as it is, without the
+  package's other layers, so another layer of the package or of a later stage does not change it. A material that
+  cannot be built so thick keeps the usual thickness, and the line says that the layer alone misses the grant's
+  demand: boards of cork and wood wool have a largest thickness in `materials.yaml`, plaster and screed are spread in
+  coats. Roofs and ceilings take several layers of a board, walls and floors one, whose largest thickness also limits
+  the usual one (`hisim/renovisor/grant_thickness.py`). A stated thickness never changes, and a cavity fill is as
+  thick as the cavity.
+- **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same
+  insulation another thickness, material or conductivity, the staged calculation stops and names it, since nobody pays
+  for the difference. That happens when the floor is insulated first and underfloor heating follows, for which SEAI
+  asks more of the floor: then state `thickness_in_mm` in both.
 - **Basement walls**: `basement_internal_insulation` and `basement_external_insulation` are simulated as a layer on
   the floor, since HiSim's building has no basement walls. Their cost and embodied CO2 count an assumed area, because
   the request states no size of the basement: walls 2.2 m high below the house's outer walls, whose length is the one

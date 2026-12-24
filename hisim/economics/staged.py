@@ -935,7 +935,7 @@ class StagedEvaluator:
             stages: The plan as given.
 
         Raises:
-            StagedEvaluationError: Naming the stage, the field and the two values.
+            StagedEvaluationError: Naming the stage, the field or the insulation, and the two values.
         """
         changed_layer = KeptLayers.problem(stages)
         if changed_layer is not None:

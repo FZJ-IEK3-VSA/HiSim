@@ -39,6 +39,7 @@ class TestKeptLayers:
         assert problem is not None
         assert "stages[2] ('year 5')" in problem and "'basement_ceiling_insulation'" in problem
         assert "5.90909 m2K/W instead of 4.54545" in problem and "thickness_in_mm" in problem
+        assert "declared_thermal_conductivity_in_w_per_m_k" in problem
 
     @pytest.mark.parametrize(
         "later",

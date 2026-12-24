@@ -4,6 +4,7 @@ from typing import Any, Dict, Optional
 
 import pytest
 
+from hisim.economics.staged_kept_layers import KeptLayers
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import MeasureRegistry, apply
 from hisim.renovisor.constants import LayerDefaults
@@ -15,7 +16,7 @@ from hisim.renovisor.request import Material, Request
 from hisim.renovisor.vocabulary import Country, ThermalElement
 from hisim.renovisor.whitelist import Whitelist
 from tests.economics.test_grant_technical_minimums import GrantCase
-from tests.renovisor.test_economics_context import _mockup
+from tests.renovisor.test_economics_context import _built, _mockup
 
 pytestmark = pytest.mark.base
 
@@ -24,11 +25,11 @@ class TestTheNumbersAreTheCatalogues:
     """The rule and the shipped catalogue ask for the same."""
 
     @staticmethod
-    def grants(country: Country, measure_id: str, u_value: float, resistance: float) -> Dict[str, float]:
-        """Return the grants of 60 m2 of one measure: SEAI's or the ISDE's schemes, by id."""
+    def grants(country: Country, measure_id: str, u_value: float, resistance: float, *beside: ComponentType) -> Dict[str, float]:
+        """Return the grants of 60 m2 of one measure bought with *beside*: SEAI's or the ISDE's schemes, by id."""
         placement = MeasureRegistry.INSULATION[measure_id].placement
         attributes = {LayerAttributes.PLACEMENT: placement, LayerAttributes.RESISTANCE: resistance, GrantCase.U_VALUE: u_value}
-        decision = GrantCase.decision(country.value, EnvelopeAssets.BY_PLACEMENT[placement], attributes)
+        decision = GrantCase.decision(country.value, EnvelopeAssets.BY_PLACEMENT[placement], attributes, *beside)
         return {award.scheme_id: award.upfront_amount.best_estimate for award in decision.applied if "SEAI" in award.scheme_id or "ISDE" in award.scheme_id}
 
     @pytest.mark.parametrize("measure_id, highest_u_value", GrantMinimums.HIGHEST_U_VALUE_IRELAND.items())
@@ -36,6 +37,14 @@ class TestTheNumbersAreTheCatalogues:
         """SEAI pays at the rule's U-value and not above it."""
         assert self.grants(Country.IE, measure_id, highest_u_value, 1.0)
         assert not self.grants(Country.IE, measure_id, highest_u_value + 0.001, 9.0)
+
+    @pytest.mark.parametrize("measure_id", sorted(GrantMinimums.FLOOR_MEASURES))
+    def test_an_irish_floor_beside_new_floor_heating(self, measure_id: str) -> None:
+        """The rule holds the stricter U-value SEAI asks for."""
+        highest_u_value = GrantMinimums.HIGHEST_FLOOR_U_VALUE_BESIDE_FLOOR_HEATING
+        heating = ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING
+        assert self.grants(Country.IE, measure_id, highest_u_value, 1.0, heating)
+        assert not self.grants(Country.IE, measure_id, highest_u_value + 0.001, 9.0, heating)
 
     @pytest.mark.parametrize("measure_id, lowest_resistance", GrantMinimums.LOWEST_RESISTANCE_NETHERLANDS.items())
     def test_the_netherlands(self, measure_id: str, lowest_resistance: float) -> None:
@@ -76,12 +85,15 @@ class TestTheThickness:
             (Country.IE, "top_floor_ceiling_insulation", "flax_flexible_insulation_blankets", 2.0, 230),
             # Under a basement ceiling too: 75 mm is the thickest board of wood wool.
             (Country.NL, "basement_ceiling_insulation", "wood_wool_rigid_board", 1.2, 320),
+            # The ISDE pays nothing for the basement's walls, so nothing asks for 130 mm.
+            (Country.NL, "basement_internal_insulation", "eps_rigid_board", 1.2, 80),
+            (Country.NL, "basement_external_insulation", "eps_rigid_board", 1.2, 100),
         ],
     )
     def test_it_is_the_larger_of_the_usual_and_the_needed_one(
         self, country: Country, measure_id: str, asp_id: str, u_value_before: float, expected_in_mm: int
     ) -> None:
-        """Never thinner than the usual layer, and in steps of 10 mm."""
+        """The usual layer, or a thicker one in steps of 10 mm."""
         thickness_in_mm, _ = GrantThickness(country).default_for(measure_id, Material.of(asp_id), u_value_before)
         assert thickness_in_mm == expected_in_mm
 
@@ -100,6 +112,7 @@ class TestTheThickness:
             ("internal_thermal_plaster_insulation", "lime_cork_clay_based_insulating_plaster", "is spread in coats of a few centimetres"),
             ("solid_ground_floor_insulation", "cement_based_insulating_screed_eps", "is spread in coats of a few centimetres"),
             ("solid_ground_floor_insulation", "cement_based_insulating_screed_perlite", "is spread in coats of a few centimetres"),
+            ("solid_ground_floor_insulation", "cement_based_insulating_screed_vermiculite", "is spread in coats of a few centimetres"),
         ],
     )
     def test_a_material_that_cannot_be_so_thick_keeps_the_usual_layer(self, measure_id: str, asp_id: str, reason: str) -> None:
@@ -132,6 +145,11 @@ class TestTheThickness:
         alone, _ = GrantThickness(Country.IE).default_for("basement_ceiling_insulation", material, 1.2)
         beside, _ = GrantThickness(Country.IE, installs_floor_heating=True).default_for("basement_ceiling_insulation", material, 1.2)
         assert (alone, beside) == (100, 130)
+
+    def test_a_wall_beside_new_floor_heating_needs_no_more(self) -> None:
+        """The stricter U-value is asked of floors only; it would take 140 mm."""
+        thickness_in_mm, _ = GrantThickness(Country.IE, installs_floor_heating=True).default_for("external_insulation", Material.of("pir_rigid_board"), 1.78)
+        assert thickness_in_mm == 100
 
     def test_no_limit_is_known_for_foam_boards(self) -> None:
         """A row without a largest thickness refuses nothing."""
@@ -168,17 +186,24 @@ class TestThePackage:
     """The rule in a translated request."""
 
     @staticmethod
-    def layer_of(country: str, options: Dict[str, Any], *others: Dict[str, Any]) -> Any:
-        """Return the outer wall's layer and thickness line for one package on the mockup's house, whose wall has 1.78 W/(m2K)."""
+    def document_of(country: str, options: Dict[str, Any], *others: Dict[str, Any], measure_id: str = "external_insulation") -> Dict[str, Any]:
+        """Return the request of one insulation measure on the mockup's house, whose wall has 1.78 and whose floor 1.2 W/(m2K)."""
         document = _mockup()
         document["home_inventory"]["location"]["country_code"] = country
-        document["home_inventory"]["building_config"]["envelope_details"] = {"facade": {"u_value_in_watt_per_m2_per_kelvin": 1.78}}
-        document["package"]["measures"] = [*others, {"id": "external_insulation", "options": options}]
-        request = Request.parse(document)
+        document["home_inventory"]["building_config"]["envelope_details"] = {
+            "facade": {"u_value_in_watt_per_m2_per_kelvin": 1.78}, "floor": {"u_value_in_watt_per_m2_per_kelvin": 1.2},
+        }
+        document["package"]["measures"] = [*others, {"id": measure_id, "options": options}]
+        return document
+
+    @classmethod
+    def layer_of(cls, country: str, options: Dict[str, Any], *others: Dict[str, Any], measure_id: str = "external_insulation") -> Any:
+        """Return the layer and the thickness line of the insulation measure of that request."""
+        request = Request.parse(cls.document_of(country, options, *others, measure_id=measure_id))
         applied = apply(request, request.measures, Whitelist.load())
-        layer = next(layer for layer in applied.layers if layer.measure_id == "external_insulation")
+        layer = next(layer for layer in applied.layers if layer.measure_id == measure_id)
         line: Optional[Any] = next(
-            (option for measure in applied.measures if measure.id == "external_insulation" for option in measure.options if option.name == "thickness_in_mm"), None
+            (option for measure in applied.measures if measure.id == measure_id for option in measure.options if option.name == "thickness_in_mm"), None
         )
         return layer, line
 
@@ -201,6 +226,19 @@ class TestThePackage:
         document = _mockup()
         document["package"]["measures"] = [{"id": "heat_distribution_system", "options": {"type_of_system": emitter}}]
         assert GrantThickness.of(Country.IE, Request.parse(document).measures) == GrantThickness(Country.IE, installs)
+
+    @pytest.mark.parametrize("emitter, thickness_in_mm", [("surface_heating", 130), ("low_temperature_radiator", 100)])
+    def test_a_floor_follows_the_emitters_of_its_package(self, emitter: str, thickness_in_mm: int) -> None:
+        """PIR under the floor: 128.3 mm for 0.15 W/(m2K) beside new underfloor heating, the usual 100 mm beside radiators."""
+        heating = {"id": "heat_distribution_system", "options": {"type_of_system": emitter}}
+        layer, _ = self.layer_of("IE", {"material": "pir_rigid_board"}, heating, measure_id="basement_ceiling_insulation")
+        assert layer.thickness_in_mm == thickness_in_mm
+
+    def test_the_economics_state_the_resistance_the_stages_of_a_plan_are_compared_by(self) -> None:
+        """100 mm of PIR at 0.022 W/(m K). Without it a layer that changes between two stages would go unnoticed."""
+        document = self.document_of("IE", {"material": "pir_rigid_board", "thickness_in_mm": 100})
+        attributes = _built(document).context.technical_attributes_by_subject["external_insulation"]
+        assert attributes[KeptLayers.RESISTANCE_ATTRIBUTE] == pytest.approx(4.545455)
 
     def test_another_layer_of_the_package_does_not_change_it(self) -> None:
         """The layer is the one of the package without the cavity fill, so a plan may add the fill in a later stage."""

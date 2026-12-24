@@ -422,6 +422,11 @@ class CiStarter:
         runs = [check.run_id for check in checked.checks if check.run_id is not None and check.conclusion != "SKIPPED"]
         self._newest_run[checked.number] = max(runs, default=0)
 
+    def _refused(self, listed: PullRequestSnapshot) -> Optional[str]:
+        """Return why the last start on this commit was refused, or ``None``; it would be refused again."""
+        request = self._asked.get(listed.number)
+        return request.refusal if request and request.commit == listed.head_sha else None
+
     def _after_the_request(self, listed: PullRequestSnapshot) -> Optional[str]:
         """Return why no further run is asked for on a commit without a result, or ``None`` when one may be.
 
@@ -430,8 +435,6 @@ class CiStarter:
         request = self._asked.get(listed.number)
         if request is None or request.commit != listed.head_sha:
             return None
-        if request.refusal:
-            return request.refusal
         if self._newest_run.get(listed.number, 0) <= request.newest_run:
             return CiRule.NOT_STARTED
         return CiRule.CANCELLED_AGAIN if request.times >= CiRule.MAXIMAL_REQUESTS else None
@@ -442,7 +445,7 @@ class CiStarter:
         If the one below holds something this one lacks, that may be the correction of the same fault, so both are tested
         together. After that this one holds it, so it happens once for each change below.
         """
-        waits_for = CiRule.waits_for(listed)
+        waits_for = CiRule.waits_for(listed) or self._refused(listed)
         if waits_for or below is None:
             return Decision(listed, waits_for or reason)
         try:
@@ -488,7 +491,7 @@ class CiStarter:
             missing: The Pants workflows that have not succeeded on it.
             is_next: Whether it is one of the next in line, and those below it are tested or in the CI.
         """
-        waits_for = CiRule.waits_for(listed)
+        waits_for = CiRule.waits_for(listed) or self._refused(listed)
         if waits_for or reason not in (None, CiRule.SUCCEEDED):
             return Decision(listed, waits_for or reason)
         if reason is None:

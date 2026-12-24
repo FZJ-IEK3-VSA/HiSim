@@ -6,7 +6,9 @@ timestep, the household says what time it is by the row of its profile it reads,
 place's zone comes from a map of the time zones and the sun's true height from pvlib, so no reader's own idea of its clock is
 used to check it.
 
-Every station of ``LocationEnum`` is a case of its own accord, and so is every other weather file; a file no case reads fails
+Preparing a run takes seconds, and the way from a file's rows to the run's timesteps is the same for every file of one data
+source. So the whole run is compared once per data source, and of every file only the year its reader returns. Every station of
+``LocationEnum`` is a case of its own accord, and so is every other weather file; a file no case reads fails
 :func:`test_every_shipped_weather_file_is_compared`.
 """
 
@@ -25,8 +27,10 @@ import timezonefinder
 from hisim import sim_repository, utils
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig, calculation
-from hisim.components.weather.calculation import WeatherSourceFiles
+from hisim.components.weather.calculation import WeatherSeriesInputs, WeatherSourceFiles
+from hisim.components.weather.config import WeatherDataSourceEnum
 from hisim.simulationparameters import SimulationParameters
+from hisim.window_offset import WindowOffset
 from tests import functions_for_testing as fft
 from tests.test_weather_humidity import ShippedWeatherFiles
 
@@ -54,6 +58,15 @@ class Cases:
         return cases
 
     @classmethod
+    def one_per_data_source(cls) -> Dict[str, WeatherConfig]:
+        """Return the first case of every data source."""
+        first: Dict[WeatherDataSourceEnum, str] = {}
+        cases = cls.all()
+        for name, config in cases.items():
+            first.setdefault(config.data_source, name)
+        return {name: cases[name] for name in first.values()}
+
+    @classmethod
     def files_of(cls, config: WeatherConfig) -> List[pathlib.Path]:
         """Return the files one configuration reads."""
         candidates = WeatherSourceFiles.candidates(config.data_source, config.source_path)
@@ -61,7 +74,31 @@ class Cases:
 
 
 class TrueClock:
-    """What time it is at a place, from the time-zone database."""
+    """What time it is at a place, from the time-zone database, and how high the sun stands there, from pvlib."""
+
+    #: Reads its map of the time zones once for all cases.
+    ZONES: ClassVar[timezonefinder.TimezoneFinder] = timezonefinder.TimezoneFinder()
+
+    @classmethod
+    def zone_at(cls, latitude: float, longitude: float) -> zoneinfo.ZoneInfo:
+        """Return the time zone of a place."""
+        zone = cls.ZONES.timezone_at(lat=latitude, lng=longitude)
+        assert zone is not None
+        return zoneinfo.ZoneInfo(zone)
+
+    @staticmethod
+    def minutes_after_solar_noon(irradiance: np.ndarray, true_height_in_degrees: np.ndarray) -> float:
+        """Return how long after the true solar noon the sun shines most, on average over the 40 clearest days of a 365-day year.
+
+        Both series are evenly spaced. The middle of a day is the mean of its times, weighted by the irradiance or by the sine of
+        the sun's height.
+        """
+        sun = irradiance.reshape(365, -1)
+        true_sine = np.sin(np.radians(true_height_in_degrees)).clip(0.0).reshape(sun.shape)
+        clearest = np.argsort(-sun.sum(axis=1) / true_sine.sum(axis=1))[:40]
+        minutes = np.arange(sun.shape[1]) * 1440 / sun.shape[1]
+        centre_of_sun, solar_noon = ((day[clearest] * minutes).sum(axis=1) / day[clearest].sum(axis=1) for day in (sun, true_sine))
+        return float((centre_of_sun - solar_noon).mean())
 
     @staticmethod
     def instants(standard_times: pd.DatetimeIndex, zone: zoneinfo.ZoneInfo) -> pd.DatetimeIndex:
@@ -128,6 +165,35 @@ def fixture_household_standard_time(tmp_path_factory: pytest.TempPathFactory) ->
 
 @pytest.mark.base
 @pytest.mark.parametrize("case", Cases.all())
+def test_the_year_of_every_file_stands_in_the_places_standard_time(case: str) -> None:
+    """The labels a reader gives the rows show the place's standard time, and the sun shines most around the true solar noon.
+
+    The shipped files stay within 20 minutes of it, and rows an hour off show as 60.
+    """
+    config = Cases.all()[case]
+    place = calculation.get_coordinates(config.source_path, config.data_source)
+    latitude, longitude = float(place["latitude"]), float(place["longitude"])
+    year = calculation.read_source_data(
+        WeatherSeriesInputs(
+            data_source=config.data_source, source_content_hash="0" * 64, year=2019, seconds_per_timestep=OneRun.SECONDS_PER_TIMESTEP,
+            latitude_in_degrees=latitude, longitude_in_degrees=longitude, source_path=config.source_path,
+        )
+    )
+    days_in_file = 366 if len(year) % 366 == 0 else 365
+    rows = year.index[: len(year) // days_in_file * 365]
+    instants = TrueClock.instants(WindowOffset.standard_time_labels(rows), TrueClock.zone_at(latitude, longitude))
+    hours_off = np.abs((rows - instants).total_seconds()).max() / 3600
+    true_height = pvlib.solarposition.get_solarposition(instants, latitude, longitude)["elevation"].to_numpy()
+    minutes_late = TrueClock.minutes_after_solar_noon(year["GHI"].to_numpy()[: len(rows)], true_height)
+
+    assert hours_off == 0.0 and abs(minutes_late) < 25.0, (
+        f"the labels are up to {hours_off:.0f} hours off the place's standard time, and on clear days the sun shines most "
+        f"{minutes_late:+.0f} minutes from the true solar noon"
+    )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("case", Cases.one_per_data_source())
 def test_at_one_timestep_it_is_the_same_time_for_the_weather_and_the_household(
     case: str, household_standard_time: pd.DatetimeIndex, tmp_path: pathlib.Path
 ) -> None:
@@ -144,20 +210,12 @@ def test_at_one_timestep_it_is_the_same_time_for_the_weather_and_the_household(
     latitude, longitude = float(place["latitude"]), float(place["longitude"])
 
     middle_of_each_step = household_standard_time + pd.Timedelta(seconds=OneRun.SECONDS_PER_TIMESTEP / 2)
-    zone = timezonefinder.TimezoneFinder().timezone_at(lat=latitude, lng=longitude)
-    assert zone is not None
-    instants = TrueClock.instants(middle_of_each_step, zoneinfo.ZoneInfo(zone))
+    instants = TrueClock.instants(middle_of_each_step, TrueClock.zone_at(latitude, longitude))
     true_height = pvlib.solarposition.get_solarposition(instants, latitude, longitude)["elevation"].to_numpy()
     height = weather.year_series.altitude_in_degrees[window]
     degrees_off = float(np.abs(height - true_height).max())
 
-    days = (365, OneRun.STEPS_PER_DAY)
-    sun = weather.year_series.global_horizontal_irradiance_in_watt_per_square_meter[window].reshape(days)
-    true_sine = np.sin(np.radians(true_height)).clip(0.0).reshape(days)
-    clearest = np.argsort(-sun.sum(axis=1) / true_sine.sum(axis=1))[:40]
-    minutes = np.arange(OneRun.STEPS_PER_DAY) * OneRun.MINUTES_PER_TIMESTEP
-    centre_of_sun, solar_noon = ((day[clearest] * minutes).sum(axis=1) / day[clearest].sum(axis=1) for day in (sun, true_sine))
-    minutes_late = float((centre_of_sun - solar_noon).mean())
+    minutes_late = TrueClock.minutes_after_solar_noon(weather.year_series.global_horizontal_irradiance_in_watt_per_square_meter[window], true_height)
     assert degrees_off < 1.0 and abs(minutes_late) < 25.0, (
         f"at the household's time the weather's sun stands up to {degrees_off:.1f} degrees off its true height, and on clear days "
         f"it shines most {minutes_late:+.0f} minutes from the true solar noon"

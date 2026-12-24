@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
+from scripts.pr_stack.__main__ import main
 from scripts.pr_stack.checks import CI_WORKFLOWS, classify_pr, parse_pr_snapshot
 from scripts.pr_stack.follow import Checkout, Follower, FollowClient, WrongStack
 from scripts.pr_stack.next_up import ReadyRule
@@ -126,6 +127,9 @@ class Stack:
             return subprocess.CompletedProcess(list(cmd), 1, "", "HTTP 502")
         if cmd[1:3] == ["pr", "view"]:
             out = self._answer_about_pull_request(int(cmd[3]))
+        elif cmd[1:3] == ["pr", "list"] and "merged" in cmd:
+            assert cmd[cmd.index("--base") + 1] == "main"
+            out = [{"number": number, "headRefOid": item["headRefOid"]} for number, item in self.pull_requests.items() if item["state"] == "MERGED"]
         elif cmd[1:3] == ["pr", "list"]:
             out = [self._answer_about_pull_request(number) for number, item in self.pull_requests.items() if item["state"] == "OPEN"]
         elif cmd[1:3] == ["api", "graphql"]:
@@ -301,6 +305,21 @@ def test_waiting_follows_every_merge_and_survives_a_failing_answer(stack: Stack,
     assert stack.git("show", "main:text").splitlines() == ["changed by 1", "line 1", "changed by 3", *Stack.LINES[3:8], "changed by 2"]
 
 
+def test_the_first_look_may_fail_as_well(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches ``--wait`` ending at a failed answer to its first question, and a command without it that waits."""
+    monkeypatch.setattr("scripts.pr_stack.follow.Follower", lambda _client, _checkout, dry_run: stack.follower(dry_run))
+    monkeypatch.setattr("scripts.pr_stack.follow.time.sleep", lambda seconds: None)
+    for number in (1, 2, 3):
+        stack.merge(number)
+    stack.failing_answers = 1
+
+    assert main(["follow", "--prs", "1", "2", "3", "--wait"]) == 0
+
+    stack.failing_answers = 1
+    with pytest.raises(RuntimeError, match="HTTP 502"):
+        main(["follow", "--prs", "1", "2", "3"])
+
+
 def test_waiting_ends_when_github_stays_away(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a command that repeats a hopeless step for ever without anybody noticing."""
     monkeypatch.setattr("scripts.pr_stack.follow.time.sleep", lambda seconds: None)
@@ -336,6 +355,33 @@ def test_a_list_that_is_no_stack_is_refused(stack: Stack) -> None:
     assert not stack.changed_bases
 
 
+def test_a_gap_is_found_after_github_changed_the_base(stack: Stack) -> None:
+    """Catches the change of a merged pull request that the list lacks being taken for the next one's own."""
+    stack.merge(1)
+    stack.merge(2)
+    stack.pull_requests[3]["baseRefName"] = "main"
+    before = stack.head(3)
+
+    with pytest.raises(WrongStack, match="#3 was built on #2, which is merged and missing in the list"):
+        stack.follower().step([1, 3])
+
+    assert stack.head(3) == before
+
+
+def test_a_foreign_merge_that_came_with_main_is_no_gap(stack: Stack) -> None:
+    """Catches a refused stack because somebody merged a ``main`` with another pull request's own commits into it by hand."""
+    stack.git("switch", "-q", "-c", "branch-4", "main")
+    stack.commit("branch-4", 4, "foreign", file="other")
+    stack.pull_requests[4] = {**stack.pull_requests[1], "number": 4, "headRefName": "branch-4"}
+    stack.merge(4, squash=False)
+    stack.git("switch", "-q", "branch-2")
+    stack.git("merge", "-q", "--no-ff", "-m", "main by hand", "main")
+    stack.git("push", "-q", "origin", "branch-2")
+    stack.merge(1)
+
+    assert stack.follow()["done"].startswith("main merged in")
+
+
 def test_main_merged_by_hand_into_both_is_no_conflict(stack: Stack) -> None:
     """Catches a false conflict when the two pull requests have more than one common base."""
     stack.commit("main", 5, "from elsewhere", file="other")
@@ -356,7 +402,9 @@ def test_a_dry_run_changes_nothing(stack: Stack) -> None:
     stack.merge()
 
     assert stack.follow(dry_run=True)["done"].startswith("main merged in")
-    assert stack.head(2) == before and not stack.changed_bases
+    stack.pull_requests[2].update(labels=[{"name": "reviewed: opus"}], baseRefName="main")  # as GitHub does when it deletes the branch
+    assert stack.follower(dry_run=True).once([1, 2]) == (0, 1)
+    assert stack.head(2) == before and not stack.changed_bases and not stack.label_changes
 
 
 def test_nothing_happens_before_the_merge_and_a_closed_one_stops_it(stack: Stack) -> None:

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Dump and diff the translator's full output before and after the assembly switch.
 
-The comparison harness of the RenoVisor assembly switch (``assemblies_spec.md`` section 13 step 5,
-D34 and D41) is a one-off proof, not a product interface. It dumps one deterministic JSON snapshot
-per translation side and compares two snapshots without translating anything in the compare step:
+RenoVisor's translator starts from recorded twins and is to start from files composed of assemblies instead. This
+harness is the one-off proof that both give the same result, not a product interface. It dumps one deterministic
+JSON snapshot per translation side and compares two snapshots without translating anything in the compare step:
 
 * every capability probe and every verify base, with the realized configuration of each component
   under the rename map of :data:`~hisim.energy_system.assemblies.twins.COMPOSED_TWINS`,
@@ -12,7 +12,7 @@ per translation side and compares two snapshots without translating anything in 
 * the tier-1 verify cell state of every probe,
 * the capability document without its ``hisim_targets`` arrays and build stamp.
 
-Diffs are matched against :data:`EXPECTED_DIFFERENCES`, an explicit table of path patterns to
+Diffs are matched against :attr:`SwitchSnapshot.EXPECTED_DIFFERENCES`, an explicit table of path patterns to
 their reason. It is empty before the switch: the baseline check is that dumping and comparing the
 same side yields no difference at all.
 
@@ -24,7 +24,7 @@ Examples
     python scripts/renovisor_switch_compare.py dump --out /tmp/anchor.json --probes anchor
 
 Exit status: ``dump`` returns 0 when it wrote the snapshot; ``compare`` returns 0 when every
-difference is listed in :data:`EXPECTED_DIFFERENCES` and 1 otherwise.
+difference is listed in :attr:`SwitchSnapshot.EXPECTED_DIFFERENCES` and 1 otherwise.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ from collections.abc import Mapping, Sequence
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, rename_port_parts, rename_reference
 from hisim.energy_system.emitter import EnergySystemEmitter
@@ -53,26 +53,30 @@ from hisim.renovisor.verify.leaves import Change, SystemLeaves, diff, edit_sourc
 from hisim.renovisor.verify.probes import VerificationProbe
 from hisim.renovisor.verify.runner import ArtefactCache, Artefacts, Refusal, VerificationRunner
 
-#: Repository root, whose absolute path appears in realized component configs and is replaced in snapshots.
-REPO_ROOT = Path(__file__).resolve().parent.parent
 
-#: Diff path patterns expected between the twin side and the composed side, each mapped to why.
-#: ``fnmatch`` syntax applies to a flattened snapshot path, with square brackets matched literally
-#: because the flattened paths spell list selectors as ``fields[path=...]``; empty until the switch
-#: PR names them.
-EXPECTED_DIFFERENCES: Mapping[str, str] = MappingProxyType({})
+class SwitchSnapshot:
+    """What the snapshots are built and compared with."""
 
-#: Report-target suffixes that name a base file and therefore reduce to its twin stem.
-BASE_FILE_TARGET_SUFFIXES: Tuple[str, ...] = (
-    ".grouped.energy_system.yaml",
-    ".composed.energy_system.yaml",
-)
+    #: Repository root, whose absolute path appears in realized component configs and is replaced in snapshots.
+    REPO_ROOT: ClassVar[Path] = Path(__file__).resolve().parent.parent
 
-#: Snapshot format version, raised if the snapshot's shape changes incompatibly.
-SNAPSHOT_VERSION = 1
+    #: Diff path patterns expected between the twin side and the composed side, each mapped to why.
+    #: ``fnmatch`` syntax applies to a flattened snapshot path, with square brackets matched literally
+    #: because the flattened paths spell list selectors as ``fields[path=...]``. It is empty as long as both
+    #: sides must agree.
+    EXPECTED_DIFFERENCES: ClassVar[Mapping[str, str]] = MappingProxyType({})
 
-#: Keys that distinguish a list of mappings in a snapshot, in order of preference.
-LIST_KEYS: Tuple[str, ...] = ("path", "id", "measure_id", "name", "key")
+    #: Report-target suffixes that name a base file and therefore reduce to its twin stem.
+    BASE_FILE_TARGET_SUFFIXES: ClassVar[Tuple[str, ...]] = (
+        ".grouped.energy_system.yaml",
+        ".composed.energy_system.yaml",
+    )
+
+    #: Snapshot format version, raised if the snapshot's shape changes incompatibly.
+    VERSION: ClassVar[int] = 1
+
+    #: Keys that distinguish a list of mappings in a snapshot, in order of preference.
+    LIST_KEYS: ClassVar[Tuple[str, ...]] = ("path", "id", "measure_id", "name", "key")
 
 
 def twin_stem_of(base_file_name: str) -> str:
@@ -120,7 +124,7 @@ def _normalize_report_target(target: str, base_file: Optional[str]) -> str:
     """Return a report target equal to a base file reduced to its twin stem, or unchanged."""
     if base_file and target == base_file:
         return twin_stem_of(target)
-    if target.endswith(BASE_FILE_TARGET_SUFFIXES):
+    if target.endswith(SwitchSnapshot.BASE_FILE_TARGET_SUFFIXES):
         return twin_stem_of(target)
     return target
 
@@ -210,7 +214,7 @@ def _jsonable(value: Any, mapping: Mapping[str, str]) -> Any:
     elif isinstance(value, Enum):
         result = _jsonable(value.value if isinstance(value.value, (str, int, float, bool)) else value.name, mapping)
     elif isinstance(value, str):
-        result = _rename_text(value, mapping).replace(str(REPO_ROOT), "<repo>")
+        result = _rename_text(value, mapping).replace(str(SwitchSnapshot.REPO_ROOT), "<repo>")
     elif isinstance(value, Mapping):
         result = {
             _rename_text(str(key), mapping): _jsonable(child, mapping)
@@ -221,7 +225,7 @@ def _jsonable(value: Any, mapping: Mapping[str, str]) -> Any:
     elif value is None or isinstance(value, (int, float, bool)):
         result = value
     else:
-        result = _rename_text(str(value), mapping).replace(str(REPO_ROOT), "<repo>")
+        result = _rename_text(str(value), mapping).replace(str(SwitchSnapshot.REPO_ROOT), "<repo>")
     return result
 
 
@@ -374,7 +378,7 @@ def capture_snapshot(
     else:
         capability = CapabilityDocument.assemble(runner.results, runner.whitelist)
     return {
-        "version": SNAPSHOT_VERSION,
+        "version": SwitchSnapshot.VERSION,
         "probes": probe_rows,
         "bases": base_rows,
         "capability": comparable_capability(capability.body),
@@ -384,7 +388,7 @@ def capture_snapshot(
 def flatten_snapshot(value: Any, prefix: str = "", into: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Return a snapshot as a flat ``path -> value`` table for deterministic comparison.
 
-    A list of mappings that all carry one distinguishing key in :data:`LIST_KEYS` is keyed by that
+    A list of mappings that all carry one distinguishing key in :attr:`SwitchSnapshot.LIST_KEYS` is keyed by that
     key, so inserting an element never renumbers every later element; any other list is one leaf.
     """
     table = {} if into is None else into
@@ -399,7 +403,7 @@ def flatten_snapshot(value: Any, prefix: str = "", into: Optional[Dict[str, Any]
             table[prefix] = []
             return table
         if all(isinstance(item, Mapping) for item in value):
-            for candidate in LIST_KEYS:
+            for candidate in SwitchSnapshot.LIST_KEYS:
                 values = [item.get(candidate) for item in value]
                 if all(item is not None for item in values) and len({str(item) for item in values}) == len(values):
                     for item in value:
@@ -420,7 +424,7 @@ def diff_snapshots(before: Mapping[str, Any], after: Mapping[str, Any]) -> Tuple
 
 def expected_reason(path: str, expected: Optional[Mapping[str, str]] = None) -> Optional[str]:
     """Return the reason why *path* is expected to differ, or ``None`` when it is unexpected."""
-    table = EXPECTED_DIFFERENCES if expected is None else expected
+    table = SwitchSnapshot.EXPECTED_DIFFERENCES if expected is None else expected
     for pattern in sorted(table):
         literal = pattern.replace("[", "[[]")
         if fnmatch.fnmatchcase(path, literal):
@@ -448,7 +452,7 @@ def compare_snapshots(
     expected: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
     """Compare two snapshots and return the machine-readable diff report."""
-    table = EXPECTED_DIFFERENCES if expected is None else expected
+    table = SwitchSnapshot.EXPECTED_DIFFERENCES if expected is None else expected
     changes = diff_snapshots(before, after)
     expected_changes, unexpected = split_differences(changes, table)
     rows: List[Dict[str, Any]] = []

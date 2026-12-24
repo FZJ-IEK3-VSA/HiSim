@@ -6,36 +6,41 @@ import copy
 import dataclasses
 import json
 from pathlib import Path
-from typing import Any, Tuple
+from typing import Any, ClassVar, Tuple
 
 import pytest
 
-from hisim.energy_system.assemblies.twins import COMPOSED_TWINS
+from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin
 from hisim.renovisor.capabilities import Probe, ProbeKind, ProbeSet
 from hisim.renovisor.verify.leaves import ABSENT
 from scripts import renovisor_switch_compare as switch_compare
 
 pytestmark = pytest.mark.base
 
-#: The two-probe fixed subset used by the capability cache tests, kept small so the baseline dump stays fast.
-FIXED_PROBES: Tuple[Probe, ...] = (
-    Probe(
-        name="field:building_config.general.construction_year=1990",
-        kind=ProbeKind.FIELD,
-        inventory={"building_config.general.construction_year": 1990},
-        subject="home_inventory.building_config.general.construction_year",
-        value=1990,
-    ),
-    Probe(
-        name="field:building_config.general.tabula_building_type=TH",
-        kind=ProbeKind.FIELD,
-        inventory={"building_config.general.tabula_building_type": "TH"},
-        subject="home_inventory.building_config.general.tabula_building_type",
-        value="TH",
-    ),
-)
 
-HEATPUMP = COMPOSED_TWINS["household_heatpump_building_sizer"]
+class SwitchCase:
+    """What the tests translate and rename."""
+
+    #: The two-probe fixed subset used by the capability cache tests, kept small so the baseline dump stays fast.
+    FIXED_PROBES: ClassVar[Tuple[Probe, ...]] = (
+        Probe(
+            name="field:building_config.general.construction_year=1990",
+            kind=ProbeKind.FIELD,
+            inventory={"building_config.general.construction_year": 1990},
+            subject="home_inventory.building_config.general.construction_year",
+            value=1990,
+        ),
+        Probe(
+            name="field:building_config.general.tabula_building_type=TH",
+            kind=ProbeKind.FIELD,
+            inventory={"building_config.general.tabula_building_type": "TH"},
+            subject="home_inventory.building_config.general.tabula_building_type",
+            value="TH",
+        ),
+    )
+
+    #: The household whose assembly addresses the tests rename to the twin's names.
+    HEAT_PUMP_TWIN: ClassVar[ComposedTwin] = COMPOSED_TWINS["household_heatpump_building_sizer"]
 
 
 @dataclasses.dataclass
@@ -62,17 +67,17 @@ class TestRenameHelpers:
             "household_heatpump_building_sizer"
         )
         assert switch_compare.rename_map_for("household_heatpump_building_sizer.composed.energy_system.yaml") == (
-            HEATPUMP.rename
+            SwitchCase.HEAT_PUMP_TWIN.rename
         )
         with pytest.raises(KeyError, match="no_such_household"):
             switch_compare.twin_stem_of("no_such_household.composed.energy_system.yaml")
 
     def test_component_names_and_config_strings_are_renamed_with_port_parts_and_repo_root(self) -> None:
         """Leaving an address in component_id, a port part or an absolute checkout path would make every probe differ."""
-        mapping = HEATPUMP.rename
+        mapping = SwitchCase.HEAT_PUMP_TWIN.rename
         config = _FakeConfig(
             component_id="heating-HeatPump",
-            source_path=f"{switch_compare.REPO_ROOT}/hisim/inputs/weather.csv",
+            source_path=f"{switch_compare.SwitchSnapshot.REPO_ROOT}/hisim/inputs/weather.csv",
             priority="Priority for ElectricalInputPowerSHFromheating_HeatPump",
         )
 
@@ -117,7 +122,7 @@ class TestRenameHelpers:
         }
         original = copy.deepcopy(report)
 
-        renamed = switch_compare.rename_report(report, HEATPUMP.rename)
+        renamed = switch_compare.rename_report(report, SwitchCase.HEAT_PUMP_TWIN.rename)
 
         assert report == original
         assert renamed["base_file"] == "household_heatpump_building_sizer"
@@ -184,8 +189,8 @@ class TestRenameHelpers:
         composed = copy.deepcopy(shared)
         composed["base_file"] = composed_target
 
-        renamed_twin = switch_compare.rename_report(twin, HEATPUMP.rename)
-        renamed_composed = switch_compare.rename_report(composed, HEATPUMP.rename)
+        renamed_twin = switch_compare.rename_report(twin, SwitchCase.HEAT_PUMP_TWIN.rename)
+        renamed_composed = switch_compare.rename_report(composed, SwitchCase.HEAT_PUMP_TWIN.rename)
 
         assert renamed_composed == renamed_twin
         assert renamed_composed["fields"][1]["target"] == "household_heatpump_building_sizer"
@@ -261,7 +266,7 @@ class TestDiffHelpers:
 
     def test_expected_patterns_classify_differences_and_the_table_is_empty_for_the_baseline(self) -> None:
         """A non-empty expected table before the switch would silently absorb a regression, and a pattern must actually match."""
-        assert not dict(switch_compare.EXPECTED_DIFFERENCES)
+        assert not dict(switch_compare.SwitchSnapshot.EXPECTED_DIFFERENCES)
         before = {"probes": {"p": {"cells": {"req": "as_expected"}}}}
         after = {"probes": {"p": {"cells": {"req": "failed"}}}}
         changes = switch_compare.diff_snapshots(before, after)
@@ -293,15 +298,15 @@ class TestBaselineSnapshot:
     @pytest.fixture(scope="module", name="baseline_snapshot")
     def fixture_baseline_snapshot(self) -> dict[str, Any]:
         """Capture the fixed two-probe subset once."""
-        return switch_compare.capture_snapshot(FIXED_PROBES)
+        return switch_compare.capture_snapshot(SwitchCase.FIXED_PROBES)
 
     def test_the_snapshot_carries_probes_bases_cells_mapping_and_capability(
         self, baseline_snapshot: dict[str, Any]
     ) -> None:
         """A missing section would let the proof silently skip components, report renames, cells or capability."""
-        probe_name = FIXED_PROBES[0].name
+        probe_name = SwitchCase.FIXED_PROBES[0].name
         row = baseline_snapshot["probes"][probe_name]
-        assert baseline_snapshot["version"] == switch_compare.SNAPSHOT_VERSION
+        assert baseline_snapshot["version"] == switch_compare.SwitchSnapshot.VERSION
         assert set(baseline_snapshot) == {"version", "probes", "bases", "capability"}
         assert row["outcome"] == "translated"
         assert row["base_file"] == "household_gas_building_sizer"
@@ -313,7 +318,7 @@ class TestBaselineSnapshot:
         assert row["components"]["CondensingGasBoiler"]["config"]["boiler_type"] == "CONVENTIONAL"
         assert row["components"]["Building"]["class"] == "Building"
         assert row["components"]["Building"]["config"]["facade_u_value_in_watt_per_m2_per_kelvin"] > 0
-        assert str(switch_compare.REPO_ROOT) not in json.dumps(row["components"])
+        assert str(switch_compare.SwitchSnapshot.REPO_ROOT) not in json.dumps(row["components"])
         assert row["cells"] == {"req": "as_expected", "map": "as_expected", "sys": "as_expected"}
         assert row["mapping_report"]["fields"]
         assert set(baseline_snapshot["bases"]) == {"anchor"}
@@ -328,7 +333,7 @@ class TestBaselineSnapshot:
 
     def test_capturing_the_same_probes_twice_is_identical(self, baseline_snapshot: dict[str, Any]) -> None:
         """A snapshot must be deterministic, so two captures of the same probes have no diff at all."""
-        second = switch_compare.capture_snapshot(FIXED_PROBES)
+        second = switch_compare.capture_snapshot(SwitchCase.FIXED_PROBES)
 
         assert not switch_compare.diff_snapshots(baseline_snapshot, second)
         assert json.dumps(second, sort_keys=True) == json.dumps(baseline_snapshot, sort_keys=True)
@@ -363,7 +368,7 @@ class TestBaselineSnapshot:
         assert json.loads(dumped.read_text(encoding="utf-8")) == baseline_snapshot
         assert switch_compare.main(["compare", str(dumped), str(dumped)]) == 0
         changed = copy.deepcopy(baseline_snapshot)
-        probe_name = FIXED_PROBES[0].name
+        probe_name = SwitchCase.FIXED_PROBES[0].name
         changed["probes"][probe_name]["cells"]["req"] = "failed"
         changed_path = tmp_path / "changed.json"
         changed_path.write_text(json.dumps(changed), encoding="utf-8")
@@ -401,7 +406,7 @@ class TestBaselineSnapshot:
         assert json.loads(dumped.read_text(encoding="utf-8")) == baseline_snapshot
 
         changed = copy.deepcopy(baseline_snapshot)
-        changed["probes"][FIXED_PROBES[0].name]["cells"]["req"] = "failed"
+        changed["probes"][SwitchCase.FIXED_PROBES[0].name]["cells"]["req"] = "failed"
         changed_path = tmp_path / "changed.json"
         changed_path.write_text(json.dumps(changed), encoding="utf-8")
         report_path = tmp_path / "diff.json"
@@ -411,7 +416,7 @@ class TestBaselineSnapshot:
         report = json.loads(report_path.read_text(encoding="utf-8"))
         assert report["expected"] == []
         assert [row["path"] for row in report["unexpected"]] == [
-            f"probes.{FIXED_PROBES[0].name}.cells.req"
+            f"probes.{SwitchCase.FIXED_PROBES[0].name}.cells.req"
         ]
 
         empty_report_path = tmp_path / "empty.json"

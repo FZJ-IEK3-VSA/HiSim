@@ -1585,7 +1585,7 @@ def apply(
     MeasureRegistry.assert_complete()
     original = copy.deepcopy(dict(request.house_document))
     selected = list(enumerate(measures))
-    open_layers = GrantThickness.of(request.country, measures)
+    open_layers = GrantThickness.of(request.country, measures, Effects(original, archetype).read(HousePaths.EMITTER_TYPE))
     lines: Dict[int, MeasureLine] = {}
     if not selected:
         working = copy.deepcopy(original)

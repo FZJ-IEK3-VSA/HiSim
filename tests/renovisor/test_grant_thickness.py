@@ -217,9 +217,14 @@ class TestThePackage:
         return document
 
     @classmethod
-    def layer_of(cls, country: str, options: Dict[str, Any], *others: Dict[str, Any], measure_id: str = "external_insulation") -> Any:
-        """Return the layer and the thickness line of the insulation measure of that request."""
-        request = Request.parse(cls.document_of(country, options, *others, measure_id=measure_id))
+    def layer_of(cls, country: str, options: Dict[str, Any], *others: Dict[str, Any]) -> Any:
+        """Return the outer wall's layer and thickness line for one package."""
+        return cls.layer_in(cls.document_of(country, options, *others), "external_insulation")
+
+    @staticmethod
+    def layer_in(document: Dict[str, Any], measure_id: str) -> Any:
+        """Return the layer and the thickness line of one insulation measure of a request."""
+        request = Request.parse(document)
         applied = apply(request, request.measures, Whitelist.load())
         layer = next(layer for layer in applied.layers if layer.measure_id == measure_id)
         line: Optional[Any] = next(
@@ -240,19 +245,30 @@ class TestThePackage:
         assert (layer.thickness_in_mm, layer.thickness_defaulted) == (50, False)
         assert line.status is ReportStatus.USED
 
-    @pytest.mark.parametrize("emitter, installs", [("surface_heating", True), ("low_temperature_radiator", False)])
-    def test_the_package_says_whether_it_installs_floor_heating(self, emitter: str, installs: bool) -> None:
-        """Only underfloor heating raises what SEAI asks of a floor."""
-        document = _mockup()
-        document["package"]["measures"] = [{"id": "heat_distribution_system", "options": {"type_of_system": emitter}}]
-        assert GrantThickness.of(Country.IE, Request.parse(document).measures) == GrantThickness(Country.IE, installs)
-
-    @pytest.mark.parametrize("emitter, thickness_in_mm", [("surface_heating", 130), ("low_temperature_radiator", 100)])
-    def test_a_floor_follows_the_emitters_of_its_package(self, emitter: str, thickness_in_mm: int) -> None:
+    @pytest.mark.parametrize(
+        "house_emitter, emitter, thickness_in_mm",
+        [
+            ("conventional_radiator", "surface_heating", 130),
+            ("conventional_radiator", "low_temperature_radiator", 100),
+            ("surface_heating", "low_temperature_radiator", 100),
+            # HiSim has no warm-air heating: the plan buys the emitters of the house anew.
+            ("surface_heating", "warm_air_heating", 130),
+            ("conventional_radiator", "warm_air_heating", 100),
+        ],
+    )
+    def test_a_floor_follows_the_emitters_the_package_buys(self, house_emitter: str, emitter: str, thickness_in_mm: int) -> None:
         """PIR under the floor: 128.3 mm for 0.15 W/(m2K) beside new underfloor heating, the usual 100 mm beside radiators."""
         heating = {"id": "heat_distribution_system", "options": {"type_of_system": emitter}}
-        layer, _ = self.layer_of("IE", {"material": "pir_rigid_board"}, heating, measure_id="basement_ceiling_insulation")
+        document = self.document_of("IE", {"material": "pir_rigid_board"}, heating, measure_id="basement_ceiling_insulation")
+        document["home_inventory"]["already_performed_measures"]["heat_distribution_system"]["type_of_system"] = house_emitter
+        layer, _ = self.layer_in(document, "basement_ceiling_insulation")
         assert layer.thickness_in_mm == thickness_in_mm
+
+    def test_an_insulated_floor_is_not_beside_new_floor_heating_when_the_house_only_has_it(self) -> None:
+        """Underfloor heating the package leaves alone is not installed by it."""
+        document = self.document_of("IE", {"material": "pir_rigid_board"}, measure_id="basement_ceiling_insulation")
+        document["home_inventory"]["already_performed_measures"]["heat_distribution_system"]["type_of_system"] = "surface_heating"
+        assert self.layer_in(document, "basement_ceiling_insulation")[0].thickness_in_mm == 100
 
     def test_the_economics_state_the_resistance_the_stages_of_a_plan_are_compared_by(self) -> None:
         """100 mm of PIR at 0.022 W/(m K). Without it a layer that changes between two stages would go unnoticed."""

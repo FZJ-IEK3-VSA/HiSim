@@ -18,7 +18,7 @@ from typing import ClassVar, FrozenSet, Mapping, Optional, Sequence, Tuple
 
 from hisim.renovisor.constants import LayerDefaults, OpeningUValues
 from hisim.renovisor.envelope import UValueComposer
-from hisim.renovisor.request import Material, MaterialTable, Measure
+from hisim.renovisor.request import Material, MaterialTable, Measure, emitter_type_written_by_plan
 from hisim.renovisor.request_bounds import BoundsTable
 from hisim.renovisor.vocabulary import Country, HeatDistributionType
 
@@ -169,10 +169,15 @@ class GrantThickness:
     installs_floor_heating: bool = False
 
     @classmethod
-    def of(cls, country: Country, measures: Sequence[Measure]) -> "GrantThickness":
-        """Return the rule for one package."""
+    def of(cls, country: Country, measures: Sequence[Measure], house_emitter: Optional[str]) -> "GrantThickness":
+        """Return the rule for one package on a house with the emitters *house_emitter*.
+
+        Example: warm-air heating, which HiSim does not model, renews the emitters the house has. Where that is
+        underfloor heating the package installs it, and the grant's stricter U-value holds.
+        """
         return cls(country, any(
-            measure.id == "heat_distribution_system" and measure.options.get("type_of_system") == HeatDistributionType.SURFACE_HEATING.value
+            measure.id == "heat_distribution_system"
+            and emitter_type_written_by_plan(measure.options.get("type_of_system"), house_emitter) == HeatDistributionType.SURFACE_HEATING.value
             for measure in measures
         ))
 

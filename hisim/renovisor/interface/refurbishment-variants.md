@@ -45,18 +45,19 @@ per version (owner decision of 2026-12-05) · **The schema:**
 - **Variant** — in TABULA, one refurbishment state of a band: `001` the
   existing, unrefurbished state, `002` the "usual refurbishment", `003` the
   "advanced refurbishment". A full code is
-  `<CC>.N.<TYPE>.<NN>.Gen.ReEx.001.<VVV>`, and the inventory's
+  `<CC>.N.<TYPE>.<NN>.Gen.ReEx.001.<VVV>` (`ES.ME.…` in Spain, §5.9), and the inventory's
   `building_config.general.retrofit_status` selects the variant:
   `unrenovated` → `001`, `usual_refurb` → `002`, `advanced_refurb` → `003`
   (`homeinventory.yaml`; `calculation-request.md` §7.3 step 3).
 - **Selectable house** — a `(country, typology, band)` HiSim can place a
-  request in: a country the request accepts and that has `.N.` rows, a
-  typology that country carries, a band with a `001` row. Today that is IE
+  request in: a country the request accepts and that has rows of its region
+  (`.N.`, `ES.ME` in Spain), a typology that country carries, a band with a
+  `001` row. Today that is IE
   (`SFH` 10 bands, `TH` 9, `AB` 6) and NL (`SFH`, `TH`, `MFH`, `AB`, 6 bands
   each): 49 bands. `ES` is accepted by the request schema and refused by HiSim
-  (`location.country.unsupported`) because TABULA has no `.N.` typology for
-  Spain (`calculation-request.md` §12.4 item 1); the document says so and
-  carries no Spanish entry.
+  (`location.country.unsupported`) until HiSim has Spanish prices; the
+  document says so and carries no Spanish entry until then. The Spanish houses
+  are ready (`SFH`, `TH`, `MFH`, `AB`, 6 bands each, §5.9).
 - **Sub-element** — TABULA breaks each envelope element into up to three
   parts: `Roof_1`/`Roof_2`, `Wall_1`/`Wall_2`/`Wall_3`, `Floor_1`/`Floor_2`,
   `Window_1`/`Window_2`, `Door_1`, each with its own area (`A_Calc_*`),
@@ -70,7 +71,8 @@ per version (owner decision of 2026-12-05) · **The schema:**
   `IE.Window.PVC arg 3G lowE soft c 05, 16 mm gap.01`), generic in the
   Netherlands (`NL.Wall.Ins.01` usual, `NL.Wall.Ins.02` advanced). `0` means
   nothing was done to that part. Beside the code the row carries the measure's
-  type (`Code_MeasureType_*`: `Add`, `Replace`, `ReplaceInsulation`), the
+  type (`Code_MeasureType_*`: `Add`, `Replace`, `ReplaceInsulation`; `null` in the document
+  where the row states none), the
   insulation thickness `d_Insulation_Measure_*` (m, two decimals), the added
   thermal resistance `R_Measure_*` (m²K/W; on the row of a U-only code, §5.5,
   the resistance of the whole renovated part instead), the refurbished U-value
@@ -116,7 +118,7 @@ per version (owner decision of 2026-12-05) · **The schema:**
    HiSim**, `hisim/renovisor/tabula_measures.yaml` (§5.7): one entry per code,
    or per code with a rule. HiSim's build fails when a selectable refurbished
    row uses a code the file does not map, and when the file maps a code no
-   selectable row uses.
+   selectable row uses. The rows of a country HiSim still refuses are checked too.
 5. **What the document says an element's U-value is, the simulation uses**:
    the value `ArchetypeEnvelope` reads off the `Building`'s own
    `BuildingInformation` for that code (`tabula.py`), bit for bit the value a
@@ -213,7 +215,8 @@ element the variant stands for. Three consequences the frontend can rely on:
   The seven U-only `Replace` entries are no divergence: their layer is derived
   so that the series formula gives the row's value (§5.5). For every entry but
   the four phenolic floors the published layer, added to the unrenovated part,
-  gives the row's U-value within 0.005 W/(m²K) (checked over the whole
+  gives the row's U-value within 0.005 W/(m²K), and within 0.006 on a Spanish
+  roof, whose corrected U-value has two decimals only (checked over the whole
   document, T-SER).
 
 The document does not change what HiSim does with a request. It describes it.
@@ -288,7 +291,7 @@ are spelled as the schema spells them.
     {
       "country_code": "ES",
       "problem_code": "location.country.unsupported",
-      "note": "'ES' has no TABULA '.N.' building typology, reviewed design temperature or weather station in HiSim, so no archetype can be chosen for a dwelling there"
+      "note": "a dwelling in 'ES' cannot be calculated yet: HiSim has house types and weather for Spain, but no prices"
     }
   ]
 }
@@ -360,11 +363,13 @@ the object directly; all three are always present.
 - `air_infiltration_rate_per_hour` is the row's `n_air_infiltration`;
   `thermal_bridging_surcharge_in_watt_per_m2_per_kelvin` is what the
   `Building` uses: the row's `delta_U_ThermalBridging`, or HiSim's constant
-  0.1 where the row says `0` (`BuildingInformation`,
-  `THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_…`), which
+  0.1 where the row says `0` and HiSim's corrections do not confirm it
+  (`BuildingInformation`, `THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_…`), which
   `thermal_bridging_surcharge_origin` says: `tabula_row` or
   `hisim_default_for_zero_row`. Every NL row says `0`, so every NL variant
   carries 0.1 with the second origin. See §6.
+- `tabula_row_notes` is there only where HiSim corrects the row or a value of
+  it is unusual: one sentence each, for example on a Spanish roof (§5.9).
 - `elements` has the five keys of `building_config.envelope_details`, always.
 - `already_performed_measures` is the flat, inventory-shaped object (§4.5):
   one key per measure id the variant stands for. On `unrenovated` and on a
@@ -647,9 +652,10 @@ is not repeated here.
 ```yaml
 # TABULA measure code -> contract measure. One entry per code a selectable
 # refurbished row (variant 002 or 003 of a band HiSim can place a request in)
-# uses; the build fails on a code without an entry and on an entry without a
-# code. `measure` is a measure id of the vendored measures.yaml or one of the
-# rules `by_roof_type` (Code_RoofType: UC -> rolled_out_attic_insulation,
+# uses, the rows of a country HiSim still refuses included; the build fails on
+# a code without an entry and on an entry without a code. `measure` is a
+# measure id of the vendored measures.yaml or one of the rules `by_roof_type`
+# (Code_RoofType: UC -> rolled_out_attic_insulation,
 # FR -> warm_roof_insulation, TR -> rafter_insulation) and
 # `by_cellar_condition` (Code_CellarCond: N -> basement_ceiling_insulation,
 # - -> solid_ground_floor_insulation). `material` is a materials.yaml asp_id
@@ -710,7 +716,7 @@ codes:
     measure: external_insulation
   "NL.Floor.Ins.01":
     measure: by_cellar_condition
-  # … one entry per code; 44 today
+  # … one entry per code; 61 today, the 17 Spanish ones in §5.9
 ```
 
 Build-time checks (HiSim tests, marker `base`): every code of a selectable
@@ -724,10 +730,11 @@ measure's; `derive_thickness` is set exactly on the codes whose rows state
 A changed TABULA table or catalogue that breaks any of these fails HiSim's
 build, not a run.
 
-### 5.8 The 44 codes
+### 5.8 The 44 Irish and Dutch codes
 
-Every code the selectable rows use (92 refurbished rows: IE 48, NL 44), with
-the measure it maps to and how many sub-element uses it has in the table
+Every code the Irish and Dutch rows use (92 refurbished rows: IE 48, NL 44; the
+17 Spanish codes are in §5.9), with the measure it maps to and how many
+sub-element uses it has in the table
 (zero-area uses included; the document drops those by §5.4).
 
 | TABULA measure code                                                        | Uses | Measure                            | Material                 | Notes                                        |
@@ -782,6 +789,37 @@ Ten measure ids are used: `rolled_out_attic_insulation`,
 `external_insulation`, `internal_dry_lining_insulation`,
 `solid_ground_floor_insulation`, `basement_ceiling_insulation`, `windows`,
 `external_doors`. No code is unmapped.
+
+### 5.9 Spain
+
+Spain appears in the document once HiSim accepts it. What differs from the
+other countries:
+
+- **The houses are Mediterranean.** TABULA has Spanish houses for the
+  Mediterranean region only, `ES.ME.<TYPE>.<NN>`. HiSim uses them for every
+  Spanish region it has weather for (owner decision of 2026-12-22). The
+  country's entry says so in `note`; show it beside the houses.
+- **HiSim corrects some rows** (`hisim/inputs/housing/tabula_corrections.yaml`), for example:
+  the named roof insulation covers the whole roof, no floor is insulated with a
+  window measure, the advanced refurbishment has the window of the usual one
+  where the table gives it a worse one,
+  and 100 mm of wall insulation outside (`ES.Wall.ExteriorInsulation.06`) have
+  the thermal resistance of their thickness, 3.23 instead of 1.49 m²K/W.
+  `tabula_row_notes` names each correction of a variant.
+- **17 measure codes**, mapped by the rules above:
+
+| TABULA code | Measure | Options and figures |
+| ----------- | ------- | ------------------- |
+| `ES.Roof.Insulation.01` / `.03` / `.05` / `.06` | by roof type (FR / TR) | 20, 60, 80, 100 mm |
+| `ES.Wall.ExteriorInsulation.01` / `.03` / `.04` / `.05` / `.06` | `external_insulation` | 30, 50, 60, 80, 100 mm |
+| `ES.Wall.InteriorInsulation.01` / `.03` | `internal_dry_lining_insulation` | 30, 50 mm |
+| `ES.Wall.InsulationCavity.01` | `cavity_wall_insulation` | extent 100 %; 30 mm in `tabula`; no material named |
+| `ES.Floor.Insulation.05` / `.06` | by cellar condition (- / N) | 80, 100 mm |
+| `ES.Window.WindowReplacement.01` / `.02` / `.03` | `windows` | U 1.84, 1.66, 1.44 → 2 panes, low-E by rule |
+
+The table's two other codes, `ES.Window.DoubleWindow.01` and
+`ES.Window.RollerShutterBox.01`, are no longer used once the rows are corrected,
+so they have no entry.
 
 ## 6. What a variant changes that no occurrence can say
 
@@ -922,7 +960,9 @@ cladding → external, dry lining → internal; NL → external), the floor rule
 arithmetic (`d` × 1000, `d`/`R`), the materials (four `asp_id`s, none for
 vacuum boards), the window and door options, the element U-value being the
 one HiSim simulates, infiltration and thermal bridging as variant properties,
-the fallback band saying so, and no Spanish entries.
+the fallback band saying so, and no Spanish entries. (Changed by the owner
+decisions of 2026-12-22: Spain follows with its Mediterranean houses once its
+prices are in, §5.9.)
 
 ### 10.2 Decided by the owner, 2026-12-05, on this spec's open points
 
@@ -987,7 +1027,7 @@ Marker `base` unless stated; the document builds in seconds.
 | T-OCC   | For every variant, a synthetic inventory holding its `already_performed_measures` validates against the contract's expanded schema (rule 8)                   |
 | T-FLAT  | The flat object equals the one derived from `elements` by the larger-area rule (§4.5)                                                                        |
 | T-FALL  | The six bands without `002` carry `fallback` on `usual_refurb` with the `001` values and `{}`; every other `usual_refurb` has `fallback: null`                 |
-| T-SER   | For every insulation occurrence, the published layer added to the unrenovated part, `1 / (1 / u_unrenovated + thickness_in_mm / 1000 / conductivity)`, equals the sub-element's refurbished U-value within 0.005, the U-only codes' derived layers included; the one exception, the four phenolic floors, is listed by name (§2.2). The `IE.N.SFH.10` `003` floor has no occurrence, which its own test pins (§5.5) |
+| T-SER   | For every insulation occurrence, the published layer added to the unrenovated part, `1 / (1 / u_unrenovated + thickness_in_mm / 1000 / conductivity)`, equals the sub-element's refurbished U-value within 0.005 (0.006 on a Spanish roof, whose corrected U-value has two decimals only), the U-only codes' derived layers included; the one exception, the four phenolic floors, is listed by name (§2.2). The `IE.N.SFH.10` `003` floor has no occurrence, which its own test pins (§5.5) |
 | T-PAIR  | For every insulation occurrence, `thickness_in_mm / 1000 / conductivity` equals the resistance the layer adds within 0.015 m²K/W: the row's `R`, or 1/U_row − 1/U_unrenovated for a `derived_from_resistance` thickness (§5.5)                                                    |
 
 Acceptance: the command runs in the CI image, the example beside this file

@@ -81,7 +81,7 @@ class Given:
         return request
 
 
-def test_the_prepared_key_is_the_key_the_pv_series_always_had() -> None:
+def test_the_prepared_key_of_a_pv_series_is_pinned() -> None:
     """Catches a moved key, after which every PV series would be computed again.
 
     The kind, the key module and the request's canonical JSON are pinned; the rest of the key is the code of the producer.

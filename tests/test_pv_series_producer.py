@@ -616,8 +616,9 @@ def test_the_system_loss_comes_off_the_dc_power_before_the_inverter_limits_it() 
 
     The generic inverter is rated at 1 / 1.1 W AC per watt peak and takes in at most 0.93914 W DC. A module at 1.2 W per
     watt peak leaves it 1.032 W, so it delivers its whole rating; one at 1.0 W leaves it 0.86 W, which is below the
-    limit and gives 0.86 times 0.9688 W. The named 475 W microinverter behind a module of 700 W gives 475 W. Catches: a
-    loss taken off the AC power, which would leave 86 % of the rating.
+    limit and gives 0.86 times 0.96883 W. The named 475 W microinverter behind a module of 700 W gives 475 W; behind one
+    of 300 W it receives 258 W and gives 252 W. Catches: a loss taken off the AC power, which would leave 86 % of the
+    rating, or a named inverter that receives the power before the loss.
     """
     generic = dataclasses.replace(ClearSkyDay.inputs(), system_loss_in_percent=14.0)
     power_in_watt = np.array([1.2, 1.0, np.nan])
@@ -630,6 +631,8 @@ def test_the_system_loss_comes_off_the_dc_power_before_the_inverter_limits_it() 
     limited = pv_calculation.dc_and_ac_power_ratios(named, inverter, np.array([40.0]), np.array([700.0]), 435.16)
     np.testing.assert_allclose(limited.dc_power_ratios, [0.86 * 700.0 / 435.16], rtol=1e-12)
     np.testing.assert_allclose(limited.ac_power_ratios, [inverter["Paco"] / 435.16], rtol=1e-12)
+    below_the_rating = pv_calculation.dc_and_ac_power_ratios(named, inverter, np.array([40.0]), np.array([300.0]), 435.16)
+    np.testing.assert_allclose(below_the_rating.ac_power_ratios * 435.16, [252.07], rtol=1e-4)
 
 
 class PvWattsHand:

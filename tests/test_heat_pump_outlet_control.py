@@ -17,7 +17,9 @@ from hisim.components.more_advanced_heat_pump.controller_dhw import (
     MoreAdvancedHeatPumpHPLibControllerDHWConfig,
 )
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
+    HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
@@ -30,6 +32,7 @@ from hisim import component as cp
 from hisim.component import Component, ComponentConnection
 from hisim.component_wrapper import ComponentWrapper
 from hisim.config import ComponentID, SizingContext, describe_config
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.setup_rules.components import MandatoryInputConnected
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
@@ -397,6 +400,88 @@ class TestTheSpaceHeatingOutletLimit:
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal] == pytest.approx(
             outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] + rod_in_watt
         )
+
+
+class TestTheHeatingBandAtTheSupplyLimit:
+    """The space-heating controller's targets and switch points near the heat pump's 75 °C supply limit."""
+
+    @staticmethod
+    def controller(mode: int = 1) -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:
+        """Return a floor-heating controller with the default offsets, 5 K above and 0 K below the flow temperature."""
+        config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("Controller").resolve(
+            SizingContext(
+                set_heating_temperature_in_celsius=20.0,
+                heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+            )
+        )
+        config.mode = mode
+        return MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
+            config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
+        )
+
+    #: The flow temperature in °C, the energy manager's raise in K, and the band: target, charge end, switch-on and
+    #: switch-off point in °C.
+    ROWS: ClassVar[List[Tuple[float, float, Tuple[float, float, float, float]]]] = [
+        (35.0, 0.0, (37.5, 37.5, 35.0, 40.0)),
+        (35.0, 10.0, (47.5, 47.5, 45.0, 50.0)),
+        (68.0, 0.0, (70.5, 70.5, 68.0, 73.0)),
+        (65.0, 10.0, (75.0, 70.5, 68.0, 73.0)),
+        (72.0, 0.0, (74.5, 70.5, 68.0, 73.0)),
+        (75.0, 0.0, (75.0, 70.5, 68.0, 73.0)),
+        (80.0, 0.0, (82.5, 78.0, 75.5, 80.5)),
+        (80.0, 10.0, (82.5, 78.0, 75.5, 80.5)),
+    ]
+
+    @pytest.mark.parametrize(("flow_in_celsius", "raise_in_kelvin", "expected_in_celsius"), ROWS)
+    def test_the_band_stops_below_the_hottest_water_the_buffer_gets(
+        self, flow_in_celsius: float, raise_in_kelvin: float, expected_in_celsius: Tuple[float, float, float, float]
+    ) -> None:
+        """Catches a target above the limit, a switch-off point the buffer cannot reach and a band narrower than 5 K.
+
+        Far below the limit the band is the flow temperature plus the raise plus the offsets. A flow above the limit
+        keeps its target, which the backup rod reaches, and no raise moves it.
+        """
+        band = self.controller().heating_band(
+            set_heating_flow_temperature_in_celsius=flow_in_celsius,
+            storage_temperature_modifier=raise_in_kelvin,
+            maximal_supply_temperature_in_celsius=75.0,
+        )
+        assert tuple(band) == pytest.approx(expected_in_celsius)
+
+    @pytest.mark.parametrize("mode", [1, 2])
+    @pytest.mark.parametrize("flow_in_celsius", [65.0, 71.0, 75.0])
+    def test_heating_ends_although_the_supply_stops_at_the_limit(self, mode: int, flow_in_celsius: float) -> None:
+        """Catches a controller that heats for the whole season because the buffer never passes its switch-off point.
+
+        The buffer gets water at 75 °C at most, closes 2 % of the gap in each step and never reaches 75 °C.
+        """
+        controller = self.controller(mode)
+        band = controller.heating_band(
+            set_heating_flow_temperature_in_celsius=flow_in_celsius,
+            storage_temperature_modifier=10.0,
+            maximal_supply_temperature_in_celsius=75.0,
+        )
+        buffer_in_celsius = 60.0
+        heating = HeatPumpSpaceHeatingMode.HEATING
+        for _ in range(1000):
+            buffer_in_celsius += 0.02 * (75.0 - buffer_in_celsius)
+            if mode == 1:
+                heating = controller.conditions_on_off(
+                    heating, water_temperature_input_in_celsius=buffer_in_celsius, heating_band=band, summer_heating_mode="on"
+                )
+            else:
+                heating = controller.conditions_heating_cooling_off(
+                    heating,
+                    water_temperature_input_in_celsius=buffer_in_celsius,
+                    heating_band=band,
+                    cooling_set_temperature_in_celsius=flow_in_celsius,
+                    summer_heating_mode="on",
+                    summer_cooling_mode="off",
+                    condensation_floor_in_celsius=19.0,
+                )
+            if heating == HeatPumpSpaceHeatingMode.OFF:
+                break
+        assert heating == HeatPumpSpaceHeatingMode.OFF
 
 
 class TestTheSetPointWiring:

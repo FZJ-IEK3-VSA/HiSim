@@ -419,6 +419,7 @@ static:
       - [MoreAdvancedHeatPumpHPLib, ElectricalPowerAtFullLoadSpaceHeatingInWatt, ElectricalPowerAtFullLoadSpaceHeatingInWatt]
       - [MoreAdvancedHeatPumpHPLib, ThermalOutputPowerSH, DeliveredThermalPowerSpaceHeatingInWatt]
       - [MoreAdvancedHeatPumpHPLib, ThermalPowerAtMinimumLoadSpaceHeatingInWatt, ThermalPowerAtMinimumLoadSpaceHeatingInWatt]
+      - [MoreAdvancedHeatPumpHPLib, MaximalSpaceHeatingSupplyTemperatureInCelsius, MaximalSpaceHeatingSupplyTemperatureInCelsius]
   PVSystem:
     rooftop:
       - [Weather, TemperatureOutside, TemperatureOutside]

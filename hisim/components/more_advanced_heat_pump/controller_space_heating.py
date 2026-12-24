@@ -9,8 +9,10 @@ space-heating charge or a cooling charge runs. Its configuration
 live beside it. The heat pump it commands is :mod:`hisim.components.more_advanced_heat_pump.heat_pump`.
 """
 
+import math
 from dataclasses import dataclass
-from typing import ClassVar, List, Optional, Tuple
+from enum import Enum, unique
+from typing import ClassVar, List, NamedTuple, Optional, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -35,22 +37,8 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.components.more_advanced_heat_pump.space_heating_rules import (
-    AccumulatedStarts,
-    HeatPumpSpaceHeatingControllerState,
-    HeatPumpSpaceHeatingMode,
-    capped_heating_target_in_celsius as compute_capped_heating_target_in_celsius,
-    compute_pv_mode_part_load_ratio,
-    compute_starts_per_step_of_hysteresis_cycle,
-    compute_summer_cooling_condition,
-    compute_whole_starts_of,
-    cooling_target_temperature_in_celsius as compute_cooling_target_temperature_in_celsius,
-    decide_heating_cooling_off_mode,
-    decide_on_off_mode,
-    heating_switch_temperatures_in_celsius as compute_heating_switch_temperatures_in_celsius,
-)
 from hisim.explicit_state_controller import ExplicitStateController
-from hisim.part_load import StartOfStepPartLoadControl
+from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
 from hisim.loadtypes import (
     HeatDistributionSystemType,
     OutputAggregation,
@@ -166,6 +154,96 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
+@unique
+class HeatPumpSpaceHeatingMode(int, Enum):
+    """The modes of the heat pump's space-heating controller, with the ``State_SH`` values it publishes.
+
+    The heat pump reads the value as its space-heating switch: 1 heats, -1 cools (control mode 2 with floor heating
+    only), 0 does neither.
+    """
+
+    #: Cooling through the floor.
+    COOLING = -1
+    #: Neither heating nor cooling.
+    OFF = 0
+    #: Heating.
+    HEATING = 1
+
+
+class AccumulatedStarts(NamedTuple):
+    """The compressor starts the cycle estimate publishes in one step, and the fraction of a start it carries on.
+
+    For example, 0.95 of a start carried from the steps before and 0.1 estimated in this step give
+    ``AccumulatedStarts(whole_starts=1, remainder=0.05)``
+    (:meth:`MoreAdvancedHeatPumpHPLibControllerSpaceHeating.whole_starts_of`).
+    """
+
+    #: The whole starts published in the step, 0 or more.
+    whole_starts: int
+    #: The fraction of a start carried to the next step, from 0 to 1.
+    remainder: float
+
+
+class HeatingBand(NamedTuple):
+    """The buffer temperatures the controller heats between, in °C, for one raise of the energy manager.
+
+    For example, a 35 °C flow temperature with the default offsets and no raise gives a target and a charge end of
+    37.5 °C, a switch-on point of 35 °C and a switch-off point of 40 °C.
+    """
+
+    #: The temperature the heat pump holds its outlet at.
+    target_in_celsius: float
+    #: The temperature at which the part-load ratio of a coarse step ends the buffer.
+    charge_end_in_celsius: float
+    #: Heating starts when the buffer is colder.
+    switch_on_in_celsius: float
+    #: Heating ends when the buffer is hotter.
+    switch_off_in_celsius: float
+
+
+class HeatPumpSpaceHeatingControllerState(NamedTuple):
+    """The whole memory of the heat pump's space-heating controller: its mode and the part-load outputs it publishes.
+
+    :class:`MoreAdvancedHeatPumpHPLibControllerSpaceHeating` keeps nothing else between passes or steps
+    (:class:`hisim.explicit_state_controller.ExplicitStateController`). For example, a controller that switched heating
+    on below a 37.5 °C target and asks for two thirds of a 900 s step holds ``mode=HeatPumpSpaceHeatingMode.HEATING``,
+    ``requested_part_load_ratio_sh=0.67`` and ``target_temperature_sh_in_celsius=37.5``. It is a NamedTuple, so a pass
+    builds a new state instead of changing the old one.
+
+    Beside the decision it acts on, the controller keeps the decision it would take without the energy manager's
+    raise, its own need: the mode of the same hysteresis at the unraised switch points, and the ratio that would end
+    the buffer at the unraised target. The energy manager reads the own need's electricity to tell its raise's extra
+    draw from what the heat pump draws anyway.
+    """
+
+    #: Heating, cooling or off: the hysteresis decision, which the next step starts from.
+    mode: HeatPumpSpaceHeatingMode
+    #: The fraction of the step the space-heating charge is to run, from 0 to 1.
+    requested_part_load_ratio_sh: float
+    #: The buffer temperature the space-heating charge aims at, in °C, with the energy manager's raise.
+    target_temperature_sh_in_celsius: float
+    #: The buffer temperature the charge would aim at without the energy manager's raise, in °C.
+    target_temperature_without_raise_in_celsius: float
+    #: The hysteresis decision at the switch points without the energy manager's raise, which the next step starts
+    #: from.
+    mode_without_raise: HeatPumpSpaceHeatingMode
+    #: The ratio that would end the buffer at the target without the raise, from this pass's readings, from 0 to 1;
+    #: the next step's own need is taken from it (1 at and below the part-load threshold).
+    part_load_ratio_without_raise_sh: float
+    #: The space-heating electricity of the own need in this step, in W: the ratio without the raise, from the state
+    #: at the step's start, times the heat pump's full-load electricity.
+    own_need_electrical_power_in_watt: float
+    #: The whole compressor starts the cycle estimate crossed in this step, 0 or more; 0 at and below the part-load
+    #: threshold (:meth:`MoreAdvancedHeatPumpHPLibControllerSpaceHeating.estimated_compressor_starts`).
+    compressor_starts_in_step: int
+    #: The fraction of a start the cycle estimate has accumulated and not yet published, from 0 to 1, carried from
+    #: step to step so that a cycle longer than a step is counted once.
+    cycle_starts_accumulated: float
+    #: The heating curve's condensation floor as this pass read it, in °C, which the controller forwards to the heat
+    #: pump (``CoolingSupplyTemperatureFloorInCelsius``); 0 before the first pass has read it.
+    cooling_supply_temperature_floor_in_celsius: float
+
+
 class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     ExplicitStateController[HeatPumpSpaceHeatingControllerState], L1ControllerComponent
 ):
@@ -233,6 +311,11 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     raise (``TargetTemperatureWithoutRaiseInCelsius``) beside the raised target: the heat pump's backup rod covers
     only a shortfall against that outlet, never the raised part of a target.
 
+    Supply limit: the heat pump publishes the highest supply temperature of its space-heating circuit
+    (``MaximalSpaceHeatingSupplyTemperatureInCelsius``). A target stops there and a charge ends
+    :attr:`SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN` below it (:meth:`heating_band`). A supply temperature of the heating curve above the limit
+    stays the target, since the backup rod lifts the water to it.
+
     Cycle estimate: above the part-load threshold a step is longer than the heat pump's cycles, and the heat pump's
     on/off state cannot show the starts inside it. The controller, which owns the hysteresis band, estimates them from
     the hysteresis cycle (:meth:`starts_per_step_of_hysteresis_cycle`): from the heat pump's delivered space-heating heat
@@ -257,8 +340,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: reports it.
     ActualPartLoadRatioSh = "ActualPartLoadRatioSh"
     SpaceHeatingSupplyTemperatureSetInCelsius = "SpaceHeatingSupplyTemperatureSetInCelsius"
-    #: The heat pump's configured maximal space-heating supply temperature, in °C: the controller caps a raised
-    #: buffer target and switch-off point there.
+    #: The highest supply temperature of the heat pump's space-heating circuit, in °C, as the heat pump publishes it.
     MaximalSpaceHeatingSupplyTemperatureInCelsius = "MaximalSpaceHeatingSupplyTemperatureInCelsius"
     HeatingSeason = "HeatingSeason"
     #: The lowest supply temperature of a cooling circuit, in °C, as the heating curve publishes it.
@@ -299,6 +381,11 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: above the part-load threshold ends the buffer where the on/off controller holds it on average at 60 s, and the
     #: heat pump charges at the COP of the 60 s run.
     SHARE_OF_UPPER_OFFSET_IN_TARGET: ClassVar[float] = 0.5
+
+    #: How far below the highest supply the heat pump reaches a charge ends at the latest, in K. The supply stops at
+    #: that limit, so the buffer approaches it without reaching it, and its last kelvins come slowly. An estimate: the
+    #: same 2 K as the default charge end of the hot-water controller, which meets the same effect.
+    SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN: ClassVar[float] = 2.0
 
     def __init__(
         self,
@@ -354,7 +441,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             Units.CELSIUS,
             True,
         )
-        self.maximal_space_heating_supply_temperature_channel: ComponentInput = self.add_input(
+        self.maximal_supply_temperature_channel: ComponentInput = self.add_input(
             self.component_name,
             self.MaximalSpaceHeatingSupplyTemperatureInCelsius,
             LoadTypes.TEMPERATURE,
@@ -532,62 +619,50 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             ),
         ]
 
-    def get_default_connections_from_weather(
-        self,
-    ):
-        """Get default connections."""
-        connections = []
-        weather_classname = "Weather"
-        connections.append(
+    @staticmethod
+    def get_default_connections_from_weather() -> List[ComponentConnection]:
+        """Return the connection of the daily mean outside temperature."""
+        return [
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.DailyAverageOutsideTemperature,
-                weather_classname,
+                "Weather",
                 "DailyAverageOutsideTemperatures",
             )
-        )
-        return connections
+        ]
 
-    def get_default_connections_from_simple_hot_water_storage(
-        self,
-    ):
-        """Get simple hot water storage default connections."""
-        connections = []
-        hws_classname = "SimpleHotWaterStorage"
-        # the sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off
-        # decision cannot cycle with the temperatures the buffer publishes to its circuits
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput,
-                hws_classname,
-                "WaterTemperatureAtStartOfStepInCelsius",
-            )
-        )
+    @staticmethod
+    def get_default_connections_from_simple_hot_water_storage() -> List[ComponentConnection]:
+        """Return the connections of the buffer's temperatures at the start and at the end of the step.
+
+        The sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off decision
+        cannot cycle with the temperatures the buffer publishes to its circuits.
+        """
         controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-        connections.append(
+        storage_classname = "SimpleHotWaterStorage"
+        return [
+            ComponentConnection(
+                controller.WaterTemperatureInput, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"
+            ),
             ComponentConnection(
                 controller.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
-                hws_classname,
+                storage_classname,
                 "WaterTemperatureAtEndOfStepInCelsius",
-            )
-        )
-        connections.append(
+            ),
             ComponentConnection(
                 controller.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius,
-                hws_classname,
+                storage_classname,
                 "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
-            )
-        )
-        return connections
+            ),
+        ]
 
     @staticmethod
     def get_default_connections_from_more_advanced_heat_pump() -> List[ComponentConnection]:
-        """Return the connections of the ratio, power signals, delivered heat, minimum output and supply limit.
+        """Return the connections of what the heat pump reports: its ratio, its powers and its highest supply temperature.
 
         Returns:
             The connections of ``ActualPartLoadRatioSh``, ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``,
             ``DeliveredThermalPowerSpaceHeatingInWatt`` (the heat pump's ``ThermalOutputPowerSH``),
-            ``ThermalPowerAtMinimumLoadSpaceHeatingInWatt`` and
-            ``MaximalSpaceHeatingSupplyTemperatureInCelsius``.
+            ``ThermalPowerAtMinimumLoadSpaceHeatingInWatt`` and ``MaximalSpaceHeatingSupplyTemperatureInCelsius``.
         """
         return [
             ComponentConnection(
@@ -617,27 +692,22 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             ),
         ]
 
-    def get_default_connections_from_energy_management_system(
-        self,
-    ):
-        """Get energy management system default connections."""
-        connections = []
+    @staticmethod
+    def get_default_connections_from_energy_management_system() -> List[ComponentConnection]:
+        """Return the connections of the energy manager's raise of the buffer and of its electrical power target."""
         ems_classname = "L2GenericEnergyManagementSystem"
-        connections.append(
+        return [
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SimpleHotWaterStorageTemperatureModifier,
                 ems_classname,
                 "SpaceHeatingWaterStorageTemperatureModifier",
-            )
-        )
-        connections.append(
+            ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ElectricalPowerTargetFromEnergyManagerInWatt,
                 ems_classname,
                 "HeatPumpElectricalPowerTargetInWatt",
-            )
-        )
-        return connections
+            ),
+        ]
 
     def build(
         self,
@@ -705,53 +775,70 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
-        pass
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublecheck."""
-        pass
 
     def write_to_report(self) -> List[str]:
         """Write important variables to report."""
         return self.heatpump_controller_config.get_string_dict()
 
-    @classmethod
-    def capped_heating_target_in_celsius(
-        cls,
+    def heating_band(
+        self,
         *,
         set_heating_flow_temperature_in_celsius: float,
         storage_temperature_modifier: float,
         maximal_supply_temperature_in_celsius: float,
-        upper_temperature_offset_in_celsius: float,
-    ) -> Tuple[float, float, float]:
-        """Return the capped target, its effective modifier and the maximal switch-off point, in °C.
+    ) -> HeatingBand:
+        """Return the buffer temperatures a charge aims at, ends at and starts at, within the heat pump's supply limit.
 
-        The unraised target is the flow temperature plus half the upper hysteresis offset, capped at the configured
-        maximal supply where the flow itself lies within it. A flow above the supply keeps its unraised target above
-        it, so the backup rod can still lift to the real heating-curve need. A raise can lift the target no further
-        than the configured maximal supply, or no further than the unraised target where that already lies above the
-        supply, so the controller never waits for a raised temperature the compressor and rod cannot reach. The
-        switch-off point is capped at the same reachable target. For example, a 53 °C flow, a +10 K raise and a 60 °C
-        supply cap the target at 60 °C, its effective modifier at 4.5 K (the band's 2.5 K share stays) and the
-        switch-off point at 60 °C; with a 70 °C unraised target above a 60 °C supply they stay at 72.5 °C, the
-        unraised target the rod reaches; a 58 °C flow in the same band caps at 60 °C rather than the 60.5 °C the
-        half-offset alone would ask for.
+        The target is the flow temperature plus the energy manager's raise plus half the upper offset
+        (:attr:`SHARE_OF_UPPER_OFFSET_IN_TARGET`), at most the highest supply the heat pump reaches. A flow temperature
+        above that limit is a real need, which the backup rod covers; the target without a raise then stays.
+
+        The buffer comes close to the hottest water it gets and never passes it. The switch-off point therefore lies at
+        least :attr:`SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN` below that water, or the charge would run on for the
+        whole heating season. The charge end of a coarse step stays as far below the switch-off point as it does
+        elsewhere.
+
+        For example, with 5 K upper and 0 K lower offset and a 75 °C limit, a 72 °C flow without a raise gives a target
+        of 74.5 °C, a charge end of 70.5 °C, and switch points of 68 °C and 73 °C. An 80 °C flow gives a target of
+        82.5 °C and a switch-off point of 80.5 °C, with or without a raise.
 
         Args:
             set_heating_flow_temperature_in_celsius: The flow temperature the circuit asks for, in °C.
-            storage_temperature_modifier: The energy manager's raise, in K; 0 for the own need.
-            maximal_supply_temperature_in_celsius: The configured maximal space-heating supply, in °C.
-            upper_temperature_offset_in_celsius: The upper half of the hysteresis band, in K.
+            storage_temperature_modifier: The energy manager's raise, in K, 0 or more; 0 for the own need.
+            maximal_supply_temperature_in_celsius: The highest supply the heat pump reaches, in °C.
 
         Returns:
-            The target with the raise, the modifier after capping and the maximal switch-off point, in °C.
+            The band.
         """
-        return compute_capped_heating_target_in_celsius(
-            set_heating_flow_temperature_in_celsius=set_heating_flow_temperature_in_celsius,
-            storage_temperature_modifier=storage_temperature_modifier,
-            maximal_supply_temperature_in_celsius=maximal_supply_temperature_in_celsius,
-            upper_temperature_offset_in_celsius=upper_temperature_offset_in_celsius,
-            share_of_upper_offset_in_target=cls.SHARE_OF_UPPER_OFFSET_IN_TARGET,
+        upper_offset_in_kelvin = self.upper_temperature_offset_for_state_conditions_in_celsius
+        offset_of_target_in_kelvin = self.SHARE_OF_UPPER_OFFSET_IN_TARGET * upper_offset_in_kelvin
+        if set_heating_flow_temperature_in_celsius <= maximal_supply_temperature_in_celsius:
+            target_in_celsius = min(
+                set_heating_flow_temperature_in_celsius + storage_temperature_modifier + offset_of_target_in_kelvin,
+                maximal_supply_temperature_in_celsius,
+            )
+            hottest_water_in_celsius = maximal_supply_temperature_in_celsius
+        else:
+            target_in_celsius = set_heating_flow_temperature_in_celsius + offset_of_target_in_kelvin
+            hottest_water_in_celsius = target_in_celsius
+        maximal_switch_off_in_celsius = hottest_water_in_celsius - self.SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN
+        switch_on_in_celsius, switch_off_in_celsius = self.heating_switch_temperatures_in_celsius(
+            set_heating_flow_temperature_in_celsius,
+            upper_offset_in_kelvin,
+            self.lower_temperature_offset_for_state_conditions_in_celsius,
+            storage_temperature_modifier,
+            maximal_switch_off_temperature_in_celsius=maximal_switch_off_in_celsius,
+        )
+        return HeatingBand(
+            target_in_celsius=target_in_celsius,
+            charge_end_in_celsius=min(
+                target_in_celsius, maximal_switch_off_in_celsius - upper_offset_in_kelvin + offset_of_target_in_kelvin
+            ),
+            switch_on_in_celsius=switch_on_in_celsius,
+            switch_off_in_celsius=switch_off_in_celsius,
         )
 
     def decide(
@@ -781,7 +868,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Raises:
             ValueError: If the configured control mode is neither 1 nor 2.
         """
-        water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
         heating_flow_temperature_from_heat_distribution_system = stsv.get_input_value(self.supply_temperature_set_channel)
         effective_storage_temperature_modifier_in_kelvin = (
             stsv.get_input_value(self.simple_hot_water_storage_temperature_modifier_channel)
@@ -789,39 +875,18 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             else 0.0
         )
         condensation_floor_in_celsius = stsv.get_input_value(self.condensation_floor_temperature_channel)
-        maximal_supply_temperature_in_celsius = stsv.get_input_value(
-            self.maximal_space_heating_supply_temperature_channel
-        )
-        target_temperature_in_celsius, capped_modifier_in_kelvin, maximal_switch_off_in_celsius = (
-            self.capped_heating_target_in_celsius(
+        band, band_without_raise = (
+            self.heating_band(
                 set_heating_flow_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-                storage_temperature_modifier=effective_storage_temperature_modifier_in_kelvin,
-                maximal_supply_temperature_in_celsius=maximal_supply_temperature_in_celsius,
-                upper_temperature_offset_in_celsius=self.upper_temperature_offset_for_state_conditions_in_celsius,
+                storage_temperature_modifier=modifier_in_kelvin,
+                maximal_supply_temperature_in_celsius=stsv.get_input_value(self.maximal_supply_temperature_channel),
             )
+            for modifier_in_kelvin in (effective_storage_temperature_modifier_in_kelvin, 0.0)
         )
-        target_without_raise_in_celsius, _, maximal_switch_off_without_raise_in_celsius = (
-            self.capped_heating_target_in_celsius(
-                set_heating_flow_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-                storage_temperature_modifier=0.0,
-                maximal_supply_temperature_in_celsius=maximal_supply_temperature_in_celsius,
-                upper_temperature_offset_in_celsius=self.upper_temperature_offset_for_state_conditions_in_celsius,
-            )
-        )
-        mode = self.mode_after_decision(
-            state.mode, stsv=stsv, water_temperature_input_in_celsius=water_temperature_input_in_celsius,
-            set_heating_flow_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            storage_temperature_modifier=capped_modifier_in_kelvin,
-            maximal_switch_off_temperature_in_celsius=maximal_switch_off_in_celsius,
-        )
-        mode_without_raise = self.mode_after_decision(
-            state.mode_without_raise, stsv=stsv, water_temperature_input_in_celsius=water_temperature_input_in_celsius,
-            set_heating_flow_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            storage_temperature_modifier=0.0,
-            maximal_switch_off_temperature_in_celsius=maximal_switch_off_without_raise_in_celsius,
-        )
+        mode = self.mode_after_decision(state.mode, stsv=stsv, heating_band=band)
+        mode_without_raise = self.mode_after_decision(state.mode_without_raise, stsv=stsv, heating_band=band_without_raise)
         requested_part_load_ratio = self.space_heating_part_load.next_requested_raising_ratio(
-            stsv, device_runs=mode == HeatPumpSpaceHeatingMode.HEATING, target_temperature_in_celsius=target_temperature_in_celsius
+            stsv, device_runs=mode == HeatPumpSpaceHeatingMode.HEATING, target_temperature_in_celsius=band.charge_end_in_celsius
         )
         if mode == HeatPumpSpaceHeatingMode.COOLING:
             cooling_target_in_celsius = self.cooling_target_temperature_in_celsius(
@@ -845,19 +910,16 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
                 raised_part_load_ratio=requested_part_load_ratio,
             )
         starts = self.estimated_compressor_starts(
-            stsv,
-            accumulated_starts=state.cycle_starts_accumulated,
-            set_heating_flow_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            storage_temperature_modifier=effective_storage_temperature_modifier_in_kelvin,
+            stsv, accumulated_starts=state.cycle_starts_accumulated, heating_band=band
         )
         return HeatPumpSpaceHeatingControllerState(
             mode=mode,
             requested_part_load_ratio_sh=requested_part_load_ratio,
-            target_temperature_sh_in_celsius=target_temperature_in_celsius,
-            target_temperature_without_raise_in_celsius=target_without_raise_in_celsius,
+            target_temperature_sh_in_celsius=band.target_in_celsius,
+            target_temperature_without_raise_in_celsius=band_without_raise.target_in_celsius,
             mode_without_raise=mode_without_raise,
             part_load_ratio_without_raise_sh=self.space_heating_part_load.next_requested_raising_ratio(
-                stsv, device_runs=True, target_temperature_in_celsius=target_without_raise_in_celsius
+                stsv, device_runs=True, target_temperature_in_celsius=band_without_raise.charge_end_in_celsius
             ),
             own_need_electrical_power_in_watt=own_part_load_ratio * full_load_electrical_power_in_watt,
             compressor_starts_in_step=starts.whole_starts,
@@ -870,28 +932,20 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         mode: HeatPumpSpaceHeatingMode,
         *,
         stsv: SingleTimeStepValues,
-        water_temperature_input_in_celsius: float,
-        set_heating_flow_temperature_in_celsius: float,
-        storage_temperature_modifier: float,
-        maximal_switch_off_temperature_in_celsius: Optional[float] = None,
+        heating_band: HeatingBand,
     ) -> HeatPumpSpaceHeatingMode:
-        """Return the mode after one decision of the configured control law, at switch points raised by the modifier.
+        """Return the mode after one decision of the configured control law in a heating band.
 
         Control mode 1 is :meth:`conditions_on_off`, control mode 2 :meth:`conditions_heating_cooling_off`, with the
-        heating season and, for mode 2, the cooling condition and the heating curve's condensation floor read from
-        ``stsv``. The controller calls it twice per
-        pass: with the energy manager's raise, for the decision it acts on, and with no raise, for its own need. For
-        example, heating at 39 °C with a 35 °C flow temperature and 5 K offsets stays heating without a raise.
+        buffer's start-of-step temperature, the heating season and, for mode 2, the flow temperature, the cooling
+        condition and the heating curve's condensation floor read from ``stsv``. The controller calls it twice per pass:
+        with the band the energy manager's raise gives, for the decision it acts on, and with the band without a raise,
+        for its own need. For example, heating at 39 °C with a 40 °C switch-off point stays heating.
 
         Args:
             mode: The mode at the start of the step.
-            stsv: The step's values, to read the heating season, the daily outside temperature and the condensation
-                floor from.
-            water_temperature_input_in_celsius: The buffer's start-of-step temperature, in °C.
-            set_heating_flow_temperature_in_celsius: The flow temperature the circuit asks for, in °C.
-            storage_temperature_modifier: The raise of the switch points, in K; 0 for the own need.
-            maximal_switch_off_temperature_in_celsius: The highest switch-off point reachable under the configured
-                supply limit, in °C, or None for no cap.
+            stsv: The step's values, to read the temperatures, the heating season and the condensation floor from.
+            heating_band: The buffer temperatures at which heating starts and ends.
 
         Returns:
             The mode after the decision.
@@ -901,30 +955,31 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         """
         # the heat pump heats only in the heating season the heating curve publishes
         summer_heating_mode = "on" if stsv.get_input_value(self.heating_season_channel) > 0.5 else "off"
+        water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
         if self.mode == 1:
             return self.conditions_on_off(
-                mode, water_temperature_input_in_celsius=water_temperature_input_in_celsius,
-                set_heating_flow_temperature_in_celsius=set_heating_flow_temperature_in_celsius,
-                summer_heating_mode=summer_heating_mode, storage_temperature_modifier=storage_temperature_modifier,
-                upper_temperature_offset_for_state_conditions_in_celsius=self.upper_temperature_offset_for_state_conditions_in_celsius,
-                lower_temperature_offset_for_state_conditions_in_celsius=self.lower_temperature_offset_for_state_conditions_in_celsius,
-                maximal_switch_off_temperature_in_celsius=maximal_switch_off_temperature_in_celsius,
+                mode,
+                water_temperature_input_in_celsius=water_temperature_input_in_celsius,
+                heating_band=heating_band,
+                summer_heating_mode=summer_heating_mode,
             )
         # mode 2 is the regulated controller (heating, cooling, off); build() admits it only for floor heating
         if self.mode == 2:
+            # turning heat pump cooling mode off when the average daily outside temperature is below a certain threshold
             summer_cooling_mode = self.summer_cooling_condition(
-                daily_average_outside_temperature_in_celsius=stsv.get_input_value(self.daily_avg_outside_temperature_input_channel),
+                daily_average_outside_temperature_in_celsius=stsv.get_input_value(
+                    self.daily_avg_outside_temperature_input_channel
+                ),
                 set_cooling_threshold_temperature_in_celsius=self.heatpump_controller_config.set_cooling_threshold_outside_temperature_in_celsius,
             )
             return self.conditions_heating_cooling_off(
-                mode, water_temperature_input_in_celsius=water_temperature_input_in_celsius,
-                set_heating_flow_temperature_in_celsius=set_heating_flow_temperature_in_celsius,
-                summer_heating_mode=summer_heating_mode, summer_cooling_mode=summer_cooling_mode,
-                storage_temperature_modifier=storage_temperature_modifier,
-                upper_temperature_offset_for_state_conditions_in_celsius=self.upper_temperature_offset_for_state_conditions_in_celsius,
-                lower_temperature_offset_for_state_conditions_in_celsius=self.lower_temperature_offset_for_state_conditions_in_celsius,
+                mode,
+                water_temperature_input_in_celsius=water_temperature_input_in_celsius,
+                heating_band=heating_band,
+                cooling_set_temperature_in_celsius=stsv.get_input_value(self.supply_temperature_set_channel),
+                summer_heating_mode=summer_heating_mode,
+                summer_cooling_mode=summer_cooling_mode,
                 condensation_floor_in_celsius=stsv.get_input_value(self.condensation_floor_temperature_channel),
-                maximal_switch_off_temperature_in_celsius=maximal_switch_off_temperature_in_celsius,
             )
         raise ValueError(f"The space-heating controller's mode must be 1 or 2, got {self.mode!r}.")
 
@@ -962,12 +1017,19 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             ValueError: If a ratio lies outside [0, 1], the target is negative, or a target above 0 meets a full load
                 of 0 W or less, which no ratio can follow.
         """
-        return compute_pv_mode_part_load_ratio(
-            own_part_load_ratio=own_part_load_ratio,
-            electrical_power_target_in_watt=electrical_power_target_in_watt,
-            full_load_electrical_power_in_watt=full_load_electrical_power_in_watt,
-            raised_part_load_ratio=raised_part_load_ratio,
-        )
+        PartLoadRule.validated_ratio(own_part_load_ratio, "The own need's part-load ratio")
+        PartLoadRule.validated_ratio(raised_part_load_ratio, "The raised part-load ratio")
+        if electrical_power_target_in_watt < 0.0:
+            raise ValueError(f"The energy manager's power target must not be negative, got {electrical_power_target_in_watt} W.")
+        if electrical_power_target_in_watt == 0.0:
+            return raised_part_load_ratio
+        if full_load_electrical_power_in_watt <= 0.0:
+            raise ValueError(
+                f"A power target of {electrical_power_target_in_watt} W needs a full-load electricity above 0 W to turn "
+                f"into a ratio, got {full_load_electrical_power_in_watt} W."
+            )
+        target_ratio = electrical_power_target_in_watt / full_load_electrical_power_in_watt
+        return max(own_part_load_ratio, min(target_ratio, raised_part_load_ratio))
 
     #: A sum of fractional starts that lies this close below a whole number counts as that whole number, dimensionless.
     #: It absorbs the rounding of a sum of fractions: 24 steps of 1/24 start each add up to 0.9999999999999999.
@@ -978,15 +1040,14 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         stsv: SingleTimeStepValues,
         *,
         accumulated_starts: float,
-        set_heating_flow_temperature_in_celsius: float,
-        storage_temperature_modifier: float,
+        heating_band: HeatingBand,
     ) -> "AccumulatedStarts":
         """Return the whole compressor starts the cycle estimate crosses in this step and the fraction it carries on.
 
         Above the part-load threshold, with a buffer wired and its heat capacity known, the controller estimates the
         starts of the heat pump's hysteresis cycles in the step (:meth:`starts_per_step_of_hysteresis_cycle`) from the
         heat pump's delivered space-heating heat, its minimum output, the buffer's heat capacity, the band between the
-        switch-on and switch-off points this pass uses (:meth:`heating_switch_temperatures_in_celsius`) and the heat
+        switch-on and switch-off points this pass uses (``heating_band``) and the heat
         pump's minimum times, and adds them to the fraction carried from the steps before (:meth:`whole_starts_of`). At
         and below the threshold, or without a buffer, it estimates nothing: the heat pump runs whole steps there and
         counts its starts from its own on/off state. For example, a 6 h cycle at 900 s gives 1/24 start per step and one
@@ -995,34 +1056,18 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Args:
             stsv: The step's values, to read the heat pump's delivered heat and minimum output from.
             accumulated_starts: The fraction of a start carried from the steps before, from 0 to 1.
-            set_heating_flow_temperature_in_celsius: The supply temperature the heating curve asks for, in °C.
-            storage_temperature_modifier: The energy manager's raise of the switch points, in K.
+            heating_band: The buffer temperatures at which heating starts and ends in this pass.
 
         Returns:
             The whole starts of the step and the fraction carried on.
         """
         if self.storage_heat_capacity_in_joule_per_kelvin is None or not self.space_heating_part_load.runs_fractions():
             return AccumulatedStarts(whole_starts=0, remainder=accumulated_starts)
-        maximal_supply_temperature_in_celsius = stsv.get_input_value(
-            self.maximal_space_heating_supply_temperature_channel
-        )
-        _, capped_modifier_in_kelvin, maximal_switch_off_in_celsius = self.capped_heating_target_in_celsius(
-            set_heating_flow_temperature_in_celsius=set_heating_flow_temperature_in_celsius,
-            storage_temperature_modifier=storage_temperature_modifier,
-            maximal_supply_temperature_in_celsius=maximal_supply_temperature_in_celsius,
-            upper_temperature_offset_in_celsius=self.upper_temperature_offset_for_state_conditions_in_celsius,
-        )
-        switch_on_in_celsius, switch_off_in_celsius = self.heating_switch_temperatures_in_celsius(
-            set_heating_flow_temperature_in_celsius,
-            self.upper_temperature_offset_for_state_conditions_in_celsius,
-            self.lower_temperature_offset_for_state_conditions_in_celsius,
-            capped_modifier_in_kelvin,
-            maximal_switch_off_temperature_in_celsius=maximal_switch_off_in_celsius,
-        )
+        band_in_kelvin = heating_band.switch_off_in_celsius - heating_band.switch_on_in_celsius
         starts_in_step = self.starts_per_step_of_hysteresis_cycle(
             delivered_thermal_power_in_watt=stsv.get_input_value(self.delivered_thermal_power_channel),
             minimum_thermal_power_in_watt=stsv.get_input_value(self.minimum_thermal_power_channel),
-            band_heat_in_joule=self.storage_heat_capacity_in_joule_per_kelvin * (switch_off_in_celsius - switch_on_in_celsius),
+            band_heat_in_joule=self.storage_heat_capacity_in_joule_per_kelvin * band_in_kelvin,
             minimum_running_time_in_seconds=self.heat_pump_minimum_running_time_in_seconds,
             minimum_idle_time_in_seconds=self.heat_pump_minimum_idle_time_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
@@ -1072,14 +1117,22 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             ValueError: If the band heat is not above 0 J, or a minimum time or the minimum output is negative. A
                 non-finite value is caught once after the run (setup rule AR-01), not on every step.
         """
-        return compute_starts_per_step_of_hysteresis_cycle(
-            delivered_thermal_power_in_watt=delivered_thermal_power_in_watt,
-            minimum_thermal_power_in_watt=minimum_thermal_power_in_watt,
-            band_heat_in_joule=band_heat_in_joule,
-            minimum_running_time_in_seconds=minimum_running_time_in_seconds,
-            minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
-            seconds_per_timestep=seconds_per_timestep,
+        if band_heat_in_joule <= 0.0:
+            raise ValueError(f"The buffer's band heat is a heat above 0 J, got {band_heat_in_joule!r} J.")
+        if minimum_running_time_in_seconds < 0.0 or minimum_idle_time_in_seconds < 0.0 or minimum_thermal_power_in_watt < 0.0:
+            raise ValueError(
+                "The heat pump's minimum running time, minimum idle time and minimum output are 0 or more, got "
+                f"{minimum_running_time_in_seconds!r} s, {minimum_idle_time_in_seconds!r} s and "
+                f"{minimum_thermal_power_in_watt!r} W."
+            )
+        if delivered_thermal_power_in_watt <= 0.0 or delivered_thermal_power_in_watt >= minimum_thermal_power_in_watt:
+            return 0.0
+        on_phase_in_seconds = max(
+            band_heat_in_joule / (minimum_thermal_power_in_watt - delivered_thermal_power_in_watt),
+            minimum_running_time_in_seconds,
         )
+        off_phase_in_seconds = max(band_heat_in_joule / delivered_thermal_power_in_watt, minimum_idle_time_in_seconds)
+        return seconds_per_timestep / (on_phase_in_seconds + off_phase_in_seconds)
 
     @classmethod
     def whole_starts_of(cls, *, accumulated_starts: float, starts_in_step: float) -> "AccumulatedStarts":
@@ -1100,11 +1153,12 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             ValueError: If either value is negative. A non-finite value is caught once after the run (setup rule
                 AR-01), not on every step.
         """
-        return compute_whole_starts_of(
-            accumulated_starts=accumulated_starts,
-            starts_in_step=starts_in_step,
-            rounding_tolerance=cls.START_COUNT_ROUNDING_TOLERANCE,
-        )
+        if accumulated_starts < 0.0 or starts_in_step < 0.0:
+            raise ValueError(f"Carried and estimated starts are 0 or more, got {accumulated_starts!r} and {starts_in_step!r}.")
+        total = accumulated_starts + starts_in_step
+        whole_starts = math.floor(total + cls.START_COUNT_ROUNDING_TOLERANCE)
+        # the tolerance can make the whole starts exceed the total by less than itself: no fraction is left then
+        return AccumulatedStarts(whole_starts=whole_starts, remainder=max(total - whole_starts, 0.0))
 
     def publish(self, *, stsv: SingleTimeStepValues, state: HeatPumpSpaceHeatingControllerState) -> None:
         """Write the outputs that belong to ``state``: the mode, the ratio, both targets, the own need and the floor.
@@ -1163,41 +1217,28 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Returns:
             The cooling target, in °C, at or above the condensation floor.
         """
-        return compute_cooling_target_temperature_in_celsius(
-            cooling_set_temperature_in_celsius=cooling_set_temperature_in_celsius,
-            lower_temperature_offset_in_kelvin=lower_temperature_offset_in_kelvin,
-            condensation_floor_in_celsius=condensation_floor_in_celsius,
-        )
+        return max(cooling_set_temperature_in_celsius - lower_temperature_offset_in_kelvin, condensation_floor_in_celsius)
 
     def conditions_on_off(
         self,
         mode: HeatPumpSpaceHeatingMode,
         *,
         water_temperature_input_in_celsius: float,
-        set_heating_flow_temperature_in_celsius: float,
+        heating_band: HeatingBand,
         summer_heating_mode: str,
-        storage_temperature_modifier: float,
-        upper_temperature_offset_for_state_conditions_in_celsius: float,
-        lower_temperature_offset_for_state_conditions_in_celsius: float,
-        maximal_switch_off_temperature_in_celsius: Optional[float] = None,
     ) -> HeatPumpSpaceHeatingMode:
         """Return the mode of control mode 1 (on/off) after one decision on the buffer's start temperature.
 
         Heating switches off above the switch-off point or outside the heating season; off switches to heating below
         the switch-on point in the heating season (:meth:`heating_switch_temperatures_in_celsius`); inside the band the
-        mode stays. For example, with a 35 °C flow temperature and 5 K offsets, heating at 39 °C stays heating and
-        heating at 41 °C switches off.
+        mode stays. For example, with the switch points 30 °C and 40 °C, heating at 39 °C stays heating and heating at
+        41 °C switches off.
 
         Args:
             mode: The mode at the start of the step.
             water_temperature_input_in_celsius: The buffer's start-of-step temperature, in °C.
-            set_heating_flow_temperature_in_celsius: The flow temperature the circuit asks for, in °C.
+            heating_band: The buffer temperatures at which heating starts and ends.
             summer_heating_mode: "on" in the heating season, "off" outside it.
-            storage_temperature_modifier: The energy manager's raise of the band, in K.
-            upper_temperature_offset_for_state_conditions_in_celsius: The upper half of the band, in K.
-            lower_temperature_offset_for_state_conditions_in_celsius: The lower half of the band, in K.
-            maximal_switch_off_temperature_in_celsius: The highest reachable switch-off point, in °C, or None for no
-                cap.
 
         Returns:
             The mode after the decision.
@@ -1205,16 +1246,13 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Raises:
             ValueError: If ``mode`` is cooling, which control mode 1 never decides.
         """
-        return decide_on_off_mode(
-            mode, component_name=self.component_name,
-            water_temperature_input_in_celsius=water_temperature_input_in_celsius,
-            set_heating_flow_temperature_in_celsius=set_heating_flow_temperature_in_celsius,
-            summer_heating_mode=summer_heating_mode, storage_temperature_modifier=storage_temperature_modifier,
-            upper_temperature_offset_for_state_conditions_in_celsius=upper_temperature_offset_for_state_conditions_in_celsius,
-            lower_temperature_offset_for_state_conditions_in_celsius=lower_temperature_offset_for_state_conditions_in_celsius,
-            set_heating_temperature_for_building_in_celsius=self.set_heating_temperature_for_building_in_celsius,
-            maximal_switch_off_temperature_in_celsius=maximal_switch_off_temperature_in_celsius,
-        )
+        if mode == HeatPumpSpaceHeatingMode.HEATING:
+            heating_ends = water_temperature_input_in_celsius > heating_band.switch_off_in_celsius or summer_heating_mode == "off"
+            return HeatPumpSpaceHeatingMode.OFF if heating_ends else mode
+        if mode == HeatPumpSpaceHeatingMode.OFF:
+            heating_starts = self.heating_is_due(water_temperature_input_in_celsius, heating_band.switch_on_in_celsius, summer_heating_mode)
+            return HeatPumpSpaceHeatingMode.HEATING if heating_starts else mode
+        raise ValueError(f"{self.component_name}: control mode 1 has no mode {mode!r}.")
 
     def heating_switch_temperatures_in_celsius(
         self,
@@ -1222,7 +1260,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         upper_temperature_offset_for_state_conditions_in_celsius: float,
         lower_temperature_offset_for_state_conditions_in_celsius: float,
         storage_temperature_modifier: float,
-        maximal_switch_off_temperature_in_celsius: Optional[float] = None,
+        *,
+        maximal_switch_off_temperature_in_celsius: float,
     ) -> Tuple[float, float]:
         """Return the water temperatures at which the machine starts and stops heating.
 
@@ -1244,24 +1283,37 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         controller's heating curve guarantees, its lowest flow being the room setpoint -- the
         switch-off point is exactly ``flow + upper_temperature_offset + modifier``, as it always was.
 
+        Near the heat pump's supply limit the switch-off point stops at the highest one, and the switch-on point stays
+        ``upper_temperature_offset`` below it. For example, a 74 °C flow with 5 K offsets and a highest switch-off point
+        of 73 °C switches on below 68 °C and off above 73 °C.
+
         Args:
             set_heating_flow_temperature_in_celsius: The flow temperature the circuit asks for.
             upper_temperature_offset_for_state_conditions_in_celsius: The upper half of the band.
             lower_temperature_offset_for_state_conditions_in_celsius: The lower half of the band.
             storage_temperature_modifier: The energy management system's raise of the target.
-            maximal_switch_off_temperature_in_celsius: The highest reachable switch-off point, in °C, or None for no
-                cap.
+            maximal_switch_off_temperature_in_celsius: The highest switch-off point, in °C (:meth:`heating_band`).
 
         Returns:
             The switch-on and the switch-off temperature in °C.
         """
-        return compute_heating_switch_temperatures_in_celsius(
-            set_heating_flow_temperature_in_celsius,
-            upper_temperature_offset_for_state_conditions_in_celsius,
-            lower_temperature_offset_for_state_conditions_in_celsius,
-            storage_temperature_modifier,
-            set_heating_temperature_for_building_in_celsius=self.set_heating_temperature_for_building_in_celsius,
-            maximal_switch_off_temperature_in_celsius=maximal_switch_off_temperature_in_celsius,
+        switch_on_without_modifier_in_celsius = max(
+            set_heating_flow_temperature_in_celsius - lower_temperature_offset_for_state_conditions_in_celsius,
+            self.set_heating_temperature_for_building_in_celsius,
+        )
+        switch_off_without_modifier_in_celsius = (
+            max(set_heating_flow_temperature_in_celsius, switch_on_without_modifier_in_celsius)
+            + upper_temperature_offset_for_state_conditions_in_celsius
+        )
+        return (
+            min(
+                switch_on_without_modifier_in_celsius + storage_temperature_modifier,
+                maximal_switch_off_temperature_in_celsius - upper_temperature_offset_for_state_conditions_in_celsius,
+            ),
+            min(
+                switch_off_without_modifier_in_celsius + storage_temperature_modifier,
+                maximal_switch_off_temperature_in_celsius,
+            ),
         )
 
     @staticmethod
@@ -1290,14 +1342,11 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         mode: HeatPumpSpaceHeatingMode,
         *,
         water_temperature_input_in_celsius: float,
-        set_heating_flow_temperature_in_celsius: float,
+        heating_band: HeatingBand,
+        cooling_set_temperature_in_celsius: float,
         summer_heating_mode: str,
         summer_cooling_mode: str,
-        storage_temperature_modifier: float,
-        upper_temperature_offset_for_state_conditions_in_celsius: float,
-        lower_temperature_offset_for_state_conditions_in_celsius: float,
         condensation_floor_in_celsius: float,
-        maximal_switch_off_temperature_in_celsius: Optional[float] = None,
     ) -> HeatPumpSpaceHeatingMode:
         """Return the mode of control mode 2 (heating, cooling, off) after one decision on the buffer's start temperature.
 
@@ -1311,32 +1360,45 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Args:
             mode: The mode at the start of the step.
             water_temperature_input_in_celsius: The buffer's start-of-step temperature, in °C.
-            set_heating_flow_temperature_in_celsius: The flow temperature the circuit asks for, in °C; also the cooling
-                set temperature.
+            heating_band: The buffer temperatures at which heating starts and ends.
+            cooling_set_temperature_in_celsius: The flow temperature the circuit asks for, in °C, around which cooling
+                starts and ends.
             summer_heating_mode: "on" in the heating season, "off" outside it.
             summer_cooling_mode: "on" when it is warm enough for cooling (:meth:`summer_cooling_condition`).
-            storage_temperature_modifier: The energy manager's raise of the heating band, in K.
-            upper_temperature_offset_for_state_conditions_in_celsius: The upper half of the band, in K.
-            lower_temperature_offset_for_state_conditions_in_celsius: The lower half of the band, in K.
             condensation_floor_in_celsius: The heating curve's condensation floor, in °C, below which no cooling
                 target lies.
-            maximal_switch_off_temperature_in_celsius: The highest reachable switch-off point, in °C, or None for no
-                cap.
 
         Returns:
             The mode after the decision.
         """
-        return decide_heating_cooling_off_mode(
-            mode, water_temperature_input_in_celsius=water_temperature_input_in_celsius,
-            set_heating_flow_temperature_in_celsius=set_heating_flow_temperature_in_celsius,
-            summer_heating_mode=summer_heating_mode, summer_cooling_mode=summer_cooling_mode,
-            storage_temperature_modifier=storage_temperature_modifier,
-            upper_temperature_offset_for_state_conditions_in_celsius=upper_temperature_offset_for_state_conditions_in_celsius,
-            lower_temperature_offset_for_state_conditions_in_celsius=lower_temperature_offset_for_state_conditions_in_celsius,
+        # Todo: storage temperature modifier is only working for heating so far. Implement for cooling similar
+        cooling_target_in_celsius = self.cooling_target_temperature_in_celsius(
+            cooling_set_temperature_in_celsius=cooling_set_temperature_in_celsius,
+            lower_temperature_offset_in_kelvin=self.lower_temperature_offset_for_state_conditions_in_celsius,
             condensation_floor_in_celsius=condensation_floor_in_celsius,
-            set_heating_temperature_for_building_in_celsius=self.set_heating_temperature_for_building_in_celsius,
-            maximal_switch_off_temperature_in_celsius=maximal_switch_off_temperature_in_celsius,
         )
+        if mode == HeatPumpSpaceHeatingMode.HEATING:
+            heating_ends = water_temperature_input_in_celsius >= heating_band.switch_off_in_celsius or summer_heating_mode == "off"
+            return HeatPumpSpaceHeatingMode.OFF if heating_ends else mode
+        if mode == HeatPumpSpaceHeatingMode.COOLING:
+            cooling_ends = (
+                water_temperature_input_in_celsius <= cooling_target_in_celsius or summer_cooling_mode == "off"
+            )
+            return HeatPumpSpaceHeatingMode.OFF if cooling_ends else mode
+        if self.heating_is_due(water_temperature_input_in_celsius, heating_band.switch_on_in_celsius, summer_heating_mode):
+            return HeatPumpSpaceHeatingMode.HEATING
+        # heat pump is only turned on for cooling if the water temperature is above a certain flow temperature
+        # and if the avg daily outside temperature is warm enough (summer cooling mode on). The cooling target
+        # keeps a buffer at or below the condensation floor out of the cooling state altogether.
+        cooling_is_due = (
+            water_temperature_input_in_celsius
+            > max(
+                cooling_set_temperature_in_celsius + self.upper_temperature_offset_for_state_conditions_in_celsius,
+                cooling_target_in_celsius,
+            )
+            and summer_cooling_mode == "on"
+        )
+        return HeatPumpSpaceHeatingMode.COOLING if cooling_is_due else mode
 
     def summer_cooling_condition(
         self,
@@ -1344,25 +1406,39 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         set_cooling_threshold_temperature_in_celsius: Optional[float],
     ) -> str:
         """Set conditions for the heat pump."""
-        return compute_summer_cooling_condition(
-            daily_average_outside_temperature_in_celsius, set_cooling_threshold_temperature_in_celsius
-        )
+
+        # if no cooling threshold is set, cooling is always possible no matter what daily outside temperature
+        if set_cooling_threshold_temperature_in_celsius is None:
+            cooling_mode = "on"
+
+        # it is hot enough for cooling
+        elif daily_average_outside_temperature_in_celsius > set_cooling_threshold_temperature_in_celsius:
+            cooling_mode = "on"
+
+        # it is too cold for cooling
+        elif daily_average_outside_temperature_in_celsius < set_cooling_threshold_temperature_in_celsius:
+            cooling_mode = "off"
+
+        else:
+            raise ValueError(
+                f"daily average temperature {daily_average_outside_temperature_in_celsius}°C"
+                f"or cooling threshold temperature {set_cooling_threshold_temperature_in_celsius}°C is not acceptable."
+            )
+
+        return cooling_mode
 
     @staticmethod
     def get_cost_capex(
         config: MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig, simulation_parameters: SimulationParameters
     ) -> CapexCostDataClass:  # pylint: disable=unused-argument
         """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
+        return CapexCostDataClass.get_default_capex_cost_data_class()
 
     def get_cost_opex(
         self, all_outputs: List, postprocessing_results: pd.DataFrame
     ) -> OpexCostDataClass:  # pylint: disable=unused-argument
         """Calculate OPEX costs, consisting of maintenance costs for Heat Distribution System."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-
-        return opex_cost_data_class
+        return OpexCostDataClass.get_default_opex_cost_data_class()
 
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""

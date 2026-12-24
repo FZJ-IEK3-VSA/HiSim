@@ -1,9 +1,12 @@
 """The heat pump's space-heating band never lies below the room setpoint, in either control mode (hisim-q1rm)."""
 
+from typing import Tuple
+
 import pytest
 
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
+    HeatingBand,
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
@@ -26,41 +29,54 @@ def context(room_setpoint: float = ROOM_SETPOINT) -> SizingContext:
     )
 
 
-def controller(mode: int = 1) -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:
-    """A floor-heating controller of a house heated to 21 °C, in the given control mode."""
+def controller(mode: int = 1, lower_offset: float = 0.0) -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:
+    """A floor-heating controller of a house heated to 21 °C, in the given control mode and with the given lower offset."""
     config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH").resolve(context())
     config.mode = mode
+    config.lower_temperature_offset_for_state_conditions_in_celsius = lower_offset
     component = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900)
     )
     return component
 
 
+def band_of(component: MoreAdvancedHeatPumpHPLibControllerSpaceHeating, *, flow: float, modifier: float = 0.0) -> HeatingBand:
+    """The controller's heating band for a flow temperature and a raise, far below the heat pump's 75 °C supply limit."""
+    return component.heating_band(
+        set_heating_flow_temperature_in_celsius=flow,
+        storage_temperature_modifier=modifier,
+        maximal_supply_temperature_in_celsius=75.0,
+    )
+
+
+def switch_points(flow: float, modifier: float = 0.0) -> Tuple[float, float]:
+    """The switch-on and switch-off points of a controller with 5 K offsets on both sides, in °C."""
+    band = band_of(controller(lower_offset=OFFSET), flow=flow, modifier=modifier)
+    return band.switch_on_in_celsius, band.switch_off_in_celsius
+
+
 def after(water: float, flow: float, state: str = "off", modifier: float = 0.0) -> str:
     """The mode-1 controller's mode after one decision."""
-    mode = controller(mode=1).conditions_on_off(
+    component = controller(mode=1, lower_offset=OFFSET)
+    mode = component.conditions_on_off(
         HeatPumpSpaceHeatingMode[state.upper()],
         water_temperature_input_in_celsius=water,
-        set_heating_flow_temperature_in_celsius=flow,
+        heating_band=band_of(component, flow=flow, modifier=modifier),
         summer_heating_mode="on",
-        storage_temperature_modifier=modifier,
-        upper_temperature_offset_for_state_conditions_in_celsius=OFFSET,
-        lower_temperature_offset_for_state_conditions_in_celsius=OFFSET,
     )
     return mode.name.lower()
 
 
 def after_mode_2(water: float, flow: float, state: str = "off") -> str:
     """The mode-2 (heating, cooling, off) controller's mode after one decision, cooling out of season."""
-    mode = controller(mode=2).conditions_heating_cooling_off(
+    component = controller(mode=2, lower_offset=OFFSET)
+    mode = component.conditions_heating_cooling_off(
         HeatPumpSpaceHeatingMode[state.upper()],
         water_temperature_input_in_celsius=water,
-        set_heating_flow_temperature_in_celsius=flow,
+        heating_band=band_of(component, flow=flow),
+        cooling_set_temperature_in_celsius=flow,
         summer_heating_mode="on",
         summer_cooling_mode="off",
-        storage_temperature_modifier=0.0,
-        upper_temperature_offset_for_state_conditions_in_celsius=OFFSET,
-        lower_temperature_offset_for_state_conditions_in_celsius=OFFSET,
         condensation_floor_in_celsius=HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
     )
     return mode.name.lower()
@@ -90,8 +106,7 @@ def test_the_switch_off_point_stays_an_offset_above_the_switch_on_point() -> Non
     At a flow of 14 °C the band alone would switch on below 21 °C (the floor) and off above
     19 °C, toggling every step; the switch-off point is now 26 °C.
     """
-    component = controller()
-    assert component.heating_switch_temperatures_in_celsius(14.0, OFFSET, OFFSET, 0.0) == pytest.approx((21.0, 26.0))
+    assert switch_points(14.0) == pytest.approx((21.0, 26.0))
     assert after(water=20.0, flow=14.0) == "heating"
     assert after(water=20.0, flow=14.0, state="heating") == "heating"
     assert after(water=25.0, flow=14.0, state="heating") == "heating"
@@ -100,20 +115,18 @@ def test_the_switch_off_point_stays_an_offset_above_the_switch_on_point() -> Non
 
 def test_the_switch_off_point_is_unchanged_wherever_the_flow_is_at_least_the_room_setpoint() -> None:
     """The heating curve never asks for less than the room setpoint, so the floor leaves it alone."""
-    component = controller()
     for flow in (21.0, 23.4, 35.0):
-        _, switch_off = component.heating_switch_temperatures_in_celsius(flow, OFFSET, OFFSET, 1.5)
+        _, switch_off = switch_points(flow, 1.5)
         assert switch_off == flow + OFFSET + 1.5
 
 
 def test_the_energy_manager_s_raise_moves_both_points_and_the_floor_too() -> None:
     """The storage modifier shifts the whole band, the floors included."""
-    component = controller()
-    assert component.heating_switch_temperatures_in_celsius(23.4, OFFSET, OFFSET, 2.0) == pytest.approx(
+    assert switch_points(23.4, 2.0) == pytest.approx(
         (ROOM_SETPOINT + 2.0, 28.4 + 2.0)
     )
-    assert component.heating_switch_temperatures_in_celsius(35.0, OFFSET, OFFSET, 2.0) == pytest.approx((32.0, 42.0))
-    assert component.heating_switch_temperatures_in_celsius(14.0, OFFSET, OFFSET, 2.0) == pytest.approx((23.0, 28.0))
+    assert switch_points(35.0, 2.0) == pytest.approx((32.0, 42.0))
+    assert switch_points(14.0, 2.0) == pytest.approx((23.0, 28.0))
 
 
 def test_the_heat_pump_switches_on_at_the_curve_by_default() -> None:
@@ -130,21 +143,14 @@ def test_the_default_band_runs_from_the_curve_to_5_k_above_it() -> None:
     the building needed from water below the curve.
     """
     component = controller()
-    assert component.heating_switch_temperatures_in_celsius(
-        35.0,
-        component.upper_temperature_offset_for_state_conditions_in_celsius,
-        component.lower_temperature_offset_for_state_conditions_in_celsius,
-        0.0,
-    ) == pytest.approx((35.0, 40.0))
+    band = band_of(component, flow=35.0)
+    assert (band.switch_on_in_celsius, band.switch_off_in_celsius) == pytest.approx((35.0, 40.0))
     assert (
         component.conditions_on_off(
             HeatPumpSpaceHeatingMode.OFF,
             water_temperature_input_in_celsius=34.9,
-            set_heating_flow_temperature_in_celsius=35.0,
+            heating_band=band,
             summer_heating_mode="on",
-            storage_temperature_modifier=0.0,
-            upper_temperature_offset_for_state_conditions_in_celsius=component.upper_temperature_offset_for_state_conditions_in_celsius,
-            lower_temperature_offset_for_state_conditions_in_celsius=component.lower_temperature_offset_for_state_conditions_in_celsius,
         )
         == HeatPumpSpaceHeatingMode.HEATING
     )
@@ -159,12 +165,10 @@ def test_by_default_mode_2_cooling_ends_at_the_flow_temperature() -> None:
         return component.conditions_heating_cooling_off(
             HeatPumpSpaceHeatingMode.COOLING,
             water_temperature_input_in_celsius=water_in_celsius,
-            set_heating_flow_temperature_in_celsius=35.0,
+            heating_band=band_of(component, flow=35.0),
+            cooling_set_temperature_in_celsius=35.0,
             summer_heating_mode="off",
             summer_cooling_mode="on",
-            storage_temperature_modifier=0.0,
-            upper_temperature_offset_for_state_conditions_in_celsius=component.upper_temperature_offset_for_state_conditions_in_celsius,
-            lower_temperature_offset_for_state_conditions_in_celsius=component.lower_temperature_offset_for_state_conditions_in_celsius,
             condensation_floor_in_celsius=HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
         )
 
@@ -196,7 +200,7 @@ def test_the_preset_sizes_the_room_setpoint_from_the_building_s_fact() -> None:
     component = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         config=resolved, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900)
     )
-    assert component.heating_switch_temperatures_in_celsius(20.0, OFFSET, OFFSET, 0.0)[0] == 19.5
+    assert band_of(component, flow=19.0).switch_on_in_celsius == 19.5
 
 
 def test_the_preset_cannot_resolve_without_the_room_setpoint() -> None:

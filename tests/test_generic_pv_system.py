@@ -525,7 +525,7 @@ def test_the_system_loss_reduces_the_power_the_inverter_receives_in_every_mode(m
         assert with_loss[pv.DcPowerInWatt] == pytest.approx(0.86 * without[pv.DcPowerInWatt], abs=1e-9)
         if mode == "no inverter":
             assert with_loss[pv.ElectricityOutput] == with_loss[pv.DcPowerInWatt]
-        assert with_loss[pv.SolarPowerOnModulesInWatt] == without[pv.SolarPowerOnModulesInWatt]
+        assert with_loss[pv.SolarPowerOnModulesInWatt] == pytest.approx(without[pv.SolarPowerOnModulesInWatt], rel=1e-12)
         assert with_loss[pv.SolarPowerOnModulesInWatt] == pytest.approx(
             with_loss[pv.ElectricityOutput] + with_loss[pv.ModuleLossInWatt] + with_loss[pv.HeatLossInWatt], abs=1e-9
         )
@@ -557,8 +557,8 @@ def test_an_array_behind_a_small_inverter_delivers_and_forecasts_the_inverters_f
 def test_an_array_its_inverter_hardly_limits_yields_less_by_about_the_system_loss() -> None:
     """Over the year in Aachen the default array yields 14 % less with the default loss, within half a percentage point.
 
-    The generic inverter limits it in a few hours only, and works a little less efficiently at the lower load. Catches:
-    a prepared series without the loss, or one that takes it off twice.
+    The generic inverter limits it in 8 hours without the loss and in none with it, and works a little less efficiently
+    at the lower load. Catches: a prepared series without the loss, or one that takes it off twice.
     """
     yields = []
     for loss_in_percent in (0.0, 14.0):

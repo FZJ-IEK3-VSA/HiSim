@@ -534,7 +534,7 @@ class CiStarter:
         needs_the_whole_ci = reason is None or (merge is not None and not merge.skips_ci)
         if reason is not None and not needs_the_whole_ci and not missing:  # what the merge brings in was tested below, so it needs no push
             return self._settle(listed, below, reason)
-        held = self._refused(listed) or self._after_the_request(listed)
+        held = self._refused(listed) or (None if merge else self._after_the_request(listed))  # a merge is a new commit
         if held:
             return Decision(listed, held)
         if needs_the_whole_ci:
@@ -545,7 +545,7 @@ class CiStarter:
         """Return why nothing can be merged into a pull request without another one below it, or ``None``."""
         if listed.base_ref != ReadyRule.MAIN:
             return CiRule.BASE_WITHOUT_PULL_REQUEST + listed.base_ref
-        merged = merged_and_not_prepared(self.client, self.checkout, listed.head_sha)
+        merged = merged_and_not_prepared(self.checkout, listed.head_sha)
         return None if merged is None else ReadyRule.NOT_PREPARED.format(number=merged)
 
     def _settle(self, listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot], reason: str) -> Decision:

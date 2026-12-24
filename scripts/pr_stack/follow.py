@@ -99,8 +99,9 @@ class Follower:
         report: dict[str, Any] = {"merged": merged.number, "next": following.number, "branch": following.head_ref}
         main = self.client.merge_commit(merged.number)
         self.checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, following.head_ref, f"refs/pull/{merged.number}/head")
-        merged_heads = {item.head: item.number for item in self.client.merged_into_main()}
-        for commit in self.checkout.commits_between(merged.head_sha, following.head_sha):
+        between = self.checkout.commits_between(merged.head_sha, following.head_sha)
+        merged_heads = {commit: number for number, commit in self.checkout.merged_since(between).items()}
+        for commit in between:
             if commit in merged_heads:  # GitHub let the next one target main when it deleted that pull request's branch
                 raise WrongStack(f"#{following.number} was built on #{merged_heads[commit]}, which is merged and missing in the list.")
         update: Optional[Update] = None
@@ -191,16 +192,21 @@ class Follower:
             return
         if result["started"] is not None or (not result["no_room"] and result["held"] != self._held):
             print(json.dumps({"ci": result}), flush=True)
-        if not result["no_room"]:
-            self._held = result["held"]
+        prepares = {ReadyRule.NOT_PREPARED.format(number=number) for number in self._followed}
         problems = {
             (reason, number) for reason, numbers in result["held"].items() if CiRule.needs_a_person(reason) for number in numbers
-            if not (number in self._followed and CiRule.is_not_prepared(reason))
+            if not (number in self._followed and reason in prepares) and not self._may_pass(reason, number)
         }
+        if not result["no_room"]:
+            self._held = result["held"]
         for reason, number in sorted(problems - self._problems, key=lambda problem: problem[1]):
             print(json.dumps({"needs_a_person": number, "because": reason}), flush=True)
         looked_at = {number for numbers in result["held"].values() for number in numbers} | {result["started"]}
         self._problems = problems | {problem for problem in self._problems if problem[1] not in looked_at}
+
+    def _may_pass(self, reason: str, number: int) -> bool:
+        """Return whether a pull request lacks the one below it for the first time: GitHub needs a moment after a merge to let it target ``main``."""
+        return reason.startswith(CiRule.BASE_WITHOUT_PULL_REQUEST) and number not in (self._held or {}).get(reason, [])
 
     def until_all_are_merged(self, numbers: Sequence[int], seconds_between_looks: float) -> int:
         """Carry out one step after each merge until every pull request of the list was merged.

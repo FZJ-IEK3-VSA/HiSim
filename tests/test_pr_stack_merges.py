@@ -9,7 +9,7 @@ import pytest
 
 from scripts.pr_stack.checkout import Checkout
 from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, ci_result_counts, parse_pr_snapshot
-from scripts.pr_stack.ci_start import CiRule
+from scripts.pr_stack.ci_start import CiRule, Request
 from scripts.pr_stack.follow import Follower
 from scripts.pr_stack.next_up import ReadyRule, next_pull_requests
 from tests.pr_stack_repository import Stack, cancelled_checks, ci_checks, look_once, ready_to_test, unfinished_checks
@@ -231,9 +231,58 @@ def test_the_commits_of_a_merged_one_are_fetched(stack: Stack, tmp_path: Path) -
     stack.merge()
     fresh = tmp_path / "fresh"
     subprocess.run(["git", "clone", "-q", f"file://{stack.remote}", str(fresh)], check=True)
-    merged = {1: stack.pull_requests[1]["headRefOid"]}
-    assert Checkout(fresh).built_on(stack.head(2), merged) == 1
-    assert Checkout(fresh).built_on("origin/main", merged) is None
+    assert Checkout(fresh).built_on(stack.head(2)) == 1
+    assert Checkout(fresh).built_on("origin/main") is None
+
+
+def _siblings(stack: Stack) -> None:
+    """Let #2 and #3 both stand on #1, and merge #1."""
+    stack.git("switch", "-q", "-C", "branch-3", "branch-1")
+    stack.git("push", "-q", "-f", "origin", "branch-3")
+    stack.commit("branch-3", 3, "beside #2")
+    stack.merge()
+
+
+def _prepare(stack: Stack, number: int) -> None:
+    """Bring a pull request up to the merge of #1, as ``follow`` does."""
+    stack.pull_requests[number]["baseRefName"] = "main"
+    (report,), _ = stack.follower().step([1, number])
+    assert report["done"].startswith("main merged in"), report
+    stack.git("fetch", "-q", "origin")
+
+
+def test_a_merged_sibling_does_not_hold_the_other_one(stack: Stack) -> None:
+    """#2 and #3 share only the commits of #1, whose merge #2 already holds. So #2 was not built on #3."""
+    _siblings(stack)
+    _prepare(stack, 2)
+    _prepare(stack, 3)
+    stack.merge(3)
+    checkout = Checkout(stack.clone)
+    checkout.git("fetch", "-q", "origin")
+    assert checkout.built_on(stack.head(2)) is None
+
+
+def test_the_lowest_missing_one_is_named(stack: Stack) -> None:
+    """#3 is prepared and merged while #2 still lacks the merge of #1, the one it was built on."""
+    _siblings(stack)
+    _prepare(stack, 3)
+    stack.merge(3)
+    checkout = Checkout(stack.clone)
+    checkout.git("fetch", "-q", "origin")
+    assert checkout.built_on(stack.head(2)) == 1
+
+
+def test_which_titles_name_a_merged_pull_request(stack: Stack) -> None:
+    """A revert names another one inside its title, and a commit pushed by hand names none."""
+    heads = {number: stack.head(number) for number in (1, 2, 3)}
+    for number, head in heads.items():
+        stack.git("push", "-q", "origin", f"{head}:refs/pull/{number}/head")
+    before = stack.git("rev-parse", "main")
+    for title in ('Revert "A change (#1)" (#2)', "Merge pull request #3 from o/branch", "By hand, see (#1) for why", "Not known here (#77)"):
+        stack.git("switch", "-q", "main")
+        stack.git("commit", "-q", "--allow-empty", "-m", title)
+    assert Checkout(stack.clone).merged_heads(f"{before}..main") == {2: heads[2], 3: heads[3]}
+    assert Checkout(stack.clone).merged_heads(f"{before}..main", since=4102444800) == {}
 
 
 def test_a_conflict_that_only_the_preparation_solves_wakes_nobody(
@@ -249,6 +298,12 @@ def test_a_conflict_that_only_the_preparation_solves_wakes_nobody(
     following.until_all_are_merged([1, 2], 0.0)
     assert _problems(following, capsys) == []
     assert _problems(stack.follower(), capsys) == [2], "a pull request nobody follows would wait for good"
+    without_the_merged_one = stack.follower()
+    monkeypatch.setattr(without_the_merged_one, "once", lambda numbers: (0, len(numbers)))
+    stack.pull_requests[2]["state"] = "MERGED"  # only so that the command ends and knows its list
+    without_the_merged_one.until_all_are_merged([2], 0.0)
+    stack.pull_requests[2]["state"] = "OPEN"
+    assert _problems(without_the_merged_one, capsys) == [2], "the list lacks #1, so nothing prepares #2"
 
 
 def test_a_text_below_is_no_correction(stack: Stack) -> None:
@@ -300,6 +355,27 @@ def test_a_base_without_a_pull_request_needs_a_person(stack: Stack) -> None:
     (reason,) = [reason for reason, numbers in look_once(stack)["held"].items() if numbers == [2]]
     assert reason == f"{CiRule.BASE_WITHOUT_PULL_REQUEST}gone" and CiRule.needs_a_person(reason)
     assert stack.head(2) == before
+
+
+def test_a_base_that_is_missing_for_a_moment_wakes_nobody(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
+    """After a merge GitHub needs a moment to let the next one target ``main``. Only one that stays that way is printed."""
+    ready_to_test(stack, 2)
+    stack.pull_requests[2].update(baseRefName="gone", statusCheckRollup=ci_checks()[:len(CI_WORKFLOWS)])
+    follower = stack.follower()
+    assert _problems(follower, capsys) == []
+    assert _problems(follower, capsys) == [2]
+    assert _problems(follower, capsys) == []
+
+
+def test_a_merge_from_below_starts_the_tries_anew(stack: Stack) -> None:
+    """The Pants runs of #2 were cancelled twice. Then #1 changes a file of #2, so the whole CI runs on a new commit."""
+    ready_to_test(stack, 1, 2)
+    stack.pull_requests[2]["statusCheckRollup"] = ci_checks()[:len(CI_WORKFLOWS)]
+    starter = stack.follower().ci_starter
+    head = stack.head(2)
+    starter._asked[2] = Request(head, 0, times=CiRule.MAXIMAL_REQUESTS)  # pylint: disable=protected-access
+    stack.commit("branch-1", 4, "late fix")
+    assert starter.start_next()["started"] == 2 and stack.head(2) != head
 
 
 def test_a_late_answer_leads_to_no_second_start(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -13,7 +13,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Mapping, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 from scripts.ci_changes import classify_paths
 from scripts.pr_stack.carried import CarriedChecks
@@ -52,6 +52,8 @@ class Checkout:
     PASSED = "passed"
     #: ``main`` as fetched last.
     MAIN = f"origin/{PullRequestSnapshot.MAIN}"
+    #: The number of a pull request in the title of its merge into ``main``.
+    MERGED_NUMBER = re.compile(r"\(#(\d+)\)$|^Merge pull request #(\d+) ")
     #: The exit code of pytest when no test of the files carries the marker ``base``.
     NO_TESTS = 5
 
@@ -82,20 +84,53 @@ class Checkout:
         """Return whether a commit's history contains another commit."""
         return self.git("merge-base", "--is-ancestor", ancestor, commit, allowed=(0, 1)).returncode == 0
 
-    def built_on(self, head: str, others: Mapping[int, str]) -> Optional[int]:
-        """Return the first of some merged pull requests of which another one holds commits that ``main`` lacks.
+    def merged_heads(self, revisions: str, since: int = 0) -> Dict[int, str]:
+        """Return the last commits of pull requests merged into ``main`` by number, the first merged one first.
 
-        Example: #1 was merged as one new commit. #2 still holds the commits of #1 as they were, and #3 has none of them.
+        The numbers come from the commits of ``main``: GitHub ends the title of a squash merge with ``(#12)`` and starts that of
+        a merge commit with ``Merge pull request #12``. A commit without a number belongs to no pull request. What this clone
+        lacks of the commits is fetched.
+
+        Args:
+            revisions: Which commits of ``main`` to read. Example: ``abc..origin/main`` for those the commit abc lacks.
+            since: Leave out what was merged before this time, in seconds since 1970.
+        """
+        lines = [line.partition(" ") for line in self.read("log", "--first-parent", "--reverse", "--format=%ct %s", revisions).splitlines()]
+        found = [self.MERGED_NUMBER.search(subject) for seconds, _, subject in lines if int(seconds) >= since]
+        numbers = [int(match[1] or match[2]) for match in found if match]
+        if not numbers:
+            return {}
+        listed = (line.split() for line in self.read("ls-remote", "origin", "refs/pull/*/head").splitlines())
+        all_heads = {int(name.split("/")[2]): commit for commit, name in listed}
+        heads = {number: all_heads[number] for number in numbers if number in all_heads}
+        unknown = [number for number, commit in heads.items() if self.git("cat-file", "-e", f"{commit}^{{commit}}", allowed=(0, 1, 128)).returncode]
+        if unknown:
+            self.git("fetch", "--quiet", "origin", *(f"refs/pull/{number}/head" for number in unknown))
+        return heads
+
+    def merged_since(self, commits: Collection[str]) -> Dict[int, str]:
+        """Return the last commits of the pull requests that can hold one of some commits: those merged after the oldest was made."""
+        if not commits:
+            return {}
+        return self.merged_heads(self.MAIN, min(int(seconds) for seconds in self.read("show", "-s", "--format=%ct", *commits).split()))
+
+    def built_on(self, head: str) -> Optional[int]:
+        """Return the merged pull request that another one was built on and whose merge it lacks, or ``None``.
+
+        Example: #1 was merged as one new commit. #2 still holds the commits of #1 as they were. Once #2 holds the merge as well,
+        they no longer count. So a pull request #3 beside #2 may be merged: both hold the commits of #1, but #2 has none of #3.
 
         Args:
             head: The last commit of the pull request in question.
-            others: The last commits of the merged ones by number. What this clone lacks of them is fetched.
         """
-        unknown = [number for number, commit in others.items() if self.git("cat-file", "-e", f"{commit}^{{commit}}", allowed=(0, 1, 128)).returncode]
-        if unknown:
-            self.git("fetch", "--quiet", "origin", *(f"refs/pull/{number}/head" for number in unknown))
         own = set(self.read("rev-list", head, f"^{self.MAIN}").split())
-        return next((number for number, commit in others.items() if not own.isdisjoint(self.read("rev-list", commit, f"^{self.MAIN}").split())), None)
+        lacking = self.merged_heads(f"{head}..{self.MAIN}")
+        for number, last in lacking.items():
+            shared = own.intersection(self.read("rev-list", last, f"^{self.MAIN}").split())
+            prepared = [f"^{commit}" for other, commit in self.merged_since(shared).items() if other not in lacking]
+            if shared.intersection(self.read("rev-list", last, f"^{self.MAIN}", *prepared).split()):
+                return number
+        return None
 
     def update(self, main: str, merged_head: str, next_head: str, merged_number: int, keeps_ci: bool) -> Update:
         """Merge ``main`` into the next pull request, applying only what that pull request changed.

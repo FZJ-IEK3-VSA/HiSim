@@ -91,9 +91,9 @@ class Stack:
         self.git("switch", "-q", "main")
         if squash:
             self.git("merge", "-q", "--squash", head)
-            self.git("commit", "-q", "-m", "squashed")
+            self.git("commit", "-q", "-m", f"squashed (#{number})")
         else:
-            self.git("merge", "-q", "--no-ff", "-m", "merged", head)
+            self.git("merge", "-q", "--no-ff", "-m", f"Merge pull request #{number} from o/branch-{number}", head)
         self.git("push", "-q", "origin", "main")
         self.pull_requests[number]["state"] = "MERGED"
         self.merge_commits[number] = self.git("rev-parse", "main")
@@ -138,12 +138,6 @@ class Stack:
             return subprocess.CompletedProcess(list(cmd), 1, "", "HTTP 502")
         if cmd[1:3] == ["pr", "view"]:
             out = self._answer_about_pull_request(int(cmd[3]))
-        elif cmd[1:3] == ["pr", "list"] and "merged" in cmd:
-            assert cmd[cmd.index("--base") + 1] == "main"
-            out = [
-                {"number": number, "headRefOid": item["headRefOid"], "mergeCommit": {"oid": self.merge_commits[number]}}
-                for number, item in self.pull_requests.items() if item["state"] == "MERGED"
-            ]
         elif cmd[1:3] == ["pr", "list"]:
             out = [self._answer_about_pull_request(number) for number, item in self.pull_requests.items() if item["state"] == "OPEN"]
         elif cmd[1:3] == ["api", "graphql"]:

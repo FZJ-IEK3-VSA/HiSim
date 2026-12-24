@@ -755,9 +755,9 @@ class EconomicContextBuilder:
 
     #: The note a cost block on a measure of :attr:`PRICED_FROM_REQUEST` carries.
     COST_USED_NOTE: ClassVar[str] = (
-        "the price band of the cost subject this measure creates, in euro per square metre, times its area: for an envelope "
-        "measure its element as the Building simulates it (the request's own area, else the TABULA row's scaled to the "
-        "conditioned floor area), for air sealing the conditioned floor area, for foundation insulation the strip along the outer walls"
+        "the price band of the cost subject this measure creates, in euro per square metre, times its area: for an envelope measure its element as the Building "
+        "simulates it (the request's own area, else the TABULA row's scaled to the conditioned floor area), for air sealing the conditioned floor area, for foundation "
+        "insulation the strip along the outer walls, for insulation of the basement's walls their assumed area, on the inside with the basement's floor"
     )
 
     #: What the build refuses with when an envelope measure's element has no area at all, priced
@@ -1668,7 +1668,7 @@ class EconomicContextBuilder:
 
         **A priced insulation measure books its layer's own embodied CO2**, the figure of result.json
         (:class:`LayerCarbon`): the material's footprint at the installed thickness over
-        the area. A window or a door has no layer, so the engine takes the database's figure over the area.
+        the area, for a basement wall measure the assumed one. A window or a door has no layer, so the engine takes the database's figure over the area.
 
         Args:
             measure_id: The catalogue measure, which is also the subject's name.
@@ -1716,7 +1716,7 @@ class EconomicContextBuilder:
             facts=ComponentCostFacts(
                 asset_class=asset_class, size=float(area), size_unit=Units.SQUARE_METER,
                 investment_cost_override_in_euro=investment, installation_cost_override_in_euro=UncertainValue.exact(0.0),
-                override_source=self.UNPRICED_NOTE if price is None else price.override_source(stated["size"].detail or ""),
+                override_source=self.UNPRICED_NOTE if price is None else price.override_source(basement.origin_text() if basement else stated["size"].detail or ""),
                 # Unknown, like the money: never the cost database's estimate (hisim-hq4z).
                 embodied_co2_override_in_kg=0.0 if unpriced else carbon.mass_in_kg,
                 # The zero is a placeholder: a fixed-amount grant is not capped at it (#77).

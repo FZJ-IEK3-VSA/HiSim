@@ -8,6 +8,7 @@ from hisim.economics.provenance import ParameterOrigin
 from hisim.renovisor.apply import AddedLayer, MeasureRegistry, apply
 from hisim.renovisor.layers import BasementInsulationArea, ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Material, Request
+from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.vocabulary import ThermalElement
 from hisim.renovisor.whitelist import Whitelist
 from tests.renovisor.test_economics_context import _building, _built, _mockup
@@ -25,6 +26,7 @@ class TestTheAssumedArea:
 
         assert assumed.area_in_m2 == pytest.approx(area_in_m2)
         assert "40.0 m of outer walls have 88.0 m2" in assumed.note and f"{area_in_m2:.1f} m2" in assumed.note
+        assert assumed.origin_text() == f"{area_in_m2:.1f} m2: {assumed.note}"
         assert assumed.statement().origin is ParameterOrigin.CONFIG_OVERRIDE
 
     def test_the_measures_are_the_ones_whose_layer_stands_in_for_basement_walls(self) -> None:
@@ -59,19 +61,58 @@ def test_the_cost_counts_the_assumed_area_and_says_so(measure_id: str, floor_in_
     ]
     if priced:
         assert facts.investment_cost_override_in_euro.minimum == pytest.approx(50.0 * area_in_m2)
-        assert "the area is assumed" in facts.override_source
+        assert f", over {area_in_m2:.1f} m2: the area is assumed" in facts.override_source
 
 
-@pytest.mark.parametrize("outer_walls_in_m, area_in_m2", [(40.0, 188.0), (None, None)])
-def test_the_embodied_carbon_covers_the_same_area(outer_walls_in_m: Optional[float], area_in_m2: Optional[float]) -> None:
+@pytest.mark.parametrize("storeys", [1, 2])
+def test_the_stated_storeys_shorten_the_walls_for_the_cost_and_the_carbon(storeys: int) -> None:
+    """The same facade on two storeys has half the length of walls, so the outside measure covers half the area in both figures."""
+    document = _mockup()
+    document["home_inventory"]["building_config"]["general"]["number_of_storeys"] = storeys
+    document["package"]["measures"] = [{"id": "basement_external_insulation", "options": {"material": "xps_rigid_board"}}]
+    building = _building(floor_area_in_m2=100.0, facade_area_in_m2=140.0, heating_reference_temperature_in_celsius=-3.0)
+    one_storey_in_m2 = SimulatedEnvelope(building, -3.0).exposed_edge_length_in_m(1) * 2.2
+
+    (facts,) = [entry.facts for entry in _built(document, building).context.extra_cost_facts if entry.subject == "basement_external_insulation"]
+    request = Request.parse(document)
+    applied = apply(request, request.measures, Whitelist.load())
+    areas = ElementAreas.resolve(building, House.from_dict(applied.house))
+    (layer,) = EnvelopeLayers.of(applied.layers, areas, {"basement_external_insulation": "package.measures[0]"}).all()
+
+    assert facts.size == pytest.approx(one_storey_in_m2 / storeys)
+    assert layer.area_in_m2 == pytest.approx(one_storey_in_m2 / storeys)
+
+
+@pytest.mark.parametrize("measure_id, label", [
+    ("basement_internal_insulation", "Basement insulation from inside, size"), ("basement_external_insulation", "Basement insulation from outside, size"),
+])
+def test_the_published_area_is_the_measures_and_not_the_floors(measure_id: str, label: str) -> None:
+    """result.json lists the assumed area as the size of the measure; the floor has another one."""
+    addition = AddedLayer(
+        element=ThermalElement.FLOOR, material=Material.of("xps_rigid_board"), thickness_in_mm=80, measure_id=measure_id,
+        placement=MeasureRegistry.INSULATION[measure_id].placement,
+    )
+    areas = ElementAreas({ThermalElement.FLOOR: 100.0}, {}, lambda: 40.0)
+    (layer,) = EnvelopeLayers.of([addition], areas, {measure_id: "package.measures[0]"}).all()
+
+    record = layer.area_record()
+    assert record is not None
+    (entry,) = ResultInputs({"embodied_co2_in_kg": (record,)}).sections()["input_values"]
+    assert (entry["parameter"], entry["label"], entry["value"]) == (f"{measure_id}.size", label, pytest.approx(layer.area_in_m2))
+
+
+@pytest.mark.parametrize("measure_id, outer_walls_in_m, area_in_m2", [
+    ("basement_internal_insulation", 40.0, 188.0), ("basement_external_insulation", 40.0, 88.0), ("basement_internal_insulation", None, None),
+])
+def test_the_embodied_carbon_covers_the_same_area(measure_id: str, outer_walls_in_m: Optional[float], area_in_m2: Optional[float]) -> None:
     """result.json counts the material over the area the cost counts it over, and over none, not the floor's, without outer walls."""
     material = Material.of("xps_rigid_board")
     additions = [
-        AddedLayer(element=ThermalElement.FLOOR, material=material, thickness_in_mm=80, measure_id=measure_id, placement=MeasureRegistry.INSULATION[measure_id].placement)
-        for measure_id in ("basement_internal_insulation", "basement_ceiling_insulation")
+        AddedLayer(element=ThermalElement.FLOOR, material=material, thickness_in_mm=80, measure_id=added, placement=MeasureRegistry.INSULATION[added].placement)
+        for added in (measure_id, "basement_ceiling_insulation")
     ]
 
-    areas = ElementAreas({ThermalElement.FLOOR: 100.0}, {}, None if outer_walls_in_m is None else lambda: 40.0)
+    areas = ElementAreas({ThermalElement.FLOOR: 100.0}, {}, None if outer_walls_in_m is None else lambda: outer_walls_in_m)
     basement, ceiling = EnvelopeLayers.of(additions, areas, {addition.measure_id: "package.measures[0]" for addition in additions}).all()
 
     assert basement.area_in_m2 == (None if area_in_m2 is None else pytest.approx(area_in_m2))

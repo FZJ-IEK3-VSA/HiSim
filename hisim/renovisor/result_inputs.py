@@ -26,6 +26,7 @@ from hisim.economics.provenance import ParameterProvenance
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.staged_inputs import StagedInputs
 from hisim.renovisor.interface import InterfaceFiles
+from hisim.renovisor.layers import BasementInsulationArea
 from hisim.renovisor.request import MaterialTable
 
 
@@ -66,7 +67,9 @@ class ResultInputs:
             self.KPI_POINTER.format(field=StagedInputs.escaped(field)): sorted(numbered[record] for record in records)
             for field, records in self._inputs.items()
         }
-        labels = InputLabels(InputNames.load(), SubjectNaming({}, {}), {}, self.material_names())
+        # The only inputs named after a measure are the assumed areas of the basement measures.
+        subjects = SubjectNaming({}, {measure_id: measure_id for measure_id in BasementInsulationArea.COVERS_THE_FLOOR})
+        labels = InputLabels(InputNames.load(), subjects, {}, self.material_names())
         input_values = [StagedInputs.input_entry(record_id, record, labels.label(record)) for record, record_id in numbered.items()]
         sections = {"input_values": input_values, "input_sources": self._sources(input_values), "value_inputs": value_inputs}
         self.validate(sections)

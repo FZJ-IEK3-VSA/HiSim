@@ -476,7 +476,7 @@ def test_the_standard_time_of_an_hourly_nsrdb_file_may_stand_anywhere_above_its_
 @pytest.mark.base
 def test_a_quarter_hourly_file_without_the_clock_of_its_rows_is_told_what_is_missing(tmp_path: pathlib.Path) -> None:
     """The error asks for the clock of the rows and not for the place's standard time, which another entry states."""
-    lines = (ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Amsterdam/469536_52.37_4.90_2019.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    lines = (ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv").read_text(encoding="utf-8").splitlines(keepends=True)
     path = tmp_path / "file.csv"
     path.write_text("".join([lines[0].replace(",Time Zone", ",Zone"), *lines[1:]]), encoding="utf-8")
 

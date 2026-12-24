@@ -151,7 +151,7 @@ class TestApplyingThem:
         assert isinstance(TabulaCorrections.value_of(raw), type(value))
 
     def test_a_measure_code_is_corrected_in_both_readings(self) -> None:
-        """A code is compared and replaced as text."""
+        """A code is compared and replaced as text, and a table with another code is refused."""
         document = copy.deepcopy(DOCUMENT)
         document["corrections"][0]["columns"] = {"Code_Measure_Floor_1": {"XX.01": {"table": "XX.Window.01", "corrected": "0"}}}
         corrections = TabulaCorrections.from_document(document)
@@ -159,6 +159,11 @@ class TestApplyingThem:
 
         assert corrections.applied_to(pd.DataFrame([row]))["Code_Measure_Floor_1"].tolist() == ["0"]
         assert corrections.applied_to_text_row(row)["Code_Measure_Floor_1"] == "0"
+        other = {**row, "Code_Measure_Floor_1": "XX.Window.02"}
+        with pytest.raises(TabulaCorrectionError, match="states XX.Window.02 in Code_Measure_Floor_1 of XX.01"):
+            corrections.applied_to(pd.DataFrame([other]))
+        with pytest.raises(TabulaCorrectionError, match="states XX.Window.02 in Code_Measure_Floor_1 of XX.01"):
+            corrections.applied_to_text_row(other)
 
 
 @pytest.mark.base

@@ -574,8 +574,10 @@ class ProbeSet:
     #: value beside the anchor only, so that the value is probed where it is accepted
     #: (:meth:`Refusals.assert_unconditional`): TABULA has no Irish ``MFH`` rows, and a house without
     #: emitters is accepted where direct electric heating needs none, its hot water then not drawn from
-    #: a space-heating cylinder.
+    #: a space-heating cylinder. A Spanish request has to state its region: without it the probe would be refused
+    #: for the region, and the document would leave an accepted Spain out.
     VALUE_PRELUDE: ClassVar[Dict[Tuple[str, Any], Dict[str, Any]]] = {
+        ("location.country_code", "ES"): {"location.region": "ES-BI"},
         ("building_config.general.tabula_building_type", "MFH"): {"location.country_code": "NL"},
         ("already_performed_measures.heat_distribution_system", InventorySchema.NOT_PERFORMED): {
             "already_performed_measures.heating_system.type_of_system": "electric_heating",

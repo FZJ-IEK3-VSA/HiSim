@@ -23,7 +23,7 @@ under ``missing`` with a reason rather than being filled with a plausible zero (
       "period": {"start": "...", "end": "...", "fraction_of_year": 0.0027},
       "kpis": {...},
       "missing": [{"field": "costs.grant_in_euro", "reason": "..."}],
-      "input_values": [...], "input_sources": [...], "value_inputs": {"/kpis/embodied_co2_in_kg": [2, 3], ...}
+      "input_values": [...], "input_sources": [...], "value_inputs": {"/kpis/embodied_co2_in_kg": [2, 3, 4, 5], ...}
     }
 
 ``schema_version`` 1 added the version, ``partial_reasons`` on every KPI leaf (``short_run``,

@@ -413,7 +413,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   changes the electricity only). The document ends
   with `input_values`, `input_sources` and `value_inputs` in the shape of `economics_result.json`'s
   (`hisim/renovisor/result_inputs.py`): the operational CO2 lists per carrier its emission factor and the energy
-  bought, the embodied carbon per layer the material's footprint and the area it covers. Its ids are the
+  bought, the embodied carbon per layer the material's footprint, the thickness it holds for, the installed thickness
+  and the area it covers. Its ids are the
   document's own, 0, 1, 2, ... in order of first citation, because the records come from two ledgers; no input
   names a stage. The spec, schema, name tables and example are `cost-inputs.*` of the interface bundle
   (`hisim/renovisor/interface/`), and the sections are validated against `cost-inputs.schema.json`.

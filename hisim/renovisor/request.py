@@ -1175,9 +1175,9 @@ class MaterialTable:
 class Material:
     """The physical properties of one insulation material, read from its ``materials.yaml`` row.
 
-    ``asp_id`` names the row. Only ``thermal_conductivity_w_mk`` reaches the physics; the other four
-    are recorded in the mapping report, and ``co2_footprint_a1_a3_c3_c4_kg_m2`` feeds the embodied
-    carbon of ``result.json``.
+    ``asp_id`` names the row. Only ``thermal_conductivity_w_mk`` reaches the physics; the other five
+    are recorded in the mapping report, and ``co2_footprint_a1_a3_c3_c4_kg_m2`` with ``thickness_for_u_0_3_cm``
+    feeds the embodied carbon of ``result.json``.
 
     Args:
         asp_id: The row's id, as the request names it.

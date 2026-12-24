@@ -39,6 +39,7 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.apply import MeasureRegistry
+from hisim.renovisor.envelope import UValueComposer
 from hisim.renovisor.request import MaterialTable
 from hisim.renovisor.vocabulary import Country
 
@@ -61,16 +62,13 @@ class PriceGrowth:
     amount_per_cm_in_euro_per_m2: UncertainValue
     from_a_price_series: bool
 
-    #: Millimetres in one centimetre.
-    MM_PER_CM: ClassVar[float] = 10.0
-
     def __post_init__(self) -> None:
         """Refuse a price whose growing part alone, at the upper amount per centimetre, is at least the whole price.
 
         Raises:
             CostDataError: If nothing would be left for the fixed part, so that a thin layer would cost less than nothing.
         """
-        growing = self.amount_per_cm_in_euro_per_m2.maximum * self.reference_thickness_in_mm / self.MM_PER_CM
+        growing = self.amount_per_cm_in_euro_per_m2.maximum * self.reference_thickness_in_mm / UValueComposer.MM_PER_CM
         if growing >= self.price_at_reference_in_euro_per_m2:
             raise CostDataError(
                 f"{self.amount_per_cm_in_euro_per_m2.maximum:g} EUR/m2 per cm over {self.reference_thickness_in_mm:g} mm is {growing:g} EUR/m2, "
@@ -82,7 +80,7 @@ class PriceGrowth:
 
         The best estimate uses the best amount per centimetre; the band spans the lower and the upper amount.
         """
-        extra_in_cm = (thickness_in_mm - self.reference_thickness_in_mm) / self.MM_PER_CM
+        extra_in_cm = (thickness_in_mm - self.reference_thickness_in_mm) / UValueComposer.MM_PER_CM
         amount = self.amount_per_cm_in_euro_per_m2
         ends = [1.0 + extra_in_cm * end / self.price_at_reference_in_euro_per_m2 for end in (amount.minimum, amount.maximum)]
         best = 1.0 + extra_in_cm * amount.best_estimate / self.price_at_reference_in_euro_per_m2
@@ -252,7 +250,7 @@ class InsulationPriceGrowth:
         """
         row = self.row_for(measure_id, material_id)
         amount = row.amount_per_cm_in_euro_per_m2
-        reference_in_cm = reference_thickness_in_mm / PriceGrowth.MM_PER_CM
+        reference_in_cm = reference_thickness_in_mm / UValueComposer.MM_PER_CM
         minimum, best, maximum = (
             price_in_euro_per_m2 * end / (row.fixed_in_euro_per_m2 + end * reference_in_cm) for end in (amount.minimum, amount.best_estimate, amount.maximum)
         )

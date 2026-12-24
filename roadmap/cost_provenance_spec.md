@@ -229,8 +229,8 @@ request carries no economic parameters; the backend's staged `--parameters` bloc
 `CONFIG_OVERRIDE`, and a scenario that changes a field drops that field's statement. Units: a numeric record
 always has one (`calendar year` for years, `1` for shares), a categorical record none.
 
-**D21 — The embodied-CO2 KPI of `result.json` gets an input list too** (owner, 2026-12-20): its request inputs (the
-material footprint per m2 and the element areas) are recorded, although they are not cost-database values.
+**D21 — The embodied-CO2 KPI of `result.json` gets an input list too** (owner, 2026-12-20): its inputs (the
+material footprint per m2, the thickness it holds for, the installed thicknesses and the areas) are recorded, although they are not cost-database values.
 
 D22 to D28 are HiSim's answers to the open questions of the step-4 proposal (owner, 2026-12-21). They go to the
 frontend and backend teams as proposals; the teams may still object.
@@ -503,7 +503,7 @@ Some figures are not built from cash-flow entries and cite records directly: ope
 maximum of every subsidy scheme, awarded or not, the billed peak of a capacity charge, and the delivered heat the
 levelized cost of heat divides by (`divisor_parameters`). They carry their ids beside the figure
 (`operational_provenance_ids_by_carrier`, `sunk_cost_provenance_ids_by_subject`, `delivered_heat_provenance_ids`).
-The embodied-CO2 KPI of `result.json` rests on request values only (D21); its records live in the RenoVisor KPI
+The embodied-CO2 KPI of `result.json` rests on no value of the cost database (D21); its records live in the RenoVisor KPI
 block's own ledger (`KpiBlock.inputs`), since `hisim/economics` may not import
 `hisim.renovisor`.
 

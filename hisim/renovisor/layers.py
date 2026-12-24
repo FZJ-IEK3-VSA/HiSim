@@ -34,6 +34,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Seque
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.cost_origins import RequestCostOrigins
+from hisim.renovisor.envelope import UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import House, Material
 from hisim.renovisor.vocabulary import ThermalElement
@@ -500,8 +501,6 @@ class EnvelopeLayer:
     AREA_UNIT: ClassVar[str] = "m2"
     #: The unit of the two thickness records.
     THICKNESS_UNIT: ClassVar[str] = "cm"
-    #: Millimetres in one centimetre.
-    MM_PER_CM: ClassVar[float] = 10.0
     #: The source text of the footprint: the request field naming the material, and where its footprint is read.
     FOOTPRINT_SOURCE_TEXT: ClassVar[str] = (
         "package.measures[id={measure_id}].options.material = {asp_id}: co2_footprint_a1_a3_c3_c4_kg_m2 of that "
@@ -555,7 +554,7 @@ class EnvelopeLayer:
         footprint, thickness_in_cm = material.co2_footprint_a1_a3_c3_c4_kg_m2, material.thickness_for_u_0_3_cm
         if footprint is None or thickness_in_cm is None:
             return None
-        return footprint * thickness_in_mm / (thickness_in_cm * cls.MM_PER_CM)
+        return footprint * thickness_in_mm / (thickness_in_cm * UValueComposer.MM_PER_CM)
 
     def footprint_record(self) -> Optional[ParameterProvenance]:
         """Return the record of the material's CO2 footprint per square metre, or ``None`` when the request states none.
@@ -595,7 +594,7 @@ class EnvelopeLayer:
             )
         return (
             reference.record(f"materials.{self.material.asp_id}.thickness_for_u_0_3_cm", float(self.material.thickness_for_u_0_3_cm), self.THICKNESS_UNIT),
-            installed.record(f"materials.{self.material.asp_id}.installed_thickness_in_cm", self.thickness_in_mm / self.MM_PER_CM, self.THICKNESS_UNIT),
+            installed.record(f"materials.{self.material.asp_id}.installed_thickness_in_cm", self.thickness_in_mm / UValueComposer.MM_PER_CM, self.THICKNESS_UNIT),
         )
 
     def area_record(self) -> Optional[ParameterProvenance]:
@@ -670,7 +669,7 @@ class LayerCarbon:
         if footprint is None:
             return cls(None, {}, cls.NO_FOOTPRINT_NOTE.format(asp_id=layer.material.asp_id))
         what = cls.COMPUTATION.format(
-            asp_id=layer.material.asp_id, thickness_in_cm=layer.thickness_in_mm / EnvelopeLayer.MM_PER_CM, area_in_m2=area_in_m2
+            asp_id=layer.material.asp_id, thickness_in_cm=layer.thickness_in_mm / UValueComposer.MM_PER_CM, area_in_m2=area_in_m2
         )
         return cls(footprint * area_in_m2, {cls.FIELD: RequestCostOrigins.translator_computation(what)}, cls.MATERIAL_ONLY_NOTE)
 
@@ -785,8 +784,8 @@ class EnvelopeLayers:
 
         The figure is the sum over the layers of footprint x installed thickness / the footprint's thickness x area, so
         its inputs are each layer's footprint and thickness records and its area record; two layers on one
-        element share the area record, and a basement measure has one of its own. The records are request values and
-        simulation outputs, not cost database values, so they go into a ledger of the KPI block's own, whose records
+        element share the area record, and a basement measure has one of its own. The records are request values,
+        simulation outputs and what the translator chose, not cost database values, so they go into a ledger of the KPI block's own, whose records
         `KpiBlock.inputs` carries into the payload's input list.
 
         Example: one EPS layer on a facade of 173 m2, recorded into an empty ledger, gives four records: the footprint
@@ -814,7 +813,7 @@ class EnvelopeLayers:
         """Return the arithmetic of the embodied-carbon sum, term by term."""
         return "; ".join(
             f"{layer.describe()} = {layer.area_in_m2:g} m2 x "
-            f"{layer.material.co2_footprint_a1_a3_c3_c4_kg_m2:g} kg/m2 x {layer.thickness_in_mm / layer.MM_PER_CM:g} cm / "
+            f"{layer.material.co2_footprint_a1_a3_c3_c4_kg_m2:g} kg/m2 x {layer.thickness_in_mm / UValueComposer.MM_PER_CM:g} cm / "
             f"{layer.material.thickness_for_u_0_3_cm:g} cm"
             for layer in self._layers
             if layer.area_in_m2 is not None and layer.footprint_in_kg_per_m2() is not None

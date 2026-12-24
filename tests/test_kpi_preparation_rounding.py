@@ -1,4 +1,6 @@
-"""Tests for unrounded electricity KPIs and negative production accounting (hisim-r7kq)."""
+"""Tests for unrounded electricity KPIs and negative production accounting."""
+
+from typing import Optional
 
 import pandas as pd
 import pytest
@@ -6,6 +8,7 @@ import pytest
 from hisim.component import ComponentOutput
 from hisim.config import ComponentID
 from hisim.loadtypes import ComponentType, InandOutputType, LoadTypes, Units
+from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from tests.test_kpi_preparation import _bare_preparation
@@ -80,6 +83,43 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
             preparation.compute_relative_electricity_demand(
                 total_electricity_consumption_in_kilowatt_hour=10.824,
                 electricity_from_grid_in_kilowatt_hour=10.83,
+                building_objects_in_district="BUI1",
+                kpi_tag=KpiTagEnumClass.GENERAL,
+            )
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("part_in_kwh", "consumption_in_kwh", "expected_in_percent"),
+        [
+            (10.7, 10.824, 98.8544),
+            (0.0, 10.824, 0.0),
+            (10.824 * (1 + 5e-10), 10.824, 100.0),
+            (0.0, 0.0, None),
+            (1e-12, 0.0, None),
+        ],
+    )
+    def test_a_share_of_the_consumption_is_at_most_100_percent(
+        self, part_in_kwh: float, consumption_in_kwh: float, expected_in_percent: Optional[float]
+    ) -> None:
+        """Catches a share over 100 % from the last digits of two sums, and a division by a consumption of 0 kWh."""
+        share = KpiPreparation.share_of_consumption_in_percent(part_in_kwh, consumption_in_kwh, name="share")
+        assert share == (None if expected_in_percent is None else pytest.approx(expected_in_percent, abs=1e-4))
+        assert share is None or share <= 100.0
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(("part_in_kwh", "consumption_in_kwh"), [(10.83, 10.824), (0.03, 0.0), (1e6 + 0.01, 1e6)])
+    def test_a_part_beyond_the_consumption_is_refused(self, part_in_kwh: float, consumption_in_kwh: float) -> None:
+        """Catches a run that buys 0.03 kWh and counts no consumer ending in a ZeroDivisionError without a reason."""
+        with pytest.raises(ValueError, match="share should not be over 100 %.*A consumer is missing"):
+            KpiPreparation.share_of_consumption_in_percent(part_in_kwh, consumption_in_kwh, name="share")
+
+    @pytest.mark.base
+    def test_electricity_bought_without_a_consumer_is_refused_by_name(self) -> None:
+        """Catches the relative grid demand dividing by a consumption of 0 kWh."""
+        with pytest.raises(ValueError, match="relative electricity demand from the grid should not be over 100 %"):
+            _bare_preparation("BUI1").compute_relative_electricity_demand(
+                total_electricity_consumption_in_kilowatt_hour=0.0,
+                electricity_from_grid_in_kilowatt_hour=0.03,
                 building_objects_in_district="BUI1",
                 kpi_tag=KpiTagEnumClass.GENERAL,
             )

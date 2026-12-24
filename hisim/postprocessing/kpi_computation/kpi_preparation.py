@@ -29,6 +29,8 @@ class KpiPreparation:
     WATT_HOUR_PER_ENERGY_UNIT: ClassVar[Mapping[Units, float]] = MappingProxyType(
         {Units.WATT_HOUR: 1.0, Units.KWH: 1000.0}
     )
+    #: How far a part may exceed the consumption it is a part of and still count as all of it: relative, and in kWh.
+    SHARE_TOLERANCE: ClassVar[float] = 1e-9
 
     def __init__(
         self, post_processing_data_transfer: PostProcessingDataTransfer, building_objects_in_district_list: list
@@ -456,6 +458,38 @@ class KpiPreparation:
             building_production_in_kilowatt_hour,
         )
 
+    @classmethod
+    def share_of_consumption_in_percent(
+        cls, part_in_kilowatt_hour: float, consumption_in_kilowatt_hour: float, *, name: str
+    ) -> Optional[float]:
+        """Return a part of the electricity consumption as a share of it, in %.
+
+        The part cannot exceed the consumption, but both are sums of many numbers, so they may differ in the last
+        digits: a part larger by at most :attr:`SHARE_TOLERANCE` is 100 %. For example, 10.7 kWh of 10.824 kWh are
+        98.85 %, and 10.83 kWh of 10.824 kWh are refused, since a consumer or a source is then missing or counted twice.
+
+        Args:
+            part_in_kilowatt_hour: The electricity bought or self-consumed, in kWh, 0 or more.
+            consumption_in_kilowatt_hour: The electricity consumed, in kWh, 0 or more.
+            name: What the share is, for the error message.
+
+        Returns:
+            The share, at most 100 %, or ``None`` if nothing was consumed.
+
+        Raises:
+            ValueError: If the part exceeds the consumption, also if nothing was consumed.
+        """
+        if part_in_kilowatt_hour > consumption_in_kilowatt_hour and not math.isclose(
+            part_in_kilowatt_hour, consumption_in_kilowatt_hour, rel_tol=cls.SHARE_TOLERANCE, abs_tol=cls.SHARE_TOLERANCE
+        ):
+            raise ValueError(
+                f"The {name} should not be over 100 %, but it is {part_in_kilowatt_hour} kWh of a total electricity "
+                f"consumption of {consumption_in_kilowatt_hour} kWh. A consumer is missing in the total or a source counted twice."
+            )
+        if consumption_in_kilowatt_hour <= 0:
+            return None
+        return min(100.0, part_in_kilowatt_hour / consumption_in_kilowatt_hour * 100)
+
     def compute_self_consumption_injection_self_sufficiency(
         self,
         result_dataframe: pd.DataFrame,
@@ -509,19 +543,11 @@ class KpiPreparation:
                 self_consumption_in_kilowatt_hour / electricity_production_in_kilowatt_hour
             )
             self_sufficiency_rate_in_percent = (
-                100 * (self_consumption_in_kilowatt_hour / electricity_consumption_in_kilowatt_hour)
-                if electricity_consumption_in_kilowatt_hour > 0
-                else 0
+                self.share_of_consumption_in_percent(
+                    self_consumption_in_kilowatt_hour, electricity_consumption_in_kilowatt_hour, name="self-sufficiency rate"
+                )
+                or 0
             )
-            if self_sufficiency_rate_in_percent > 100:
-                if math.isclose(self_sufficiency_rate_in_percent, 100.0, rel_tol=1e-9):
-                    self_sufficiency_rate_in_percent = 100.0
-                else:
-                    raise ValueError(
-                        "The self-sufficiency rate should not be over 100 %. Something is wrong here. "
-                        f"Self-consumption {self_consumption_in_kilowatt_hour} kWh, "
-                        f"total electricity consumption {electricity_consumption_in_kilowatt_hour} kWh."
-                    )
 
         else:
             self_consumption_series_in_watt = pd.Series([])
@@ -640,30 +666,19 @@ class KpiPreparation:
         A run that consumes nothing and buys nothing has no relative demand: the entry is emitted with no value,
         as :meth:`compute_ratio_between_two_values_and_set_as_kpi` does for a total consumption of zero, because
         0/0 is undefined, not 0 % or 100 %. For example, the simple air conditioner's household in a January week
-        neither cools nor consumes. A run that buys electricity it does not count as consumed still fails below:
-        that is a consumer the KPIs miss.
+        neither cools nor consumes. A run that buys electricity it does not count as consumed fails
+        (:meth:`share_of_consumption_in_percent`): that is a consumer the KPIs miss.
         """
 
         relative_electricity_demand_from_grid_in_percent: Optional[float]
-        if electricity_from_grid_in_kilowatt_hour is None or (
-            electricity_from_grid_in_kilowatt_hour == 0 and total_electricity_consumption_in_kilowatt_hour == 0
-        ):
+        if electricity_from_grid_in_kilowatt_hour is None:
             relative_electricity_demand_from_grid_in_percent = None
         else:
-            relative_electricity_demand_from_grid_in_percent = (
-                electricity_from_grid_in_kilowatt_hour / total_electricity_consumption_in_kilowatt_hour * 100
+            relative_electricity_demand_from_grid_in_percent = self.share_of_consumption_in_percent(
+                electricity_from_grid_in_kilowatt_hour,
+                total_electricity_consumption_in_kilowatt_hour,
+                name="relative electricity demand from the grid",
             )
-            if relative_electricity_demand_from_grid_in_percent > 100:
-                if math.isclose(
-                    relative_electricity_demand_from_grid_in_percent, 100.0, rel_tol=1e-9
-                ):
-                    relative_electricity_demand_from_grid_in_percent = 100.0
-                else:
-                    raise ValueError(
-                        "The relative elecricity demand should not be over 100 %. Something is wrong here. Please check your code."
-                        f"Electricity from grid {electricity_from_grid_in_kilowatt_hour} kWh, "
-                        f"total electricity consumption {total_electricity_consumption_in_kilowatt_hour} kWh."
-                    )
 
         # make kpi entry
         relative_electricity_demand_entry = KpiEntry(

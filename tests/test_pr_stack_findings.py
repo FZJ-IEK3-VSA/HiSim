@@ -44,7 +44,7 @@ def fixture_reviews(tmp_path: Path) -> ReviewFolder:
 
 @pytest.fixture(name="removed")
 def fixture_removed(monkeypatch: pytest.MonkeyPatch) -> List[str]:
-    """Stand in for GitHub, with #7 at the panel and #8 not; collects the labels taken off."""
+    """Stand in for GitHub, with #7 at the panel and #8 not; collects what is changed there, the labels taken off as paths."""
     removed: List[str] = []
 
     def answer(cmd: Sequence[str], **_: Any) -> subprocess.CompletedProcess[str]:
@@ -52,14 +52,17 @@ def fixture_removed(monkeypatch: pytest.MonkeyPatch) -> List[str]:
         listed = [
             {"number": number, "headRefName": "x", "baseRefName": "main", "headRefOid": HEAD + "0" * 28, "state": "OPEN", "isDraft": False,
              "labels": [{"name": label}]}
-            for number, label in ((7, "review: panel"), (8, "reviewed: opus"))
+            for number, label in ((7, "reviewed: panel" if removed else "review: panel"), (8, "reviewed: opus"))
         ]
         if "DELETE" in cmd:
             removed.append(cmd[-1])
-        return subprocess.CompletedProcess(list(cmd), 0, json.dumps(listed) if "list" in cmd else "", "")
+        elif "POST" in cmd:
+            removed.append(" ".join(cmd[4:]))
+        return subprocess.CompletedProcess(list(cmd), 0, json.dumps(listed if "list" in cmd else {"sha": HEAD + "0" * 28}), "")
 
-    client = findings.StackClient
-    monkeypatch.setattr(findings, "StackClient", lambda repo: client(repo=repo, runner=answer))
+    for name in ("StackClient", "PanelClient"):
+        client = getattr(findings, name)
+        monkeypatch.setattr(findings, name, lambda repo, client=client: client(repo=repo, runner=answer))
     return removed
 
 
@@ -122,7 +125,22 @@ def test_settling_fills_the_table_and_takes_the_label_off(reviews: ReviewFolder,
         ("wiring", 1, 2, "valid", "yes"), ("bug-fix", 1, 2, "valid", "yes"), ("bug-fix", 2, 1, "answered", "no"),
     ]
     assert table[3] == LensRow(7, HEAD, "wiring", "model-a", 1, 2, "valid", "small-fix", "yes", "shown, with an input of 15")
-    assert len(removed) == 2 and all("issues/7/labels/review" in path for path in removed)
+    assert len(removed) == 6 and removed[:3] == removed[3:]
+    marked, added, taken_off = removed[:3]
+    assert f"statuses/{HEAD}{'0' * 28} " in marked and "2 findings, 1 led to a change" in marked
+    assert added.endswith("issues/7/labels -f labels[]=reviewed: panel") and taken_off.endswith("issues/7/labels/review%3A%20panel")
+
+
+def test_an_old_report_does_not_end_a_second_round(reviews: ReviewFolder, removed: List[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Until the new report is there, the newest one is that of the first round, whose verdicts are complete."""
+    _fetching(monkeypatch, 0)
+    report = reviews.report(7)
+    reviews.add(rows_of_round(7, report, reviews.judgements(7, report), [1]))
+
+    with pytest.raises(SystemExit, match="asked again since"):
+        command_line.main(["settle", "--pr", "7", "--acted", "1", "--folder", str(reviews.folder)])
+    [pull_request] = [item for item in findings.StackClient(repo="a/b").open_pull_requests() if item.number == 7]
+    assert not removed and "not over" in findings.state_of(pull_request, reviews)["next"]
 
 
 def test_a_finding_the_report_does_not_have_cannot_have_led_to_a_change(reviews: ReviewFolder) -> None:

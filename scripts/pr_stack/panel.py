@@ -1,8 +1,9 @@
 """The command ``panel``: puts the label ``review: panel`` on the pull requests the review panel should look at.
 
 The panel takes one to two hours per round, so it gets the changes most likely to hide a fault, and each only after a first
-review whose findings are settled: it need not find again what a quicker review finds. The rule is in
-:class:`PanelRule`; ``.github/workflows/panel-labels.yml`` applies it every hour to all open pull requests.
+review whose findings are settled: it need not find again what a quicker review finds. It gets one a second time when much
+was changed after its round. The rule is in :class:`PanelRule`; ``.github/workflows/panel-labels.yml`` applies it every hour
+to all open pull requests.
 """
 
 from __future__ import annotations
@@ -36,8 +37,12 @@ class PanelRule:
     LABEL = "review: panel"
     LABEL_COLOR = "5319e7"
     LABEL_DESCRIPTION = "The review panel looks at this; set by a rule or by hand, removed after the round"
+    DONE_LABEL = PullRequestSnapshot.PANEL_DONE_LABEL
+    DONE_LABEL_DESCRIPTION = "The review panel's round is over and its findings are settled"
     #: More changed lines of ``hisim/**/*.py`` than this ask for the panel.
     MAXIMAL_LINES_WITHOUT_PANEL = 100
+    #: After a round, up to so many changed lines are a small fix, also when they move a result.
+    MAXIMAL_LINES_OF_A_SMALL_FIX = 30
     #: Branches written by a workflow: golden updates and dependency updates.
     GENERATED_BRANCH_PREFIXES = ("bless/", "dependabot/")
 
@@ -53,23 +58,58 @@ class PanelRule:
         """
         if head_ref.startswith(cls.GENERATED_BRANCH_PREFIXES):
             return None
-        lines = sum(
+        lines = cls._lines_of_code(files)
+        if lines > cls.MAXIMAL_LINES_WITHOUT_PANEL:
+            return f"{lines} changed lines of Python in hisim/"
+        moved = cls._moved_results(files)
+        return f"{moved} golden references changed" if moved else None
+
+    @classmethod
+    def reason_for_another_round(cls, files: Sequence[ChangedFile]) -> Optional[str]:
+        """Return why the panel should look again at a pull request it has reviewed, or ``None`` when it need not.
+
+        Example: 114 lines of the solar calculation were rewritten after the round, so the panel looks again. Fixes of 43
+        lines that move no result are not looked at again, nor is an update of the golden references alone.
+
+        Args:
+            files: What the pull request's own commits changed after the version the panel saw; a file may be listed twice.
+        """
+        lines, moved = cls._lines_of_code(files), cls._moved_results(files)
+        if lines > cls.MAXIMAL_LINES_WITHOUT_PANEL:
+            return f"{lines} lines of Python in hisim/ changed after the panel's round"
+        if moved and lines > cls.MAXIMAL_LINES_OF_A_SMALL_FIX:
+            return f"{lines} lines of Python in hisim/ and {moved} golden references changed after the panel's round"
+        return None
+
+    @staticmethod
+    def _lines_of_code(files: Sequence[ChangedFile]) -> int:
+        """Count the changed lines of the package's Python files that still exist."""
+        return sum(
             file.changed_lines for file in files
             if file.path.startswith("hisim/") and file.path.endswith(".py") and file.status != "removed"
         )
-        if lines > cls.MAXIMAL_LINES_WITHOUT_PANEL:
-            return f"{lines} changed lines of Python in hisim/"
-        moved = [
-            file for file in files
+
+    @staticmethod
+    def _moved_results(files: Sequence[ChangedFile]) -> int:
+        """Count the golden references that existed before and were changed."""
+        return len({
+            file.path for file in files
             if re.fullmatch(r"golden_references/[^/]+\.json", file.path)
             and file.path != "golden_references/manifest.json"
             and file.status != "added"
-        ]
-        return f"{len(moved)} golden references changed" if moved else None
+        })
 
 
 class PanelClient(StackClient):
-    """The access to GitHub, with the questions the panel rule asks."""
+    """The access to GitHub, with the questions the panel rule asks.
+
+    The version the panel saw carries a commit status named ``STATUS``, so that every computer and the hourly workflow can
+    tell what came after it. The reports themselves are private.
+    """
+
+    STATUS = "review panel"
+    #: How many commits are looked at for the version the panel saw.
+    MAXIMAL_COMMITS = 50
 
     def _pages(self, path: str) -> List[Any]:
         """Return the items of every page of a listing of this repository."""
@@ -80,9 +120,51 @@ class PanelClient(StackClient):
     def changed_files(self, pr_number: int) -> List[ChangedFile]:
         """List every file a pull request changes."""
         return [
-            ChangedFile(path=str(item["filename"]), status=str(item["status"]), changed_lines=int(item["changes"]))
+            self._changed_file(item)
             for item in self._pages(f"pulls/{pr_number}/files")
         ]
+
+    @staticmethod
+    def _changed_file(item: Any) -> ChangedFile:
+        """Read one file as GitHub lists it."""
+        return ChangedFile(path=str(item["filename"]), status=str(item["status"]), changed_lines=int(item["changes"]))
+
+    def record_round(self, head: str, result: str) -> None:
+        """Mark a commit as the version the panel saw.
+
+        Args:
+            head: The commit; its first characters are enough.
+            result: What the round gave, for example ``30 findings, 11 led to a change``.
+        """
+        commit = json.loads(self._run_checked(["gh", "api", f"repos/{self.repo}/commits/{head}"]))["sha"]
+        self._run_checked(["gh", "api", "-X", "POST", f"repos/{self.repo}/statuses/{commit}",
+                           "-f", "state=success", "-f", f"context={self.STATUS}", "-f", f"description={result}"])
+
+    def changed_since_round(self, head: str) -> Optional[List[ChangedFile]]:
+        """List what a pull request's own commits changed after the version the panel saw.
+
+        It goes back from the newest commit along the branch. A merge brings what others reviewed, so its files are left out.
+
+        Args:
+            head: The newest commit of the pull request.
+
+        Returns:
+            The files, one entry per commit that changed it, or ``None`` if none of the last commits was seen by the panel, as
+            after a rebase.
+        """
+        files: List[ChangedFile] = []
+        commit = head
+        for _ in range(self.MAXIMAL_COMMITS):
+            statuses = json.loads(self._run_checked(["gh", "api", f"repos/{self.repo}/commits/{commit}/status"]))["statuses"]
+            if any(status["context"] == self.STATUS for status in statuses):
+                return files
+            details = json.loads(self._run_checked(["gh", "api", f"repos/{self.repo}/commits/{commit}"]))
+            if len(details["parents"]) == 1:
+                files += [self._changed_file(item) for item in details["files"]]
+            if not details["parents"]:
+                break
+            commit = details["parents"][0]["sha"]
+        return None
 
     def was_ever_labelled(self, pr_number: int, label: str) -> bool:
         """Return whether a label was ever put on a pull request, also if it was taken off again."""
@@ -91,18 +173,24 @@ class PanelClient(StackClient):
             for event in self._pages(f"issues/{pr_number}/events")
         )
 
-    def still_to_be_asked(self, pull_request: PullRequestSnapshot) -> bool:
-        """Return whether the rule selects a pull request that never had the panel's label."""
+    def reason_for_another_round(self, pull_request: PullRequestSnapshot) -> Optional[str]:
+        """Return why the panel should look again at a pull request with the label of a finished round, else ``None``."""
+        return PanelRule.reason_for_another_round(self.changed_since_round(pull_request.head_sha) or [])
+
+    def still_to_be_asked(self, pull_request: PullRequestSnapshot) -> Optional[str]:
+        """Return why the panel still has to look at a pull request without its label, or ``None`` when it need not."""
+        if PanelRule.DONE_LABEL in pull_request.labels:
+            return self.reason_for_another_round(pull_request)
         reason = PanelRule.reason_for(pull_request.head_ref, self.changed_files(pull_request.number))
-        return reason is not None and not self.was_ever_labelled(pull_request.number, PanelRule.LABEL)
+        return None if reason is None or self.was_ever_labelled(pull_request.number, PanelRule.LABEL) else reason
 
 
 def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnapshot], dry_run: bool) -> dict[str, Any]:
     """Put the panel's label on the pull requests the rule selects.
 
-    Each pull request gets the label from here at most once. After a round, or when a person decides against one, the
-    label is taken off and stays off; a second round is asked for by hand. Drafts wait until they are ready, and every
-    pull request until it is reviewed. One that goes to the panel loses the label ``ready to merge``.
+    When a person takes the label off without a round, it stays off. After a round a pull request gets it again only if much
+    was changed since, and loses the label of the finished round. Drafts wait until they are ready, and every pull request
+    until it is reviewed. One that goes to the panel loses the label ``ready to merge``.
 
     Args:
         client: The access to GitHub.
@@ -120,10 +208,14 @@ def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnap
         number = pull_request.number
         if pull_request.is_draft or PanelRule.LABEL in pull_request.labels:
             continue
-        reason = PanelRule.reason_for(pull_request.head_ref, client.changed_files(number))
+        had_a_round = PanelRule.DONE_LABEL in pull_request.labels
+        if had_a_round:
+            reason = client.reason_for_another_round(pull_request)
+        else:
+            reason = PanelRule.reason_for(pull_request.head_ref, client.changed_files(number))
         if reason is None:
             continue
-        if client.was_ever_labelled(number, PanelRule.LABEL):
+        if not had_a_round and client.was_ever_labelled(number, PanelRule.LABEL):
             had_it_before.append(number)
             continue
         if not pull_request.is_reviewed:
@@ -133,8 +225,9 @@ def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnap
             if not labelled:
                 client.ensure_label(PanelRule.LABEL, PanelRule.LABEL_COLOR, PanelRule.LABEL_DESCRIPTION)
             client.add_label(number, PanelRule.LABEL)
-            if client.READY_LABEL in pull_request.labels:
-                client.remove_label(number, client.READY_LABEL)
+            for label in (client.READY_LABEL, PanelRule.DONE_LABEL):
+                if label in pull_request.labels:
+                    client.remove_label(number, label)
         labelled.append({"pr": number, "reason": reason})
     return {"dry_run": dry_run, "labelled": labelled, "waiting_for_review": waiting_for_review, "had_it_before": had_it_before}
 

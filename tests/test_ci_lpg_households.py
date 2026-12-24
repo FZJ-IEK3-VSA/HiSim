@@ -13,6 +13,8 @@ from typing import Any, ClassVar, Dict, Iterator, List, Tuple
 import pytest
 import yaml
 
+from hisim.caching.checkout import CheckoutCache
+
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
 __license__ = "MIT"
@@ -59,11 +61,15 @@ class Workflows:
         elif isinstance(value, str):
             yield path, value
 
+    @staticmethod
+    def command(step: Dict[str, Any]) -> str:
+        """Return the commands of a step in one line, without the shell's comment lines."""
+        return " ".join(line for line in step.get("run", "").splitlines() if not line.lstrip().startswith("#"))
+
     @classmethod
     def simulates(cls, step: Dict[str, Any]) -> List[str]:
         """Return what a step's command must hold, one entry per kind of simulation it runs; none for any other step."""
-        command = " ".join(line for line in step.get("run", "").splitlines() if not line.lstrip().startswith("#"))
-        return [needed for pattern, needed in cls.SIMULATING.items() if re.search(pattern, command)]
+        return [needed for pattern, needed in cls.SIMULATING.items() if re.search(pattern, cls.command(step))]
 
     @classmethod
     def simulating_jobs(cls) -> List[Tuple[str, str]]:
@@ -112,8 +118,29 @@ def test_every_step_that_simulates_names_the_service_and_has_the_key() -> None:
     for name, job_name in Workflows.simulating_jobs():
         for step in Workflows.all()[name]["jobs"][job_name]["steps"]:
             for needed in Workflows.simulates(step):
-                assert needed in step["run"], f"{name}/{job_name}/{step['name']}"
+                assert needed in Workflows.command(step), f"{name}/{job_name}/{step['name']}"
                 assert step["env"][Workflows.KEY] == Workflows.VALUE, f"{name}/{job_name}/{step['name']}"
+
+
+def test_what_the_key_check_says_reaches_every_pytest() -> None:
+    """Catches ``--lpg-key-required`` lost between the action and pytest, so that a missing secret skips tests in a green run."""
+    action = yaml.safe_load((Workflows.ROOT / Workflows.ACTION / "action.yml").read_text(encoding="utf-8"))
+    [check] = [step for step in action["runs"]["steps"] if "check_key.sh" in step.get("run", "")]
+    assert action["outputs"]["pytest-args"]["value"] == f"${{{{ steps.{check['id']}.outputs.pytest_args }}}}", "the name check_key.sh writes"
+
+    pytest_steps = 0
+    for name, job_name in Workflows.simulating_jobs():
+        steps = Workflows.all()[name]["jobs"][job_name]["steps"]
+        [key_check] = [step for step in steps if step.get("uses") == Workflows.ACTION and step["with"]["mode"] == "check-key"]
+        for step in steps:
+            if "--lpg-counts-out" not in Workflows.simulates(step):
+                continue
+            pytest_steps += 1
+            command = Workflows.command(step)
+            for variable, value in step["env"].items():
+                command = command.replace(f"${variable}", str(value))
+            assert f"${{{{ steps.{key_check.get('id')}.outputs.pytest-args }}}}" in command, f"{name}/{job_name}/{step['name']}"
+    assert pytest_steps == 3, "the tests and the two steps of the assemblies' nightly tier"
 
 
 def test_every_job_that_simulates_checks_the_key_first_and_uploads_its_count_before_the_cache_is_cleared() -> None:
@@ -189,7 +216,8 @@ def test_a_missing_key_is_a_warning_for_a_stranger_and_an_error_for_us(
 
 def test_the_counts_of_a_job_are_collected_from_the_cache_and_the_session(tmp_path: pathlib.Path) -> None:
     """Catches a count left behind, or a job without one that looks like a job that never ran."""
-    for number, folder in enumerate(("hisim/inputs/cache/lpg/newly_computed", "results/lpg_newly_computed", "results/p3/cache/lpg/newly_computed")):
+    folders = (f"{CheckoutCache.DIRECTORY_NAME}/lpg/newly_computed", "results/lpg_newly_computed", "results/p3/cache/lpg/newly_computed")
+    for number, folder in enumerate(folders):
         (tmp_path / folder).mkdir(parents=True)
         (tmp_path / folder / "77.jsonl").write_text(f"{number}\n", encoding="utf-8")
     (tmp_path / "results" / "other.jsonl").write_text("not a count\n", encoding="utf-8")

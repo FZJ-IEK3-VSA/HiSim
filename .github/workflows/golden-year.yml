@@ -204,7 +204,7 @@ jobs:
             results/golden-ref-check*/report.*
             results/golden-ref-check*/_children/*.log
           if-no-files-found: warn
-      # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+      # What the closing job lpg-profile-cap adds up.
       - name: Upload which LoadProfileGenerator households were computed for this job
         if: always()
         uses: ./.github/actions/lpg-households

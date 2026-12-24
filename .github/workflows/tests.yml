@@ -285,7 +285,7 @@ jobs:
         name: ci-durations-${{ matrix.name }}
         path: results/ci_durations/
         if-no-files-found: ignore
-    # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+    # What the closing job lpg-profile-cap adds up.
     - name: Upload which LoadProfileGenerator households were computed for this job
       if: always()
       uses: ./.github/actions/lpg-households

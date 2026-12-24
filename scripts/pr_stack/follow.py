@@ -61,7 +61,7 @@ class Follower:
     #: Answers that waiting does not change: the login is refused, or there is no such pull request.
     LASTING_FAILURES = ("HTTP 401", "Could not resolve to a PullRequest")
     #: While waiting for a merge, the labels are looked at so often: a CI that ends makes a pull request ready.
-    SECONDS_BETWEEN_LABELS = 300.0
+    SECONDS_BETWEEN_LABELS = 120.0
     #: So often it looks whether the CI has room for another pull request; idle runners should not wait long.
     SECONDS_BETWEEN_CI_STARTS = 90.0
 
@@ -78,7 +78,7 @@ class Follower:
 
     @staticmethod
     def keeps_ci(pull_request: PullRequestSnapshot) -> bool:
-        """Return whether every workflow a merge needs succeeded on the pull request, or its CI is still running.
+        """Return whether the CI succeeded on the pull request or is still running; the Pants workflows can follow by themselves.
 
         A push that skips the CI lets a running one go on. Its result counts for the pushed commit as well.
         """

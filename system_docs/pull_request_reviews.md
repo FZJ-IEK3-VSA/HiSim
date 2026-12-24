@@ -15,14 +15,17 @@ It applies to people and agents alike.
    `python -m scripts.pr_stack ci`, which starts the lowest pull request that is reviewed, is through with the panel and
    changes code. It does so only when runners are free and no job of the repository waits for one: a pull request has more
    jobs than there are runners, so an earlier start only delays those below. One whose CI failed holds those above it, since
-   they contain the same fault. `ci --dry-run` shows the order of the next runs and why each other pull request gets none.
+   they contain the same fault. `ci --dry-run` shows for each stack, in merge order, which run starts when and why each
+   other pull request gets none.
 
-   Before a run the pull request below is merged in, so that the CI tests what `main` will hold. This also applies to the
-   next in line, the one above the pull request that waits for its merge: when a new commit below touches a file it
-   changes itself, it is tested again before the merge. After the merge it holds the same files, so it needs no other run;
-   a run that is not finished yet goes on and counts.
+   Before a run the pull request below is merged in, so that the CI tests what `main` will hold. The five above the pull
+   request that targets `main` are brought up to it ahead of time. When a new commit below touches a file one of them
+   changes itself, its CI runs again; a change of texts or beads does not count. Otherwise only the two Pants workflows run,
+   if they have not run on it yet: they must succeed before a merge as well. After the merge the next one holds the same
+   files, so it needs no other run, and a run that is not finished yet goes on and counts. Its last commit then says
+   `[skip ci]`, and the status `CI of this content` links to the run that tested it.
 
-   `follow --wait` does all this every 90 seconds. After each merge it prepares the next pull request, and before the push
+   `follow --wait` does all this every 90 seconds and looks at the label `ready to merge` every two minutes. After each merge it prepares the next pull request, and before the push
    it runs the test files both sides changed.
 4. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes
    the label `review: panel` off and sets `reviewed: panel`. `python -m scripts.pr_stack next` then sets `ready to merge` if nothing else is missing. Only the owner merges.

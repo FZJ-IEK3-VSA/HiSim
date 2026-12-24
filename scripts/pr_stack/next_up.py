@@ -11,7 +11,7 @@ import json
 import time
 from typing import Any, List, Sequence, Tuple
 
-from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, parse_pr_snapshot, workflows_without_success
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.client import StackClient
 from scripts.pr_stack.panel import PanelClient, PanelRule
 
@@ -48,7 +48,7 @@ class ReadyRule:
             missing.append("no review")
         if PanelRule.LABEL in pull_request.labels:
             missing.append(f"the review panel is not done, '{PanelRule.LABEL}' is still set; run the command findings")
-        not_run = workflows_without_success(pull_request)
+        not_run = workflows_without_success(pull_request, (*CI_WORKFLOWS, *PANTS_WORKFLOWS))
         evaluation = classify_pr(pull_request)
         if evaluation.phase == "FAILED":
             missing.append("CI failed: " + ", ".join(sorted({check.name for check in evaluation.failed_checks})))
@@ -132,6 +132,7 @@ def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
         else:
             client.ensure_label(ReadyRule.LABEL, ReadyRule.LABEL_COLOR, ReadyRule.LABEL_DESCRIPTION)
             client.add_label(listed.number, ReadyRule.LABEL)
+            client.show_ci_result(listed.head_sha, next(check.details_url for check in newest_checks(checked.checks) if check.workflow == CI_WORKFLOWS[0]))
     return {"dry_run": dry_run, "ready": ready, "waiting": waiting, "label_changes": changes}
 
 

@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
-from scripts.pr_stack.checks import CI_WORKFLOWS, parse_pr_snapshot
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, parse_pr_snapshot
 from scripts.pr_stack.next_up import NextClient, ReadyRule, next_pull_requests
 
 pytestmark = pytest.mark.base
@@ -20,7 +20,7 @@ def _check(workflow: str = "tests", conclusion: str = "SUCCESS", status: str = "
 
 def _green(*without: str) -> List[Dict[str, Any]]:
     """The successful checks of a complete CI, without those of some workflows."""
-    return [_check(workflow) for workflow in CI_WORKFLOWS if workflow not in without]
+    return [_check(workflow) for workflow in (*CI_WORKFLOWS, *PANTS_WORKFLOWS) if workflow not in without]
 
 
 def _pull_request(number: int = 7, **fields: Any) -> Dict[str, Any]:
@@ -38,6 +38,7 @@ class FakeGitHub:
         """Hold the open pull requests."""
         self.pull_requests = {item["number"]: item for item in pull_requests}
         self.changes: List[str] = []
+        self.statuses: List[str] = []
         #: What the panel's rule asks about: the changed files and the label events of every pull request, one JSON per line.
         self.files = self.events = ""
         self.client = NextClient(runner=self.answer)
@@ -52,7 +53,11 @@ class FakeGitHub:
             out = json.dumps(self.pull_requests[int(cmd[3])])
         elif "--paginate" in cmd:
             out = self.files if "/files" in cmd[-1] else self.events
-        elif cmd[1] == "api":
+        elif "graphql" in cmd:
+            out = json.dumps({"data": {"repository": {"object": {"messageHeadline": "x", "parents": {"nodes": []}, "statusCheckRollup": None}}}})
+        elif "/statuses/" in " ".join(cmd):
+            self.statuses.append(f"{cmd[4]} {cmd[-1]}")
+        elif cmd[1] == "api" and "/actions/runs" not in cmd[-1]:
             self.changes.append(f"{cmd[3]} {cmd[4].split('/issues/')[1]}")
         return subprocess.CompletedProcess(list(cmd), 0, out, "")
 
@@ -69,6 +74,7 @@ class FakeGitHub:
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "", "IN_PROGRESS")]}, ["CI is running"]),
         ({"statusCheckRollup": [_check(conclusion="SKIPPED")]}, ["CI is idle"]),
         ({"statusCheckRollup": [*_green("tests"), _check(conclusion="SKIPPED")]}, ["did not run: tests"]),
+        ({"statusCheckRollup": _green("tests (pants)")}, ["did not run: tests (pants)"]),
         ({"statusCheckRollup": [*_green(), _check("nightly-status", "FAILURE")]}, []),
         ({"statusCheckRollup": [*_green(), _check(conclusion="FAILURE", run=4)]}, []),
         ({"statusCheckRollup": [*_green(), _check(conclusion="FAILURE", run=6)]}, ["CI failed: tests job"]),
@@ -79,8 +85,8 @@ class FakeGitHub:
         ({"mergeable": "CONFLICTING"}, ["conflicts with main"]),
         ({"mergeable": "UNKNOWN"}, ["GitHub has not worked out yet whether it conflicts"]),
     ],
-    ids=["ready", "draft", "not reviewed", "only the panel", "panel not done", "failed", "running", "skipped", "tests skipped", "nightly failed", "older failure",
-         "newer failure", "idle runs after it", "commit status", "waiting commit status", "commit status in error", "conflict", "unknown"],
+    ids=["ready", "draft", "not reviewed", "only the panel", "panel not done", "failed", "running", "skipped", "tests skipped", "no Pants tests", "nightly failed",
+         "older failure", "newer failure", "idle runs after it", "commit status", "waiting commit status", "commit status in error", "conflict", "unknown"],
 )
 def test_what_a_pull_request_misses(fields: Dict[str, Any], missing: List[str]) -> None:
     """Catches a pull request being called ready although one condition is open, or held up by a fault of main."""
@@ -101,6 +107,7 @@ def test_the_label_follows_the_state() -> None:
     assert [entry["pr"] for entry in result["ready"]] == [7, 10]
     assert result["ready"][0]["after_it"] == [9]
     assert github.changes == ["POST 7/labels", "DELETE 8/labels/ready%20to%20merge", "DELETE 9/labels/ready%20to%20merge"]
+    assert github.statuses == ["repos/FZJ-IEK3-VSA/HiSim/statuses/a target_url=https://github.com/o/r/actions/runs/5/job/2"], "7 shows its CI"
 
 
 def test_the_label_waits_for_the_review_panel() -> None:

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 #: The workflows whose success shows that the CI ran on a pull request. Each reports one also when the pull request
 #: changes nothing it tests, so all three must have succeeded before a merge.
 CI_WORKFLOWS = ("tests", "quality", "golden-check")
+#: The workflows that run the tests in Pants, with their files. They must have succeeded before a merge as well. Many stacked
+#: pull requests were tested before these existed, so they can also be started by themselves.
+PANTS_WORKFLOWS = {"tests (pants)": "tests-pants.yml", "golden-year-in-pants": "golden-year-in-pants.yml"}
 #: The workflow that reports the nightly run on main: a fault of main, not of the pull request.
 NIGHTLY_WORKFLOW = "nightly-status"
 FAIL_CONCLUSIONS: frozenset[str] = frozenset(
@@ -144,10 +147,10 @@ def newest_checks(checks: Sequence[CheckItem]) -> Tuple[CheckItem, ...]:
     )
 
 
-def workflows_without_success(pull_request: PullRequestSnapshot) -> List[str]:
-    """Return the ``CI_WORKFLOWS`` that did not succeed on a pull request; all must have before a merge."""
+def workflows_without_success(pull_request: PullRequestSnapshot, workflows: Iterable[str] = CI_WORKFLOWS) -> List[str]:
+    """Return those of some workflows that did not succeed on a pull request."""
     succeeded = {check.workflow for check in newest_checks(pull_request.checks) if check.conclusion == "SUCCESS"}
-    return [workflow for workflow in CI_WORKFLOWS if workflow not in succeeded]
+    return [workflow for workflow in workflows if workflow not in succeeded]
 
 
 def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:

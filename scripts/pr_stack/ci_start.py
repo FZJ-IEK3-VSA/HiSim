@@ -6,8 +6,9 @@ than there are runners, so one that starts earlier only delays those below it. T
 
 ``ci --dry-run`` shows the order in which it would start them, and why it passes the others over.
 
-Before a start the pull request below is merged in, so that the CI tests what ``main`` will hold. The next in line, the one
-above a pull request to ``main``, is tested again although its CI succeeded when that merge changes one of its own files.
+Before a start the pull request below is merged in, so that the CI tests what ``main`` will hold. The lowest pull requests of
+a stack are the next in line. They are tested again although their CI succeeded when that merge changes one of their own
+files. Otherwise only the Pants workflows run, if they have not run yet.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Sequence, Set, Tuple
 
 from scripts.pr_stack.checkout import Checkout, RealConflict, Update
-from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, workflows_without_success
+from scripts.pr_stack.checks import PANTS_WORKFLOWS, PullRequestSnapshot, classify_pr, workflows_without_success
 from scripts.pr_stack.next_up import NextClient, ReadyRule
 from scripts.pr_stack.panel import ChangedFile, PanelRule, label_for_panel
 from scripts.pr_stack_roller import RUN_CI_LABEL
@@ -52,6 +53,8 @@ class Decision:
     #: The merge of the pull request below that is pushed before the run, and the number of that pull request.
     merge: Optional[Update] = None
     below: Optional[int] = None
+    #: The files of the workflows to start by themselves; empty when the whole CI runs.
+    workflows: Tuple[str, ...] = ()
 
 
 class CiRule:
@@ -60,11 +63,17 @@ class CiRule:
     #: A safeguard, should GitHub's numbers about jobs or runners be wrong.
     MAXIMAL_BRANCHES = 6
     #: A new run shows one small job at first and the others only after it, so its jobs cannot be counted yet.
-    MINUTES_UNTIL_ALL_JOBS_SHOW = 5
+    MINUTES_UNTIL_ALL_JOBS_SHOW = 2
+    #: How many pull requests above the one that targets ``main`` are the next in line. A new commit below makes their
+    #: tests run again, so it is not the whole stack.
+    MAXIMAL_AHEAD = 5
     BELOW_FAILED = "the CI of #{number} below it failed"
-    LOCAL_TESTS = "it changes only data, texts or tests; the local tests are enough until it is the next in line"
+    LOCAL_TESTS = "it changes only data, texts or tests; the local tests are enough until it is one of the next in line"
     SUCCEEDED = "its CI succeeded"
+    PANTS_LATER = "its CI succeeded, the Pants workflows run when it is one of the next in line"
     RUNNING = "its CI runs"
+    #: What a pull request waits for only until it is one of the next in line.
+    UNTIL_IT_IS_NEXT = (PANTS_LATER, LOCAL_TESTS)
     PANEL_FIRST = "the review panel has to look at it first"
     NO_ANSWER = "GitHub did not answer about it"
     #: Texts, and data and tests that say nothing about the rest of the program.
@@ -174,6 +183,10 @@ class CiClient(NextClient):
             free_runners=free_runners,
         )
 
+    def start_workflow(self, file: str, branch: str) -> None:
+        """Start a Pants workflow on a branch, for the tests its changes since ``main`` can affect."""
+        self._run_checked(["gh", "workflow", "run", file, "--repo", self.repo, "--ref", branch, "-f", "scope=changed"])
+
     def _listing(self, query: str, path: str) -> List[Any]:
         """Return what a ``jq`` query finds on every page of a listing of the repository."""
         out = self._run_checked(["gh", "api", "--paginate", "--jq", f"{query} | @json", f"repos/{self.repo}/{path}"])
@@ -230,27 +243,40 @@ class CiStarter:
             held.setdefault(decision.reason, []).append(decision.pull_request.number)
         return {
             "started": started.pull_request.number if started else None, "merged_in": started.below if started else None,
-            "no_room": no_room, "in_ci": sorted(load.branches), "held": held,
+            "workflows": list(started.workflows) if started else [], "no_room": no_room, "in_ci": sorted(load.branches), "held": held,
         }
 
     def plan(self) -> str:
-        """Describe every start in its order as things stand now, and by reason the pull requests passed over."""
+        """Describe stack by stack, in merge order, what happens with every open pull request as things stand now.
+
+        A start carries its place in the order of all starts. Neighbours passed over for the same reason share a line.
+        """
         load = self.client.load()
         no_room = CiRule.no_room_because(load, self.maximal_branches, datetime.now(timezone.utc))
-        starts: List[str] = []
-        held: Dict[str, List[str]] = {}
+        starts = 0
+        stacks: Dict[str, List[Tuple[str, List[str]]]] = {}  # the lowest branch of a stack -> what happens, with the numbers
+        lowest: Dict[str, str] = {}  # a branch -> the lowest one of its stack
         for decision in self.decisions(load.branches):
-            number = f"#{decision.pull_request.number}"
-            if decision.reason is None:
-                merge = f", after merging #{decision.below} into it" if decision.below else ""
-                starts.append(f"{len(starts) + 1:4}. {number} {decision.pull_request.head_ref}{merge}")
-            else:
-                held.setdefault(decision.reason, []).append(number)
-        return "\n".join([
-            f"No CI starts now: {no_room}." if no_room else "There is room for one more CI run now.",
-            "CI runs to start, in this order:", *(starts or ["   none"]),
-            "Passed over:", *(f"   {reason}: {' '.join(numbers)}" for reason, numbers in held.items()),
-        ])
+            branch, base = decision.pull_request.head_ref, decision.pull_request.base_ref
+            lowest[branch] = lowest.get(base, branch)
+            lines = stacks.setdefault(lowest[branch], [])
+            text = decision.reason
+            if text is None:
+                starts += 1
+                what = "the Pants workflows" if decision.workflows else "the CI"
+                merge = f", after #{decision.below} is merged into it" if decision.below else ""
+                text = f"start {starts}: {what}{merge}"
+            if not lines or lines[-1][0] != text:
+                lines.append((text, []))
+            lines[-1][1].append(f"#{decision.pull_request.number}")
+        output = [f"No CI starts now: {no_room}." if no_room else "There is room for one more CI run now."]
+        for lines in sorted(stacks.values(), key=lambda lines: -sum(len(numbers) for _text, numbers in lines)):
+            count = sum(len(numbers) for _text, numbers in lines)
+            heading = f"Stack of {count}, in merge order:" if count > 1 else "On their own:"
+            if heading not in output or count > 1:
+                output += ["", heading]
+            output += [f"   {' '.join(numbers)}: {text}" for text, numbers in lines]
+        return "\n".join(output)
 
     def decisions(self, branches_in_ci: FrozenSet[str]) -> Iterator[Decision]:
         """Decide about every open pull request, lowest first; the caller stops when it has started one.
@@ -264,20 +290,29 @@ class CiStarter:
         with ThreadPoolExecutor(self.QUESTIONS_AT_ONCE) as pool:
             answers = dict(zip([item.number for item in unknown], pool.map(self._ask, unknown)))
         failed_below: Dict[str, int] = {}  # a branch -> the pull request whose fault it holds
+        ahead = {ReadyRule.MAIN: -1}  # a branch that is tested, or in the CI -> how far it is above the one that targets main
         for listed in pull_requests:
             if listed.base_ref in failed_below:
                 failed_below[listed.head_ref] = failed_below[listed.base_ref]
             below = by_branch.get(listed.base_ref)
+            position = ahead.get(listed.base_ref, CiRule.MAXIMAL_AHEAD) + 1
+            if position <= CiRule.MAXIMAL_AHEAD and self._settled.get(listed.number, ((), ""))[1] in CiRule.UNTIL_IT_IS_NEXT:
+                del self._settled[listed.number]
             remembered = self._remembered(listed, below)
-            reason = remembered or self._reason_by_checks(listed, answers[listed.number], failed_below)
-            if reason == CiRule.SUCCEEDED:  # a fault of one below was corrected here
-                failed_below.pop(listed.head_ref, None)
             if remembered:
-                yield Decision(listed, remembered)
-            elif listed.head_ref in branches_in_ci:
-                yield Decision(listed, CiRule.RUNNING)
+                decision = Decision(listed, remembered)
             else:
-                yield self._decide(listed, below, reason, failed_below)
+                answer = answers[listed.number] if listed.number in answers else self._ask(listed)
+                reason, missing = self._reason_by_checks(listed, answer, failed_below)
+                if listed.head_ref in branches_in_ci:
+                    decision = Decision(listed, CiRule.RUNNING)
+                else:
+                    decision = self._decide(listed, below, reason, missing, position <= CiRule.MAXIMAL_AHEAD)
+            if decision.reason in (CiRule.SUCCEEDED, CiRule.PANTS_LATER):  # a fault of one below was corrected here
+                failed_below.pop(listed.head_ref, None)
+            if decision.reason in (None, CiRule.SUCCEEDED, CiRule.RUNNING) and listed.head_ref not in failed_below and not CiRule.waits_for(listed):
+                ahead[listed.head_ref] = position
+            yield decision
 
     @staticmethod
     def _state(listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot]) -> Tuple[str, ...]:
@@ -301,74 +336,87 @@ class CiStarter:
 
     def _reason_by_checks(
         self, listed: PullRequestSnapshot, answer: Optional[Tuple[PullRequestSnapshot, str]], failed_below: Dict[str, int]
-    ) -> Optional[str]:
-        """Return why the checks of a pull request speak against a CI run, or ``None`` when they do not.
+    ) -> Tuple[Optional[str], Tuple[str, ...]]:
+        """Return why the checks of a pull request speak against a CI run, or ``None``, and the Pants workflows it lacks.
 
         One whose CI failed is added to ``failed_below``, since every pull request above holds the same fault.
         """
         if answer is None:
-            return CiRule.NO_ANSWER
+            return CiRule.NO_ANSWER, ()
         checked, mergeable = answer
         evaluation = classify_pr(checked)
+        missing = tuple(workflows_without_success(checked, PANTS_WORKFLOWS))
+        reason: Optional[str] = None
         if evaluation.phase == "FAILED":
             failed_below[listed.head_ref] = listed.number
-            return "its CI failed: " + ", ".join(sorted({check.name for check in evaluation.failed_checks}))
-        if evaluation.phase == "GREEN" and not workflows_without_success(checked):
-            return CiRule.SUCCEEDED
-        if evaluation.phase == "RUNNING":
-            return CiRule.RUNNING
-        if listed.head_ref in failed_below:
-            return CiRule.BELOW_FAILED.format(number=failed_below[listed.head_ref])
-        if mergeable == "CONFLICTING":  # GitHub starts no workflow for it
-            return f"conflicts with {listed.base_ref}"
-        return CiRule.NOT_STARTED if self._asked.get(listed.number) == listed.head_sha else None
+            reason = "its CI failed: " + ", ".join(sorted({check.name for check in evaluation.failed_checks}))
+        elif evaluation.phase == "GREEN" and not workflows_without_success(checked):
+            reason = CiRule.SUCCEEDED
+        elif evaluation.phase == "RUNNING":
+            reason = CiRule.RUNNING
+        elif listed.head_ref in failed_below:
+            reason = CiRule.BELOW_FAILED.format(number=failed_below[listed.head_ref])
+        elif mergeable == "CONFLICTING":  # GitHub starts no workflow for it
+            reason = f"conflicts with {listed.base_ref}"
+        elif self._asked.get(listed.number) == listed.head_sha:
+            reason = CiRule.NOT_STARTED
+        return reason, missing
 
     def _decide(
-        self, listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot], reason: Optional[str], failed_below: Dict[str, int]
+        self, listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot], reason: Optional[str], missing: Tuple[str, ...], is_next: bool
     ) -> Decision:
         """Decide about a pull request without an unfinished run, whose checks are known.
 
-        A pull request is the next in line when the one below it targets ``main``. It is tested again although its CI
-        succeeded when the merge of the one below changes a file it changes itself; ``follow`` would have to test it
-        after the merge otherwise. It is also tested when it changes only data, texts or tests: it needs a run then anyway.
+        One of the next in line is brought up to the one below it. When that changes a file it changes itself, its CI runs
+        again although it succeeded: ``follow`` would have to test it after the merge otherwise. When it does not, only the
+        Pants workflows run, if they have not. One of the next in line is also tested when it changes only data, texts or
+        tests.
 
         Args:
             listed: The pull request.
             below: The one it targets, or ``None`` when it targets ``main``.
             reason: Why its checks speak against a CI run, if they do.
-            failed_below: The branches that hold the fault of a pull request below.
+            missing: The Pants workflows that have not succeeded on it.
+            is_next: Whether it is one of the next in line, and those below it are tested or in the CI.
         """
         waits_for = CiRule.waits_for(listed)
         if waits_for or reason not in (None, CiRule.SUCCEEDED):
             return Decision(listed, waits_for or reason)
-        is_next = below is not None and below.base_ref == ReadyRule.MAIN
+        if reason is None:
+            if not is_next and not CiRule.needs_ci(self.client.changed_files(listed.number)):
+                return self._settle(listed, below, CiRule.LOCAL_TESTS)
+            if label_for_panel(self.client, [listed], self.dry_run)["labelled"]:
+                return Decision(listed, CiRule.PANEL_FIRST)
+        elif not is_next:
+            return self._settle(listed, below, CiRule.PANTS_LATER)
         try:
-            if reason is None:
-                if below and not is_next and not CiRule.needs_ci(self.client.changed_files(listed.number)):
-                    self._settled[listed.number] = (self._state(listed, below), CiRule.LOCAL_TESTS)
-                    return Decision(listed, CiRule.LOCAL_TESTS)
-                if label_for_panel(self.client, [listed], self.dry_run)["labelled"]:
-                    return Decision(listed, CiRule.PANEL_FIRST)
-            elif below and is_next and (below.head_ref in failed_below or CiRule.waits_for(below)):
-                return Decision(listed, reason)  # the one below will get another commit; until then this result stands
-            merge = self._merge_below(listed, below) if below and (is_next or reason is None) else None
+            merge = self._merge_below(listed, below, keeps_ci=reason is not None) if below else None
         except RealConflict as conflict:
             return Decision(listed, f"conflicts with {listed.base_ref} in {conflict}")
-        if reason and not (merge and merge.changed_on_both_sides):
-            self._settled[listed.number] = (self._state(listed, below), reason)
-            return Decision(listed, reason)
-        return Decision(listed, None, merge, below.number if below and merge else None)
+        lower = below.number if below and merge else None
+        if reason is None or (merge and not merge.skips_ci):
+            return Decision(listed, None, merge, lower)
+        if not missing:  # what the merge brings in was tested below, so it needs no push
+            return self._settle(listed, below, reason)
+        if self._asked.get(listed.number) == listed.head_sha:
+            return Decision(listed, CiRule.NOT_STARTED)
+        return Decision(listed, None, merge, lower, tuple(PANTS_WORKFLOWS[workflow] for workflow in missing))
 
-    def _merge_below(self, listed: PullRequestSnapshot, below: PullRequestSnapshot) -> Optional[Update]:
+    def _settle(self, listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot], reason: str) -> Decision:
+        """Remember why a pull request needs no CI run, so that GitHub is not asked about it again."""
+        self._settled[listed.number] = (self._state(listed, below), reason)
+        return Decision(listed, reason)
+
+    def _merge_below(self, listed: PullRequestSnapshot, below: PullRequestSnapshot, keeps_ci: bool) -> Optional[Update]:
         """Return the merge of the pull request below into this one, or ``None`` when this one holds it already."""
         self.checkout.git("fetch", "--quiet", "origin", below.head_ref, listed.head_ref)
-        return self.checkout.merge_below(below.head_sha, listed.head_sha, below.number)
+        return self.checkout.merge_below(below.head_sha, listed.head_sha, below.number, keeps_ci)
 
     def _start(self, decision: Decision) -> None:
         """Push the merge of the pull request below, if there is one, and make sure the CI starts.
 
         A push starts the CI of a pull request that carries the label. Without a push a label that is set already is taken
-        off first, since only setting it starts a run.
+        off first, since only setting it starts a run. Single workflows are started by hand on the branch.
         """
         if self.dry_run:
             return
@@ -376,11 +424,13 @@ class CiStarter:
         is_labelled = RUN_CI_LABEL in pull_request.labels
         if merge:
             self.checkout.push(merge.commit, pull_request.head_ref, expected=pull_request.head_sha)
-            if not is_labelled:
-                self.client.shows(pull_request.number, merge.commit)  # so that the label starts the run on the pushed commit
-        elif is_labelled:
+            if not is_labelled or decision.workflows:
+                self.client.shows(pull_request.number, merge.commit)  # so that the runs start on the pushed commit
+        elif is_labelled and not decision.workflows:
             self.client.remove_label(pull_request.number, RUN_CI_LABEL)
-        if not (merge and is_labelled):
+        for workflow in decision.workflows:
+            self.client.start_workflow(workflow, pull_request.head_ref)
+        if not decision.workflows and not (merge and is_labelled):
             self.client.add_label(pull_request.number, RUN_CI_LABEL)
         self._asked[pull_request.number] = merge.commit if merge else pull_request.head_sha
 

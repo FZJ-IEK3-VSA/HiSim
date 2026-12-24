@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Sequence, Tuple
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, classify_pr, parse_pr_snapshot
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.checkout import Checkout
 from scripts.pr_stack.ci_start import CiRule
 from scripts.pr_stack.follow import Follower, FollowClient, WrongStack
@@ -24,7 +24,7 @@ def _checks(conclusion: str = "SUCCESS") -> List[Dict[str, Any]]:
     """The checks of a complete CI as ``gh pr view`` lists them."""
     return [
         {"name": name, "workflowName": name, "status": "COMPLETED", "conclusion": conclusion, "detailsUrl": "https://github.com/o/r/actions/runs/5/job/2"}
-        for name in CI_WORKFLOWS
+        for name in (*CI_WORKFLOWS, *PANTS_WORKFLOWS)
     ]
 
 
@@ -56,6 +56,11 @@ class Stack:
         self.merge_commits: Dict[int, str] = {}
         self.changed_bases: List[str] = []
         self.label_changes: List[str] = []
+        #: The workflows started by hand with the commit each ran on, and the commits whose CI result was shown.
+        self.started: List[str] = []
+        self.shown: List[str] = []
+        #: The Pants workflows that succeeded after a start by hand, by commit.
+        self.by_hand: Dict[str, List[str]] = {}
         #: How many of the next answers fail, and how many still name the commit before a push.
         self.failing_answers = 0
         self.late_answers = 0
@@ -150,6 +155,13 @@ class Stack:
             self.changed_bases.append(f"{cmd[4]} {cmd[6]}")
             self.pull_requests[number]["baseRefName"] = "main"
             self.heads_before[number] = self.head(number)
+        elif "/actions/runs?head_sha=" in cmd[-1]:
+            names = self.by_hand.get(cmd[-1].split("head_sha=")[1].split("&")[0], [])
+            out = [{"id": 9, "name": name, "status": "completed", "conclusion": "success", "html_url": "https://x"} for name in names]
+        elif cmd[1:3] == ["workflow", "run"]:
+            self.started.append(f"{cmd[3]} {self.git('ls-remote', 'origin', cmd[cmd.index('--ref') + 1]).split()[0]}")
+        elif "/statuses/" in " ".join(cmd):
+            self.shown.append(cmd[4].rsplit("/", 1)[1])
         elif "/actions/runners" in cmd[-1]:
             return subprocess.CompletedProcess(list(cmd), 0, "1", "")
         elif "--paginate" in cmd:  # the files and events of a pull request the panel need not see
@@ -449,13 +461,50 @@ def test_a_success_stands_until_the_one_below_is_settled(stack: Stack) -> None:
     assert _starts(stack)["started"] == 2
 
 
-def test_only_the_next_in_line_is_tested_again(stack: Stack) -> None:
-    """#3 also lacks a commit of #2, but its result counts until #2 targets ``main``."""
+def test_only_the_next_in_line_are_tested_again(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#3 also lacks a commit of #2, but its result counts until #2 is far enough down."""
+    monkeypatch.setattr(CiRule, "MAXIMAL_AHEAD", 1)
     stack.commit("branch-2", 4, "late fix")
     _ready_to_test(stack, 1, 2, 3)
     before = stack.head(3)
     assert _starts(stack)["started"] is None
     assert stack.head(3) == before
+
+
+def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -> None:
+    """#2 was tested before they existed. It gets the files of #1 without another CI run, then only these two run."""
+    stack.commit("branch-1", 4, "late", file="other")
+    _ready_to_test(stack, 1, 2)
+    stack.pull_requests[2]["statusCheckRollup"] = _checks()[:len(CI_WORKFLOWS)]
+
+    result = _starts(stack)
+
+    tested = stack.head(2)
+    assert (result["started"], result["merged_in"]) == (2, 1)
+    assert stack.git("log", "-1", "--format=%s", tested) == "Merge #1 into the pull request above it [skip ci]"
+    assert stack.started == [f"tests-pants.yml {tested}", f"golden-year-in-pants.yml {tested}"] and not stack.label_changes
+
+    stack.pull_requests[2]["statusCheckRollup"] = []
+    stack.by_hand[tested] = list(PANTS_WORKFLOWS)
+    stack.merge(1)
+    assert stack.follow()["done"] == "main merged in, the CI result before it counts"
+    pull_request, _mergeable = stack.follower().client.with_checks(2)
+    assert workflows_without_success(pull_request, PANTS_WORKFLOWS) == []
+
+
+@pytest.mark.parametrize(("file", "counts"), [("notes.md", True), (".beads/issues.jsonl", True), ("notes.json", False)])
+def test_texts_changed_on_both_sides_need_no_ci(stack: Stack, file: str, counts: bool) -> None:
+    """Almost every pull request changes the list of beads; no test of the program reads it."""
+    (stack.clone / ".beads").mkdir()
+    for number, line in ((1, 0), (2, 8)):
+        stack.git("switch", "-q", f"branch-{number}")
+        (stack.clone / ".beads").mkdir(exist_ok=True)
+        if number == 2:
+            stack.git("merge", "-q", "--no-edit", "branch-1")
+        stack.commit(f"branch-{number}", line, f"text of {number}", file)
+    stack.commit("branch-1", 1, "one more", file)
+    _ready_to_test(stack, 1, 2)
+    assert (_starts(stack)["started"] is None) is counts
 
 
 def test_a_conflict_with_the_one_below_is_left_to_a_person(stack: Stack) -> None:

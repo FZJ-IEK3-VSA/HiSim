@@ -31,7 +31,7 @@ class Update:
     brought_in: Tuple[str, ...]
     #: Those among them that the pull request changes itself.
     changed_on_both_sides: Tuple[str, ...]
-    skips_ci: bool = False
+    skips_ci: bool
 
     @property
     def tests_changed_on_both_sides(self) -> Tuple[str, ...]:
@@ -98,17 +98,24 @@ class Checkout:
         # main's content as a commit on top of the merged pull request: git then finds the common base, or several, by itself.
         main_on_merged = self.read("commit-tree", f"{main}^{{tree}}", "-p", merged_head, "-m", "main after the merge")
         tree, brought_in, both = self._merge(main_on_merged, next_head)
-        skips_ci = keeps_ci and not both
-        message = CarriedChecks.message(merged_number) if skips_ci else f"{CarriedChecks.MERGE_OF_MAIN}{merged_number}"
+        skips_ci = keeps_ci and not self._changes_the_program(both)
+        message = CarriedChecks.message(merged_number, skips_ci)
         return Update(self.read("commit-tree", tree, "-p", next_head, "-p", main, "-m", message), brought_in, both, skips_ci)
 
-    def merge_below(self, below_head: str, head: str, below_number: int) -> Optional[Update]:
+    @staticmethod
+    def _changes_the_program(files: Sequence[str]) -> bool:
+        """Return whether some files hold more than texts and beads, which no CI run is needed for."""
+        return any(not file.startswith(".beads/") and not file.endswith((".md", ".rst")) for file in files)
+
+    def merge_below(self, below_head: str, head: str, below_number: int, keeps_ci: bool) -> Optional[Update]:
         """Merge the pull request below into the one above it, as it will be once the lower one is merged into ``main``.
 
         Args:
             below_head: The last commit of the pull request below.
             head: The last commit of the pull request above it.
             below_number: The number of the pull request below, for the commit message.
+            keeps_ci: Whether the CI succeeded on the upper pull request. As in :meth:`update`, the merge then skips the CI
+                unless the lower one changes a file the upper one changes itself.
 
         Returns:
             The merge, or ``None`` when the upper one already holds the lower one.
@@ -119,8 +126,9 @@ class Checkout:
         if self.contains(head, below_head):
             return None
         tree, brought_in, both = self._merge(below_head, head)
-        message = f"Merge #{below_number} into the pull request above it"
-        return Update(self.read("commit-tree", tree, "-p", head, "-p", below_head, "-m", message), brought_in, both)
+        skips_ci = keeps_ci and not self._changes_the_program(both)
+        message = CarriedChecks.message_of_below(below_number, skips_ci)
+        return Update(self.read("commit-tree", tree, "-p", head, "-p", below_head, "-m", message), brought_in, both, skips_ci)
 
     def push(self, commit: str, branch: str, expected: str) -> None:
         """Push a commit to a branch, but only if the branch still ends at the expected commit."""

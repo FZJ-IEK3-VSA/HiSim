@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, parse_pr_snapshot
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, parse_pr_snapshot
 from scripts.pr_stack.checkout import Checkout, Update
 from scripts.pr_stack.ci_start import CiClient, CiLoad, CiRule, CiStarter
 from scripts.pr_stack.panel import ChangedFile
@@ -22,7 +22,7 @@ def _checks(conclusion: str) -> List[Dict[str, Any]]:
     return [
         {"name": f"job of {name}", "workflowName": name, "status": "COMPLETED", "conclusion": conclusion,
          "detailsUrl": "https://github.com/o/r/actions/runs/5/job/2"}
-        for name in CI_WORKFLOWS
+        for name in (*CI_WORKFLOWS, *PANTS_WORKFLOWS)
     ]
 
 
@@ -38,7 +38,7 @@ class UpToDate(Checkout):
         assert args[0] == "fetch"
         return subprocess.CompletedProcess(list(args), 0, "", "")
 
-    def merge_below(self, below_head: str, head: str, below_number: int) -> Optional[Update]:
+    def merge_below(self, below_head: str, head: str, below_number: int, keeps_ci: bool) -> Optional[Update]:
         """Find nothing to merge."""
         return None
 
@@ -64,6 +64,10 @@ class Repository:
         self.free_runners = 5
         self.label_calls: List[str] = []
         self.looked_at: List[int] = []
+        #: The workflows started by hand, as file and branch.
+        self.started: List[str] = []
+        #: The Pants workflows started by hand that GitHub knows of, by commit: name and conclusion, ``None`` while one runs.
+        self.by_hand: Dict[str, List[Tuple[str, Optional[str]]]] = {}
         #: The questions that fail: the first word of the path or command that differs from the others.
         self.failing: List[str] = []
         self.changed_lines = 1
@@ -79,8 +83,17 @@ class Repository:
         elif cmd[1:3] == ["pr", "view"]:
             self.looked_at.append(int(cmd[3]))
             out = json.dumps(self.pull_requests[int(cmd[3])])
+        elif cmd[1:3] == ["workflow", "run"]:
+            assert cmd[-1] == "scope=changed"
+            self.started.append(f"{cmd[3]} {cmd[cmd.index('--ref') + 1]}")
         elif cmd[1:3] == ["api", "graphql"]:  # the commit before a merge of main; there is none here
             out = json.dumps({"data": {"repository": {"object": {"messageHeadline": "x", "parents": {"nodes": []}, "statusCheckRollup": None}}}})
+        elif "/actions/runs?head_sha=" in path:
+            assert "event=workflow_dispatch" in path
+            out = json.dumps([
+                {"id": 9, "name": name, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion, "html_url": "https://x"}
+                for name, conclusion in self.by_hand.get(path.split("head_sha=")[1].split("&")[0], [])
+            ])
         elif "/actions/runs?status=" in path:
             now = datetime.now(timezone.utc)
             out = "\n".join(
@@ -124,11 +137,11 @@ NOW = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
 @pytest.mark.parametrize(
     ("load", "reason"),
     [
-        (CiLoad(frozenset("ab"), NOW - timedelta(minutes=5), 0, 1), None),
+        (CiLoad(frozenset("ab"), NOW - timedelta(minutes=2), 0, 1), None),
         (CiLoad(frozenset(), None, 0, 48), None),
         (CiLoad(frozenset(), None, 0, 0), "every runner has a job"),
         (CiLoad(frozenset("a"), NOW - timedelta(minutes=60), 1, 9), "1 jobs wait for a runner"),
-        (CiLoad(frozenset("a"), NOW - timedelta(minutes=4), 0, 9), "a run began less than 5 minutes ago and may not show all its jobs yet"),
+        (CiLoad(frozenset("a"), NOW - timedelta(minutes=1), 0, 9), "a run began less than 2 minutes ago and may not show all its jobs yet"),
         (CiLoad(frozenset("abc"), NOW - timedelta(minutes=60), 0, 9), "3 branches are in the CI"),
     ],
     ids=["room", "an idle CI", "no runner", "a waiting job", "a new run", "too many branches"],
@@ -233,8 +246,9 @@ def test_a_label_that_is_set_is_taken_off_first() -> None:
     assert repository.label_calls == ["DELETE 1/labels/run-ci", "POST 1/labels"]
 
 
-def test_data_alone_waits_until_it_is_the_next_in_line() -> None:
-    """A price pull request in the stack has its local tests; the lowest two get the CI in any case."""
+def test_data_alone_waits_until_it_is_one_of_the_next_in_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A price pull request in the stack has its local tests; the lowest ones get the CI in any case."""
+    monkeypatch.setattr(CiRule, "MAXIMAL_AHEAD", 1)
     repository = Repository(4)
     repository.files = {number: ["hisim/cost_database/a.json"] for number in repository.pull_requests}
     starter = repository.starter()
@@ -274,16 +288,19 @@ def test_the_order_is_that_of_the_merges() -> None:
 
 def test_a_dry_run_shows_every_start_and_sets_no_label(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """The command line prints the whole order, not only the first one, also while there is no room."""
-    repository = Repository(4)
-    repository.pull_requests[2]["labels"] = []
+    repository = Repository(6)
+    for number in (2, 3, 6):
+        repository.pull_requests[number]["labels"] = []
+    for number in (5, 6):
+        repository.pull_requests[number]["baseRefName"] = "main"
     repository.free_runners = 0
     monkeypatch.setattr("scripts.pr_stack.ci_start.CiClient", lambda repo: CiClient(repo=repo, runner=repository.answer))
     monkeypatch.setattr("scripts.pr_stack.ci_start.Checkout", lambda _root: UpToDate())
     assert main(["ci", "--dry-run"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "No CI starts now: every runner has a job.",
-        "CI runs to start, in this order:", "   1. #1 branch-1", "   2. #3 branch-3", "   3. #4 branch-4",
-        "Passed over:", "   no review: #2",
+        "No CI starts now: every runner has a job.", "",
+        "Stack of 4, in merge order:", "   #1: start 1: the CI", "   #2 #3: no review", "   #4: start 3: the CI", "",
+        "On their own:", "   #5: start 2: the CI", "   #6: no review",
     ]
     assert not repository.label_calls
 
@@ -355,3 +372,50 @@ def test_a_success_above_a_failure_lifts_the_hold() -> None:
     repository.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
     repository.pull_requests[2]["statusCheckRollup"] = _checks("SUCCESS")
     assert repository.starter().start_next()["started"] == 3
+
+
+def test_a_pull_request_from_before_pants_gets_only_the_pants_workflows() -> None:
+    """Its CI succeeded, so nothing else runs again. The checks of a run by hand are found by the commit."""
+    repository = Repository(2)
+    repository.pull_requests[1]["statusCheckRollup"] = _checks("SUCCESS")
+    repository.pull_requests[2]["statusCheckRollup"] = [check for check in _checks("SUCCESS") if check["workflowName"] in CI_WORKFLOWS]
+    starter = repository.starter()
+
+    result = starter.start_next()
+
+    assert (result["started"], result["workflows"]) == (2, ["tests-pants.yml", "golden-year-in-pants.yml"])
+    assert repository.started == ["tests-pants.yml branch-2", "golden-year-in-pants.yml branch-2"] and not repository.label_calls
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1], CiRule.NOT_STARTED: [2]}
+
+    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", None)]}
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1], CiRule.RUNNING: [2]}
+    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", "failure")]}
+    assert starter.start_next()["held"]["its CI failed: golden-year-in-pants"] == [2]
+    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", "success")]}
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1, 2]}
+
+
+def test_how_far_ahead_the_pants_workflows_run() -> None:
+    """The next five do. Those above wait, and nothing runs above one that is not settled."""
+    repository = Repository(9)
+    for item in repository.pull_requests.values():
+        item["statusCheckRollup"] = [check for check in _checks("SUCCESS") if check["workflowName"] in CI_WORKFLOWS]
+    assert repository.starter(dry_run=True).plan().splitlines()[3:] == [
+        *(f"   #{number}: start {number}: the Pants workflows" for number in range(1, 7)), f"   #7 #8 #9: {CiRule.PANTS_LATER}",
+    ]
+    repository.pull_requests[3]["labels"] = []
+    result = repository.starter(dry_run=True).plan()
+    assert f"   #3: no review\n   #4 #5 #6 #7 #8 #9: {CiRule.PANTS_LATER}" in result
+
+
+def test_one_that_moves_up_gets_its_run() -> None:
+    """The command remembers why it passed over #7, but only until #1 is merged."""
+    repository = Repository(7)
+    for item in repository.pull_requests.values():
+        item["statusCheckRollup"] = _checks("SUCCESS")
+    repository.pull_requests[7]["statusCheckRollup"] = _checks("SUCCESS")[:len(CI_WORKFLOWS)]
+    starter = repository.starter()
+    assert starter.start_next()["held"][CiRule.PANTS_LATER] == [7]
+    del repository.pull_requests[1]
+    repository.pull_requests[2]["baseRefName"] = "main"
+    assert starter.start_next()["started"] == 7

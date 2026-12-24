@@ -4217,7 +4217,8 @@
                     "type": "number"
                   },
                   "system_loss_in_percent": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "load_module_data": {
                     "type": "boolean"

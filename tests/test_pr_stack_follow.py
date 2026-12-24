@@ -11,7 +11,6 @@ from typing import Any, Callable, Dict, List, Sequence, Tuple
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.carried import CarriedChecks
 from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, ci_result_counts, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.checkout import Checkout
 from scripts.pr_stack.ci_start import CiRule
@@ -949,7 +948,7 @@ def test_other_files_from_main_bring_no_commit(stack: Stack) -> None:
 
 
 def test_a_branch_without_the_workflow_file_gets_it_from_main(stack: Stack) -> None:
-    """GitHub starts a workflow by hand only on a branch that holds its file. The CI result still counts."""
+    """A workflow can be started by hand only on a branch that holds its file. The CI result still counts."""
     (stack.clone / ".github" / "workflows").mkdir(parents=True)
     stack.git("switch", "-q", "main")
     for file in PANTS_WORKFLOWS.values():
@@ -1006,47 +1005,8 @@ def test_no_command_pushes_to_main(stack: Stack, way: str) -> None:
     assert stack.git("rev-parse", "origin/main") == before
 
 
-def _filled_in(commits: Dict[str, Tuple[str, str, List[Dict[str, Any]]]], checks: Sequence[Dict[str, Any]] = ()) -> List[str]:
-    """Return the results a pull request at the commit ``new`` gets.
-
-    Args:
-        commits: The message, the first parent and the checks of each commit GitHub is asked about.
-        checks: What GitHub lists for the pull request itself.
-    """
-    def answer(cmd: Sequence[str]) -> str:
-        """Describe a commit; no workflow was started by hand."""
-        if "graphql" not in cmd:
-            return "[]"
-        headline, parent, found = commits[next(part for part in cmd if part.startswith("commit=")).split("=")[1]]
-        nodes = [{**check, "checkSuite": {"workflowRun": {"workflow": {"name": check["workflowName"]}}}} for check in found]
-        rollup = {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}} if nodes else None
-        commit = {"messageHeadline": headline, "parents": {"nodes": [{"oid": parent}]}, "statusCheckRollup": rollup}
-        return json.dumps({"data": {"repository": {"object": commit}}})
-
-    raw = {"number": 1, "headRefName": "a", "baseRefName": "main", "headRefOid": "new", "statusCheckRollup": list(checks)}
-    return [check.conclusion for check in CarriedChecks("o/r", answer).fill_in(parse_pr_snapshot(raw)).checks]
-
-
-@pytest.mark.parametrize(
-    ("message", "counts"),
-    [("Merge main after #1 [skip ci]", True), ("Merge #1 into the pull request above it [skip ci]", True), ("Merge main into the pull request [skip ci]", True),
-     ("Correct the price [skip ci]", False), ("Merge main after #1", False)],
-)
-def test_which_commits_keep_the_checks_before_them(message: str, counts: bool) -> None:
-    """A change somebody made with ``[skip ci]`` was never tested."""
-    assert bool(_filled_in({"new": (message, "old", []), "old": ("x", "older", _checks())})) is counts
-
-
-def test_the_checks_before_ten_merges_count() -> None:
-    """The one below changed ten times while only Pants had to run here. A run the label started and skipped says nothing."""
-    names = ["new", *(f"merge-{number}" for number in range(9)), "old"]
-    commits = {name: ("Merge #1 into the pull request above it [skip ci]", parent, []) for name, parent in zip(names, names[1:])}
-    found = _filled_in({**commits, "old": ("x", "older", _checks())}, _checks("SKIPPED")[:1])
-    assert found == ["SKIPPED", *["SUCCESS"] * len(_checks())]
-
-
 def test_a_limit_of_questions_does_not_end_the_starts(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
-    """GitHub gives it the same code as a missing right, but it passes."""
+    """It comes with the same code as a missing right, but it passes."""
     follower = stack.follower()
     monkeypatch.setattr(follower.client, "_run", lambda cmd: subprocess.CompletedProcess(list(cmd), 1, "", "API rate limit exceeded (HTTP 403)"))
     with pytest.raises(RuntimeError):

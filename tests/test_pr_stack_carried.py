@@ -50,6 +50,8 @@ def test_which_commits_keep_the_checks_before_them(message: str, counts: bool) -
 def test_the_checks_before_ten_merges_count() -> None:
     """The one below changed ten times while only Pants had to run here. A run the label started and skipped says nothing."""
     names = ["new", *(f"merge-{number}" for number in range(9)), "old"]
-    commits: Dict[str, Tuple[str, str, List[Dict[str, Any]]]] = {name: ("Merge #1 into the pull request above it [skip ci]", parent, []) for name, parent in zip(names, names[1:])}
+    commits: Dict[str, Tuple[str, str, List[Dict[str, Any]]]] = {
+        name: ("Merge #1 into the pull request above it [skip ci]", parent, []) for name, parent in zip(names, names[1:])
+    }
     found = _filled_in({**commits, "old": ("x", "older", _checks())}, _checks("SKIPPED")[:1])
     assert found == ["SKIPPED", *["SUCCESS"] * len(_checks())]

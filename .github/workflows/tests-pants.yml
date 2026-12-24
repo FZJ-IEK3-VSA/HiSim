@@ -1,0 +1,81 @@
+# Shadow Pants test workflow (runs inside the rootless Podman `hisim-local` runners).
+#
+# Notes:
+# - No nested `container:` block: each self-hosted `hisim-local` runner already runs inside
+#   its own rootless, non-privileged Podman container (with `/usr/local/bin/pants`, `graphviz`,
+#   shared `/var/cache/hisim-pants`, and gRPC-only egress to `bazel-remote`).
+# - Pushes to `main` run all targets (`::`) to keep `bazel-remote` warm for every PR.
+# - Pull requests run only targets transitively affected since `origin/main` and hit
+#   `bazel-remote` for unchanged targets.
+# - External fork PRs are skipped so untrusted code never runs on the private cluster.
+
+name: tests (pants)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "Test scope: 'changed' (affected since origin/main) or 'all' (warm entire cache)"
+        type: choice
+        default: changed
+        options:
+          - changed
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-pants-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  tailor-check:
+    name: pants tailor --check
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check BUILD files are up to date
+        run: |
+          pants --no-pantsd tailor --check hisim:: tests::
+
+  pants-test:
+    name: pants test (${{ matrix.shard }}/16)
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check Pants & remote cache env
+        run: |
+          command -v pants
+          echo "PANTS_REMOTE_STORE_ADDRESS=${PANTS_REMOTE_STORE_ADDRESS:-<unset>}"
+          echo "PANTS_REMOTE_CACHE_READ=${PANTS_REMOTE_CACHE_READ:-<unset>}"
+          echo "PANTS_PROCESS_EXECUTION_LOCAL_PARALLELISM=${PANTS_PROCESS_EXECUTION_LOCAL_PARALLELISM:-<unset>}"
+
+      - name: Run Pants tests
+        run: |
+          mkdir -p /var/cache/hisim-pants/hisim-cache-v2
+          export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-v2
+          MARKER_EXPR="not nightly and not local_lpg and not verification"
+          SHARD="${{ matrix.shard }}/16"
+          if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; }; then
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint test --shard="$SHARD" :: -- -m "$MARKER_EXPR"
+          else
+            git fetch origin main || true
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR"
+          fi

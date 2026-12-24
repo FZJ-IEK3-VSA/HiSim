@@ -1247,7 +1247,7 @@ class TestTheBuildingsDevices:
         assert power is not None and power.status is ReportStatus.USED
 
     def test_a_faces_shading_loss_is_not_implemented_at_its_path(self) -> None:
-        """The PV model has no shading loss; the face's leaf carries the list's sentence, also where a record orients by the face."""
+        """Every array loses the same share to shading, whatever its face; the face's leaf carries the list's sentence, also where a record orients by the face."""
         system = translate(
             baseline(
                 {
@@ -1259,7 +1259,7 @@ class TestTheBuildingsDevices:
 
         line = system.report.line(f"home_inventory.{self.ROOF_FACES}[0].shading_losses_in_percent")
         assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert "unshaded" in (line.note or "")
+        assert "every PV array loses the same 14 %" in (line.note or "") and "a collector is simulated unshaded" in (line.note or "")
         unread = system.report.line(f"home_inventory.{self.ROOF_FACES}[1].azimuth_in_degree")
         assert unread is not None and unread.status is ReportStatus.NOT_IMPLEMENTED_YET, "no simulated record names that face"
 

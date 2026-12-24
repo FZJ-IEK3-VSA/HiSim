@@ -51,12 +51,40 @@ def _isolate_cache_environment() -> Iterator[None]:
     stray-file guard runs its ``git status`` outside every function-scoped fixture anyway, through a
     ``subprocess.run`` it bound at import.)
     """
+    preserved_sandbox_cache = (
+        os.environ.get(CacheSettings.Variables.DIRECTORIES) if not (REPO_ROOT / ".git").exists() else None
+    )
     patcher = pytest.MonkeyPatch()
     for attribute in vars(CacheSettings.Variables).values():
         if isinstance(attribute, str) and attribute.startswith("HISIM_CACHE"):
             patcher.delenv(attribute, raising=False)
+    if not (REPO_ROOT / ".git").exists() and preserved_sandbox_cache:
+        patcher.setenv(CacheSettings.Variables.DIRECTORIES, preserved_sandbox_cache)
     yield
     patcher.undo()
+
+
+@pytest.fixture(autouse=True)
+def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Legacy system_setups tests pass ``../system_setups/...`` assuming cwd is ``tests/``."""
+    name = Path(str(request.path)).name
+    if not (REPO_ROOT / ".git").exists() and (
+        name.startswith("test_system_setups_")
+        or name in (
+            "test_simple_air_conditioner_household_building_sizer.py",
+            "test_ledger_completeness_runs.py",
+            "test_simulation_with_and_without_simulation_params.py",
+            "test_write_guard.py",
+        )
+    ):
+        previous = Path.cwd()
+        os.chdir(REPO_ROOT / "tests")
+        try:
+            yield
+        finally:
+            os.chdir(previous)
+    else:
+        yield
 
 
 # Make scripts/ importable so tests can ``from hpc_harness import ...`` at the module top.
@@ -284,6 +312,9 @@ def guard_against_stray_files(
     window = _ModuleWindow(module=module_path, start=time.time(), worker=worker)
     if ledger is not None:
         _write_window(ledger, window, end=None)
+    if not (REPO_ROOT / ".git").exists():
+        yield window
+        return
     before = _git_status()
     yield window
     after = _git_status()

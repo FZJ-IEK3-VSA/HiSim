@@ -151,7 +151,7 @@ class TestApplyingThem:
         assert isinstance(TabulaCorrections.value_of(raw), type(value))
 
     def test_a_measure_code_is_corrected_in_both_readings(self) -> None:
-        """A code is compared and replaced as text."""
+        """A code is compared and replaced as text, and a table with another code is refused."""
         document = copy.deepcopy(DOCUMENT)
         document["corrections"][0]["columns"] = {"Code_Measure_Floor_1": {"XX.01": {"table": "XX.Window.01", "corrected": "0"}}}
         corrections = TabulaCorrections.from_document(document)
@@ -159,6 +159,11 @@ class TestApplyingThem:
 
         assert corrections.applied_to(pd.DataFrame([row]))["Code_Measure_Floor_1"].tolist() == ["0"]
         assert corrections.applied_to_text_row(row)["Code_Measure_Floor_1"] == "0"
+        other = {**row, "Code_Measure_Floor_1": "XX.Window.02"}
+        with pytest.raises(TabulaCorrectionError, match="states XX.Window.02 in Code_Measure_Floor_1 of XX.01"):
+            corrections.applied_to(pd.DataFrame([other]))
+        with pytest.raises(TabulaCorrectionError, match="states XX.Window.02 in Code_Measure_Floor_1 of XX.01"):
+            corrections.applied_to_text_row(other)
 
 
 @pytest.mark.base
@@ -238,6 +243,17 @@ class TestTheShippedCorrections:
         for code in rows:
             for column in ("Code_Measure_Window_1", "R_Measure_Window_1", "g_gl_n_Measure_Window_1", "U_Actual_Window_1"):
                 assert frame.at[code, column] == frame.at[f"{code[:-3]}002", column], (code, column)
+
+    def test_the_thickest_outside_insulation_has_the_conductivity_of_the_others(self) -> None:
+        """100 mm get 3.23 m2 K/W at the 0.031 W/(m K) of codes ``.01`` and ``.03``, and the wall's U-value follows."""
+        frame = BuildingInformation.read_housing_reference_dataframe()
+        by_code = {number: frame[frame["Code_Measure_Wall_1"] == f"ES.Wall.ExteriorInsulation.{number}"] for number in ("01", "03", "06")}
+        thickest = by_code["06"]
+
+        for rows in by_code.values():
+            assert (rows["d_Insulation_Measure_Wall_1"] / rows["R_Measure_Wall_1"]).tolist() == pytest.approx([0.031] * len(rows), abs=0.0001)
+        assert thickest["R_Measure_Wall_1"].tolist() == [3.23] * 3
+        assert thickest["U_Actual_Wall_1"].tolist() == (1 / (1 / thickest["U_Wall_1"] + thickest["R_Measure_Wall_1"])).round(3).tolist()
 
     def test_a_party_wall_is_no_facade(self) -> None:
         """``AB.01`` as built has the 2.56 W/(m2 K) of its outer wall, not the average with 918 m2 of party wall."""

@@ -393,7 +393,7 @@ class MainSubjects:
         "heating_system": frozenset(asset_class for asset_class, _carrier in GeneratorAssets.BY_GENERATOR.values()),
         "heat_distribution_system": frozenset(
             {
-                ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING,
+                ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING, ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR,
                 ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR,
             }
         ),

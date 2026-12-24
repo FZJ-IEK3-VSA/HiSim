@@ -113,9 +113,15 @@ def is_localreview_ready(pr: "PullRequestSnapshot", comments: Sequence[str]) -> 
 CommandRunner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
-def _default_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
-    """Execute a subprocess command and capture UTF-8 output."""
-    return subprocess.run(list(cmd), capture_output=True, text=True, check=False)
+def _default_runner(cmd: Sequence[str], seconds: float = 300.0) -> subprocess.CompletedProcess[str]:
+    """Execute a subprocess command and capture UTF-8 output; one that does not end in time counts as failed.
+
+    A connection that stalls without an error would otherwise hold up a wait of hours without anybody noticing.
+    """
+    try:
+        return subprocess.run(list(cmd), capture_output=True, text=True, check=False, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(list(cmd), 124, "", f"no answer within {seconds:g} s")
 
 
 def order_stack(prs: Sequence[PullRequestSnapshot]) -> List[PullRequestSnapshot]:
@@ -254,8 +260,12 @@ class GitHubClient:
         )
 
     def remove_label(self, pr_number: int, label: str = RUN_CI_LABEL) -> None:
-        """Remove a label from a PR if present (ignores 404)."""
-        self._run(
+        """Remove a label from a PR if present (ignores 404).
+
+        Raises:
+            RuntimeError: If GitHub did not carry it out for another reason, so that the label may still be there.
+        """
+        proc = self._run(
             [
                 "gh",
                 "api",
@@ -264,6 +274,8 @@ class GitHubClient:
                 f"repos/{self.repo}/issues/{pr_number}/labels/{urllib.parse.quote(label)}",
             ]
         )
+        if proc.returncode != 0 and "HTTP 404" not in proc.stderr:
+            raise RuntimeError(f"Could not remove label '{label}' from #{pr_number}: {proc.stderr.strip()}")
 
     def mark_ready(self, pr_number: int) -> None:
         """Convert a draft PR to ready for review."""

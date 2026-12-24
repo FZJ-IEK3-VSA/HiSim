@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import subprocess
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -652,3 +653,19 @@ def test_roll_once_stack_awaiting_localreview_is_not_all_green() -> None:
         assert code is None
         assert payload["event"] == "IN_PROGRESS"
         assert len(actions) == 1 and "#1602" in actions[0]
+
+
+@pytest.mark.parametrize(("answer", "fails"), [("gh: Label does not exist (HTTP 404)", False), ("error connecting to api.github.com", True)])
+def test_a_label_that_could_not_be_removed_is_reported(answer: str, fails: bool) -> None:
+    """Catches a label called removed that is still there, because the network failed."""
+    client = roller.GitHubClient(runner=lambda cmd: subprocess.CompletedProcess(list(cmd), 1, "", answer))
+
+    with pytest.raises(RuntimeError, match="Could not remove label 'run-ci' from #7") if fails else contextlib.nullcontext():
+        client.remove_label(7)
+
+
+def test_a_command_that_stalls_counts_as_failed() -> None:
+    """Catches a connection that stalls without an error holding up the wait for good."""
+    done = roller._default_runner(["sleep", "5"], seconds=0.05)  # pylint: disable=protected-access
+
+    assert (done.returncode, done.stderr) == (124, "no answer within 0.05 s")

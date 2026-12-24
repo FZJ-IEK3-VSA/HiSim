@@ -13,7 +13,7 @@ from typing import Any, List, Sequence, Tuple
 
 from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.client import StackClient
-from scripts.pr_stack.panel import PanelRule
+from scripts.pr_stack.panel import PanelClient, PanelRule
 
 
 class ReadyRule:
@@ -24,12 +24,14 @@ class ReadyRule:
     owner overrides it when merging by hand.
     """
 
-    LABEL = "ready to merge"
+    LABEL = StackClient.READY_LABEL
     LABEL_COLOR = "0e8a16"
     LABEL_DESCRIPTION = "Reviewed, no open question, CI green on this content, targets main without conflicts"
     MAIN = "main"
     #: What GitHub says about conflicts until it has worked them out.
     UNKNOWN = "UNKNOWN"
+    CONFLICTS_UNKNOWN = "GitHub has not worked out yet whether it conflicts"
+    PANEL_NOT_ASKED = "the review panel has not been asked yet, run the command panel"
 
     @classmethod
     def missing(cls, pull_request: PullRequestSnapshot, mergeable: str) -> List[str]:
@@ -57,11 +59,11 @@ class ReadyRule:
         if mergeable == "CONFLICTING":
             missing.append("conflicts with main")
         elif mergeable == cls.UNKNOWN:
-            missing.append("GitHub has not worked out yet whether it conflicts")
+            missing.append(cls.CONFLICTS_UNKNOWN)
         return missing
 
 
-class NextClient(StackClient):
+class NextClient(PanelClient):
     """The access to GitHub, with the checks and the conflicts of one pull request."""
 
     #: GitHub works out conflicts only when asked, and answers a few seconds later.
@@ -89,8 +91,8 @@ def _followers(pull_request: PullRequestSnapshot, all_open: Sequence[PullRequest
 def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
     """Report every open pull request that targets main and set or remove its label ``ready to merge``.
 
-    A pull request that carries the label but targets another branch loses it as well. While GitHub has not worked out
-    the conflicts, the label stays as it is.
+    A pull request that carries the label but targets another branch loses it as well. When all it misses is GitHub's
+    answer about conflicts, the label stays as it is.
 
     Args:
         client: The access to GitHub.
@@ -105,7 +107,6 @@ def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
     changes: List[str] = []
     for listed in all_open:
         labelled = ReadyRule.LABEL in listed.labels
-        mergeable = ""
         if listed.base_ref != ReadyRule.MAIN:
             missing = [f"targets {listed.base_ref}"]
             if not labelled:
@@ -113,12 +114,14 @@ def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
         else:
             checked, mergeable = client.with_checks(listed.number)
             missing = ReadyRule.missing(checked, mergeable)
+            if not missing and client.still_to_be_asked(checked):  # asked last, it takes two more questions to GitHub
+                missing = [ReadyRule.PANEL_NOT_ASKED]
         entry: dict[str, Any] = {"pr": listed.number, "branch": listed.head_ref, "after_it": _followers(listed, all_open)}
         if missing:
             waiting.append({**entry, "missing": missing})
         else:
             ready.append(entry)
-        if labelled == (not missing) or mergeable == ReadyRule.UNKNOWN:
+        if labelled == (not missing) or missing == [ReadyRule.CONFLICTS_UNKNOWN]:
             continue
         changes.append(f"#{listed.number}: '{ReadyRule.LABEL}' {'removed' if missing else 'set'}")
         if dry_run:

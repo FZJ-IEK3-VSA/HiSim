@@ -87,13 +87,18 @@ class PanelClient(StackClient):
             for event in self._pages(f"issues/{pr_number}/events")
         )
 
+    def still_to_be_asked(self, pull_request: PullRequestSnapshot) -> bool:
+        """Return whether the rule selects a pull request that never had the panel's label."""
+        reason = PanelRule.reason_for(pull_request.head_ref, self.changed_files(pull_request.number))
+        return reason is not None and not self.was_ever_labelled(pull_request.number, PanelRule.LABEL)
+
 
 def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnapshot], dry_run: bool) -> dict[str, Any]:
     """Put the panel's label on the pull requests the rule selects.
 
     Each pull request gets the label from here at most once. After a round, or when a person decides against one, the
     label is taken off and stays off; a second round is asked for by hand. Drafts wait until they are ready, and every
-    pull request until it is reviewed.
+    pull request until it is reviewed. One that goes to the panel loses the label ``ready to merge``.
 
     Args:
         client: The access to GitHub.
@@ -124,6 +129,8 @@ def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnap
             if not labelled:
                 client.ensure_label(PanelRule.LABEL, PanelRule.LABEL_COLOR, PanelRule.LABEL_DESCRIPTION)
             client.add_label(number, PanelRule.LABEL)
+            if client.READY_LABEL in pull_request.labels:
+                client.remove_label(number, client.READY_LABEL)
         labelled.append({"pr": number, "reason": reason})
     return {"dry_run": dry_run, "labelled": labelled, "waiting_for_review": waiting_for_review, "had_it_before": had_it_before}
 

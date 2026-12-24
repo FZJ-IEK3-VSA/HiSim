@@ -22,6 +22,7 @@ class FakeGitHub:
         """Hold one open pull request per entry of ``files``; ``pull_request`` overrides fields of all of them."""
         self.files, self.events, self.pull_request = files, events, pull_request
         self.labelled: List[str] = []
+        self.unlabelled: List[str] = []
         self.client = PanelClient(runner=self.answer)
 
     def answer(self, cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
@@ -40,6 +41,8 @@ class FakeGitHub:
             out = "\n".join(json.dumps(item, ensure_ascii=False) for item in items)
         elif "POST" in cmd:
             self.labelled.append(f"{cmd[4].split('/')[-2]} {path}")
+        elif "DELETE" in cmd:
+            self.unlabelled.append(path)
         return subprocess.CompletedProcess(list(cmd), 0, out, "")
 
     def label(self, dry_run: bool = False) -> Dict[str, Any]:
@@ -116,6 +119,16 @@ def test_the_panel_waits_for_the_first_review() -> None:
 
     assert github.label() == {"dry_run": False, "labelled": [], "waiting_for_review": [7], "had_it_before": []}
     assert not github.labelled
+
+
+def test_a_pull_request_for_the_panel_is_not_ready_to_merge() -> None:
+    """Catches both labels on one pull request, so that it is merged before the panel has looked."""
+    github = FakeGitHub({7: _large()}, {}, labels=[{"name": "reviewed: opus"}, {"name": PanelClient.READY_LABEL}])
+
+    github.label()
+
+    assert github.labelled == ["7 labels[]=review: panel"]
+    assert github.unlabelled == ["repos/FZJ-IEK3-VSA/HiSim/issues/7/labels/ready%20to%20merge"]
 
 
 def test_a_dry_run_changes_nothing() -> None:

@@ -1,8 +1,9 @@
 # TABULA measure code -> contract measure. One entry per code a selectable
 # refurbished row (variant 002 or 003 of a band HiSim can place a request in)
-# uses; the build fails on a code without an entry and on an entry without a
-# code. `measure` is a measure id of the vendored measures.yaml or one of the
-# rules `by_roof_type` (Code_RoofType: UC -> rolled_out_attic_insulation,
+# uses, the rows of a country HiSim still refuses included; the build fails on
+# a code without an entry and on an entry without a code. `measure` is a
+# measure id of the vendored measures.yaml or one of the rules `by_roof_type`
+# (Code_RoofType: UC -> rolled_out_attic_insulation,
 # FR -> warm_roof_insulation, TR -> rafter_insulation) and
 # `by_cellar_condition` (Code_CellarCond: N -> basement_ceiling_insulation,
 # - -> solid_ground_floor_insulation). `material` is a materials.yaml asp_id

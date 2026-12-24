@@ -5,23 +5,11 @@
 # length, and the only one at which the part-load rules and the start-of-step nodes act (above
 # 600 s); see golden_references/README.md. A 900 s year has a fifteenth of the 60 s year's steps.
 #
-# IN PARALLEL WITH THE REST OF CI. This workflow starts on the same push or pull request as
-# quality, tests and golden-check, on the self-hosted runners (see tests.yml), and reports as
-# ordinary checks of the pull request. It used to wait until those three were green, so that
-# the scarce GitHub-hosted runner slots were not spent on a commit a cheaper check had already
-# failed; with 32 runners of our own that saving costs more wall time than it is worth. For the
-# same reason a YAML twin that diverges from its golden in golden-check no longer keeps this
-# tier from starting: both tiers run at once and both report (owner decision 2026-10-15,
-# superseding that of 2026-09-27).
-#
-# THE FORK GUARD. A pull request from a fork never runs the full-year tier: the `discover` job
-# is skipped for it, and every other job depends on that one. Fork pull requests still get
-# tier 1 and everything below it; the full-year tier is for branches with push access.
-# Because the KPI-only full-year invariant tests read committed goldens (hisim-ci-speed-60sv.11),
-# a fork pull request's base tests compare committed goldens with committed goldens rather than
-# exercising live full-year code. That coverage loss is accepted: fork pull requests still run the
-# live week tier in golden-check.yml, and the live full-year gate remains for branches with push
-# access and after merge on main.
+# NOT ON PULL REQUESTS. There golden-year-in-pants.yml runs the same 66 runs against the same goldens, one test
+# file per run (tests/golden_year/), and takes from the shared cache what a pull request cannot have
+# changed; this workflow computes every run anew. It runs every night on main (nightly-main.yml), on
+# Mondays without a cache (weekly-cold-cache.yml) and by hand on any branch. The conditions on pull
+# requests below therefore never apply at present; they stay so that the trigger alone brings it back.
 #
 # THE FULL-YEAR PAIRS run the Python setups and, for each setup that has one, the composed
 # file (golden_check.py --mode composed, assemblies_spec.md §13 step 4): the assemblies
@@ -62,11 +50,8 @@
 name: golden-year
 
 on:
-  pull_request:
-    branches: [ '**' ]
-    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
-  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
-  # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
+  # No pull_request trigger: golden-year-in-pants.yml runs the same full years on pull requests; see the header.
+  # main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml.
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:

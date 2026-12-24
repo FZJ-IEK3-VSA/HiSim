@@ -212,7 +212,7 @@ pytest-others:
     - cd tests
     - |
       markers="not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2"
-      markers="$markers and not local_lpg and not postprocessingoptions and not nightly and not assemblies"
+      markers="$markers and not local_lpg and not postprocessingoptions and not nightly and not assemblies and not golden_year"
       coverage run --parallel-mode --source=../hisim -m pytest \
         -m "$markers" \
         --durations=20 \

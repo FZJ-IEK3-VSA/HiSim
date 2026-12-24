@@ -31,7 +31,7 @@ class FakeGitHub:
         if cmd[1:3] == ["pr", "list"]:
             out = json.dumps([
                 {"number": number, "headRefName": "bot/x", "baseRefName": "main", "headRefOid": "a", "state": "OPEN",
-                 "isDraft": False, "labels": [], **self.pull_request}
+                 "isDraft": False, "labels": [{"name": "reviewed: opus"}], **self.pull_request}
                 for number in self.files
             ])
         elif "/files" in path or "/events" in path:
@@ -98,7 +98,7 @@ def test_a_label_that_was_taken_off_stays_off() -> None:
     taken_off = [{"event": "labeled", "label": {"name": PanelRule.LABEL}}, {"event": "unlabeled", "label": {"name": PanelRule.LABEL}}]
     github = FakeGitHub({7: _large()}, {7: taken_off})
 
-    assert github.label() == {"dry_run": False, "labelled": [], "had_it_before": [7]}
+    assert github.label() == {"dry_run": False, "labelled": [], "waiting_for_review": [], "had_it_before": [7]}
     assert not github.labelled
 
 
@@ -108,6 +108,14 @@ def test_drafts_and_labelled_pull_requests_are_passed_over(fields: Dict[str, Any
     github = FakeGitHub({7: _large()}, {}, **fields)
 
     assert not github.label()["labelled"] and not github.labelled
+
+
+def test_the_panel_waits_for_the_first_review() -> None:
+    """Catches the panel spending hours on faults a first review would have found."""
+    github = FakeGitHub({7: _large()}, {}, labels=[{"name": "run-ci"}])
+
+    assert github.label() == {"dry_run": False, "labelled": [], "waiting_for_review": [7], "had_it_before": []}
+    assert not github.labelled
 
 
 def test_a_dry_run_changes_nothing() -> None:

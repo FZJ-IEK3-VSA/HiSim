@@ -1,6 +1,6 @@
 """The hydrogen tank and the example storage stop withdrawing at their floor.
 
-Bead hisim-pg7n. Each withdraw returns only the amount it actually releases, leaves the fill at or above its
+Each withdraw returns only the amount it actually releases, leaves the fill at or above its
 documented floor, and accepts a request equal to the fill or to the usable fill without falling through to an
 unknown case.
 """
@@ -13,8 +13,6 @@ from hisim.components import generic_electrolyzer_and_h2_storage
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
-
-SECONDS_PER_TIMESTEP = 60
 
 
 def make_hydrogen_tank(
@@ -96,7 +94,7 @@ def energy_in_watt_for(
     amount_in_kg: float, energy_to_discharge_in_kwh_per_kg: float
 ) -> float:
     """Return the electricity demand of releasing an amount of hydrogen over one test timestep, in W."""
-    return amount_in_kg * energy_to_discharge_in_kwh_per_kg * 3600 * 1000 / SECONDS_PER_TIMESTEP
+    return amount_in_kg * energy_to_discharge_in_kwh_per_kg * 3600 * 1000 / HydrogenTankStep.SECONDS_PER_TIMESTEP
 
 
 @pytest.mark.base
@@ -104,18 +102,18 @@ def test_both_storages_withdraw_only_down_to_their_floor() -> None:
     """A storage with a floor stops at it and leaves that floor in place on an oversized request."""
     tank = make_hydrogen_tank(fill_in_kg=300.0, min_capacity_in_kg=100.0)
     released_in_kg, energy_in_watt, not_released_in_kg = tank.withdraw(
-        hydrogen_output=400.0, seconds_per_timestep=SECONDS_PER_TIMESTEP
+        hydrogen_output=400.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP
     )
     assert released_in_kg == pytest.approx(200.0)
     assert energy_in_watt == pytest.approx(energy_in_watt_for(200.0, 1.0))
     assert not_released_in_kg == pytest.approx(200.0)
     assert tank.fill == pytest.approx(100.0)
-    assert tank.withdraw(hydrogen_output=0.0, seconds_per_timestep=SECONDS_PER_TIMESTEP) == pytest.approx(
+    assert tank.withdraw(hydrogen_output=0.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP) == pytest.approx(
         (0.0, 0.0, 0.0)
     )
     assert tank.fill == pytest.approx(100.0)
     released_in_kg, energy_in_watt, not_released_in_kg = tank.withdraw(
-        hydrogen_output=400.0, seconds_per_timestep=SECONDS_PER_TIMESTEP
+        hydrogen_output=400.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP
     )
     assert released_in_kg == pytest.approx(0.0)
     assert energy_in_watt == pytest.approx(0.0)
@@ -136,7 +134,7 @@ def test_hydrogen_withdraw_reports_both_the_rate_limit_and_the_floor_as_not_rele
     """A request over the rate and over the usable fill keeps the floor and reports the full shortfall."""
     tank = make_hydrogen_tank(fill_in_kg=300.0, min_capacity_in_kg=100.0, max_discharging_rate_in_kg_per_second=5.0)
     released_in_kg, energy_in_watt, not_released_in_kg = tank.withdraw(
-        hydrogen_output=500.0, seconds_per_timestep=SECONDS_PER_TIMESTEP
+        hydrogen_output=500.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP
     )
     assert released_in_kg == pytest.approx(200.0)
     assert energy_in_watt == pytest.approx(energy_in_watt_for(200.0, 1.0))
@@ -159,7 +157,7 @@ def test_both_storages_accept_a_withdrawal_equal_to_the_fill_or_the_usable_fill(
 
     tank = make_hydrogen_tank(fill_in_kg=250.0, min_capacity_in_kg=0.0)
     released_in_kg, energy_in_watt, not_released_in_kg = tank.withdraw(
-        hydrogen_output=250.0, seconds_per_timestep=SECONDS_PER_TIMESTEP
+        hydrogen_output=250.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP
     )
     assert released_in_kg == pytest.approx(250.0)
     assert energy_in_watt == pytest.approx(energy_in_watt_for(250.0, 1.0))
@@ -167,7 +165,7 @@ def test_both_storages_accept_a_withdrawal_equal_to_the_fill_or_the_usable_fill(
     assert tank.fill == pytest.approx(0.0)
     floored_tank = make_hydrogen_tank(fill_in_kg=250.0, min_capacity_in_kg=100.0)
     released_in_kg, energy_in_watt, not_released_in_kg = floored_tank.withdraw(
-        hydrogen_output=250.0, seconds_per_timestep=SECONDS_PER_TIMESTEP
+        hydrogen_output=250.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP
     )
     assert released_in_kg == pytest.approx(150.0)
     assert energy_in_watt == pytest.approx(energy_in_watt_for(150.0, 1.0))
@@ -175,7 +173,7 @@ def test_both_storages_accept_a_withdrawal_equal_to_the_fill_or_the_usable_fill(
     assert floored_tank.fill == pytest.approx(100.0)
     exact_tank = make_hydrogen_tank(fill_in_kg=250.0, min_capacity_in_kg=100.0)
     released_in_kg, energy_in_watt, not_released_in_kg = exact_tank.withdraw(
-        hydrogen_output=150.0, seconds_per_timestep=SECONDS_PER_TIMESTEP
+        hydrogen_output=150.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP
     )
     assert released_in_kg == pytest.approx(150.0)
     assert energy_in_watt == pytest.approx(energy_in_watt_for(150.0, 1.0))
@@ -195,7 +193,7 @@ def test_both_storages_withdraw_below_the_available_fill_and_a_partial_floor_lim
 
     tank = make_hydrogen_tank(fill_in_kg=250.0, min_capacity_in_kg=100.0)
     released_in_kg, energy_in_watt, not_released_in_kg = tank.withdraw(
-        hydrogen_output=200.0, seconds_per_timestep=SECONDS_PER_TIMESTEP
+        hydrogen_output=200.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP
     )
     assert released_in_kg == pytest.approx(150.0)
     assert energy_in_watt == pytest.approx(energy_in_watt_for(150.0, 1.0))
@@ -204,7 +202,7 @@ def test_both_storages_withdraw_below_the_available_fill_and_a_partial_floor_lim
 
     below_available_tank = make_hydrogen_tank(fill_in_kg=300.0, min_capacity_in_kg=100.0)
     released_in_kg, energy_in_watt, not_released_in_kg = below_available_tank.withdraw(
-        hydrogen_output=50.0, seconds_per_timestep=SECONDS_PER_TIMESTEP
+        hydrogen_output=50.0, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP
     )
     assert released_in_kg == pytest.approx(50.0)
     assert energy_in_watt == pytest.approx(energy_in_watt_for(50.0, 1.0))
@@ -214,7 +212,7 @@ def test_both_storages_withdraw_below_the_available_fill_and_a_partial_floor_lim
 
 @pytest.mark.base
 def test_both_storages_refuse_negative_withdrawals() -> None:
-    """A negative withdrawal is rejected without changing the fill (non-finite values are caught post-run by AR-01)."""
+    """A negative withdrawal is rejected without changing the fill."""
     for invalid_in_kwh in (-1.0, -0.001):
         storage = example_storage.ExampleStorageState(min_val_in_kwh=10.0, max_val_in_kwh=50.0, fill_in_kwh=25.0)
         with pytest.raises(ValueError):
@@ -223,7 +221,7 @@ def test_both_storages_refuse_negative_withdrawals() -> None:
 
         tank = make_hydrogen_tank(fill_in_kg=250.0, min_capacity_in_kg=100.0)
         with pytest.raises(ValueError):
-            tank.withdraw(hydrogen_output=invalid_in_kwh, seconds_per_timestep=SECONDS_PER_TIMESTEP)
+            tank.withdraw(hydrogen_output=invalid_in_kwh, seconds_per_timestep=HydrogenTankStep.SECONDS_PER_TIMESTEP)
         assert tank.fill == pytest.approx(250.0)
 
 
@@ -258,7 +256,7 @@ def test_a_tank_withdrawal_equal_to_the_usable_fill_is_not_refused_by_rounding_r
         energy_in_watt_for(0.2, 1.0), rel=1e-9
     )
     assert values[storage.HydrogenReleasedInWatt] == pytest.approx(
-        0.2 * storage.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG / SECONDS_PER_TIMESTEP, rel=1e-9
+        0.2 * storage.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG / HydrogenTankStep.SECONDS_PER_TIMESTEP, rel=1e-9
     )
 
 

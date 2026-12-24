@@ -65,7 +65,7 @@ class ExampleStorageState:
             available and leave the fill at min_val_in_kwh.
 
         Raises:
-            ValueError: If the requested withdrawal is negative. Non-finite values are caught post-run by AR-01.
+            ValueError: If the requested withdrawal is negative. NaN and infinity are caught by the check after the run.
         """
         if val_in_kwh < 0:
             raise ValueError(f"Withdrawal must be a non-negative amount in kWh, not {val_in_kwh}.")

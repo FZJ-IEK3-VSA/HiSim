@@ -624,7 +624,7 @@ class HydrogenStorageSimulation:
         :return:    amount_released [kg]    Amount of hydrogen which was released in this timestep
                     energy_demand [W]       Consumed Energy for release
                     delta_not_released [kg] Amount of hydrogen which couldn't be released in this timestep
-        :raises:    ValueError if the demand is negative. Non-finite values are caught post-run by AR-01.
+        :raises:    ValueError if the demand is negative. NaN and infinity are caught by the check after the run.
         """
         if hydrogen_output < 0:
             raise ValueError(
@@ -686,10 +686,9 @@ class HydrogenStorage(PhysicsComponent):
     as received and as handed on. The release is a new output in W, because the consumer's wire to the tank,
     ``DischargingHydrogenAmountTarget``, carries what the consumer asks for, not what the tank gives it (bead
     hisim-hydrogen-transfer-links-m4tx). A withdrawal above the discharging rate or above the hydrogen held above the
-    floor is refused atomically: it leaves the fill unchanged, publishes no release or discharging energy demand, and
-    reports the whole request in ``HydrogenNotReleased``, so the step's hydrogen ports close; hydrogen offered above the
-    charging rate or beyond the capacity is received and not stored, so that step does not close (bead
-    hisim-hydrogen-tank-drops-hn7k).
+    floor is refused as a whole: the fill stays, nothing is released, no electricity is drawn for it, and
+    ``HydrogenNotReleased`` reports the whole request, so the step's hydrogen ports close. Hydrogen offered above the
+    charging rate or beyond the capacity is received and not stored, so that step does not close.
     """
 
     cost_relevance = CostRelevance.PRICED

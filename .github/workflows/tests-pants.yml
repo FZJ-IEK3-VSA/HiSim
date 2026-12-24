@@ -1,0 +1,120 @@
+# Shadow Pants test workflow (runs inside the rootless Podman `hisim-local` runners).
+#
+# Notes:
+# - No nested `container:` block: each self-hosted `hisim-local` runner already runs inside
+#   its own rootless, non-privileged Podman container (with `/usr/local/bin/pants`, `graphviz`,
+#   shared `/var/cache/hisim-pants`, and gRPC-only egress to `bazel-remote`).
+# - Pushes to `main` run all targets (`::`) to keep `bazel-remote` warm for every PR.
+# - Pull requests run only targets transitively affected since `origin/main` and hit
+#   `bazel-remote` for unchanged targets.
+# - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-year-in-pants.yml.
+# - Pants keeps the environment of a test beside its cached result, so the key of the pylpg service lies readable in
+#   `bazel-remote`. That is accepted: the key only allows asking for household profiles.
+# - External fork PRs are skipped so untrusted code never runs on the private cluster.
+
+name: tests (pants)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "Test scope: 'changed' (affected since origin/main) or 'all' (warm entire cache)"
+        type: choice
+        default: changed
+        options:
+          - changed
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-pants-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  tailor-check:
+    name: pants tailor --check
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check BUILD files are up to date
+        run: |
+          pants --no-pantsd tailor --check hisim:: tests::
+
+  pants-test:
+    name: pants test (${{ matrix.shard }}/16)
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check Pants & remote cache env
+        run: |
+          command -v pants
+          echo "PANTS_REMOTE_STORE_ADDRESS=${PANTS_REMOTE_STORE_ADDRESS:-<unset>}"
+          echo "PANTS_REMOTE_CACHE_READ=${PANTS_REMOTE_CACHE_READ:-<unset>}"
+          echo "PANTS_PROCESS_EXECUTION_LOCAL_PARALLELISM=${PANTS_PROCESS_EXECUTION_LOCAL_PARALLELISM:-<unset>}"
+
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        id: lpg
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
+
+      - name: Run Pants tests
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+          LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
+        run: |
+          # An absolute path, because a test runs in a sandbox. It is the same on every runner: it is part of a result's key.
+          LPG_COUNTS="$GITHUB_WORKSPACE/results/lpg_newly_computed"
+          mkdir -p /var/cache/hisim-pants/hisim-cache-v2
+          export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-v2
+          MARKER_EXPR="not nightly and not local_lpg and not verification"
+          SHARD="${{ matrix.shard }}/16"
+          if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; }; then
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year test --shard="$SHARD" :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+          else
+            git fetch origin main || true
+            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+          fi
+
+      # What the closing job lpg-profile-cap adds up.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: tests-pants-${{ matrix.shard }}
+
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [pants-test]
+    if: always() && needs.pants-test.result != 'skipped'
+    runs-on: [self-hosted, hisim-local]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"

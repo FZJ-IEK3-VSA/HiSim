@@ -322,8 +322,8 @@ def test_a_utc_source_whose_last_sample_is_before_midnight_covers_a_minutely_ful
 
 @pytest.mark.base
 def test_a_utc_file_of_a_place_in_utc_keeps_its_frame_bit_for_bit() -> None:
-    """Dublin stands in UTC in both senses, so its frame is the file's rows by position, value for value and label for label."""
-    path = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
+    """London stands in UTC in both senses, so its frame is the file's rows by position, value for value and label for label."""
+    path = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/London/337089_51.49_-0.10_2019.csv"
     source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
     source.index = pd.date_range("2019-01-01 00:00", periods=24 * 4 * 365, freq="900s", tz="UTC")
     expected = source.rename(
@@ -342,17 +342,9 @@ def test_a_utc_file_of_a_place_in_utc_keeps_its_frame_bit_for_bit() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "relative_path",
-    [
-        "NSRDB_15min/Amsterdam/469536_52.37_4.90_2019.csv",
-        "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv",
-    ],
-    ids=["Amsterdam", "Stockholm"],
-)
-def test_a_file_in_its_places_standard_time_keeps_its_rows(relative_path: str) -> None:
-    """Amsterdam's and Stockholm's rows stand in UTC+1, the places' standard time, so none is moved, dropped or repeated."""
-    path = ShippedSources.WEATHER_DIRECTORY / relative_path
+def test_a_file_in_its_places_standard_time_keeps_its_rows() -> None:
+    """Stockholm's rows stand in UTC+1, the place's standard time, so none is moved, dropped or repeated."""
+    path = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv"
     source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
 
     raw = calculation.read_nsrdb_15min_data(str(path), 2019)
@@ -370,7 +362,7 @@ def test_the_nsrdb_15min_reader_refuses_a_malformed_or_implausible_time_zone(
     tmp_path: pathlib.Path, time_zone: str, label: str
 ) -> None:
     """A corrupt offset in the header, the rows' or the place's, is refused by name instead of turning the year by it."""
-    source = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
+    source = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/London/337089_51.49_-0.10_2019.csv"
     lines = source.read_text(encoding="utf-8").splitlines()
     names = lines[0].split(",")
     values = lines[1].split(",")
@@ -484,7 +476,7 @@ def test_the_standard_time_of_an_hourly_nsrdb_file_may_stand_anywhere_above_its_
 @pytest.mark.base
 def test_a_quarter_hourly_file_without_the_clock_of_its_rows_is_told_what_is_missing(tmp_path: pathlib.Path) -> None:
     """The error asks for the clock of the rows and not for the place's standard time, which another entry states."""
-    lines = (ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Amsterdam/469536_52.37_4.90_2019.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    lines = (ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv").read_text(encoding="utf-8").splitlines(keepends=True)
     path = tmp_path / "file.csv"
     path.write_text("".join([lines[0].replace(",Time Zone", ",Zone"), *lines[1:]]), encoding="utf-8")
 
@@ -499,8 +491,8 @@ def test_a_quarter_hourly_file_without_the_clock_of_its_rows_is_told_what_is_mis
         (WeatherDataSourceEnum.DWD_TRY, "test-reference-years_1995-2012_1-location/data_processed/aachen_center", "12:37"),
         (WeatherDataSourceEnum.NSRDB, "NSRDB/Madrid/Madrid", "13:16"),
         (WeatherDataSourceEnum.NSRDB, "NSRDB/Athens/Athens", "12:27"),
-        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv", "12:27"),
-        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Amsterdam/469536_52.37_4.90_2019.csv", "12:42"),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/London/337089_51.49_-0.10_2019.csv", "12:02"),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv", "11:49"),
         (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Nicosia/1809004_35.17_33.38_2019.csv", "11:48"),
         (WeatherDataSourceEnum.DWD_10MIN, "dwd_10min_data/dwd_10min_2021-2022_AACHEN_6.08_50.77.csv", "12:37"),
         (WeatherDataSourceEnum.DWD_15MIN, "dwd_15min_data/dwd_15min_2024_Duesseldorf_6.7686_51.2960.csv", "12:35"),

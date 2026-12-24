@@ -19,11 +19,13 @@ files of the Deutscher Wetterdienst carry the relative humidity in their own col
 1 to 100) and the mixing ratio in `x` (g/kg). Nothing was added. The reader keeps `RF`; `x` is not
 published, because no other source carries it.
 
-## NSRDB quarter-hourly files (`NSRDB_15MIN`, `NSRDB_15min/*/*.csv`, 20 files)
+## NSRDB quarter-hourly files (`NSRDB_15MIN`, `NSRDB_15min/*/*.csv`, 18 files)
+
+Dublin and Amsterdam have Open-Meteo files instead, see `open_meteo/README.md`.
 
 - **Source**: NREL National Solar Radiation Database, the Meteosat Prime Meridian data set (PSM v3) of
   2019, the data set these files were exported from: their file names carry its site id
-  (`469536_52.37_4.90_2019.csv` is site 469536), and the site's latitude, longitude and elevation in the
+  (`337089_51.49_-0.10_2019.csv` is site 337089), and the site's latitude, longitude and elevation in the
   data set equal the file header's.
 - **Data**: the variable `relative_humidity` (scale factor 100) of
   `https://nrel-pds-nsrdb.s3.amazonaws.com/meteosat/meteosat_csp_2019.h5` (the public NSRDB bucket of the
@@ -130,7 +132,7 @@ added. The file's origin, integrity and licence are in `EPW/Denver_Intl_AP/PROVE
 
 | Files                                                    | Before (bytes) | After (bytes) |
 |----------------------------------------------------------|---------------:|--------------:|
-| `NSRDB_15min/*/*.csv` (20 files)                         | 35 277 007     | 39 352 781    |
+| `NSRDB_15min/*/*.csv` (20 files, before Dublin and Amsterdam were replaced) | 35 277 007     | 39 352 781    |
 | `NSRDB/*/*.dat` (9 files)                                | 3 619 296      | 4 076 354     |
 | `dwd_10min_data/dwd_10min_2021-2022_AACHEN_6.08_50.77.csv` | 3 625 859    | 3 934 943     |
 | `dwd_10min_data/dwd_10min_2023-2024_Aachen_6.08_50.77.csv` | 3 641 523    | 3 950 419     |

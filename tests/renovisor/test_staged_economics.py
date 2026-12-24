@@ -8,7 +8,7 @@ the document the backend serves comes out valid on the end of it.
 
 The plan is the one step 10 §7 names: the mockup's baseline and its five-measure package, both
 in year 0 -- the ordinary "what does the package cost against doing nothing" question -- run over
-a single January day so the whole case finishes in seconds.
+the first week of January so the whole case finishes in seconds.
 """
 
 import copy
@@ -59,16 +59,16 @@ PRICED_PARAMETERS = {
 }
 
 #: Independently recorded annual delivered heat of the mockup's gas reference and heat-pump package
-#: runs (the one-day run annualized by its simulated period fraction), in kWh by carrier. Pinned so
+#: runs (the one-week run annualized by its simulated period fraction), in kWh by carrier. Pinned so
 #: the LCOH regression does not take its denominator from the same ``economic_inputs.json`` it checks.
 DELIVERED_HEAT_ORACLE_IN_KWH = {
     "reference": {
-        "SPACE_HEATING_HEAT": 39158.87132327387,
-        "DOMESTIC_HOT_WATER_HEAT": 4666.607733333979,
+        "SPACE_HEATING_HEAT": 56646.0746927918,
+        "DOMESTIC_HOT_WATER_HEAT": 3279.237866667232,
     },
     "plan": {
-        "SPACE_HEATING_HEAT": 23715.98930308013,
-        "DOMESTIC_HOT_WATER_HEAT": 4635.923394910298,
+        "SPACE_HEATING_HEAT": 37865.61702270239,
+        "DOMESTIC_HOT_WATER_HEAT": 3258.0176342880945,
     },
 }
 
@@ -86,14 +86,14 @@ def _document(with_measures: bool) -> Dict[str, Any]:
 
 
 def _run(document: Dict[str, Any], directory: Path, name: str) -> Path:
-    """Run one request over a single January day and return its output directory."""
+    """Run one request over the first week of January, whose array sells electricity, and return its output directory."""
     request_path = directory / f"{name}.json"
     request_path.write_text(json.dumps(document, indent=2), encoding="utf-8")
     out = directory / name
     code = Calculation(
         request_path=request_path,
         output_directory=out,
-        period=Period.ONE_DAY_15MIN,
+        period=Period.ONE_WEEK_15MIN,
         base_files_directory=BASE_FILES,
     ).run()
     assert code == ExitCode.FINISHED, f"the {name} run did not finish"

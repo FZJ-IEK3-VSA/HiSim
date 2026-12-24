@@ -274,10 +274,10 @@ class LocationEnum(Enum):
     )
     IE = (
         "Dublin",
-        "NSRDB_15min",
-        "Dublin",
-        "165308_53.37_-6.26_2019.csv",
-        WeatherDataSourceEnum.NSRDB_15MIN,
+        "open_meteo",
+        "ireland",
+        "dublin_53.37_-6.26_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
     )
     SI = (
         "Ljubljana",
@@ -330,10 +330,10 @@ class LocationEnum(Enum):
     )
     NL = (
         "Amsterdam",
-        "NSRDB_15min",
-        "Amsterdam",
-        "469536_52.37_4.90_2019.csv",
-        WeatherDataSourceEnum.NSRDB_15MIN,
+        "open_meteo",
+        "netherlands",
+        "amsterdam_52.37_4.9_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
     )
     BG = (
         "Sofia",

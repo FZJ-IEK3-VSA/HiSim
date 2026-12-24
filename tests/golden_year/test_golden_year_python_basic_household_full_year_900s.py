@@ -1,0 +1,20 @@
+"""Full-year golden KPI check for ``basic_household`` (``full_year_900s``, ``python`` mode)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.golden_year.runner_helper import run_golden_year_check
+
+pytestmark = pytest.mark.golden_year
+
+MODE = "python"
+SETUP_ID = "basic_household"
+PARAM_ID = "full_year_900s"
+
+
+def test_golden_year(tmp_path: Path) -> None:
+    """Run the full-year golden KPI check for ``basic_household`` at ``full_year_900s`` in ``python`` mode."""
+    run_golden_year_check(SETUP_ID, PARAM_ID, MODE, tmp_path)

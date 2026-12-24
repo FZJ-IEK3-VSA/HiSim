@@ -1,16 +1,22 @@
-# Shadow Pants golden-year workflow (runs inside the rootless Podman `hisim-local` runners).
+# The full-year golden runs of a pull request, in Pants (inside the rootless Podman `hisim-local` runners).
 #
 # Notes:
-# - Executes the 66 per-run full-year golden modules under `tests/golden_year/` (from #1809),
-#   each wired to only its single golden JSON and exact component dependencies.
-# - Unchanged full-year runs hit the shared `bazel-remote` cache in <1 s instead of re-simulating.
-# - Full-year 60 s runs peak at ~6 GiB RAM, so local parallelism is capped at 1 (`tests-pants.yml`
-#   excludes `golden_year` so unit/integration tests keep parallelism 4 and fast wall times).
-# - `push` to `main` warms `bazel-remote` across all 66 targets; `pull_request` runs only
-#   targets transitively affected since `origin/main`.
-# - Uses a dedicated `HISIM_CACHE_DIRECTORIES` (`/var/cache/hisim-pants/hisim-cache-golden`)
-#   isolated from unit tests.
-# - External fork PRs are skipped so untrusted code never runs on the private cluster.
+# - One test file per full-year run (tests/golden_year/, tag `golden_year`), each depending on its golden, its
+#   setup and the components that setup imports. A run a pull request cannot have changed comes from the shared
+#   `bazel-remote` cache in under a second. test_golden_year_coverage.py, in the ordinary tests, fails when a
+#   run of golden_config.json has no file here.
+# - The files are chosen by their tag, not by `-m`: Pants counts a file whose every test is deselected as failed.
+#   The marker expression and the cache directory are those of tests-pants.yml, because both are part of the
+#   key a result is stored under.
+# - One run at a time per runner: a year at 60 s peaks at about 6 GiB.
+# - 15 shards, an odd number on purpose. Pants deals the files out in the order of their names, in which a long
+#   60 s year and a short 900 s year alternate; with 16 shards every second one would get only long years
+#   (38 minutes for the longest shard with nothing cached, instead of 24).
+# - Pushes to `main` run every year, which fills the cache for the pull requests.
+# - Pull requests targeting main run it, and stacked ones once labeled 'run-ci', like the other workflows. A
+#   stacked one runs what differs from its base branch. Pull requests from forks are skipped, so untrusted code
+#   never runs on the private cluster.
+# - golden-year.yml runs the same years without Pants, every night on main.
 
 name: golden (pants)
 
@@ -18,7 +24,8 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
   workflow_dispatch:
     inputs:
       scope:
@@ -33,38 +40,48 @@ permissions:
   contents: read
 
 concurrency:
-  group: golden-pants-${{ github.ref }}
+  group: golden-pants-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   golden-year:
-    name: golden-year pants (${{ matrix.shard }}/16)
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    name: golden-year pants (${{ matrix.shard }}/15)
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
     runs-on: [self-hosted, hisim-local]
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Run Pants golden-year targets
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
         run: |
-          mkdir -p /var/cache/hisim-pants/hisim-cache-golden
-          export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-golden
-          SHARD="${{ matrix.shard }}/16"
+          mkdir -p /var/cache/hisim-pants/hisim-cache-v2
+          export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-v2
+          MARKER_EXPR="not nightly and not local_lpg and not verification"
+          SHARD="${{ matrix.shard }}/15"
           if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; }; then
             pants --no-pantsd --stats-log \
               --process-execution-local-parallelism=1 \
-              test --shard="$SHARD" tests/golden_year:: -- -m golden_year
+              --tag=golden_year \
+              test --shard="$SHARD" tests/golden_year:: -- -m "$MARKER_EXPR"
           else
-            git fetch origin main || true
+            git fetch origin "$BASE"
             pants --no-pantsd --stats-log \
               --process-execution-local-parallelism=1 \
-              --changed-since=origin/main --changed-dependents=transitive \
-              --filter-address-regex='^tests/golden_year/' \
-              test --shard="$SHARD" -- -m golden_year
+              --changed-since="origin/$BASE" --changed-dependents=transitive \
+              --tag=golden_year \
+              test --shard="$SHARD" -- -m "$MARKER_EXPR"
           fi

@@ -41,6 +41,7 @@ on:
       - docs-build
       - golden-check
       - golden-year
+      - golden (pants)
       - golden-update
       - assemblies nightly
       - energy-system-freshness

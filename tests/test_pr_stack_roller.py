@@ -87,6 +87,12 @@ class FakeGitHubClient(roller.GitHubClient):
         self.marked_ready: List[int] = []
         self.reruns: List[int] = []
         self.dispatched_blesses: List[Tuple[str, bool]] = []
+        self.unfinished: Dict[str, int] = {}
+
+    def unfinished_runs(self, head_sha: str) -> Dict[str, int]:
+        """Return the canned unfinished runs, the same for every commit."""
+        _ = head_sha
+        return self.unfinished
 
     def fetch_pr(self, pr_number: int) -> PullRequestSnapshot:
         """Return the canned pull-request snapshot."""
@@ -250,6 +256,36 @@ def test_roll_once_reports_real_test_failure_immediately_with_log_tail() -> None
     assert payload["other_active_prs"] == [1492]
     assert "AssertionError: 25.75 <= 15.8" in payload["failures"][0]["log_tail"]
     assert not client.reruns
+
+
+@pytest.mark.parametrize(
+    ("checks", "unfinished", "stops"),
+    [
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"tests": 6}, False),
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"tests": 5}, True),
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"quality": 6}, True),
+        ([], {"tests": 6}, False),
+    ],
+    ids=["replaced", "its own run goes on", "another workflow", "no checks yet"],
+)
+def test_a_result_about_to_be_replaced_does_not_count(checks: List[Any], unfinished: Dict[str, int], stops: bool) -> None:
+    """Catches the roller stopping at a run GitHub cancelled for a newer one, or starting the CI a push has started already."""
+    client = FakeGitHubClient({7: _make_pr(7, "a", "main", labels=("run-ci",), checks=checks)})
+    client.unfinished = unfinished
+
+    code, _, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(7,)), {}, {})
+
+    assert code == (roller.EXIT_REAL_FAILURE if stops else None)
+    assert not client.added_labels
+
+
+def test_unfinished_runs_names_the_newest_of_each_workflow() -> None:
+    """Catches a finished run, or an older one, being taken for the one to wait for."""
+    runs = [("tests", 5, "in_progress"), ("tests", 6, "pending"), ("quality", 7, "completed")]
+    answer = json.dumps([{"workflowName": name, "databaseId": number, "status": status} for name, number, status in runs])
+    client = roller.GitHubClient(runner=lambda cmd: subprocess.CompletedProcess(list(cmd), 0, answer, ""))
+
+    assert client.unfinished_runs("abc") == {"tests": 6}
 
 
 def test_roll_once_dispatches_golden_update_and_emits_bless_ready() -> None:

@@ -20,7 +20,7 @@ single-PR diff until its parent merges.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import re
 import subprocess
@@ -37,6 +37,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.pr_stack.carried import CarriedChecks  # noqa: E402  pylint: disable=wrong-import-position
 from scripts.pr_stack.checks import (  # noqa: E402  pylint: disable=wrong-import-position
+    CI_WORKFLOWS,
     FAIL_CONCLUSIONS,
     CheckItem,
     PrEvaluation,
@@ -320,6 +321,20 @@ class GitHubClient:
         runs = json.loads(proc.stdout)
         return runs[0] if runs else None
 
+    def unfinished_runs(self, head_sha: str) -> Dict[str, int]:
+        """Return the newest run on a commit that has not finished yet, by workflow name.
+
+        A run that waits for an older one to stop has no jobs, so the checks of a pull request do not show it.
+        """
+        out = self._run_checked(
+            ["gh", "run", "list", "--repo", self.repo, "--commit", head_sha, "--limit", "100", "--json", "databaseId,workflowName,status"]
+        )
+        unfinished: Dict[str, int] = {}
+        for run in json.loads(out):
+            if run["status"] != "completed":
+                unfinished[run["workflowName"]] = max(unfinished.get(run["workflowName"], 0), int(run["databaseId"]))
+        return unfinished
+
     def find_bless_pr(self, run_id: int) -> Optional[Dict[str, Any]]:
         """Find the PR opened by ``golden-update.yml`` for ``run_id``."""
         bless_branch = f"bless/golden-{run_id}"
@@ -402,6 +417,27 @@ def _trigger_ci_for_pr(client: GitHubClient, pr: PullRequestSnapshot, dry_run: b
     return f"Triggered CI on #{pr.number} ({pr.head_ref}, base={pr.base_ref}) via label '{RUN_CI_LABEL}'"
 
 
+def _judge_after_unfinished_runs(client: GitHubClient, pr: PullRequestSnapshot, evaluation: PrEvaluation) -> PrEvaluation:
+    """Call a pull request running while a run that will replace its present result has not finished.
+
+    Example: a push started the CI and a label started it again. GitHub stops the first run, whose summary job then fails,
+    while the second one still waits and shows no checks.
+
+    Args:
+        client: The access to GitHub.
+        pr: The pull request.
+        evaluation: Its state by its checks: failed, cancelled or idle.
+    """
+    if not pr.head_sha:
+        return evaluation
+    unfinished = client.unfinished_runs(pr.head_sha)
+    if evaluation.phase == "FAILED":
+        replaced = all(check.run_id is not None and check.run_id < unfinished.get(check.workflow, 0) for check in evaluation.failed_checks)
+    else:
+        replaced = any(workflow in unfinished for workflow in CI_WORKFLOWS)
+    return replace(evaluation, phase="RUNNING", pending_checks=1, failed_checks=(), cancelled_checks=()) if replaced else evaluation
+
+
 def _try_retry_flakes(
     client: GitHubClient,
     pr: PullRequestSnapshot,
@@ -458,6 +494,9 @@ def roll_once(
     """
     snapshots = order_stack([client.fetch_pr(num) for num in config.pr_numbers])
     evals: Dict[int, PrEvaluation] = {pr.number: classify_pr(pr) for pr in snapshots}
+    for pr in snapshots:
+        if evals[pr.number].phase in ("FAILED", "CANCELLED"):
+            evals[pr.number] = _judge_after_unfinished_runs(client, pr, evals[pr.number])
     triggered: Dict[int, str] = triggered_shas if triggered_shas is not None else {}
     actions: List[str] = []
 
@@ -645,6 +684,10 @@ def roll_once(
                 blessing_dispatched[pr.number] = pr.head_sha
                 actions.append(f"Dispatched {GOLDEN_UPDATE_WORKFLOW} on #{pr.number} ({pr.head_ref}, force={force})")
             active_blessing.add(pr.number)
+            active_count += 1
+            continue
+        evals[pr.number] = _judge_after_unfinished_runs(client, pr, ev)
+        if evals[pr.number].phase == "RUNNING":  # a push has started it already
             active_count += 1
             continue
         note = _trigger_ci_for_pr(client, pr, config.dry_run)

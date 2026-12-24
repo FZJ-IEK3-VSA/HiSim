@@ -797,8 +797,10 @@ other countries:
   country's entry says so in `note`; show it beside the houses.
 - **HiSim corrects some rows** (`hisim/inputs/housing/tabula_corrections.yaml`):
   the named roof insulation covers the whole roof, no floor is insulated with a
-  window measure, and the advanced refurbishment has the window of the usual
-  one. `tabula_row_notes` names each correction of a variant.
+  window measure, the advanced refurbishment has the window of the usual one,
+  and 100 mm of wall insulation outside (`ES.Wall.ExteriorInsulation.06`) have
+  the thermal resistance of their thickness, 3.23 instead of 1.49 m²K/W.
+  `tabula_row_notes` names each correction of a variant.
 - **17 measure codes**, mapped by the rules above:
 
 | TABULA code | Measure | Options and figures |

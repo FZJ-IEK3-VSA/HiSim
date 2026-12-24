@@ -239,6 +239,17 @@ class TestTheShippedCorrections:
             for column in ("Code_Measure_Window_1", "R_Measure_Window_1", "g_gl_n_Measure_Window_1", "U_Actual_Window_1"):
                 assert frame.at[code, column] == frame.at[f"{code[:-3]}002", column], (code, column)
 
+    def test_the_thickest_outside_insulation_has_the_conductivity_of_the_others(self) -> None:
+        """100 mm get 3.23 m2 K/W at the 0.031 W/(m K) of codes ``.01`` and ``.03``, and the wall's U-value follows."""
+        frame = BuildingInformation.read_housing_reference_dataframe()
+        by_code = {number: frame[frame["Code_Measure_Wall_1"] == f"ES.Wall.ExteriorInsulation.{number}"] for number in ("01", "03", "06")}
+        thickest = by_code["06"]
+
+        for rows in by_code.values():
+            assert (rows["d_Insulation_Measure_Wall_1"] / rows["R_Measure_Wall_1"]).tolist() == pytest.approx([0.031] * len(rows), abs=0.0001)
+        assert thickest["R_Measure_Wall_1"].tolist() == [3.23] * 3
+        assert thickest["U_Actual_Wall_1"].tolist() == (1 / (1 / thickest["U_Wall_1"] + thickest["R_Measure_Wall_1"])).round(3).tolist()
+
     def test_a_party_wall_is_no_facade(self) -> None:
         """``AB.01`` as built has the 2.56 W/(m2 K) of its outer wall, not the average with 918 m2 of party wall."""
         facade = building_of(spanish_code("AB.01", "001")).element_values()["wall"]

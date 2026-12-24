@@ -549,11 +549,7 @@ class TestSpain:
         assert "tabula_row_notes" not in variants["unrenovated"]
 
     def test_each_refurbishment_lowers_every_u_value_or_keeps_it(self, spanish: RefurbishmentVariants) -> None:
-        """No element of a Spanish house gets worse from one state to the next, with one small exception of the table.
-
-        The facade of ``MFH.05`` goes from 0.305 (50 mm inside, usual) to 0.317 (100 mm outside, advanced), because the
-        table gives the thicker layer the lower resistance. HiSim does not correct it.
-        """
+        """No element of a Spanish house gets worse from one state to the next."""
         worse = []
         for country, _, band in bands(spanish):
             if country != "ES":
@@ -564,7 +560,7 @@ class TestSpain:
                 if not built >= usual >= advanced:
                     worse.append((band["tabula_code_stem"], element, usual, advanced))
 
-        assert worse == [("ES.ME.MFH.05.Gen.ReEx.001", "facade", 0.305, 0.317)]
+        assert not worse
 
     def test_a_confirmed_zero_surcharge_is_the_rows_own(self, spanish: RefurbishmentVariants) -> None:
         """The newest Spanish houses have 0 from the table; a Dutch 0 is still HiSim's 0.1."""

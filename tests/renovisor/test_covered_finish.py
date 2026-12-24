@@ -113,7 +113,18 @@ class TestThePackage:
         """Such a price does not say whether it holds a finish, some are below render alone; the note names the doubt."""
         facts, notes = self.facts([{**self.INSULATION, "cost": House.BAND}, self.finish("render_full_height")])
         assert facts["facade_surface"].purchase_share == 1.0
-        assert CoveredFinish.REQUEST_PRICE_NOTE.format(insulation="external_insulation") in notes["facade_surface"]
+        assert "the request's price for external_insulation does not say whether it holds a finish" in notes["facade_surface"]
+
+    def test_a_covering_beside_insulation_above_the_rafters_costs_its_extra(self) -> None:
+        """The insulation is priced with the old tiles laid again, 244 EUR/m2 for EPS of 130 mm; slate costs 50 + 55 more."""
+        insulation = {"id": "warm_roof_insulation", "options": {"material": "eps_rigid_board", "thickness_in_mm": 130}}
+        facts, notes = self.facts([insulation, {"id": "roof_covering", "options": {"type_of_system": "slate"}}])
+
+        price = facts["warm_roof_insulation"].investment_cost_override_in_euro
+        assert price is not None and price.best_estimate / facts["warm_roof_insulation"].size == pytest.approx(244.0)
+        covering = facts["roof_covering"]
+        assert covering.purchase_share == pytest.approx(105.0 / 180.0) and covering.share_is_beside_subject == "warm_roof_insulation"
+        assert "holds taking off the old tiles and laying them again" in notes["roof_covering"] and "105 instead of 180 EUR/m2" in notes["roof_covering"]
 
     def test_without_insulation_the_finish_costs_its_whole_price(self) -> None:
         """Then nothing else pays for the scaffold; the part the house keeps is no finish of the package either."""

@@ -155,9 +155,10 @@ def facts_from_json(raw: dict) -> ComponentCostFacts:
         # Both keys are optional; older files lack them.
         own_register_entry=bool(raw.get("own_register_entry", False)),
         share_of_energy_sold=float(raw.get("share_of_energy_sold", 1.0)),
-        # Optional key; a file written before one-off purchases existed holds none.
+        # Both keys are optional; a file without them pays every purchase whole.
         purchase_share=float(raw.get("purchase_share", 1.0)),
         share_is_beside_subject=raw.get("share_is_beside_subject"),
+        # Optional key; a file written before one-off purchases existed holds none.
         one_off=bool(raw.get("one_off", False)),
         technical_attributes=raw.get("technical_attributes", {}),
         # Optional key; a file written before the origins were stated loads with none.

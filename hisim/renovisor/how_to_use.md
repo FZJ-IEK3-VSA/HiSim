@@ -725,10 +725,11 @@ A finish beside insulation is paid once. HiSim's own price for the insulation of
 scaffold, and its price for insulation above the rafters the old tiles laid again. So a `facade_surface` or
 `roof_covering` done in the same year costs only what it adds (`hisim/renovisor/covered_finish.py`): cladding its price
 less that of render, new render nothing; a covering what new tiles cost over the old ones laid again, plus its price less
-that of concrete tiles. Every renewal costs the whole price, and so does a finish a plan adds in another year than the
+that of concrete tiles. The prices compared are HiSim's own; a price the request states for the finish is paid at the share
+they give. Every renewal costs the whole price, and so does a finish a plan adds in another year than the
 insulation, since it needs a scaffold of its own. The subject's note says so. The finish also keeps its whole price beside
-insulation without a price, and beside insulation the request or the reader's quote prices, since such a price does not
-say whether it holds a finish.
+insulation without a price, where HiSim has no price of its own for the finish, and beside insulation the request or the
+reader's quote prices, since such a price does not say whether it holds a finish.
 
 A plan that replaces an oil boiler by a generator that burns no oil and no HVO also pays once for taking the tank away: a
 cost subject `heating_system.oil_tank_removal` of the class `OIL_TANK_REMOVAL`. Its price is the mean of Austrian invoices,

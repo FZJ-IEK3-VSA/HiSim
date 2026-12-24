@@ -230,9 +230,9 @@ class ComponentCostFacts:
         "embodied_co2_override_in_kg": "kg",
         "purchase_cost_override_in_euro": "EUR",
     })
-    #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, and the
-    #: technical attributes, which subsidy conditions read. One technical attribute may also be stated on its own, as
-    #: `attribute_field` names it.
+    #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, the
+    #: purchase share, which needs one below 1, and the technical attributes, which subsidy conditions read. One technical
+    #: attribute may also be stated on its own, as `attribute_field` names it.
     STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS, "purchase_share", "technical_attributes")
     #: The prefix of the key one technical attribute's statement is stored under, e.g. "technical_attributes.placement".
     ATTRIBUTE_FIELD_PREFIX: ClassVar[str] = "technical_attributes."

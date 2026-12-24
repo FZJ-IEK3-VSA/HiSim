@@ -15,6 +15,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.serialization import facts_from_json, facts_to_json
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
+from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType
 
@@ -63,10 +64,11 @@ class Facade:
 
     @classmethod
     def paid(cls, result: StagedResult) -> Dict[CostCategory, Dict[int, float]]:
-        """Return what the plan pays for the cladding, by category and year."""
+        """Return what the plan pays for the cladding, by category and year; two entries of one kind in a year fail."""
         paid: Dict[CostCategory, Dict[int, float]] = {}
         for entry in result.plan.timeline.entries:
             if entry.subject == cls.CLADDING:
+                assert entry.year not in paid.get(entry.category, {}), f"{entry.category} is booked twice in year {entry.year}"
                 paid.setdefault(entry.category, {})[entry.year] = entry.amount_in_euro.best_estimate
         return paid
 
@@ -128,6 +130,13 @@ class TestThePlan:
 
         assert paid[CostCategory.INVESTMENT] == {5: pytest.approx(15000.0 * 1.02 ** 5)}
 
+    def test_a_quote_covers_the_further_subjects_of_its_measure(self) -> None:
+        """A quote for a measure with two cost subjects prices both, so neither lends its work to a finish."""
+        quote = InvestmentOverride(
+            stage=1, measure_id="facade", amount_in_euro=9000.0, source="installer", main_subject="scaffold", other_subjects=(Facade.INSULATION,)
+        )
+        assert SharedPurchases.quoted_by_stage([quote], 2) == (frozenset(), frozenset({"scaffold", Facade.INSULATION}))
+
     def test_a_quote_for_the_cladding_is_paid_as_stated(self, tmp_path) -> None:
         """The share is no discount on a price somebody stated for this very job."""
         quote = InvestmentOverride(stage=1, measure_id=Facade.CLADDING, amount_in_euro=9000.0, source="installer", main_subject=Facade.CLADDING)
@@ -162,7 +171,7 @@ class TestTheFacts:
         """The staged command reads the facts from `economic_inputs.json`."""
         assert facts_from_json(facts_to_json(Facade.cladding())) == Facade.cladding()
 
-    @pytest.mark.parametrize("share", [-0.1, 1.1])
+    @pytest.mark.parametrize("share", [-0.1, 1.1, float("nan")])
     def test_a_share_outside_its_range_is_refused(self, share: float) -> None:
         """Nobody pays less than nothing or more than the price."""
         with pytest.raises(ValueError, match="purchase_share must lie in"):
@@ -179,3 +188,4 @@ class TestTheFacts:
         assert replace(Facade.cladding(), purchase_share=1.0).purchase_share_record("facade_surface") is None
         record = Facade.cladding().purchase_share_record("facade_surface")
         assert record is not None and (record.parameter, record.value, record.unit) == ("facade_surface.purchase_share", 0.25, "1")
+        assert (record.origin, record.source_text) == (ParameterOrigin.CONFIG_OVERRIDE, "cladding less render")

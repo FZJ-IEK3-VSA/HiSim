@@ -12,7 +12,7 @@ check the same on the report fixture by parameter name.
 
 from collections import defaultdict
 from dataclasses import replace
-from typing import Any, Dict, Set, Tuple
+from typing import Any, ClassVar, Dict, Set, Tuple
 
 import pytest
 
@@ -23,6 +23,7 @@ from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.tariffs import FeedIn, FeedInKind
 from hisim.economics.timeline import CostCategory
@@ -150,6 +151,43 @@ class TestTheInvestmentScheduleCitesItsFormulas:
         residual = _schedule(_costing(database, purchase_override=UncertainValue.exact(20000.0), service_life_years=25.0)).residual_entry
         assert residual is not None
         expected = Ids.of(*DeviceCosting.QUOTED_PURCHASE_INPUTS, *DeviceCosting.DATING_INPUTS) | {Ids.ASSET_RATE}
+        assert set(residual.provenance_ids) == expected
+
+
+class TestAPurchaseAtAShare:
+    """`ComponentCostFacts.purchase_share`: what a quarter of the price changes in the schedule, and what it leaves whole."""
+
+    SHARE: ClassVar[float] = 0.25
+    SHARE_ID: ClassVar[int] = 99
+
+    @pytest.fixture(name="costing")
+    def fixture_costing(self, database) -> DeviceCosting:
+        """The heat pump bought at a quarter of its price, renewed only after the horizon."""
+        whole = _costing(database, service_life_years=25.0, input_ids={**Ids.OF_INPUT, CostingInput.PURCHASE_SHARE: (self.SHARE_ID,)})
+        origin = {"purchase_share": StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text="a test")}
+        facts = replace(whole.facts, purchase_share=self.SHARE, share_is_beside_subject="another", stated_provenance=origin)
+        return replace(whole, facts=facts)
+
+    def test_the_device_and_its_planning_cost_the_share_and_the_removal_is_whole(self, costing):
+        """What is taken away is taken away once, whoever puts the scaffold up."""
+        paid = {entry.category: entry.amount_in_euro.best_estimate for entry in _schedule(costing).year_zero_entries}
+        assert paid == {
+            CostCategory.INVESTMENT: pytest.approx(self.SHARE * (costing.device_cost + costing.installation_cost).best_estimate),
+            CostCategory.PLANNING: pytest.approx(self.SHARE * 500.0),
+            CostCategory.REMOVAL: pytest.approx(300.0),
+        }
+
+    def test_a_landlord_passes_on_what_was_paid(self, costing):
+        """The base of the rent increase is the money spent, not the price of the finish alone."""
+        base = sum(addend.best_estimate for addend in _schedule(costing).modernization_cost_addends)
+        assert base == pytest.approx(self.SHARE * costing.gross_investment.best_estimate + 300.0)
+
+    def test_the_residual_value_cites_the_share(self, costing):
+        """It writes down the purchase as it was paid."""
+        residual = _schedule(costing).residual_entry
+        assert residual is not None
+        assert residual.amount_in_euro.best_estimate == pytest.approx(-0.2 * self.SHARE * costing.gross_investment.best_estimate)
+        expected = Ids.of(*DeviceCosting.GROSS_INVESTMENT_INPUTS, *DeviceCosting.DATING_INPUTS) | {Ids.ASSET_RATE, self.SHARE_ID}
         assert set(residual.provenance_ids) == expected
 
 

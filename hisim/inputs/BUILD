@@ -1,0 +1,12 @@
+python_sources()
+
+files(name="weather", sources=["weather/**/*"])
+files(name="housing", sources=["housing/**/*"])
+files(name="loadprofiles_predefined", sources=["loadprofiles/predefined_lpg_household_chr01/**/*"])
+files(name="loadprofiles", sources=["loadprofiles/**/*"])
+files(name="photovoltaic", sources=["photovoltaic/**/*"])
+files(name="costs_and_emissions", sources=["costs_and_emissions/**/*"])
+files(name="smart_devices", sources=["smart_devices/**/*"])
+files(name="chp_system", sources=["chp_system/**/*"])
+files(name="price_signal", sources=["price_signal/**/*"])
+files(name="root_data", sources=["*.json", "*.csv"])

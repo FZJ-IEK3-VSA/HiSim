@@ -126,6 +126,27 @@ class TestThePackage:
         assert covering.purchase_share == pytest.approx(105.0 / 180.0) and covering.share_is_beside_subject == "warm_roof_insulation"
         assert "holds taking off the old tiles and laying them again" in notes["roof_covering"] and "105 instead of 180 EUR/m2" in notes["roof_covering"]
 
+    def test_the_upkeep_of_a_roof_with_both_is_that_of_the_covering(self) -> None:
+        """Tiles, lead and gutters are looked after once; the insulation alone books them itself."""
+        insulation = {"id": "warm_roof_insulation", "options": {"material": "eps_rigid_board", "thickness_in_mm": 130}}
+        covering = {"id": "roof_covering", "options": {"type_of_system": "slate"}}
+        alone, notes = self.facts([insulation])
+        assert alone["warm_roof_insulation"].maintenance_rate_override is None and "upkeep" not in notes.get("warm_roof_insulation", "")
+
+        facts, notes = self.facts([insulation, covering])
+
+        rate = facts["warm_roof_insulation"].maintenance_rate_override
+        assert rate is not None and (rate.minimum, rate.best_estimate, rate.maximum) == (0.0, 0.0, 0.0)
+        assert facts["warm_roof_insulation"].stated_provenance["maintenance_rate_override"].origin is ParameterOrigin.CONFIG_OVERRIDE
+        assert facts["roof_covering"].maintenance_rate_override is None
+        assert "no yearly upkeep of its own" in notes["warm_roof_insulation"] and "roof_covering" in notes["warm_roof_insulation"]
+
+    def test_the_insulation_of_a_wall_has_no_upkeep_to_leave_out(self) -> None:
+        """Its cost class books none, so nothing is stated and nothing is said."""
+        facts, notes = self.facts([self.INSULATION, self.finish("render_full_height")])
+        assert facts["external_insulation"].maintenance_rate_override is None
+        assert "upkeep" not in notes.get("external_insulation", "")
+
     def test_without_insulation_the_finish_costs_its_whole_price(self) -> None:
         """Then nothing else pays for the scaffold; the part the house keeps is no finish of the package either."""
         facts, _notes = self.facts([self.finish("render_full_height")])

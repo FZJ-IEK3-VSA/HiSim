@@ -52,6 +52,10 @@ class Clone(Checkout):
         assert args[0] == "fetch"
         return subprocess.CompletedProcess(list(args), 0, "", "")
 
+    def contains(self, commit: str, ancestor: str) -> bool:
+        """Find that no pull request was merged that this one was built on."""
+        return True
+
     def changed_by_main_too(self, head: str) -> Tuple[str, ...]:
         """Return the files, or the conflict in them."""
         if self.both == ("conflict",):

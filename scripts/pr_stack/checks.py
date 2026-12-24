@@ -63,11 +63,11 @@ class PullRequestSnapshot:
     #: The commit status that shows the CI result on a commit for which GitHub does not list every run.
     CI_STATUS: ClassVar[str] = "CI of this content"
     #: GitHub starts no workflow for a push whose last commit says one of these. A squash merge takes title and text over.
-    CI_STOPPERS: ClassVar[Tuple[str, ...]] = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]")
+    CI_STOPPERS: ClassVar[Tuple[str, ...]] = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: true", "skip-checks:true")
 
     @property
     def has_own_branch(self) -> bool:
-        """Whether its branch belongs to it alone and to this repository, so that something may be pushed there.
+        """Whether its branch is one of this repository and not ``main``, so that something may be pushed there.
 
         A fork's branch lies elsewhere and may have the name of one of ours, even ``main``.
         """

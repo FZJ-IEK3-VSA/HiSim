@@ -13,7 +13,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Mapping, Optional, Sequence, Tuple
 
 from scripts.ci_changes import classify_paths
 from scripts.pr_stack.carried import CarriedChecks
@@ -82,6 +82,21 @@ class Checkout:
         """Return whether a commit's history contains another commit."""
         return self.git("merge-base", "--is-ancestor", ancestor, commit, allowed=(0, 1)).returncode == 0
 
+    def built_on(self, head: str, others: Mapping[int, str]) -> Optional[int]:
+        """Return the first of some merged pull requests of which another one holds commits that ``main`` lacks.
+
+        Example: #1 was merged as one new commit. #2 still holds the commits of #1 as they were, and #3 has none of them.
+
+        Args:
+            head: The last commit of the pull request in question.
+            others: The last commits of the merged ones by number. What this clone lacks of them is fetched.
+        """
+        unknown = [number for number, commit in others.items() if self.git("cat-file", "-e", f"{commit}^{{commit}}", allowed=(0, 1, 128)).returncode]
+        if unknown:
+            self.git("fetch", "--quiet", "origin", *(f"refs/pull/{number}/head" for number in unknown))
+        own = set(self.read("rev-list", head, f"^{self.MAIN}").split())
+        return next((number for number, commit in others.items() if not own.isdisjoint(self.read("rev-list", commit, f"^{self.MAIN}").split())), None)
+
     def update(self, main: str, merged_head: str, next_head: str, merged_number: int, keeps_ci: bool) -> Update:
         """Merge ``main`` into the next pull request, applying only what that pull request changed.
 
@@ -102,12 +117,12 @@ class Checkout:
         # main's content as a commit on top of the merged pull request: git then finds the common base, or several, by itself.
         main_on_merged = self.read("commit-tree", f"{main}^{{tree}}", "-p", merged_head, "-m", "main after the merge")
         tree, brought_in, both = self._merge(main_on_merged, next_head)
-        skips_ci = keeps_ci and not self._changes_the_program(both)
+        skips_ci = keeps_ci and not self.changes_the_program(both)
         message = CarriedChecks.message(merged_number, skips_ci)
         return Update(self.read("commit-tree", tree, "-p", next_head, "-p", main, "-m", message), brought_in, both, skips_ci)
 
     @staticmethod
-    def _changes_the_program(files: Sequence[str]) -> bool:
+    def changes_the_program(files: Sequence[str]) -> bool:
         """Return whether the CI tests anything when some files change, by its own rule (:mod:`scripts.ci_changes`).
 
         Example: beads and plans under ``roadmap/`` need no run, ``system_docs/testing.md`` does: a test reads it.
@@ -133,7 +148,7 @@ class Checkout:
         if self.contains(head, below_head):
             return None
         tree, brought_in, both = self._merge(below_head, head)
-        skips_ci = keeps_ci and not self._changes_the_program(both)
+        skips_ci = keeps_ci and not self.changes_the_program(both)
         message = CarriedChecks.message_of_below(below_number, skips_ci)
         return Update(self.read("commit-tree", tree, "-p", head, "-p", below_head, "-m", message), brought_in, both, skips_ci)
 
@@ -148,7 +163,7 @@ class Checkout:
         if self.contains(head, self.MAIN):
             return ()
         _tree, _brought_in, both = self._merge(self.MAIN, head)
-        return both if self._changes_the_program(both) else ()
+        return both if self.changes_the_program(both) else ()
 
     def merge_main(self, head: str, keeps_ci: bool) -> Update:
         """Merge ``main`` into a pull request that targets it.
@@ -162,7 +177,7 @@ class Checkout:
             RealConflict: If both changed the same lines; the message lists the files.
         """
         tree, brought_in, both = self._merge(self.MAIN, head)
-        skips_ci = keeps_ci and not self._changes_the_program(both)
+        skips_ci = keeps_ci and not self.changes_the_program(both)
         message = CarriedChecks.message_of_main(skips_ci)
         return Update(self.read("commit-tree", tree, "-p", head, "-p", self.MAIN, "-m", message), brought_in, both, skips_ci)
 

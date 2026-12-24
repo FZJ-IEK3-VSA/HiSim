@@ -9,7 +9,8 @@ than there are runners, so one that starts earlier only delays those below it. T
 Before a start the pull request below is merged in, so that the CI tests what ``main`` will hold. The lowest pull requests of
 a stack are the next in line, up to the first that is not settled. They are tested again although their CI succeeded when that
 merge changes one of their own files. Otherwise only the Pants workflows run, if they have not run yet. The lowest one of all
-gets ``main`` merged in for the same reasons.
+gets ``main`` merged in for the same reasons. Above one that is not settled, only a pull request that changes the program and
+never had a CI gets one.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Sequence, Set
 
 from scripts.pr_stack.checkout import Checkout, RealConflict, Update
 from scripts.pr_stack.checks import PANTS_WORKFLOWS, PullRequestSnapshot, classify_pr, workflows_without_success
-from scripts.pr_stack.next_up import NextClient, ReadyRule
+from scripts.pr_stack.next_up import NextClient, ReadyRule, merged_and_not_prepared
 from scripts.pr_stack.panel import ChangedFile, PanelRule, label_for_panel
 from scripts.pr_stack_roller import RUN_CI_LABEL
 
@@ -95,6 +96,7 @@ class CiRule:
     CANCELLED_AGAIN = "its CI was started twice on this commit and cancelled both times"
     REFUSED = "its CI could not be started: "
     MOVED = "its branch was moved during the look"
+    BASE_WITHOUT_PULL_REQUEST = "it targets a branch without an open pull request: "
     NO_OWN_BRANCH = "it comes from a fork or from main itself, so nothing is pushed there"
     #: How often a CI run is asked for on one commit; somebody who cancels it twice means it.
     MAXIMAL_REQUESTS = 2
@@ -149,7 +151,13 @@ class CiRule:
     @classmethod
     def needs_a_person(cls, reason: str) -> bool:
         """Return whether a reason stays until somebody does something, and holds everything above meanwhile."""
-        return reason in (cls.NOT_STARTED, cls.CANCELLED_AGAIN) or reason.startswith((cls.FAILED, cls.CONFLICT, cls.REFUSED))
+        lasting = (cls.FAILED, cls.CONFLICT, cls.REFUSED, cls.BASE_WITHOUT_PULL_REQUEST)
+        return reason in (cls.NOT_STARTED, cls.CANCELLED_AGAIN) or reason.startswith(lasting) or cls.is_not_prepared(reason)
+
+    @staticmethod
+    def is_not_prepared(reason: str) -> bool:
+        """Return whether a reason says that ``follow`` has to prepare a pull request after the merge of the one below it."""
+        return reason.startswith(ReadyRule.NOT_PREPARED.split("{", maxsplit=1)[0])
 
     @classmethod
     def refusal(cls, failure: str) -> Optional[str]:
@@ -429,7 +437,7 @@ class CiStarter:
         elif mergeable == "CONFLICTING":  # GitHub starts no workflow for it
             reason = f"{CiRule.CONFLICT}{listed.base_ref}"
         else:
-            reason = self._after_the_request(listed)
+            reason = self._refused(listed) or self._after_the_request(listed)
         return reason, missing
 
     def _note_runs(self, checked: PullRequestSnapshot) -> None:
@@ -458,7 +466,7 @@ class CiStarter:
         """Decide about a pull request whose CI failed, while that of the one below succeeded.
 
         If the one below holds something this one lacks, that may be the correction of the same fault, so both are tested
-        together. After that this one holds it, so it happens once for each change below.
+        together. After that this one holds it, so it happens once for each change below. A change the CI does not test is none.
         """
         waits_for = CiRule.waits_for(listed) or self._refused(listed)
         if waits_for or below is None:
@@ -467,7 +475,9 @@ class CiStarter:
             merge = self.checkout.merge_below(below.head_sha, listed.head_sha, below.number, keeps_ci=False)
         except RealConflict as conflict:
             return Decision(listed, f"{CiRule.CONFLICT}{listed.base_ref} in {conflict}")
-        return Decision(listed, None, merge, below.number) if merge else Decision(listed, reason)
+        if merge is None or not self.checkout.changes_the_program(merge.brought_in):
+            return Decision(listed, reason)
+        return Decision(listed, None, merge, below.number)
 
     def _merge_what_is_missing(
         self, listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot], missing: Tuple[str, ...], keeps_ci: bool
@@ -482,8 +492,6 @@ class CiStarter:
         """
         if below:
             return self.checkout.merge_below(below.head_sha, listed.head_sha, below.number, keeps_ci)
-        if listed.base_ref != ReadyRule.MAIN:
-            return None
         lacks_a_file = keeps_ci and any(not self.checkout.has_file(listed.head_sha, self.WORKFLOW_FOLDER + PANTS_WORKFLOWS[workflow]) for workflow in missing)
         if lacks_a_file or self.checkout.changed_by_main_too(listed.head_sha):
             return self.checkout.merge_main(listed.head_sha, keeps_ci)
@@ -506,7 +514,9 @@ class CiStarter:
             missing: The Pants workflows that have not succeeded on it.
             is_next: Whether it is one of the next in line, and those below it are tested or in the CI.
         """
-        waits_for = CiRule.waits_for(listed) or self._refused(listed)
+        waits_for = CiRule.waits_for(listed)
+        if not waits_for and below is None and (reason in (None, CiRule.SUCCEEDED) or reason.startswith(CiRule.CONFLICT)):
+            waits_for = self._reason_by_base(listed)
         if waits_for or reason not in (None, CiRule.SUCCEEDED):
             return Decision(listed, waits_for or reason)
         if reason is None:
@@ -521,14 +531,22 @@ class CiStarter:
         except RealConflict as conflict:
             return Decision(listed, f"{CiRule.CONFLICT}{listed.base_ref} in {conflict}")
         lower = below.number if below and merge else None
-        if reason is None or (merge and not merge.skips_ci):
-            return Decision(listed, None, merge or self.checkout.on_a_commit_with_ci(listed.head_sha), lower)
-        if not missing:  # what the merge brings in was tested below, so it needs no push
+        needs_the_whole_ci = reason is None or (merge is not None and not merge.skips_ci)
+        if reason is not None and not needs_the_whole_ci and not missing:  # what the merge brings in was tested below, so it needs no push
             return self._settle(listed, below, reason)
-        waits_after_request = self._after_the_request(listed)
-        if waits_after_request:
-            return Decision(listed, waits_after_request)
+        held = self._refused(listed) or (None if needs_the_whole_ci else self._after_the_request(listed))
+        if held:
+            return Decision(listed, held)
+        if needs_the_whole_ci:
+            return Decision(listed, None, merge or self.checkout.on_a_commit_with_ci(listed.head_sha), lower)
         return Decision(listed, None, merge, lower, tuple(PANTS_WORKFLOWS[workflow] for workflow in missing))
+
+    def _reason_by_base(self, listed: PullRequestSnapshot) -> Optional[str]:
+        """Return why nothing can be merged into a pull request without another one below it, or ``None``."""
+        if listed.base_ref != ReadyRule.MAIN:
+            return CiRule.BASE_WITHOUT_PULL_REQUEST + listed.base_ref
+        merged = merged_and_not_prepared(self.client, self.checkout, listed.head_sha)
+        return None if merged is None else ReadyRule.NOT_PREPARED.format(number=merged)
 
     def _settle(self, listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot], reason: str) -> Decision:
         """Remember why a pull request needs no CI run, so that GitHub is not asked about it again."""
@@ -555,6 +573,8 @@ class CiStarter:
             refusal = CiRule.refusal(str(failure))
             if refusal is None:
                 raise
+            if refusal == CiRule.MOVED:  # GitHub may still show the commit before our own last push; what was asked for there stands
+                return refusal
             if self.client.fetch_pr(pull_request.number).head_sha == pull_request.head_sha:  # the push itself was refused
                 merge = None
         commit = merge.commit if merge else pull_request.head_sha

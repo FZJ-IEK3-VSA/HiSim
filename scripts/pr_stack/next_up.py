@@ -9,8 +9,9 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 from scripts.pr_stack.checkout import Checkout, RealConflict
 from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot, workflows_without_success
@@ -35,6 +36,7 @@ class ReadyRule:
     CONFLICTS_UNKNOWN = "GitHub has not worked out yet whether it conflicts"
     PANEL_NOT_ASKED = "the review panel has to look at it first, run the command panel"
     TEXT_STOPS_CI = "its title or text holds a marker like '[skip ci]', which would keep the CI of main from starting after the merge"
+    NOT_PREPARED = "it was built on #{number}, which is merged; the command follow has to prepare it first"
     MAIN_CHANGED = "main changed the same files, and they were not tested together: "
 
     @classmethod
@@ -69,12 +71,29 @@ class ReadyRule:
         return missing
 
 
+@dataclass(frozen=True)
+class Merged:
+    """A pull request that was merged into ``main``."""
+
+    number: int
+    #: Its last commit, and the commit of ``main`` the merge created.
+    head: str
+    merge_commit: str
+
+
 class NextClient(PanelClient):
     """The access to GitHub, with the checks and the conflicts of one pull request."""
 
     #: GitHub works out conflicts only when asked, and answers a few seconds later.
     ATTEMPTS = 4
     SECONDS_BETWEEN_ATTEMPTS = 2.0
+
+    def merged_into_main(self) -> List[Merged]:
+        """Return the pull requests merged into ``main`` lately, the newest first."""
+        out = self._run_checked(
+            ["gh", "pr", "list", "--repo", self.repo, "--state", "merged", "--base", ReadyRule.MAIN, "--limit", "100", "--json", "number,headRefOid,mergeCommit"]
+        )
+        return [Merged(int(item["number"]), str(item["headRefOid"]), str(item["mergeCommit"]["oid"])) for item in json.loads(out)]
 
     def with_checks(self, pr_number: int) -> Tuple[PullRequestSnapshot, str]:
         """Return a pull request with its checks and what GitHub says about conflicts, asked again while unknown."""
@@ -94,9 +113,31 @@ def _followers(pull_request: PullRequestSnapshot, all_open: Sequence[PullRequest
     return [other.number for other in all_open if pull_request.has_own_branch and other.base_ref == pull_request.head_ref]
 
 
-def _missing_together_with_main(checkout: Checkout, pull_request: PullRequestSnapshot) -> List[str]:
-    """Return what a pull request misses because of what ``main`` got since: a test of the files both changed, or nothing."""
+def merged_and_not_prepared(client: NextClient, checkout: Checkout, head: str) -> Optional[int]:
+    """Return the merged pull request that one to ``main`` was built on, if ``follow`` has not prepared it since; else ``None``.
+
+    GitHub lets the next pull request target ``main`` as soon as the branch below it is deleted. It then holds the merged
+    changes as they once were. Example: #1 added a line, #2 was built on it, #1 took the line back and was merged. ``main``
+    does not hold the line, #2 does. Only a merge with the last commit of #1 as the common base (:mod:`scripts.pr_stack.follow`)
+    leaves it out; any other merge brings it back.
+
+    Args:
+        client: The access to GitHub.
+        checkout: A clone with ``main`` and the pull request as they are now.
+        head: The last commit of the pull request.
+    """
+    if checkout.contains(head, checkout.MAIN):
+        return None
+    merged = {item.number: item.head for item in client.merged_into_main() if not checkout.contains(head, item.merge_commit)}
+    return checkout.built_on(head, merged)
+
+
+def _missing_together_with_main(client: NextClient, checkout: Checkout, pull_request: PullRequestSnapshot) -> List[str]:
+    """Return what a pull request misses because of what ``main`` got since: its preparation after a merge, a test of the files both changed, or nothing."""
     checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, f"refs/pull/{pull_request.number}/head")
+    merged = merged_and_not_prepared(client, checkout, pull_request.head_sha)
+    if merged is not None:
+        return [ReadyRule.NOT_PREPARED.format(number=merged)]
     try:
         both = checkout.changed_by_main_too(pull_request.head_sha)
     except RealConflict:
@@ -130,7 +171,7 @@ def next_pull_requests(client: NextClient, checkout: Checkout, dry_run: bool) ->
                 continue
         else:
             checked, mergeable = client.with_checks(listed.number)
-            missing = ReadyRule.missing(checked, mergeable) or _missing_together_with_main(checkout, checked)
+            missing = ReadyRule.missing(checked, mergeable) or _missing_together_with_main(client, checkout, checked)
             reason = None if missing else client.still_to_be_asked(checked)  # asked last, it takes more questions to GitHub
             if reason is not None:
                 missing = [f"{ReadyRule.PANEL_NOT_ASKED}: {reason}"]

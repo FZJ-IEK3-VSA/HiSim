@@ -5,9 +5,10 @@ the original commits. Git sees them twice and reports conflicts that are none. `
 pull request with the merged one's last commit as the common base, so that only what the pull request itself changed is
 applied. Nothing is rebased, so the pull requests above keep their base and their CI results.
 
-Before the push it runs the test files both sides changed. While it waits for the next merge, it merges the waiting pull
-request into the next one and runs the CI there when runners have nothing to do (:mod:`scripts.pr_stack.ci_start`). After the
-merge the next one then holds the same files as before, so it needs no other CI run.
+Before the push it runs the test files both sides changed. While it waits for the next merge, it goes up the whole stack when
+runners have nothing to do: it merges each pull request into the one above it and runs the CI there
+(:mod:`scripts.pr_stack.ci_start`). After the merge the next one then holds the same files as before, so it needs no other CI
+run.
 """
 
 from __future__ import annotations
@@ -36,13 +37,6 @@ class FollowClient(CiClient):
         """Return the commit of ``main`` that merged a pull request."""
         out = self._run_checked(["gh", "pr", "view", str(pr_number), "--repo", self.repo, "--json", "mergeCommit"])
         return str(json.loads(out)["mergeCommit"]["oid"])
-
-    def merged_heads(self) -> Dict[str, int]:
-        """Return the last commits of the pull requests merged into ``main`` lately, each with its number."""
-        out = self._run_checked(
-            ["gh", "pr", "list", "--repo", self.repo, "--state", "merged", "--base", ReadyRule.MAIN, "--limit", "100", "--json", "number,headRefOid"]
-        )
-        return {str(item["headRefOid"]): int(item["number"]) for item in json.loads(out)}
 
     def target_main(self, pr_number: int) -> None:
         """Let a pull request target ``main``."""
@@ -77,8 +71,10 @@ class Follower:
         self.starts_ci = True
         #: The pull requests passed over at the last look, by reason; printed when they change.
         self._held: Dict[str, List[int]] = {}
-        #: What a person has to settle, as reason and pull request; each is printed once.
+        #: What a person has to settle, as reason and pull request; each is printed once, until a look finds it settled.
         self._problems: Set[Tuple[str, int]] = set()
+        #: The pull requests this command prepares itself.
+        self._followed: Set[int] = set()
 
     def prepare(self, merged: PullRequestSnapshot, following: PullRequestSnapshot) -> dict[str, Any]:
         """Bring the next pull request up to ``main`` and let it target ``main``.
@@ -103,7 +99,7 @@ class Follower:
         report: dict[str, Any] = {"merged": merged.number, "next": following.number, "branch": following.head_ref}
         main = self.client.merge_commit(merged.number)
         self.checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, following.head_ref, f"refs/pull/{merged.number}/head")
-        merged_heads = self.client.merged_heads()
+        merged_heads = {item.head: item.number for item in self.client.merged_into_main()}
         for commit in self.checkout.commits_between(merged.head_sha, following.head_sha):
             if commit in merged_heads:  # GitHub let the next one target main when it deleted that pull request's branch
                 raise WrongStack(f"#{following.number} was built on #{merged_heads[commit]}, which is merged and missing in the list.")
@@ -197,11 +193,14 @@ class Follower:
             print(json.dumps({"ci": result}), flush=True)
         if not result["no_room"]:
             self._held = result["held"]
-        problems = {(reason, number) for reason, numbers in result["held"].items() if CiRule.needs_a_person(reason) for number in numbers}
+        problems = {
+            (reason, number) for reason, numbers in result["held"].items() if CiRule.needs_a_person(reason) for number in numbers
+            if not (number in self._followed and CiRule.is_not_prepared(reason))
+        }
         for reason, number in sorted(problems - self._problems, key=lambda problem: problem[1]):
             print(json.dumps({"needs_a_person": number, "because": reason}), flush=True)
-        if not result["no_room"]:
-            self._problems = problems
+        looked_at = {number for numbers in result["held"].values() for number in numbers} | {result["started"]}
+        self._problems = problems | {problem for problem in self._problems if problem[1] not in looked_at}
 
     def until_all_are_merged(self, numbers: Sequence[int], seconds_between_looks: float) -> int:
         """Carry out one step after each merge until every pull request of the list was merged.
@@ -217,6 +216,7 @@ class Follower:
             RuntimeError: If a step keeps failing, or GitHub gives an answer that waiting does not change.
         """
         left = list(numbers)
+        self._followed = set(numbers)
         failures = 0
         pause = seconds_between_looks
         labels_are_due = ci_start_is_due = time.monotonic()

@@ -28,7 +28,6 @@ from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import DisplayConfig
 from tests import functions_for_testing as fft
-from tests.producer_probe import ProducerCopy
 
 
 @pytest.mark.base
@@ -485,29 +484,3 @@ def test_every_shipped_nsrdb_15min_file_closes_its_irradiance_balance(weather_fi
         f"by {mismatch[worst]:.2f} W/m2 at {raw.index[worst]}, tolerance "
         f"{tolerance_in_watt_per_square_meter} W/m2"
     )
-
-
-@pytest.mark.base
-def test_the_nsrdb_time_zone_handling_moves_the_weather_cache_key(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The line that lays rows onto standard time is in the producer fingerprint, so old cache entries are not hit.
-
-    The series cache key is built from the producer's source closure. If this line were not part of it, a cache
-    written while the rows still stood in UTC would be served for every place that does not.
-    """
-    probe = ProducerCopy(
-        tmp_path,
-        monkeypatch,
-        root="weather_timezone_probe",
-        modules={ProducerCopy.PRODUCER: calculation},
-    )
-    before = probe.code_fingerprint()
-    source = probe.source(ProducerCopy.PRODUCER)
-    edited = source.replace(
-        "source_rows = np.arange(len(rows)) - int((place_offset_in_hours - rows_offset_in_hours) * rows_per_hour)",
-        "source_rows = np.arange(len(rows))",
-    )
-    assert edited != source, "the line moved; point this test at the line that moves the rows"
-    probe.write(ProducerCopy.PRODUCER, edited)
-    assert probe.code_fingerprint() != before

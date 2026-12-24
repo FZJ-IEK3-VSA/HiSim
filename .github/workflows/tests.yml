@@ -164,7 +164,7 @@ jobs:
             workers: 0
             coverage: "false"
           - name: others
-            marker: "not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2 and not local_lpg and not postprocessingoptions and not nightly and not assemblies and not renovisor_probes"
+            marker: "not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2 and not local_lpg and not postprocessingoptions and not nightly and not assemblies and not renovisor_probes and not golden_year"
             allow_empty: "true"
             # 1.9 GB peak, 35 s: two workers are the most the short shard gains from, and they leave the
             # HPC-harness worker-pool tests, which time child processes, cores to spare.
@@ -285,7 +285,7 @@ jobs:
         name: ci-durations-${{ matrix.name }}
         path: results/ci_durations/
         if-no-files-found: ignore
-    # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+    # What the closing job lpg-profile-cap adds up.
     - name: Upload which LoadProfileGenerator households were computed for this job
       if: always()
       uses: ./.github/actions/lpg-households

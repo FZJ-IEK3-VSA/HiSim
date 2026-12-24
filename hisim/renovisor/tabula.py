@@ -132,7 +132,7 @@ class BuildingCode:
         return self.code.rsplit(".", 1)[-1]
 
     def is_approximated(self) -> bool:
-        """Return whether the typology or the band was approximated; the variant has its own note."""
+        """Return whether the typology, its region or the band was approximated; the variant has its own note."""
         return bool(self.notes)
 
     @property
@@ -164,7 +164,7 @@ class TabulaIndex:
     )
 
     #: The region part of a code: a typology of the whole country, unless the country is listed here. TABULA's Spanish
-    #: houses are those of the Mediterranean region; they stand for the whole served area.
+    #: houses are those of the Mediterranean region; HiSim uses them for every Spanish region it has weather for.
     NATIONAL_REGION: ClassVar[str] = "N"
     REGION_BY_COUNTRY: ClassVar[Dict[str, str]] = {"ES": "ME"}
 
@@ -372,7 +372,7 @@ class BuildingCodeSelector:
             typology: The TABULA typology code, e.g. ``"SFH"``.
             band: One band of :meth:`TabulaIndex.bands` for that country and typology.
             status: The retrofit status, which selects the variant.
-            notes: The sentences on how the band was approximated, carried into the code unchanged.
+            notes: The sentences on how the typology, its region or the band was approximated, carried into the code unchanged.
 
         Returns:
             The code with its notes.
@@ -461,7 +461,8 @@ class ArchetypeEnvelope:
         elements: One :class:`ElementDefault` per envelope element.
         air_infiltration_rate_per_hour: The row's ``n_air_infiltration``.
         thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: The surcharge the ``Building`` uses,
-            the row's ``delta_U_ThermalBridging`` (0.1 where the row says 0).
+            the row's ``delta_U_ThermalBridging`` (0.1 where the row says 0 and
+            HiSim's corrections do not confirm it).
     """
 
     code: str

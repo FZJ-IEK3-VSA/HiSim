@@ -102,13 +102,13 @@ components:
         dispatch:
           target_input: ElectricityOfferFromEMSInWatt
           target_component: CHPController2
-      - from: PVSystem.ElectricityOutput
-        tags:
-          - ELECTRICITY_PRODUCTION
-        weight: 999
       - from: Household.ElectricalPowerConsumption
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
+      - from: PVSystem.ElectricityOutput
+        tags:
+          - ELECTRICITY_PRODUCTION
         weight: 999
   Weather:
     class: hisim.components.weather.Weather

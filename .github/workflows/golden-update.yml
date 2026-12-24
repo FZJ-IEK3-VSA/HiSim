@@ -151,7 +151,7 @@ jobs:
         run: |
           # shellcheck disable=SC2086  # PAIRS and FORCE are split into arguments on purpose
           python scripts/golden_update.py --lpg-source PYLPG_SERVICE --jobs "$JOBS" --pairs $PAIRS $FORCE
-      # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+      # What the closing job lpg-profile-cap adds up.
       - name: Upload which LoadProfileGenerator households were computed for this job
         if: always()
         uses: ./.github/actions/lpg-households

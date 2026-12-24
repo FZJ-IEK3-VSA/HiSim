@@ -349,8 +349,8 @@ class TestBaselineSnapshot:
         assert row["outcome"] == "refused"
         assert row["refusal"]["by"] == "semantic_check"
         assert [problem["code"] for problem in row["refusal"]["problems"]] == ["location.country.unsupported"]
-        assert set(snapshot["bases"]) == {"anchor"}
-        assert snapshot["bases"]["anchor"]["outcome"] == "translated"
+        # The Spanish probe states a region, so its base is a request of its own and not the anchor.
+        assert [(name.partition(":")[0], base["outcome"]) for name, base in snapshot["bases"].items()] == [("base", "translated")]
         assert "hisim_targets" not in json.dumps(snapshot["capability"])
 
     def test_baseline_compare_is_empty_and_cli_dump_compare_roundtrips(

@@ -913,8 +913,8 @@ With D11 to D14 (2026-12-10, §4.8; measured in Appendix B):
   numbers and do not change. `roadmap/renovisor/translation_map.html` quotes "75.0 °C" for a building heat pump on
   radiators eight times and is regenerated (`python -m hisim.renovisor map`), else `tests/renovisor/test_map.py` fails.
   The worked mockup's numbers do not change (its package's file states `LOW_TEMPERATURE` instead of `CONVENTIONAL`):
-  its low-temperature radiator is written as floor heating until hisim-renovisor-translator-epc.1 lands (D9); from then
-  on it is 45/35 °C.
+  its low-temperature radiator was written as floor heating until translator 6.4.0 (D9, done 2026-12-22); since then it
+  is 45/35 °C.
 - **Public interfaces.** New configuration field `emitter_design_supply_class`; three new sizing facts; the mapping
   report's rating and T_dd notes; the translator version.
 - **Unchanged.** `emitter_design_load_in_watt` and its rule; the kept emitters' rating; the heating curve's scale; the
@@ -939,7 +939,7 @@ not 5 K below it).
 | 3 | hisim-emitter-design-point-by-generator-f3c5 (components, P2) | D11, D13 (§4.8.1 to §4.8.3): `DesignSupplyClass`; the generators' fact; the controller's sized field; `for_type_and_class` and `EmitterDesign.at`; the two temperature facts read by the curve and `HeatDistribution`; the four HiSim sites of §4.8.3; the schema | §7, "the fact" and "the resolution" | none: 0 of 115 goldens, no twin moves |
 | 4 | hisim-renovisor-kept-emitter-design-point-f080 (renovisor, P2) | D12 (§4.8.4): the translator's class per origin, written for every origin (amended 2026-12-12); the three RenoVisor sites of §4.8.3; the report notes; `HeatGenerator.design_supply_class()`; the translation map; the translator version; heads-up | §7, "the translator" | 31 probes change their tier-1 record; heads-up |
 | independent | hisim-ems-raise-within-step-er89 (components, P2) | D10 in one PR, all three steps (owner decision), independent of PR 1 and 2, built on main: the heat pump publishes its electrical power in W at full and at minimum load from the step's start temperatures; the space-heating controller publishes its own need in W and the hot-water controller whether its charge would run without the raise; the energy manager's budget, the PV-mode enable with the 100 W margin and hysteresis, and the electrical power target; the L1 space-heating controller combines the target with its own ratio | a surplus smaller than the raise's extra draw gives one converged decision (the limit cycle is gone); the own need is the same with and without the raise; PV mode stays off below P_min + 100 W and holds with hysteresis across steps; the target is clamped to [P_min, P_max] and the ratio to the raised buffer limit; a PV run cut short continues until the heat pump's minimum run time ends | the heat-pump twins with PV and the energy manager move; goldens re-blessed |
-| later | hisim-renovisor-translator-epc.1 (P2) | the low-temperature radiator's cost row; the substitution goes (D9); from then on the 45/35 °C row of D11 reaches the mockup | the blocker test turns into the positive case | |
+| done, #1662 | hisim-renovisor-translator-epc.1 (P2) | the low-temperature radiator's cost row; the substitution goes (D9); from then on the 45/35 °C row of D11 reaches the mockup | the blocker test turns into the positive case | |
 | open | hisim-stated-design-flow-overrides-table-d25b (renovisor, P3, `owner-decision`) | Q2 of §9 | – | |
 | beside | hisim-legacy-capex-no-lt-radiator-row-5ccb (data, P2) | the legacy CAPEX table `capex_techno_economic_parameters` (`hisim/components/configuration.py`) has no `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR` row for DE, so a twin with low-temperature radiators fails in CAPEX post-processing with a `KeyError`; found while measuring Appendix B, independent of this spec | – | |
 | later | hisim-heat-pump-outlet-limit-2vq7 (P2) | a maximal space-heating supply and a rated rod power; flag (a) reads the limit | a heat pump on undersized emitters delivers less and the room falls | |
@@ -992,8 +992,8 @@ For D11 to D14 (§4.8):
   keeps its radiators at 70/55 °C, the file carries `emitter_design_supply_class: conventional` beside the rating, T_dd
   stays 75.0 °C on the mockup's house and `generator_reach` stays flagged (the owner's example of D12); a building heat
   pump's own radiators are 55/45 °C (T_dd 58.9 °C, not flagged); a heat-pump package with new radiators sizes them at
-  55/45 °C (19,308 W, T_dd 55.0 °C); new low-temperature radiators beside a heat pump are 45/35 °C (once epc.1 writes
-  them as themselves; until then the test states floor heating's 35/28 °C); floor heating is 35/28 °C under a boiler
+  55/45 °C (19,308 W, T_dd 55.0 °C); new low-temperature radiators beside a heat pump are 45/35 °C and
+  beside a boiler 55/45 °C; floor heating is 35/28 °C under a boiler
   and a heat pump; a heat-pump house whose package installs a gas boiler keeps its radiators at 55/45 °C (D12 amended
   2026-12-14); `HeatGenerator.design_supply_class()` agrees with every twin's generator declaration. The three tests
   whose numbers change: `test_a_heat_pump_on_new_70_55_radiators_is_flagged` (55 °C, no longer flagged; rename it),
@@ -1104,7 +1104,7 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 | hisim-renovisor-design-temperature-8e0f (P1, renovisor) | the country's design temperature reaches the sizing (§4.6); folded into PR 2 | #1315 |
 | hisim-component-physics-4g9.130 (P3, components) | KPI (d) for space heating alone (§4.5) | – |
 | hisim-component-physics-4g9.136 (P2, components) | the air/water heat pump cannot be built below −7 °C, so an NL heat-pump request fails at its build (§4.6) | – |
-| hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | – |
+| hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | #1662 |
 | hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power; replaces the compressor's maximal outlet in flag (a) | – |
 | hisim-heat-pump-model-rework-fpqz.2 (P1, components) | the Carnot COP shape, on main; with 2vq7 it answers the limitation of §9 (the line below −7 °C) | – |
 | hisim-heat-pump-model-rework-fpqz.5 (P1, components) | hplib's thermal-power surface replaced by a sourced capacity law; ends the 52 °C floor on the heat pump's rating point (§4.6) | – |

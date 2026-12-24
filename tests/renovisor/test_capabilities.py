@@ -734,12 +734,12 @@ class TestTheDocument:
             ([{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": [generator]}], "not_implemented_yet")
             for generator in (
                 "air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump", "district_heating",
-                "electric_heating",
+                "electric_heating", "electric_storage_heater",
             )
         ]
         assert all("rated at T_dd" in item["note"] for item in flow["conditions"][:3])
         assert "heating curve" in flow["conditions"][3]["note"]
-        assert "no water circuit" in flow["conditions"][4]["note"]
+        assert all("no water circuit" in item["note"] for item in flow["conditions"][4:])
         assert not any("boilers" in item["note"] for item in flow["conditions"])
         solar = measures["solar_thermal_system"]
         assert [(item["when"], item["status"]) for item in solar["conditions"]] == [(oil, "not_implemented_yet")]
@@ -752,15 +752,15 @@ class TestTheDocument:
         assert [(item["when"], item["status"]) for item in hot_water["outdoor_air_heat_pump_water_heater"]["conditions"]] == [
             (heat_pump, "approximated")
         ]
-        # hisim-vdbp: direct electric heating has no water circuit, so the emitter it still states is not used.
+        # Direct electric heating and a storage heater have no water circuit, so the emitter such a house still states is not used.
+        storage_heater = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]}]
         emitters = {item["value"]: item for item in fields["home_inventory.already_performed_measures.heat_distribution_system.type_of_system"]["values"]}
         for emitter in ("surface_heating", "low_temperature_radiator", "conventional_radiator"):
-            assert emitters[emitter]["conditions"] == [{
-                "when": electric, "status": "not_implemented_yet",
-                "note": "The emitter is not used because direct electric heating has no water circuit.",
-            }]
-        # The building's emitters stated as {} beside direct electric heating or a storage heater are not used either.
-        storage_heater = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]}]
+            assert emitters[emitter]["conditions"] == [
+                {"when": when, "status": "not_implemented_yet", "note": "The emitter is not used because direct electric heating has no water circuit."}
+                for when in (electric, storage_heater)
+            ]
+        # The building's emitters stated as {} are not used either.
         occurrence = fields["home_inventory.already_performed_measures.heat_distribution_system"]
         assert occurrence["conditions"] == [
             {
@@ -863,7 +863,7 @@ class TestTheDocument:
         # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater,
         # and the building's collector supplies (dhw_only and dhw_and_space_heating) approximated beside a
         # planned collector that states either supplies value (hisim-planned-collector-beside-stated-supplies-c566).
-        assert len(found) == 12 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 209
+        assert len(found) == 16 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 213
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -2122,7 +2122,7 @@ class TestEveryConditionHolds:
         return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
-        """All 209 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        """All 213 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
         runner = ProbeRunner()
         measured = {result.probe.name: result for result in document.results}
         failures = []
@@ -2143,5 +2143,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 209
+        assert len(cases) == 213
         assert not failures

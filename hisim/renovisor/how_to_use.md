@@ -43,8 +43,8 @@ alone, on the building's occurrence and in a plan (`capabilities.ProbeSet.prelud
 Some refusals depend on two values together; the document does not announce them, and they come back as
 problems: a W55 SCOP or rated output above the W35 one beside it, on the building's generator or a planned one
 (`heating.scop.w55_above_w35`, `heating.power.w55_above_w35`), and a room set point not
-below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating and
-low-temperature radiators return at 28 °C, so 28 °C is refused beside them and 27 °C passes). A condition's term
+below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating
+returns at 28 °C, so 28 °C is refused beside it and 27 °C passes; every radiator returns warmer). A condition's term
 states one value, so neither a field's bound nor a refused pair can say "below the other leaf's value"; a
 relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. Nor can a term state an
 absence: the emitter measure alone in a house that already heats directly with electricity is refused

@@ -339,7 +339,7 @@ class GitHubClient:
                 "--state",
                 "open",
                 "--limit",
-                "100",
+                "1000",
                 "--json",
                 "number,headRefName",
             ]
@@ -347,8 +347,13 @@ class GitHubClient:
         items = json.loads(out)
         return sorted(int(item["number"]) for item in items if str(item.get("headRefName", "")).startswith(head_prefix))
 
-    def ensure_label(self, name: str = RUN_CI_LABEL) -> None:
-        """Create the ``run-ci`` label if absent (idempotent)."""
+    def ensure_label(
+        self,
+        name: str = RUN_CI_LABEL,
+        color: str = "0e8a16",
+        description: str = "Trigger CI workflows on a stacked pull request",
+    ) -> None:
+        """Create a label if absent (idempotent); by default ``run-ci``."""
         proc = self._run(
             [
                 "gh",
@@ -358,9 +363,9 @@ class GitHubClient:
                 "--repo",
                 self.repo,
                 "--color",
-                "0e8a16",
+                color,
                 "--description",
-                "Trigger CI workflows on a stacked pull request",
+                description,
             ]
         )
         if proc.returncode != 0 and "already exists" not in proc.stderr.lower():

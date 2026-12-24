@@ -4,11 +4,10 @@
 # from the Python setups and then from their recorded '.energy_system.yaml' twins.
 #
 # THREE WEEKS. January covers heating, July cooling, solar heat and domestic hot water alone, and the
-# first week of October the switch of the heating season, which goes off and on again in it. No pull
-# request runs the full year: golden-year.yml runs it every night on main (nightly-main.yml), and
-# golden-update.yml runs it whenever goldens are blessed. An effect that builds up over months therefore
-# shows the next morning instead of on the pull request; dispatch golden-year.yml on a branch
-# to see it earlier.
+# first week of October the switch of the heating season, which goes off and on again in it. The full
+# years run in Pants (golden-year-in-pants.yml), without the recorded YAML twins, which only the weeks run.
+# Whether the July and October weeks find anything the full years do not is looked at in the middle of
+# January 2027 (bead hisim-week-goldens-beside-pants-j7k2).
 #
 # BOTH STEP LENGTHS. The January and the October week run at 60 s and at 900 s: RenoVisor's step
 # length, and the only one at which the part-load rules and the start-of-step nodes act (above
@@ -49,7 +48,8 @@
 # Gate: BLOCKING. Any KPI divergence or run error, in any mode, fails its shard and the
 # summary job.
 #
-# The heavier full-year pairs run separately, in golden-year.yml, every night on main.
+# The heavier full-year pairs run separately, in golden-year-in-pants.yml, which starts at the same
+# time as this workflow and does not wait for it.
 
 name: golden-check
 
@@ -200,7 +200,7 @@ jobs:
             results/golden-ref-check*/report.*
             results/golden-ref-check*/_children/*.log
           if-no-files-found: warn
-      # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+      # What the closing job lpg-profile-cap adds up.
       - name: Upload which LoadProfileGenerator households were computed for this job
         if: always()
         uses: ./.github/actions/lpg-households

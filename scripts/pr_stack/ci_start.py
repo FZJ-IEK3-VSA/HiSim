@@ -1,15 +1,17 @@
-"""The command ``ci``: starts the CI of the next pull requests of a stack while there is room for them.
+"""The command ``ci``: starts the CI of the next pull request of a stack when runners have nothing to do.
 
 A pull request that targets ``main`` gets its CI from GitHub. One higher up in a stack gets it from the label ``run-ci``,
-which this command sets: lowest pull request first, and only while few others are in the CI. The rule is in :class:`CiRule`.
+which this command sets: lowest pull request first, and only when no job waits for a runner. A pull request has more jobs
+than there are runners, so one that starts earlier only delays those below it. The rule is in :class:`CiRule`.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Sequence, Set
+from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, workflows_without_success
 from scripts.pr_stack.next_up import NextClient, ReadyRule
@@ -17,14 +19,47 @@ from scripts.pr_stack.panel import ChangedFile, PanelRule
 from scripts.pr_stack_roller import RUN_CI_LABEL
 
 
-class CiRule:
-    """Decides which pull requests wait for something else before they get a CI run."""
+@dataclass(frozen=True)
+class CiLoad:
+    """What the CI of the whole repository is doing, whoever started it."""
 
-    #: So many branches may be in the CI at once, over the whole repository, whoever started them.
-    SLOTS = 3
+    #: The branches with an unfinished run of a pull request or one started by hand, but not ``main``.
+    branches: FrozenSet[str]
+    #: When the newest unfinished run was created, on any branch.
+    newest_run: Optional[datetime]
+    #: The jobs that wait for one of our runners, on any branch. GitHub lists a job only once the jobs it needs are done.
+    waiting_jobs: int
+    #: The runners that are online and have no job.
+    free_runners: int
+
+
+class CiRule:
+    """Decides when the CI has room for another pull request, and which pull requests wait for something else."""
+
+    #: A safeguard, should GitHub's numbers about jobs or runners be wrong.
+    MAXIMAL_BRANCHES = 6
+    #: A new run shows one small job at first and the others only after it, so its jobs cannot be counted yet.
+    MINUTES_UNTIL_ALL_JOBS_SHOW = 5
     BELOW_FAILED = "the CI of #{number} below it failed"
     LOCAL_TESTS = "it changes only data, texts or tests; the local tests are enough until it targets main"
     NOT_STARTED = "it was asked for a CI run on this commit and none has started"
+
+    @classmethod
+    def no_room_because(cls, load: CiLoad, maximal_branches: int, now: datetime) -> Optional[str]:
+        """Return why no further CI run may start now, or ``None`` when one may.
+
+        Example: 48 runners, 45 of them free, and three branches with their full-year run left. No job waits, so the next
+        pull request starts.
+        """
+        if not load.free_runners:
+            return "every runner has a job"
+        if load.waiting_jobs:
+            return f"{load.waiting_jobs} jobs wait for a runner"
+        if load.newest_run and now - load.newest_run < timedelta(minutes=cls.MINUTES_UNTIL_ALL_JOBS_SHOW):
+            return f"a run began less than {cls.MINUTES_UNTIL_ALL_JOBS_SHOW} minutes ago and may not show all its jobs yet"
+        if len(load.branches) >= maximal_branches:
+            return f"{len(load.branches)} branches are in the CI"
+        return None
 
     @staticmethod
     def waits_for(pull_request: PullRequestSnapshot) -> Optional[str]:
@@ -66,66 +101,83 @@ class CiRule:
 
 
 class CiClient(NextClient):
-    """The access to GitHub, with the branches that are in the CI."""
+    """The access to GitHub, with what the CI is doing."""
 
     UNFINISHED = ("queued", "in_progress", "pending", "waiting", "requested")
     EVENTS = ("pull_request", "workflow_dispatch")
-    #: GitHub keeps some runs queued forever, for example those of a workflow that was deleted. They hold no slot.
+    #: GitHub keeps some runs queued forever, for example those of a workflow that was deleted. They are not counted.
     MAXIMAL_AGE = timedelta(days=1)
+    #: The label of our own runners; a job for one of GitHub's does not take their time.
+    RUNNER_LABEL = "self-hosted"
 
-    def branches_in_ci(self) -> Set[str]:
-        """Return the branches with an unfinished run of a pull request or one started by hand, but not ``main``."""
+    def load(self) -> CiLoad:
+        """Ask what the CI is doing; when every runner has a job, the rest is not asked for."""
+        free_runners = len(self._listing('.runners[] | select(.status == "online" and (.busy | not)) | .id', "actions/runners?per_page=100"))
+        if not free_runners:
+            return CiLoad(frozenset(), None, 0, 0)
         since = (datetime.now(timezone.utc) - self.MAXIMAL_AGE).strftime("%Y-%m-%dT%H:%M:%SZ")
-        branches: Set[str] = set()
+        runs: Dict[int, Tuple[str, str, str]] = {}  # by number, since a run may move on to another status between two questions
         for status in self.UNFINISHED:
-            out = self._run_checked(
-                ["gh", "api", "--paginate", "--jq", ".workflow_runs[] | [.event, .head_branch] | @json",
-                 f"repos/{self.repo}/actions/runs?status={status}&created=%3E{since}&per_page=100"]
-            )
-            branches.update(branch for event, branch in map(json.loads, out.splitlines()) if event in self.EVENTS)
-        return branches - {ReadyRule.MAIN}
+            for number, event, branch, created in self._listing(
+                ".workflow_runs[] | [.id, .event, .head_branch, .created_at]", f"actions/runs?status={status}&created=%3E{since}&per_page=100"
+            ):
+                runs[number] = (event, branch, created)
+        waiting = sum(
+            len(self._listing(f'.jobs[] | select(.status == "queued" and (.labels | index("{self.RUNNER_LABEL}"))) | .id', f"actions/runs/{number}/jobs?per_page=100"))
+            for number in runs
+        )
+        return CiLoad(
+            branches=frozenset(branch for event, branch, _created in runs.values() if event in self.EVENTS and branch != ReadyRule.MAIN),
+            newest_run=max((datetime.fromisoformat(created) for _event, _branch, created in runs.values()), default=None),
+            waiting_jobs=waiting,
+            free_runners=free_runners,
+        )
+
+    def _listing(self, query: str, path: str) -> List[Any]:
+        """Return what a ``jq`` query finds on every page of a listing of the repository."""
+        out = self._run_checked(["gh", "api", "--paginate", "--jq", f"{query} | @json", f"repos/{self.repo}/{path}"])
+        return [json.loads(line) for line in out.splitlines()]
 
 
 class CiStarter:
     """Starts CI runs and remembers between two calls what it has learned about a commit."""
 
-    def __init__(self, client: CiClient, slots: int, dry_run: bool) -> None:
+    def __init__(self, client: CiClient, maximal_branches: int, dry_run: bool) -> None:
         """Hold the access to GitHub, how many branches may be in the CI and whether to report only."""
         self.client = client
-        self.slots = slots
+        self.maximal_branches = maximal_branches
         self.dry_run = dry_run
         #: The commits that need no CI run, and those asked for one, by pull request.
         self._settled: Dict[int, str] = {}
         self._asked: Dict[int, str] = {}
 
-    def fill(self, just_pushed: Sequence[str] = ()) -> dict[str, Any]:
-        """Start the CI of the lowest pull requests that need it, until every slot is taken.
+    def start_next(self) -> dict[str, Any]:
+        """Start the CI of the lowest pull request that needs it, if there is room.
 
-        Args:
-            just_pushed: Branches pushed a moment ago; their CI starts by itself, but GitHub may not list it yet.
+        It starts one at a time: how many jobs that one has shows only some minutes later.
 
         Returns:
-            The branches in the CI before, the pull requests started, and by reason those passed over.
+            The number of the pull request started or ``None``, why there is no room, the branches in the CI, and by
+            reason the pull requests passed over.
         """
-        in_ci = self.client.branches_in_ci() | set(just_pushed)
-        free = self.slots - len(in_ci)
-        started: List[int] = []
+        load = self.client.load()
+        no_room = CiRule.no_room_because(load, self.maximal_branches, datetime.now(timezone.utc))
+        started: Optional[int] = None
         held: Dict[str, List[int]] = {}
         failed_below: Dict[str, int] = {}  # a branch -> the pull request whose fault it holds
-        for listed in CiRule.lowest_first(self.client.open_pull_requests()) if free > 0 else []:
+        for listed in [] if no_room else CiRule.lowest_first(self.client.open_pull_requests()):
             if listed.base_ref in failed_below:
                 failed_below[listed.head_ref] = failed_below[listed.base_ref]
-            if listed.head_ref in in_ci or self._settled.get(listed.number) == listed.head_sha:
+            if listed.head_ref in load.branches or self._settled.get(listed.number) == listed.head_sha:
                 continue
             reason = CiRule.waits_for(listed) or self._look_closer(listed, failed_below)
             if reason:
                 held.setdefault(reason, []).append(listed.number)
             elif self._settled.get(listed.number) != listed.head_sha:
                 self._start(listed)
-                started.append(listed.number)
-                if len(started) == free:
-                    break
-        return {"dry_run": self.dry_run, "in_ci": sorted(in_ci), "slots": self.slots, "started": started, "held": held}
+                started = listed.number
+                break
+        return {"dry_run": self.dry_run, "started": started, "no_room": no_room, "in_ci": sorted(load.branches), "held": held}
 
     def _look_closer(self, listed: PullRequestSnapshot, failed_below: Dict[str, int]) -> Optional[str]:
         """Ask GitHub for the checks and files of one pull request and return why it gets no CI run now.
@@ -163,13 +215,14 @@ class CiStarter:
 
 def run(args: argparse.Namespace) -> int:
     """Carry out the command and print its result as JSON."""
-    print(json.dumps(CiStarter(CiClient(repo=args.repo), args.slots, args.dry_run).fill(), indent=2))
+    print(json.dumps(CiStarter(CiClient(repo=args.repo), args.max_branches, args.dry_run).start_next(), indent=2))
     return 0
 
 
 def add_command(commands: Any) -> None:
     """Add ``ci`` to the command line of ``python -m scripts.pr_stack``."""
-    parser = commands.add_parser("ci", help="Start the CI of the next reviewed pull requests, lowest first, while there is room.")
-    parser.add_argument("--slots", type=int, default=CiRule.SLOTS, help=f"How many branches may be in the CI at once (default: {CiRule.SLOTS}).")
+    parser = commands.add_parser("ci", help="Start the CI of the lowest reviewed pull request that needs it, when no job waits for a runner.")
+    parser.add_argument("--max-branches", type=int, default=CiRule.MAXIMAL_BRANCHES, metavar="N",
+                        help=f"Start nothing while so many branches are in the CI (default: {CiRule.MAXIMAL_BRANCHES}).")
     parser.add_argument("--dry-run", action="store_true", help="Print what would be started; set no label.")
     parser.set_defaults(run=run)

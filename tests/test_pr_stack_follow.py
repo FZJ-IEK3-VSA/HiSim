@@ -148,6 +148,8 @@ class Stack:
             self.changed_bases.append(f"{cmd[4]} {cmd[6]}")
             self.pull_requests[number]["baseRefName"] = "main"
             self.heads_before[number] = self.head(number)
+        elif "/actions/runners" in cmd[-1]:
+            return subprocess.CompletedProcess(list(cmd), 0, "1", "")
         elif "--paginate" in cmd:  # the files and events of a pull request the panel need not see
             return subprocess.CompletedProcess(list(cmd), 0, "", "")
         elif cmd[1] == "api":
@@ -332,28 +334,34 @@ def test_the_tests_read_the_merged_code_and_no_key(stack: Stack, monkeypatch: py
     assert Checkout(stack.clone).test(stack.git("rev-parse", "HEAD"), ["tests/test_a.py"]) == (True, "passed")
 
 
-def test_a_slot_that_becomes_free_during_the_wait_is_filled(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without a merge the wait still starts the CI of the next pull request."""
+def test_the_ci_of_the_next_one_starts_during_the_wait(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a merge the wait still starts the CI of a pull request above. It looks at the CI and the labels only when due."""
     stack.pull_requests[3].update(labels=[{"name": "reviewed: opus"}], statusCheckRollup=[], baseRefName="main")
+    looks: List[str] = []
+    pauses: List[float] = []
 
-    def pause(_seconds: float) -> None:
-        """End the wait after the first look."""
-        for number in (1, 2, 3):
-            stack.pull_requests[number]["state"] = "CLOSED"
+    def pause(seconds: float) -> None:
+        """End the wait after the third look."""
+        pauses.append(seconds)
+        if len(pauses) == 3:
+            for number in (1, 2, 3):
+                stack.pull_requests[number]["state"] = "CLOSED"
 
     _replace_pauses(monkeypatch, pause)
+    follower = stack.follower()
+    start_next_ci = follower.start_next_ci
+
+    def look() -> None:
+        """Note the look and carry it out."""
+        looks.append("CI")
+        start_next_ci()
+
+    monkeypatch.setattr(follower, "start_next_ci", look)
+    monkeypatch.setattr(follower, "renew_labels", lambda: looks.append("labels"))
     with pytest.raises(WrongStack):
-        stack.follower().until_all_are_merged([1, 2, 3], 0.0)
+        follower.until_all_are_merged([1, 2, 3], 0.0)
     assert "POST 3/labels" in stack.label_changes
-
-
-def test_a_free_slot_goes_to_the_next_reviewed_one(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
-    """The pushed pull request takes one slot, and the next one, reviewed and without a CI run, gets another."""
-    stack.pull_requests[3].update(labels=[{"name": "reviewed: opus"}], statusCheckRollup=[], baseRefName="main")
-    stack.merge()
-    stack.follower().once([1, 2, 3])
-    started = json.loads(capsys.readouterr().out.splitlines()[-1])["ci"]
-    assert (started["in_ci"], started["started"]) == (["branch-2"], [3])
+    assert (len(pauses), looks) == (3, ["labels", "CI"])
 
 
 def test_a_merge_commit_needs_no_update(stack: Stack) -> None:
@@ -470,7 +478,7 @@ def test_waiting_follows_every_merge_and_survives_a_failing_answer(stack: Stack,
 
 def test_the_first_look_may_fail_as_well(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches ``--wait`` ending at a failed answer to its first question, and a command without it that waits."""
-    monkeypatch.setattr("scripts.pr_stack.follow.Follower", lambda _client, _checkout, dry_run, _runs_tests, _slots: stack.follower(dry_run))
+    monkeypatch.setattr("scripts.pr_stack.follow.Follower", lambda _client, _checkout, dry_run, _runs_tests, _maximal_branches: stack.follower(dry_run))
     _replace_pauses(monkeypatch, lambda seconds: None)
     for number in (1, 2, 3):
         stack.merge(number)

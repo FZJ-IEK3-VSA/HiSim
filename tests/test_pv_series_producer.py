@@ -105,7 +105,7 @@ def weather_inputs(**overrides: Any) -> WeatherSeriesInputs:
 
 
 def calculation_inputs(**overrides: Any) -> PvSeriesInputs:
-    """A baseline PV DTO for the default rooftop array, with any field replaced.
+    """A baseline PV DTO for the default rooftop array without system losses, with any field replaced.
 
     Args:
         **overrides: fields to change from the baseline.
@@ -126,6 +126,7 @@ def calculation_inputs(**overrides: Any) -> PvSeriesInputs:
         "inverter_database_content_hash": "c" * 64,
         "tilt_in_degrees": 30.0,
         "azimuth_in_degrees": 180.0,
+        "system_loss_in_percent": 0.0,
         "number_of_timesteps": 96,
         "window_start": "2021-01-01T00:00:00",
         "module_database_path": "/home/somebody/HiSim/hisim/inputs/photovoltaic/cec_modules.csv",
@@ -279,6 +280,7 @@ def test_what_changes_the_series_changes_the_key() -> None:
 
     assert digest_of(baseline) != digest_of(calculation_inputs(tilt_in_degrees=35.0))
     assert digest_of(baseline) != digest_of(calculation_inputs(azimuth_in_degrees=170.0))
+    assert digest_of(baseline) != digest_of(calculation_inputs(system_loss_in_percent=14.0))
     assert digest_of(baseline) != digest_of(calculation_inputs(module_name="Hanwha HSL60P6-PA-4-250T [2013]"))
     another_inverter = calculation_inputs(inverter_name="ABB__MICRO_0_25_I_OUTD_US_208_208V__CEC_2014_")
     assert digest_of(baseline) != digest_of(another_inverter)
@@ -413,7 +415,7 @@ class ClearSkyDay:
 
     @classmethod
     def inputs(cls) -> PvSeriesInputs:
-        """The default rooftop array's inputs on 21 June 2021: the bundled CEC databases, the generic PVWatts inverter, clear sky.
+        """The rooftop array's inputs on 21 June 2021: the bundled CEC databases, the generic PVWatts inverter, no system loss, clear sky.
 
         Returns:
             PvSeriesInputs: the DTO, its weather computed by pvlib's clear-sky model.
@@ -606,6 +608,31 @@ def test_the_dc_and_ac_power_ratios_follow_the_inverter_model_and_are_nan_free()
     )
     np.testing.assert_array_equal(without.ac_power_ratios, without.dc_power_ratios)
     np.testing.assert_allclose(without.dc_power_ratios, [380.0 / 435.16, 1.0 / 435.16, 0.0], rtol=1e-12)
+
+
+@pytest.mark.base
+def test_the_system_loss_comes_off_the_dc_power_before_the_inverter_limits_it() -> None:
+    """At a loss of 14 % each inverter receives 86 % of the module's DC power and delivers up to its full rating.
+
+    The generic inverter is rated at 1 / 1.1 W AC per watt peak and takes in at most 0.93914 W DC. A module at 1.2 W per
+    watt peak leaves it 1.032 W, so it delivers its whole rating; one at 1.0 W leaves it 0.86 W, which is below the
+    limit and gives 0.86 times 0.96883 W. The named 475 W microinverter behind a module of 700 W gives 475 W; behind one
+    of 300 W it receives 258 W and gives 252 W. Catches: a loss taken off the AC power, which would leave 86 % of the
+    rating, or a named inverter that receives the power before the loss.
+    """
+    generic = dataclasses.replace(ClearSkyDay.inputs(), system_loss_in_percent=14.0)
+    power_in_watt = np.array([1.2, 1.0, np.nan])
+    ratios = pv_calculation.dc_and_ac_power_ratios(generic, None, np.full(3, 40.0), power_in_watt, 1.0)
+    np.testing.assert_allclose(ratios.dc_power_ratios, [1.032, 0.86, 0.0], rtol=1e-12)
+    np.testing.assert_allclose(ratios.ac_power_ratios, [1.0 / 1.1, 0.833190, 0.0], rtol=1e-6)
+
+    named = dataclasses.replace(generic, inverter_name=PvWattsHand.MICROINVERTER_ROW)
+    inverter = pv_calculation.read_inverter(named)
+    limited = pv_calculation.dc_and_ac_power_ratios(named, inverter, np.array([40.0]), np.array([700.0]), 435.16)
+    np.testing.assert_allclose(limited.dc_power_ratios, [0.86 * 700.0 / 435.16], rtol=1e-12)
+    np.testing.assert_allclose(limited.ac_power_ratios, [inverter["Paco"] / 435.16], rtol=1e-12)
+    below_the_rating = pv_calculation.dc_and_ac_power_ratios(named, inverter, np.array([40.0]), np.array([300.0]), 435.16)
+    np.testing.assert_allclose(below_the_rating.ac_power_ratios * 435.16, [252.07], rtol=1e-4)
 
 
 class PvWattsHand:

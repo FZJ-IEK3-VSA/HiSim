@@ -1,0 +1,138 @@
+# Spec: one request holds the whole renovation plan, and one result answers it
+
+Status: draft for the owner, 2026-12-24; nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
+Builds on: `roadmap/renovisor/challenges.md` Q29 and Q30, which D1 replaces in part, and
+`roadmap/renovisor/implementation/step10_staged_economics.md`, whose cost calculation stays.
+
+## 1. Problem
+
+A renovation plan in several steps reaches HiSim as one request per step. Each request describes a whole house, is sized and
+simulated on its own, and knows nothing of the others. `python -m hisim.economics staged` then compares the finished
+houses and works out what was bought when. Three kinds of fault follow.
+
+**A device changes although nobody replaces it.** Every request sizes its devices anew. The contract's example house, with an
+air-source heat pump in step 1 and 160 mm of stone wool on the walls and 300 mm in the attic in step 2, gives (commit
+3faa7b644, full year at 900 s):
+
+| | Step 1 | Step 2 today | Step 2 with the devices of step 1 |
+|---|---|---|---|
+| Heat pump's rated output | 16.8 kW | 10.2 kW | 16.8 kW |
+| Buffer tank | 839 l | 512 l | 839 l |
+| Starts of the heat pump in the year | | 408 | 848 |
+| Electricity for space heating | | 6,339 kWh | 6,480 kWh |
+| Final energy of the house | | 10,295 kWh | 10,471 kWh |
+
+The heat pump of step 1 shrinks by 39 % for free. The effect on the energy is small, 1.7 %, but the device starts twice as
+often as today's result says, and the reader sees two different heat pumps in one plan.
+
+**What belongs together is guessed.** The review of the open pull request #1654, which introduces several solar arrays, found
+that arrays are matched by a name that follows their number and size: a new array was taken for a removed one and 8,750 EUR
+were missing, and in a plan with steps the first array was bought twice. An insulation layer whose thickness
+only the first step states had to be carried over by a rule of its own.
+
+**A contradiction is found late.** When two steps state another thickness for one layer, the cost calculation refuses the
+plan (`hisim/economics/staged_kept_layers.py`), after every house has been simulated.
+
+## 2. Decisions
+
+**D1 — The frontend sends one plan, in which every measure has the year of its installation, and HiSim returns one detailed
+calculation of the plan** (owner, 2026-12-24). Independent calculations per step create the faults of §1. Consequence: HiSim
+derives the houses of the plan itself, and Q29's "the caller runs each stage" no longer describes the interface.
+
+**D2 — A device is sized for the house as it is when the device is installed, and keeps that size** (owner, 2026-12-24).
+A heat pump sized for the finished house would leave the house too cold for the years in between. Consequence: a later
+insulation leaves the device too large, and the report says so.
+
+**D3 — A solar array is recognised by its roof side, not by an ID** (owner, 2026-12-24). The contract does so already: a
+planned `photovoltaic_system` lists the whole installation after the measure, and it is compared face by face with the
+installed one. Consequence: no new field is needed.
+
+## 3. Terms
+
+- **plan**: the house as it is today, and the measures with their years.
+- **house state**: the house between two years in which something changes. A plan with measures in three different years has four
+  states: today's house and one after each of the three years.
+- **kept**: installed in an earlier state and not replaced by a measure of the present one.
+
+## 4. Design (proposed)
+
+The work is split into three stages, because they differ in what they cost. One command, `python -m hisim.renovisor plan`,
+runs all three; each is also a command of its own.
+
+```
+plan ──unfold──> state 0, state 1, ... ──simulate──> one result per state ──costs──> one result of the plan
+        seconds                            about 35 s each, independent                 seconds
+```
+
+**Unfold.** HiSim sorts the measures by year. All measures of one year are applied together. For each year it applies them to
+the state before and sizes only what is new. What is kept carries its values over as stated ones: the rated output of the
+heat generator and its heating rod, the volumes of the buffer and hot-water tank, the battery, the solar arrays and
+collectors, the emitters (which are kept already today), and thickness and material of every layer. The whole plan is checked
+here, before anything is simulated. Example: a layer that is planned a second time with another thickness is either a
+replacement, and is paid for, or refused at once.
+
+**Simulate.** Each state is a complete energy-system file and runs as a request does today. States do not depend on each
+other any more, so they can run at the same time. A state is named by the hash of its file: a state that was simulated before
+is not simulated again. Moving a measure from 2030 to 2032 changes no state as long as the order stays the same, so only the
+costs are calculated again.
+
+**Costs.** The existing calculation (`StagedEvaluator`) reads the states with their years. It receives with every device and
+layer the year it was bought in and no longer has to find it by comparing states.
+
+**The result** holds, per state, what `result.json` holds today with the years it is valid for, and once for the plan what
+`economics_result.json` holds today. A kept device that has become too large is named with its rated output and the house's
+heating load.
+
+## 5. What changes and what does not
+
+- Results: a plan with all measures in one year gives the same numbers as today. In a plan with several years, the later
+  states move where a kept device was sized anew, as in §1.
+- Number of simulations: the same as today, one per state. At the 35 seconds of §7, a plan of three steps with its
+  four states takes a little over two minutes one after the other, and about 40 seconds if the states run at the same time.
+- Public interfaces: the request gets a new version, and the result of a plan is a new document. This needs the contract
+  owner, the backend, which today sends one request per step, and the frontend.
+- The same measure may stand in the plan more than once in different years, for example solar modules in 2027 and more in
+  2032. Today a second one is refused (`measure.duplicate`).
+- Not changed: the physics, the price data, the weather, which stays the same in all years (Q30), and the energy-system format.
+- No longer needed: the comparison of layers in `staged_kept_layers.py`, the matching of arrays between requests, and the
+  case of a kept device that shrinks.
+
+## 6. Verification
+
+- A plan with one year gives the result of today's single request, number by number.
+- In a plan with a heat pump first and insulation later, the heat pump and its tank have the same size in both states, and the
+  costs contain one purchase.
+- The same measures in the reverse order give a smaller heat pump, sized for the insulated house.
+- Moving a year without changing the order starts no simulation.
+- A contradiction in the last step of a plan is reported before the first simulation.
+- Simulating the states together or one after the other gives the same files.
+
+## 7. Measured results
+
+The table of §1, 2026-12-24. Request: `ContractFiles.request_mockup()` with the measures `heating_system`
+(`air_source_heat_pump`), `external_insulation` (160 mm, `stone_wool`) and `rolled_out_attic_insulation` (300 mm,
+`stone_wool`). The last column states `power_w35_in_watt` and `power_w55_in_watt` of 16,781 and `storage_volume_in_liter` of
+839. Each of the two runs took about 35 seconds, 30 of them the simulation, on a
+workstation with a warm cache, both at the same time.
+
+## 8. Open questions
+
+- **Q1. Where does the year of a planned measure stand?** The option `installation_year` exists for 29 of the 50 measures of the
+  catalogue and is missing for 21, for example lighting and radiator reflectors. Either it is added to those, or the entry of
+  the plan gets a `year` beside its `id`. Recommendation: `year` beside `id`. It is one field for all measures, and the option
+  keeps one meaning, the age of what the house already has. The contract owner has to agree.
+- **Q2. Who starts the simulations?** Either the backend sends one job and HiSim runs the states one after the other, or the
+  backend unfolds the plan with HiSim, runs each state as a job, and has the costs calculated at the end. Recommendation: the
+  second, because the backend already spreads jobs over its machines and stores finished ones. The single command remains for
+  use without a backend.
+- **Q3. What size does a device have that is renewed at the end of its life within the plan's period?** Either the same as before,
+  or a new one for the house of that year. Recommendation: the same. A new size would be a new state for every renewal, with a
+  simulation of its own.
+- **Q4. What happens when one state fails?** Recommendation: the plan has no cost result and names the state; the finished states
+  are kept, so a corrected plan does not start from the beginning.
+- **Q5. How long are requests per step still accepted?** Recommendation: until the backend has switched. A request without years is
+  read as a plan in which everything happens in the first year, so there is one path in the code.
+
+## 9. Beads
+
+Epic hisim-one-plan-request-p7k2. The work is cut into beads when the draft is agreed.

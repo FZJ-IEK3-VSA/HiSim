@@ -230,7 +230,7 @@ def test_the_commits_of_a_merged_one_are_fetched(stack: Stack, tmp_path: Path) -
     stack.commit("branch-1", 4, "late fix")
     stack.merge()
     fresh = tmp_path / "fresh"
-    subprocess.run(["git", "clone", "-q", str(stack.remote), str(fresh)], check=True)
+    subprocess.run(["git", "clone", "-q", f"file://{stack.remote}", str(fresh)], check=True)
     merged = {1: stack.pull_requests[1]["headRefOid"]}
     assert Checkout(fresh).built_on(stack.head(2), merged) == 1
     assert Checkout(fresh).built_on("origin/main", merged) is None

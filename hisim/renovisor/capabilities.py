@@ -574,8 +574,10 @@ class ProbeSet:
     #: value beside the anchor only, so that the value is probed where it is accepted
     #: (:meth:`Refusals.assert_unconditional`): TABULA has no Irish ``MFH`` rows, and a house without
     #: emitters is accepted where direct electric heating needs none, its hot water then not drawn from
-    #: a space-heating cylinder.
+    #: a space-heating cylinder. A Spanish request has to state its region: without it the probe would be refused
+    #: for the region, and the document would leave an accepted Spain out.
     VALUE_PRELUDE: ClassVar[Dict[Tuple[str, Any], Dict[str, Any]]] = {
+        ("location.country_code", "ES"): {"location.region": "ES-BI"},
         ("building_config.general.tabula_building_type", "MFH"): {"location.country_code": "NL"},
         ("already_performed_measures.heat_distribution_system", InventorySchema.NOT_PERFORMED): {
             "already_performed_measures.heating_system.type_of_system": "electric_heating",
@@ -633,9 +635,7 @@ class ProbeSet:
 
     #: The values of the enumerated inventory leaves whose schema lists none: the countries the
     #: request may name (a free string in the contract), the three HiSim has weather for.
-    FIELD_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {
-        InventoryPaths.COUNTRY: ("IE", "NL", "ES"),
-    }
+    FIELD_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {InventoryPaths.COUNTRY: ("IE", "NL", "ES")}
 
     #: The points of the numeric leaves HiSim's bounds table leaves open at an end, by full request
     #: path or measure item. HiSim's own choice and never published.

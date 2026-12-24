@@ -183,7 +183,7 @@
         "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": {
           "type": "number",
           "minimum": 0,
-          "description": "What the Building uses: the row's delta_U_ThermalBridging, or HiSim's 0.1 for a row that says 0."
+          "description": "What the Building uses: the row's delta_U_ThermalBridging, or HiSim's 0.1 for a row that says 0, unless HiSim's corrections confirm the 0."
         },
         "thermal_bridging_surcharge_origin": {
           "type": "string",

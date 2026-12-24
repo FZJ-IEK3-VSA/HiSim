@@ -7,13 +7,14 @@ from typing import Any, Dict, Iterator, Optional
 
 import pytest
 
+from hisim.renovisor.capabilities import Aggregation, ProbeKind, ProbeRunner, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import ReportStatus
 from hisim.renovisor.request import ProblemCode, Request, RequestError, SemanticChecks
 from hisim.renovisor.translate import Targets, Translator
-from hisim.renovisor.vocabulary import RetrofitStatus
-from tests.renovisor.test_translate import baseline, constructor_of, translate
+from hisim.renovisor.vocabulary import RetrofitStatus, ThermalElement
+from tests.renovisor.test_translate import baseline, config_of, constructor_of, translate
 
 
 @pytest.fixture(name="spain_accepted")
@@ -93,6 +94,20 @@ class TestTheTranslation:
         system = translate(document)
 
         assert "ES.ME.SFH.04" in str(constructor_of(system, Targets.BUILDING))
+        assert "MoreAdvancedHeatPumpHPLib" in system.yaml_text
+        # The mockup's wall of 1.78 W/(m2 K) with 120 mm of EPS; the TABULA row's own wall has 1.33.
+        assert config_of(system, Targets.BUILDING)[Targets.element_u_value(ThermalElement.FACADE)] == pytest.approx(0.25, abs=0.01)
+
+    def test_the_capability_document_lists_every_accepted_country(self) -> None:
+        """Spain's probe states a region, so the document announces the country and its region as used."""
+        probes = [probe for probe in ProbeSet.build() if probe.kind is ProbeKind.ANCHOR or probe.subject == InventoryPaths.COUNTRY]
+
+        fields = {entry["path"]: entry for entry in Aggregation.fields(ProbeRunner().run(probes))}
+
+        assert SemanticChecks.accepted_countries() == ("ES", "IE", "NL")
+        statuses = {item["value"]: item["status"] for item in fields[InventoryPaths.COUNTRY]["values"]}
+        assert statuses == {country: "used" for country in SemanticChecks.accepted_countries()}
+        assert fields[f"{InventoryPaths.LOCATION}.region"]["status"] == "used"
 
     def test_the_report_calls_the_house_mediterranean(self) -> None:
         """Both leaves that chose the house type are approximated and say why."""

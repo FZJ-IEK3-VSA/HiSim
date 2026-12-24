@@ -80,8 +80,8 @@ def test_no_free_slot_starts_and_asks_nothing() -> None:
     """With every slot taken it does not even look at the pull requests; two runs of one branch take one slot."""
     repository = Repository(2)
     repository.runs = {"queued": [["pull_request", "a"], ["workflow_dispatch", "b"]], "in_progress": [["pull_request", "a"]]}
-    assert repository.starter(slots=2).fill()["started"] == []
-    assert repository.looked_at == []
+    assert not repository.starter(slots=2).fill()["started"]
+    assert not repository.looked_at
     assert repository.starter(slots=3).fill()["started"] == [1]
 
 
@@ -140,7 +140,7 @@ def test_a_ci_with_a_missing_workflow_runs_again() -> None:
 
 
 def test_a_run_that_does_not_start_is_asked_for_once_per_commit() -> None:
-    """GitHub ignores the label when the last commit says ``[skip ci]``. The label must not be set again and again."""
+    """The label does nothing when the last commit says ``[skip ci]``. The label must not be set again and again."""
     repository = Repository(1)
     starter = repository.starter()
     assert starter.fill()["started"] == [1]
@@ -188,7 +188,7 @@ def test_a_dry_run_sets_no_label(monkeypatch: pytest.MonkeyPatch, capsys: pytest
     monkeypatch.setattr("scripts.pr_stack.ci_slots.CiClient", lambda repo: CiClient(repo=repo, runner=repository.answer))
     assert main(["ci", "--dry-run", "--slots", "1"]) == 0
     assert json.loads(capsys.readouterr().out)["started"] == [1]
-    assert repository.label_calls == []
+    assert not repository.label_calls
 
 
 def test_old_runs_are_not_asked_for() -> None:

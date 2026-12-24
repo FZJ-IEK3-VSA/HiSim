@@ -549,9 +549,10 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   package's other layers, so another layer of the package or of a later stage does not change it. A material that
   cannot be built so thick keeps the usual thickness, and the line says that the layer alone misses the grant's
   demand: boards of cork and wood wool have a largest thickness in `materials.yaml`, plaster and screed are spread in
-  coats. Roofs and ceilings take several layers of a board, walls and floors one, whose largest thickness also limits
-  the usual one (`hisim/renovisor/grant_thickness.py`). A stated thickness never changes, and a cavity fill is as
-  thick as the cavity.
+  coats, and no layer is thicker than the 500 mm a request may state. Roofs and ceilings take several layers of a
+  board, walls and floors one, whose largest thickness also limits the usual one
+  (`hisim/renovisor/grant_thickness.py`). A stated thickness never changes, and a cavity fill is as thick as the
+  cavity.
 - **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same
   insulation another thickness, material or conductivity, the staged calculation stops and names it, since nobody pays
   for the difference. That happens when the floor is insulated first and underfloor heating follows, for which SEAI

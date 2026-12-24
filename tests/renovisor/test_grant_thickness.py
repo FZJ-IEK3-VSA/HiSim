@@ -85,6 +85,8 @@ class TestTheThickness:
             (Country.IE, "top_floor_ceiling_insulation", "flax_flexible_insulation_blankets", 2.0, 230),
             # Under a basement ceiling too: 75 mm is the thickest board of wood wool.
             (Country.NL, "basement_ceiling_insulation", "wood_wool_rigid_board", 1.2, 320),
+            # 72.5 mm are needed, and the board ends at 75 mm before the next step of 10.
+            (Country.IE, "internal_dry_lining_insulation", "wood_wool_rigid_board", 0.345, 75),
             # The ISDE pays nothing for the basement's walls, so nothing asks for 130 mm.
             (Country.NL, "basement_internal_insulation", "eps_rigid_board", 1.2, 80),
             (Country.NL, "basement_external_insulation", "eps_rigid_board", 1.2, 100),
@@ -127,6 +129,24 @@ class TestTheThickness:
         """Wood wool ends at 75 mm, with a grant or without one."""
         thickness_in_mm, note = GrantThickness(country).default_for(measure_id, Material.of("wood_wool_rigid_board"), 1.78)
         assert thickness_in_mm == 75 and f"is {LayerDefaults.thickness_of(measure_id)} mm, but wood_wool_rigid_board is made up to 75 mm thick" in note
+
+    @pytest.mark.parametrize(
+        "measure_id, material, u_value_before, needed_in_mm",
+        [
+            ("top_floor_ceiling_insulation", Material.of("wood_wool_rigid_board"), 2.0, 520),
+            ("rafter_insulation", Material.of("glass_wool", 0.12), 1.5, 520),
+        ],
+    )
+    def test_no_layer_is_thicker_than_a_request_may_state(self, measure_id: str, material: Material, u_value_before: float, needed_in_mm: int) -> None:
+        """A request may state 500 mm at most, so a poor material keeps the usual layer and the sentence says that the grant is missed."""
+        thickness_in_mm, note = GrantThickness(Country.IE).default_for(measure_id, material, u_value_before)
+        assert thickness_in_mm == LayerDefaults.thickness_of(measure_id)
+        assert f"which would take {needed_in_mm} mm" in note and note.endswith("but no layer may be thicker than 500 mm, so this layer alone does not reach it")
+
+    def test_a_layer_of_the_largest_thickness_a_request_may_state_is_assumed(self) -> None:
+        """Wood wool on an attic floor of 1.4 W/(m2K) needs 498 mm."""
+        thickness_in_mm, _ = GrantThickness(Country.IE).default_for("top_floor_ceiling_insulation", Material.of("wood_wool_rigid_board"), 1.4)
+        assert thickness_in_mm == 500
 
     def test_a_needed_thickness_that_is_a_whole_step_is_not_rounded_up(self) -> None:
         """From 1.25 to 0.20 W/(m2K) takes 210 mm at 0.05 W/(m K); computed it is a hair more."""

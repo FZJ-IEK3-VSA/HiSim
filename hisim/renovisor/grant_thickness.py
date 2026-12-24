@@ -19,6 +19,7 @@ from typing import ClassVar, FrozenSet, Mapping, Optional, Sequence, Tuple
 from hisim.renovisor.constants import LayerDefaults, OpeningUValues
 from hisim.renovisor.envelope import UValueComposer
 from hisim.renovisor.request import Material, MaterialTable, Measure
+from hisim.renovisor.request_bounds import BoundsTable
 from hisim.renovisor.vocabulary import Country, HeatDistributionType
 
 
@@ -141,13 +142,17 @@ class LayerLimits:
     def refusal(cls, measure_id: str, asp_id: str, thickness_in_mm: int) -> Optional[str]:
         """Return why the material cannot be built that thick, or ``None`` when it can.
 
-        Example: cork boards end at 100 mm, so 180 mm outside a wall is refused, and on an attic floor it is not.
+        Example: cork boards end at 100 mm, so 180 mm outside a wall is refused, and on an attic floor it is not. A
+        layer thicker than a request may state is refused for every material.
         """
         if asp_id in cls.SPREAD_IN_COATS:
             return f"{asp_id} is spread in coats of a few centimetres"
         largest = cls.largest_in_mm(measure_id, asp_id)
         if largest is not None and thickness_in_mm > largest:
             return f"{asp_id} is made up to {largest:g} mm thick"
+        most = BoundsTable.BY_ITEM[f"{measure_id}.thickness_in_mm"].high
+        if most is not None and thickness_in_mm > most:
+            return f"no layer may be thicker than {most:g} mm"
         return None
 
 
@@ -186,7 +191,8 @@ class GrantThickness:
     def default_for(self, measure_id: str, material: Material, u_value_before: float) -> Tuple[int, str]:
         """Return the thickness of a layer the request leaves open, in mm, and the report's sentence about it.
 
-        It is the usual thickness of :class:`LayerDefaults` or, where that is thinner, the one the grant needs, rounded up.
+        It is the usual thickness of :class:`LayerDefaults` or, where that is thinner, the one the grant needs, rounded up
+        to the next step or to the material's largest thickness, whichever comes first.
         A material that cannot be built so thick keeps the usual thickness, and the sentence says that the grant's demand is
         missed. Where the material ends below the usual thickness, that end takes its place: 75 mm of wood-wool boards
         outside a wall instead of 100 mm.
@@ -215,6 +221,8 @@ class GrantThickness:
         grant = GrantMinimums.GRANT_NAMES[self.country]
         # Rounded first, since 3.5 m2K/W at 0.04 W/(m K) is a hair above 140 mm in floating point.
         thickness = math.ceil(round(needed / LayerLimits.STEP_IN_MM, LayerLimits.DECIMALS_OF_A_STEP)) * LayerLimits.STEP_IN_MM
+        if largest is not None and needed <= largest:
+            thickness = min(thickness, int(largest))
         refusal = LayerLimits.refusal(measure_id, material.asp_id, thickness)
         if refusal is not None:
             return usual, f"{note}; {grant} asks for {asked}, which would take {thickness} mm of {layer}, but {refusal}, so this layer alone does not reach it"

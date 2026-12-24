@@ -157,8 +157,9 @@ class TestTheBranch:
         repository.commit({"kept.md": "c\n"}, "change")
         assert repository.check() == {"base": [], "pull request text": [], "commit messages": [], "release history": []}
 
-    def test_the_faults_of_the_commits_reach_the_result(self, repository: Repository) -> None:
-        """A session link in one message and an entry in the release history."""
+    def test_the_faults_of_the_commits_reach_the_result(self, repository: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A session link in one message and an entry in the release history; the linters are left out."""
+        monkeypatch.setattr(Checks, "command", lambda *_arguments: [])
         repository.commit({"HISTORY.rst": "new\n"}, "change\n\nClaude-Session: https://example.org/1")
         found = repository.check()
         assert len(found["commit messages"]) == 1 and len(found["release history"]) == 1

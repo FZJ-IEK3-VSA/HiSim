@@ -471,10 +471,11 @@ def test_which_failures_concern_one_pull_request(failure: str, reason: Optional[
     assert CiRule.refusal(failure) == reason
 
 
-def test_nothing_starts_for_a_fork_and_nothing_stands_above_it() -> None:
-    """Its branch is called ``main``; the others target the ``main`` of this repository. Its failed CI is not theirs."""
+@pytest.mark.parametrize("branch", ["main", "patch"])
+def test_nothing_starts_for_a_fork_and_nothing_stands_above_it(branch: str) -> None:
+    """Its branch may be called ``main``; the others target the ``main`` of this repository. Its failed CI is not theirs."""
     repository = Repository(3)
-    repository.pull_requests[1].update(headRefName="main", isCrossRepository=True, statusCheckRollup=_checks("FAILURE"))
+    repository.pull_requests[1].update(headRefName=branch, isCrossRepository=True, statusCheckRollup=_checks("FAILURE"))
     repository.pull_requests[2]["baseRefName"] = "main"
     repository.pull_requests[3].update(headRefName="main", baseRefName="branch-2")
     result = repository.starter().start_next()

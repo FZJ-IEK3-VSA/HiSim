@@ -246,23 +246,20 @@ def test_a_label_that_is_set_is_taken_off_first() -> None:
     assert repository.label_calls == ["DELETE 1/labels/run-ci", "POST 1/labels"]
 
 
-def test_data_alone_waits_until_it_is_one_of_the_next_in_line(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A price pull request in the stack has its local tests; the lowest ones get the CI in any case."""
-    monkeypatch.setattr(CiRule, "MAXIMAL_AHEAD", 1)
+def test_data_alone_waits_until_everything_below_it_is_tested() -> None:
+    """A price pull request above unsettled ones has its local tests; the next in line get the CI in any case."""
     repository = Repository(4)
+    repository.pull_requests[2]["labels"] = []
     repository.files = {number: ["hisim/cost_database/a.json"] for number in repository.pull_requests}
     starter = repository.starter()
     assert starter.start_next()["started"] == 1
     repository.runs = {"in_progress": [(7, "pull_request", "branch-1", 60)]}
-    assert starter.start_next()["started"] == 2
-    repository.runs["in_progress"].append((8, "pull_request", "branch-2", 60))
     result = starter.start_next()
-    assert (result["started"], result["held"]) == (None, {CiRule.RUNNING: [1, 2], CiRule.LOCAL_TESTS: [3, 4]})
+    assert (result["started"], result["held"]) == (None, {CiRule.RUNNING: [1], "no review": [2], CiRule.LOCAL_TESTS: [3, 4]})
     looks = len(repository.looked_at)
     starter.start_next()
     assert repository.looked_at[looks:] == [1, 2], "#3 and #4 have not changed"
-    del repository.pull_requests[1]
-    repository.pull_requests[2]["baseRefName"] = "main"
+    repository.pull_requests[2].update(labels=[{"name": "reviewed: opus"}], statusCheckRollup=_checks("SUCCESS"))
     assert starter.start_next()["started"] == 3, "it is the next in line now"
 
 
@@ -395,27 +392,25 @@ def test_a_pull_request_from_before_pants_gets_only_the_pants_workflows() -> Non
     assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1, 2]}
 
 
-def test_how_far_ahead_the_pants_workflows_run() -> None:
-    """The next five do. Those above wait, and nothing runs above one that is not settled."""
+def test_how_far_up_the_pants_workflows_run() -> None:
+    """Up the whole stack, but not above one that is not settled."""
     repository = Repository(9)
     for item in repository.pull_requests.values():
         item["statusCheckRollup"] = [check for check in _checks("SUCCESS") if check["workflowName"] in CI_WORKFLOWS]
-    assert repository.starter(dry_run=True).plan().splitlines()[3:] == [
-        *(f"   #{number}: start {number}: the Pants workflows" for number in range(1, 7)), f"   #7 #8 #9: {CiRule.PANTS_LATER}",
-    ]
+    assert repository.starter(dry_run=True).plan().splitlines()[3:] == [f"   #{number}: start {number}: the Pants workflows" for number in range(1, 10)]
     repository.pull_requests[3]["labels"] = []
     result = repository.starter(dry_run=True).plan()
     assert f"   #3: no review\n   #4 #5 #6 #7 #8 #9: {CiRule.PANTS_LATER}" in result
 
 
-def test_one_that_moves_up_gets_its_run() -> None:
-    """The command remembers why it passed over #7, but only until #1 is merged."""
+def test_one_above_an_unsettled_one_gets_its_run_later() -> None:
+    """The command remembers why it passed over #7, but only until #6 is reviewed."""
     repository = Repository(7)
     for item in repository.pull_requests.values():
         item["statusCheckRollup"] = _checks("SUCCESS")
     repository.pull_requests[7]["statusCheckRollup"] = _checks("SUCCESS")[:len(CI_WORKFLOWS)]
+    repository.pull_requests[6]["labels"] = []
     starter = repository.starter()
     assert starter.start_next()["held"][CiRule.PANTS_LATER] == [7]
-    del repository.pull_requests[1]
-    repository.pull_requests[2]["baseRefName"] = "main"
+    repository.pull_requests[6]["labels"] = [{"name": "reviewed: opus"}]
     assert starter.start_next()["started"] == 7

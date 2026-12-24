@@ -7,7 +7,7 @@ than there are runners, so one that starts earlier only delays those below it. T
 ``ci --dry-run`` shows the order in which it would start them, and why it passes the others over.
 
 Before a start the pull request below is merged in, so that the CI tests what ``main`` will hold. The lowest pull requests of
-a stack are the next in line. They are tested again although their CI succeeded when that merge changes one of their own
+a stack are the next in line, up to the first that is not settled. They are tested again although their CI succeeded when that merge changes one of their own
 files. Otherwise only the Pants workflows run, if they have not run yet.
 """
 
@@ -64,16 +64,15 @@ class CiRule:
     MAXIMAL_BRANCHES = 6
     #: A new run shows one small job at first and the others only after it, so its jobs cannot be counted yet.
     MINUTES_UNTIL_ALL_JOBS_SHOW = 2
-    #: How many pull requests above the one that targets ``main`` are the next in line. A new commit below makes their
-    #: tests run again, so it is not the whole stack.
-    MAXIMAL_AHEAD = 5
     BELOW_FAILED = "the CI of #{number} below it failed"
-    LOCAL_TESTS = "it changes only data, texts or tests; the local tests are enough until it is one of the next in line"
+    LOCAL_TESTS = "it changes only data, texts or tests; the local tests are enough until everything below it is tested or in the CI"
     SUCCEEDED = "its CI succeeded"
-    PANTS_LATER = "its CI succeeded, the Pants workflows run when it is one of the next in line"
+    PANTS_LATER = "its CI succeeded, the Pants workflows run once everything below it is tested or in the CI"
     RUNNING = "its CI runs"
-    #: What a pull request waits for only until it is one of the next in line.
+    #: What a pull request waits for only until everything below it is tested or in the CI.
     UNTIL_IT_IS_NEXT = (PANTS_LATER, LOCAL_TESTS)
+    FAILED = "its CI failed: "
+    CONFLICT = "conflicts with "
     PANEL_FIRST = "the review panel has to look at it first"
     NO_ANSWER = "GitHub did not answer about it"
     #: Texts, and data and tests that say nothing about the rest of the program.
@@ -126,6 +125,11 @@ class CiRule:
             return path.endswith(".py") and not path.startswith("tests/")
 
         return any(one_does(file.path) for file in files)
+
+    @classmethod
+    def needs_a_person(cls, reason: str) -> bool:
+        """Return whether a reason stays until somebody does something, and holds everything above meanwhile."""
+        return reason == cls.NOT_STARTED or reason.startswith((cls.FAILED, cls.CONFLICT))
 
     @staticmethod
     def lowest_first(pull_requests: Sequence[PullRequestSnapshot]) -> List[PullRequestSnapshot]:
@@ -290,13 +294,14 @@ class CiStarter:
         with ThreadPoolExecutor(self.QUESTIONS_AT_ONCE) as pool:
             answers = dict(zip([item.number for item in unknown], pool.map(self._ask, unknown)))
         failed_below: Dict[str, int] = {}  # a branch -> the pull request whose fault it holds
-        ahead = {ReadyRule.MAIN: -1}  # a branch that is tested, or in the CI -> how far it is above the one that targets main
+        is_done = {ReadyRule.MAIN}  # the branches that are tested or in the CI, like everything below them
+        self.checkout.git("fetch", "--quiet", "origin")
         for listed in pull_requests:
             if listed.base_ref in failed_below:
                 failed_below[listed.head_ref] = failed_below[listed.base_ref]
             below = by_branch.get(listed.base_ref)
-            position = ahead.get(listed.base_ref, CiRule.MAXIMAL_AHEAD) + 1
-            if position <= CiRule.MAXIMAL_AHEAD and self._settled.get(listed.number, ((), ""))[1] in CiRule.UNTIL_IT_IS_NEXT:
+            is_next = listed.base_ref in is_done
+            if is_next and self._settled.get(listed.number, ((), ""))[1] in CiRule.UNTIL_IT_IS_NEXT:
                 del self._settled[listed.number]
             remembered = self._remembered(listed, below)
             if remembered:
@@ -307,11 +312,12 @@ class CiStarter:
                 if listed.head_ref in branches_in_ci:
                     decision = Decision(listed, CiRule.RUNNING)
                 else:
-                    decision = self._decide(listed, below, reason, missing, position <= CiRule.MAXIMAL_AHEAD)
+                    decision = self._decide(listed, below, reason, missing, is_next)
             if decision.reason in (CiRule.SUCCEEDED, CiRule.PANTS_LATER):  # a fault of one below was corrected here
                 failed_below.pop(listed.head_ref, None)
-            if decision.reason in (None, CiRule.SUCCEEDED, CiRule.RUNNING) and listed.head_ref not in failed_below and not CiRule.waits_for(listed):
-                ahead[listed.head_ref] = position
+            is_settled = listed.head_ref not in failed_below and not CiRule.waits_for(listed)
+            if is_next and is_settled and decision.reason in (None, CiRule.SUCCEEDED, CiRule.RUNNING):
+                is_done.add(listed.head_ref)
             yield decision
 
     @staticmethod
@@ -349,7 +355,7 @@ class CiStarter:
         reason: Optional[str] = None
         if evaluation.phase == "FAILED":
             failed_below[listed.head_ref] = listed.number
-            reason = "its CI failed: " + ", ".join(sorted({check.name for check in evaluation.failed_checks}))
+            reason = CiRule.FAILED + ", ".join(sorted({check.name for check in evaluation.failed_checks}))
         elif evaluation.phase == "GREEN" and not workflows_without_success(checked):
             reason = CiRule.SUCCEEDED
         elif evaluation.phase == "RUNNING":
@@ -357,7 +363,7 @@ class CiStarter:
         elif listed.head_ref in failed_below:
             reason = CiRule.BELOW_FAILED.format(number=failed_below[listed.head_ref])
         elif mergeable == "CONFLICTING":  # GitHub starts no workflow for it
-            reason = f"conflicts with {listed.base_ref}"
+            reason = f"{CiRule.CONFLICT}{listed.base_ref}"
         elif self._asked.get(listed.number) == listed.head_sha:
             reason = CiRule.NOT_STARTED
         return reason, missing
@@ -390,9 +396,9 @@ class CiStarter:
         elif not is_next:
             return self._settle(listed, below, CiRule.PANTS_LATER)
         try:
-            merge = self._merge_below(listed, below, keeps_ci=reason is not None) if below else None
+            merge = self.checkout.merge_below(below.head_sha, listed.head_sha, below.number, keeps_ci=reason is not None) if below else None
         except RealConflict as conflict:
-            return Decision(listed, f"conflicts with {listed.base_ref} in {conflict}")
+            return Decision(listed, f"{CiRule.CONFLICT}{listed.base_ref} in {conflict}")
         lower = below.number if below and merge else None
         if reason is None or (merge and not merge.skips_ci):
             return Decision(listed, None, merge, lower)
@@ -406,11 +412,6 @@ class CiStarter:
         """Remember why a pull request needs no CI run, so that GitHub is not asked about it again."""
         self._settled[listed.number] = (self._state(listed, below), reason)
         return Decision(listed, reason)
-
-    def _merge_below(self, listed: PullRequestSnapshot, below: PullRequestSnapshot, keeps_ci: bool) -> Optional[Update]:
-        """Return the merge of the pull request below into this one, or ``None`` when this one holds it already."""
-        self.checkout.git("fetch", "--quiet", "origin", below.head_ref, listed.head_ref)
-        return self.checkout.merge_below(below.head_sha, listed.head_sha, below.number, keeps_ci)
 
     def _start(self, decision: Decision) -> None:
         """Push the merge of the pull request below, if there is one, and make sure the CI starts.

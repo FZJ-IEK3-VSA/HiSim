@@ -17,7 +17,7 @@ import importlib.util
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from scripts.pr_stack.checkout import Checkout, RealConflict, Update
 from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, workflows_without_success
@@ -75,6 +75,8 @@ class Follower:
         self.starts_ci = True
         #: The pull requests passed over at the last look, by reason; printed when they change.
         self._held: Dict[str, List[int]] = {}
+        #: What a person has to settle, as reason and pull request; each is printed once.
+        self._problems: Set[Tuple[str, int]] = set()
 
     @staticmethod
     def keeps_ci(pull_request: PullRequestSnapshot) -> bool:
@@ -185,7 +187,8 @@ class Follower:
         """Start the CI of the next pull request if there is room, and print what was started.
 
         When there is room and nothing to start, the reasons are printed, once until they change. Without the right to see
-        the runners no CI is started, and the merges are still followed.
+        the runners no CI is started, and the merges are still followed. A failed CI, a conflict and a run that did not start
+        get a line of their own with ``needs_a_person``, for whoever watches the output.
         """
         if not self.starts_ci:
             return
@@ -201,6 +204,11 @@ class Follower:
             print(json.dumps({"ci": result}), flush=True)
         if not result["no_room"]:
             self._held = result["held"]
+        problems = {(reason, number) for reason, numbers in result["held"].items() if CiRule.needs_a_person(reason) for number in numbers}
+        for reason, number in sorted(problems - self._problems, key=lambda problem: problem[1]):
+            print(json.dumps({"needs_a_person": number, "because": reason}), flush=True)
+        if not result["no_room"]:
+            self._problems = problems
 
     def until_all_are_merged(self, numbers: Sequence[int], seconds_between_looks: float) -> int:
         """Carry out one step after each merge until every pull request of the list was merged.

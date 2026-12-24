@@ -461,14 +461,37 @@ def test_a_success_stands_until_the_one_below_is_settled(stack: Stack) -> None:
     assert _starts(stack)["started"] == 2
 
 
-def test_only_the_next_in_line_are_tested_again(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
-    """#3 also lacks a commit of #2, but its result counts until #2 is far enough down."""
-    monkeypatch.setattr(CiRule, "MAXIMAL_AHEAD", 1)
+def test_nothing_runs_again_above_one_that_is_not_settled(stack: Stack) -> None:
+    """#3 also lacks a commit of #2, but #2 waits for its review and may change once more."""
     stack.commit("branch-2", 4, "late fix")
-    _ready_to_test(stack, 1, 2, 3)
+    _ready_to_test(stack, 1, 3)
     before = stack.head(3)
     assert _starts(stack)["started"] is None
     assert stack.head(3) == before
+    _ready_to_test(stack, 2)
+    assert _starts(stack)["started"] == 3
+
+
+def test_what_a_person_has_to_settle_is_printed_once(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
+    """Whoever watches the output is woken by it. A repeated CI that fails again is a new problem."""
+    def problems(follower: Follower) -> List[int]:
+        """Look once and return the pull requests named."""
+        follower.start_next_ci()
+        lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        return [line["needs_a_person"] for line in lines if "needs_a_person" in line]
+
+    _ready_to_test(stack, 1, 2, 3)
+    follower = stack.follower()
+    assert problems(follower) == []
+    stack.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
+    stack.pull_requests[3]["statusCheckRollup"] = _checks("FAILURE")
+    follower = stack.follower()
+    assert problems(follower) == [1, 3]
+    assert problems(follower) == []
+    stack.pull_requests[1]["statusCheckRollup"] = _checks()
+    assert problems(follower) == []
+    stack.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
+    assert problems(stack.follower()) == [1, 3]
 
 
 def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -> None:

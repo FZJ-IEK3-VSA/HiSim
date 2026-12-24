@@ -34,6 +34,7 @@ from hisim.config.channels import ResolvedDynamicConnection
 from hisim.energy_system.parity import WiringParityHarness, WiringSnapshot
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.components.weather import Weather, WeatherConfig
+from hisim.loadtypes import LpgSourceKind
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -887,3 +888,24 @@ def test_summarizing_a_dispatch_exits_nonzero_unless_every_collected_triple_reac
     assert parity_main(["--summarize", str(dispatch("parity", reached))]) == 0
     assert parity_main(["--summarize", str(dispatch("one_missed", reached, missed))]) == 1
     assert parity_main(["--summarize", str(dispatch("nothing_collected"))]) == 1
+
+
+@pytest.mark.base
+def test_the_lpg_source_of_the_command_line_reaches_both_sides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches ``--lpg-source`` read and then dropped, so that the workflow computes its households on the runner."""
+    sources: Set[LpgSourceKind] = set()
+
+    def run_triple(_checker: ParityChecker, triple: TripleInputs, _tolerance: Tolerance) -> TripleVerdict:
+        """Note the source in the parameters each side would run with, and reach parity without a run."""
+        for side in TripleInputs.SIDES:
+            sources.add(ParityWindows.build(triple.window, *triple.side_directories(side)).lpg_source)
+        return TripleVerdict(stem=triple.stem, window=triple.window, wiring=Verdict.OK, results=Verdict.OK, kpis=Verdict.OK)
+
+    monkeypatch.setattr("scripts.p3_parity_check.run_triple", run_triple)
+    for source in LpgSourceKind:
+        # Set through the patch first, so that the session's own default is back after the test.
+        monkeypatch.setattr(SimulationParameters, "DEFAULT_LPG_SOURCE", None)
+        sources.clear()
+        command_line = ["--setup", Rig.FIXTURE, "--window", "january", "--work-dir", str(tmp_path), "--lpg-source", source.name]
+        assert parity_main(command_line) == 0
+        assert sources == {source}

@@ -4,8 +4,16 @@ python_test_utils(name="test_utils")
 
 python_sources()
 
+# The tests of the pull-request scripts, by pattern: a new one needs no entry.
+python_tests(
+    name="pr_stack",
+    sources=["test_pr_stack_*.py"],
+    dependencies=[".github/workflows:files", ".github:files", "//:repo_metadata", "scripts:data", "scripts:script_files", "system_docs:files"],
+)
+
 python_tests(
     name="tests0",
+    sources=["test_*.py", "!test_pr_stack_*.py"],
     dependencies=[":test_data", "hisim:schemas"],
     overrides={
         "test_advanced_battery_bslib.py": {"dependencies": ["simulation_parameters:files"]},
@@ -197,6 +205,7 @@ python_tests(
         "test_more_advanced_heat_pump_hplib_only_space_heating.py": {"dependencies": ["simulation_parameters:files"]},
         "test_multiple_pv_arrays.py": {"dependencies": ["energy_systems:files", "hisim/economics:economics", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_night_setback_controller.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_nightly_status.py": {"dependencies": [".github/workflows:files", "scripts:script_files"]},
         "test_no_per_step_finite_checks.py": {"dependencies": ["hisim/components:all_components", "hisim:hisim"]},
         "test_open_meteo_weather.py": {"dependencies": ["scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_output_aggregation.py": {"dependencies": ["simulation_parameters:files"]},
@@ -208,7 +217,6 @@ python_tests(
         "test_postprocessing_options_are_taken_as_given.py": {"dependencies": [".github/workflows:files", ".github:files", "//:repo_metadata", "system_docs:files"]},
         "test_postprocessing_region.py": {"dependencies": ["hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups"]},
         "test_postprocessing_run_metadata.py": {"dependencies": ["hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups"]},
-        "test_pr_stack_roller.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_preparation_declarations.py": {"dependencies": ["hisim/components:all_components", "simulation_parameters:files"]},
         "test_project_code_overview_generator.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_prove_golden_rename.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},

@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import threading
+import urllib.parse
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 DEFAULT_REPO = "FZJ-IEK3-VSA/HiSim"
@@ -166,6 +167,10 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
             continue
         url = str(entry.get("detailsUrl") or "")
         run_id, job_id = parse_run_and_job_ids(url)
+        if entry.get("__typename") == "StatusContext":  # a commit status: one state instead of status and conclusion
+            state = str(entry.get("state") or "")
+            waiting = state in ("PENDING", "EXPECTED")
+            entry = {"name": entry.get("context"), "status": state if waiting else "COMPLETED", "conclusion": "" if waiting else state}
         checks.append(
             CheckItem(
                 name=str(entry.get("name") or ""),
@@ -339,7 +344,7 @@ class GitHubClient:
                 "--state",
                 "open",
                 "--limit",
-                "100",
+                "1000",
                 "--json",
                 "number,headRefName",
             ]
@@ -347,8 +352,13 @@ class GitHubClient:
         items = json.loads(out)
         return sorted(int(item["number"]) for item in items if str(item.get("headRefName", "")).startswith(head_prefix))
 
-    def ensure_label(self, name: str = RUN_CI_LABEL) -> None:
-        """Create the ``run-ci`` label if absent (idempotent)."""
+    def ensure_label(
+        self,
+        name: str = RUN_CI_LABEL,
+        color: str = "0e8a16",
+        description: str = "Trigger CI workflows on a stacked pull request",
+    ) -> None:
+        """Create a label if absent (idempotent); by default ``run-ci``."""
         proc = self._run(
             [
                 "gh",
@@ -358,9 +368,9 @@ class GitHubClient:
                 "--repo",
                 self.repo,
                 "--color",
-                "0e8a16",
+                color,
                 "--description",
-                "Trigger CI workflows on a stacked pull request",
+                description,
             ]
         )
         if proc.returncode != 0 and "already exists" not in proc.stderr.lower():
@@ -388,7 +398,7 @@ class GitHubClient:
                 "api",
                 "-X",
                 "DELETE",
-                f"repos/{self.repo}/issues/{pr_number}/labels/{label}",
+                f"repos/{self.repo}/issues/{pr_number}/labels/{urllib.parse.quote(label)}",
             ]
         )
 

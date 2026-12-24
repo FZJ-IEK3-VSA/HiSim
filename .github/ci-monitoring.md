@@ -78,6 +78,10 @@ The last run of the **assembly nightly tier** (`assemblies-nightly.yml`, daily a
 the same line, since no pull request runs it and its failure would otherwise show only on the
 Actions page.
 
+A failed or missing scheduled run also turns the check `nightly-status` red on every pull request
+(`nightly-status.yml`, `scripts/nightly_status.py`), whatever the pull request changes. After the fix is on
+main, start the failed workflow there by hand; the check passes on the next push or re-run.
+
 The last of those is the one that caught the full-year golden gate. `golden-year.yml` used to
 wait for `quality`, `tests` and `golden-check` in an ordinary job that polled the runs API, so
 the wait held a runner: 28 idle minutes in a good run, an hour when it timed out, once per pull

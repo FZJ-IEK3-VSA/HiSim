@@ -2,7 +2,7 @@
 
 The rod sits inside the heat pump, its rated power is the sized field ``heating_rod_rated_electrical_power_in_watt``
 (9 kW, at most the machine's rated thermal power), and it heats at a COP of 1 where the required outlet exceeds the
-compressor's maximal outlet, the configured maximal space-heating supply temperature (60 °C by default) or the
+compressor's maximal outlet, the configured maximal space-heating supply temperature (60 °C in these tests) or the
 hot-water compressor ceiling; a request above the
 compressor's capacity is not filled by it (owner decision of 2026-11-26). Its electricity is the
 output ``ElectricalInputPowerHeatingRod`` with its own energy port and part of the heat pump's total. The tests check the
@@ -350,7 +350,7 @@ class TestTheCompressorsMaximalOutlet:
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
 
     def test_a_configured_limit_is_honoured(self) -> None:
-        """A configured 65 °C limit stops the compressor there instead of at the default 60 °C."""
+        """A configured 65 °C limit stops the compressor there instead of at 60 °C."""
         heat_pump = self.heat_pump(
             rated_thermal_power_in_watt=20000.0,
             maximal_space_heating_supply_temperature_in_celsius=65.0,

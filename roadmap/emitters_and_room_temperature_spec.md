@@ -11,7 +11,7 @@ emitter type and the heat generator, kept emitters keep theirs; §4.8, Appendix 
 emitters keep their design point also when the package replaces a heat pump by a boiler or district heating), and
 amended 2026-12-15 (the heat pump is rated at T_dd, without the 52 °C floor; bead
 hisim-renovisor-drop-52c-rating-floor-3c7r) and 2026-12-22 (D6: a T_dd outside 12 to 90 °C is refused; D14: the price of
-a kept heat pump). PR 1 (#1310)
+a kept heat pump) and 2026-12-24 (flag (a) reads the heat pump's configured supply limit, 75 °C by default; §4.5). PR 1 (#1310)
 and PR 2 (#1315) are merged, the rating at the set temperature (#1339) too, and PR 3 (#1369) and PR 4 of §6 build D11 to D14. The step-length dependence of
 case B (§7, Appendix A.7) is understood and does not block this spec (owner, 2026-11-07). Owner: Noah. Epics:
 hisim-hydronics-fxix (beads hisim-s9h7, hisim-emitter-design-point-by-generator-f3c5),
@@ -560,6 +560,11 @@ rod adds the lift above it at COP 1, up to min(9 kW, rated power): a machine of 
 power at any supply, a larger one up to T_max + 5 K · 9 kW / P_rated (59.5 °C at −7 °C for 16.27 kW); the capacity
 shortfall between the rating point and the line is not filled by the rod (owner decision 2026-11-26).
 
+*Amendment (owner, 2026-12-24), flag (a):* the heat pump's reachable supply is its setting
+`maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature, read from the
+realized record. A house with a T_dd between 60 and 75 °C is not flagged, and its rod does not run. A default by
+refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
+
 *Amendment (owner, 2026-11-07), flag (a):* with the new emitters sized at 1.1 L (D3 amended) T_dd is the type's design
 supply: a heat pump on new 55/45 °C radiators has T_dd = 55.0 °C < 56.72 °C and is not flagged, and on new floor heating
 35.0 °C. The flag still fires where it should: a heat pump on kept 70/55 °C radiators of an unrenovated house
@@ -942,7 +947,7 @@ not 5 K below it).
 | done, #1662 | hisim-renovisor-translator-epc.1 (P2) | the low-temperature radiator's cost row; the substitution goes (D9); from then on the 45/35 °C row of D11 reaches the mockup | the blocker test turns into the positive case | |
 | open | hisim-stated-design-flow-overrides-table-d25b (renovisor, P3, `owner-decision`) | Q2 of §9 | – | |
 | beside | hisim-legacy-capex-no-lt-radiator-row-5ccb (data, P2) | the legacy CAPEX table `capex_techno_economic_parameters` (`hisim/components/configuration.py`) has no `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR` row for DE, so a twin with low-temperature radiators fails in CAPEX post-processing with a `KeyError`; found while measuring Appendix B, independent of this spec | – | |
-| later | hisim-heat-pump-outlet-limit-2vq7 (P2) | a maximal space-heating supply and a rated rod power; flag (a) reads the limit | a heat pump on undersized emitters delivers less and the room falls | |
+| done | hisim-heat-pump-outlet-limit-2vq7 (P2) | a maximal space-heating supply, 75 °C by default; flag (a) reads the limit | a heat pump on undersized emitters delivers less and the room falls | |
 | later | hisim-component-physics-4g9.130 (P3, components) | KPI (d) as decided: the rod's share of the space-heating electricity, its space-heating hours and its maximal space-heating outlet as KPIs of their own; result.json reads them | | |
 | later | hisim-component-physics-4g9.136 (P2, components) | the air/water heat pump built below −7 °C, so an NL request runs | | |
 | later | hisim-component-physics-4g9.37 (P1) | the room thermostat (§4.7), after uws3 and er89 | | every hydronic twin moves again |

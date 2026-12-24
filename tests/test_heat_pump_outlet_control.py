@@ -273,16 +273,16 @@ class TestTheCapacityAtTheOutlet:
 class TestTheSpaceHeatingOutletLimit:
     """The configured maximal space-heating supply temperature: the compressor stops there and the rod covers the rest."""
 
-    def test_the_default_limit_is_60_degrees_and_appears_in_describe(self) -> None:
-        """Catches a missing or different default: 60 °C is configurable, described and carried by the air/water preset."""
+    def test_the_default_limit_is_75_degrees_and_appears_in_describe(self) -> None:
+        """Catches a missing or different default: 75 °C, the upper end of propane units' datasheets, described and preset."""
         description = describe_config(MoreAdvancedHeatPumpHPLibConfig)
         fields = {field.name: field for field in description.fields}
         field_name = "maximal_space_heating_supply_temperature_in_celsius"
         assert field_name in fields
-        assert fields[field_name].default == pytest.approx(60.0)
+        assert fields[field_name].default == pytest.approx(75.0)
         assert fields[field_name].sizable is False
         preset = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
-        assert preset.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(60.0)
+        assert preset.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(75.0)
 
     @pytest.mark.parametrize(
         "invalid_limit_in_celsius", [-1.0, 0.0, 1.0, 26.0, 90.1, 150.0, math.nan, math.inf]
@@ -335,8 +335,8 @@ class TestTheSpaceHeatingOutletLimit:
         )
 
     def test_a_configured_limit_of_65_changes_the_trigger(self) -> None:
-        """A 63 °C set point uses no rod at a configured 65 °C limit but does at the default 60 °C."""
-        default = OutletControlCase.step(
+        """A 63 °C set point uses no rod at a configured 65 °C limit but does at 60 °C."""
+        at_60 = OutletControlCase.step(
             OutletControlCase.heat_pump(), source_in_celsius=0.0, return_in_celsius=55.0, set_point_in_celsius=63.0
         )
         config = OutletControlCase.config()
@@ -348,8 +348,30 @@ class TestTheSpaceHeatingOutletLimit:
         custom = OutletControlCase.step(
             raised, source_in_celsius=0.0, return_in_celsius=55.0, set_point_in_celsius=63.0
         )
-        assert default[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] > 0.0
+        assert at_60[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] > 0.0
         assert custom[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
+
+    @pytest.mark.parametrize(
+        ("return_in_celsius", "set_point_in_celsius", "outlet_in_celsius"),
+        [(59.5, 60.0, 60.0), (59.5, 58.0, 60.0), (60.5, 60.0, 60.5), (40.0, 40.5, 41.08)],
+    )
+    def test_the_minimum_output_never_switches_the_rod_on(
+        self, return_in_celsius: float, set_point_in_celsius: float, outlet_in_celsius: float
+    ) -> None:
+        """Catches a rod that lifts the water to the outlet of the compressor's minimum output instead of the set point.
+
+        The minimum output of 1500 W lifts the nominal flow by 1.08 K. Above 58.92 °C that would pass the 60 °C limit.
+        The set point lies within the limit, so the compressor stops there and the rod stays off. Far below the limit
+        the compressor alone overheats the return by its 1.08 K.
+        """
+        outputs = OutletControlCase.step(
+            OutletControlCase.heat_pump(),
+            source_in_celsius=0.0,
+            return_in_celsius=return_in_celsius,
+            set_point_in_celsius=set_point_in_celsius,
+        )
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
+        assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(outlet_in_celsius, abs=0.01)
 
     def test_what_the_rod_cannot_cover_is_not_delivered(self) -> None:
         """A 1 kW rod above the 60 °C limit delivers compressor plus rod only, below the 70 °C set point, balance closed."""

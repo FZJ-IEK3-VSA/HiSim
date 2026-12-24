@@ -312,6 +312,7 @@ class SingleStep:
         seconds_per_timestep: int = 60,
         cycling_mode: bool = False,
         heating_rod_rated_electrical_power_in_watt: float = 9000.0,
+        maximal_space_heating_supply_temperature_in_celsius: float = 60.0,
     ) -> MoreAdvancedHeatPumpHPLib:
         """A 10 kW generic air/water heat pump with hot-water preparation, running for ten minutes already.
 
@@ -322,10 +323,13 @@ class SingleStep:
                 runs the mode the inputs command. 3600 s rather than the preset's 600 s, so that the times outlast a
                 900 s step and a test sees whether a step started them.
             heating_rod_rated_electrical_power_in_watt: The backup heating rod's rated electrical power, in W.
+            maximal_space_heating_supply_temperature_in_celsius: The compressor's supply limit in space heating, in °C;
+                60 °C rather than the preset's 75 °C, so that a test sees it act apart from the 75 °C hot-water limit.
         """
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
         config.set_thermal_output_power_in_watt = 10000.0
         config.heating_rod_rated_electrical_power_in_watt = heating_rod_rated_electrical_power_in_watt
+        config.maximal_space_heating_supply_temperature_in_celsius = maximal_space_heating_supply_temperature_in_celsius
         config.compressor_control = CompressorControl.INVERTER
         config.heating_reference_temperature_in_celsius = -7.0
         config.flow_temperature_in_celsius = 52.0

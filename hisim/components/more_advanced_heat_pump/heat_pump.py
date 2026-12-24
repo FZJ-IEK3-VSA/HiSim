@@ -298,15 +298,14 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: and it lies above the hot-water controller's switch-off point, its 60 °C upper set temperature plus the
     #: energy manager's 10 K surplus raise, so every charge can end.
     maximal_dhw_supply_temperature_in_celsius: float = field(default=75.0, metadata={"unit": Units.CELSIUS})
-    #: The highest supply temperature the space-heating circuit delivers, in °C. The compressor stops at it; above
-    #: it the backup heating rod covers the lift up to its rated power, and what neither delivers is not delivered.
-    #: The default 60 °C is a provisional estimate based on typical residential air/water units (55-65 °C; propane
-    #: (R290) units reach 70-75 °C), not a single manufacturer's datasheet value. It is independent of the hot-water
-    #: limit (:attr:`maximal_dhw_supply_temperature_in_celsius`). Values at or below 26 °C, the highest plausible
-    #: room set point (above the 25 °C cooling set point and the 26 °C overheating threshold), and above 90 °C are
-    #: refused.
+    #: The highest supply temperature the compressor gives the space-heating circuit, in °C. For a flow temperature
+    #: above it the backup heating rod adds the lift up to its rated power, and what neither delivers is not delivered.
+    #: The default 75 °C is the upper end of the 70 to 75 °C that datasheets of residential propane (R290) air/water
+    #: units state; units with other refrigerants reach about 55 to 65 °C and need a lower value here. It is
+    #: independent of the hot-water limit (:attr:`maximal_dhw_supply_temperature_in_celsius`). Values up to 26 °C,
+    #: the highest plausible room set point, and above 90 °C are refused.
     maximal_space_heating_supply_temperature_in_celsius: float = field(
-        default=60.0,
+        default=75.0,
         metadata={"unit": Units.CELSIUS, "exclusiveMinimum": 26.0, "maximum": 90.0},
     )
     #: The unit's standardised SCOP as its datasheet states it (EN 14825, average climate) for the
@@ -446,7 +445,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     ) -> float:
         """Return a finite maximal space-heating supply temperature in (26, 90] °C, refusing anything else.
 
-        For example, 60.0 is accepted; 26.0, values below it, values above 90 °C, NaN and infinity are refused. Below
+        For example, 75.0 is accepted; 26.0, values below it, values above 90 °C, NaN and infinity are refused. Below
         the bound the compressor could not lift the circuit above a plausible room temperature, and above the upper
         bound the capacity and COP laws would extrapolate to temperatures no vapour-compression heat pump reaches.
 
@@ -2746,10 +2745,13 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         above the reference return (:meth:`compressor_result`), and the step at part-load ratio 1 is shared between
         the compressor and the rod (:meth:`rod_assisted_heating`). The space-heating power range takes it at the
         buffer's start-of-step temperature with the configured space-heating supply limit, and a hot-water start's
-        loss takes it at the tank's return with the hot-water compressor cap. When the return is at or above the
-        compressor's maximal outlet, the reference return is taken one nominal lift below that outlet, so the
-        full-load reference stays positive instead of collapsing to 0 W and aborting a PV target on a buffer that
-        has reached its supply limit.
+        loss takes it at the tank's return with the hot-water compressor cap.
+
+        The reference return is the circuit's return, at most one nominal lift below the compressor's maximal outlet.
+        So the full load of a buffer close to that outlet, or above it, is the full load at the outlet itself. For
+        example, with a 75 °C limit returns of 70 °C, 74 °C and 76 °C all give the full load at a 75 °C outlet. Why:
+        the energy manager turns a power target into a share of this value, so it must neither fall to 0 W nor jump
+        while the buffer warms up to the limit. The rod therefore never runs in this step.
 
         Args:
             conditions: The step's temperatures.
@@ -2757,13 +2759,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             compressor_maximal_outlet_temperature_in_celsius: The compressor's maximal outlet for the mode, in °C.
 
         Returns:
-            The full-load step's heat and electricity of the compressor and of the rod.
+            The full-load step's heat and electricity of the compressor.
         """
-        reference_return_in_celsius = return_temperature_in_celsius
-        if reference_return_in_celsius >= compressor_maximal_outlet_temperature_in_celsius:
-            reference_return_in_celsius = (
-                compressor_maximal_outlet_temperature_in_celsius - self.NOMINAL_LIFT_IN_KELVIN
-            )
+        reference_return_in_celsius = min(
+            return_temperature_in_celsius,
+            compressor_maximal_outlet_temperature_in_celsius - self.NOMINAL_LIFT_IN_KELVIN,
+        )
         results = self.compressor_result(
             conditions,
             outlet_temperature_in_celsius=reference_return_in_celsius + self.NOMINAL_LIFT_IN_KELVIN,
@@ -3011,6 +3012,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         For example, 0.3723 kg/s, a 33 °C set point and a 31 °C return of a machine that has run for ten minutes ask
         for 3112 W at full start-up and run at 99.5 % of it, an outlet of 32.99 °C.
 
+        The minimum output is the compressor's alone. So the rod stays off for a set point within the supply limit:
+        with a 75 °C limit, a 74.5 °C return and a 75 °C set point the compressor stops at 75 °C, although its minimum
+        output would lift the water further.
+
         Why the set point and not the rated 5 K lift: an inverter unit modulates its compressor so that its outlet
         reaches the supply its controller asks for, down to its minimum output, and cycles only below it.
 
@@ -3037,7 +3042,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             lift_in_kelvin=max(
                 conditions.space_heating_set_temperature_without_raise_in_celsius - return_in_celsius, 0.0
             ),
-            minimal_thermal_power_in_watt=self.minimum_thermal_output_power_in_watt,
+            minimal_thermal_power_in_watt=0.0,  # the unraised outlet bounds the rod, which has no minimum output
             time_on_heating_in_seconds=timers.time_on_heating_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )

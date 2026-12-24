@@ -399,10 +399,13 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
   T_dd (`design_day_supply_temperature_in_celsius`) against the generator's reachable supply
   (`maximal_supply_temperature_in_celsius`), which is the heat pump's configured
-  `maximal_space_heating_supply_temperature_in_celsius` (60 °C by default, read from the realized
-  record; the backup rod adds lift above it up to its rated power) or the boiler's
+  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default; the translator never sets
+  it) or the boiler's
   `maximal_flow_temperature_in_celsius`, with `cannot_reach_design_day_supply`. Both are read from the
-  realized record. Beside them it holds
+  realized record. The flag is true where the design day needs more than that limit, which is where the
+  backup rod has to add lift, up to its rated power. A house that needs between 60 and 75 °C is not flagged:
+  the model's compressor heats it alone. A real unit with a refrigerant other than propane may stop at
+  about 60 °C, which the flag does not show. Beside them it holds
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).

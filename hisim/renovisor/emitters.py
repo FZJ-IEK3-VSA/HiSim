@@ -494,7 +494,7 @@ class DesignDay:
 class GeneratorReach:
     """The hottest supply a generator delivers on the design day, flag (a)'s reachable supply.
 
-    The heat pump: its configured ``maximal_space_heating_supply_temperature_in_celsius`` (60 °C by default). Above it
+    The heat pump: its configured ``maximal_space_heating_supply_temperature_in_celsius`` (75 °C by default). Above it
     the backup rod adds the lift at COP 1 up to its rated power, so a heat pump above the limit still heats, with its
     rod; the flag marks that. The limit is the machine's own configured field and does not move with the design
     temperature, so a Dutch house rated at -10 °C is rated like any other. The boiler: its configured
@@ -634,8 +634,9 @@ class DesignDaySupply:
     def of_realized(cls, realized: Any, generator_component: str) -> Optional["DesignDaySupply"]:
         """Return flag (a) of a run from its realized record, or ``None`` for a house without a water circuit.
 
-        For example, a heat pump on the 70/55 °C radiators of the mockup's unrenovated house at -3 °C needs 75.0 °C
-        on the design day and its configured maximal space-heating supply is 60.0 °C, so it cannot reach the supply.
+        For example, a heat pump on the 70/55 °C radiators of the mockup's unrenovated house at -3 °C needs 75.03 °C
+        on the design day and its configured maximal space-heating supply is 75 °C, so it cannot reach the supply. After an
+        insulation the same radiators need 61.6 °C, which the compressor reaches alone.
 
         Args:
             realized: The realized record's model (``realized.energy_system.yaml``), every sized value resolved.

@@ -113,16 +113,17 @@ def test_the_power_range_follows_the_buffer_s_start_temperature_not_the_return_o
     assert 0.0 < at_30["minimum"] < at_30["full"]
 
 
-@pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (58.0, True)])
+@pytest.mark.parametrize(
+    ("return_temperature_in_celsius", "outlet_in_celsius"), [(35.0, 40.0), (54.9, 59.9), (58.0, 60.0), (61.0, 60.0)]
+)
 def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
-    return_temperature_in_celsius: float, rod_runs: bool
+    return_temperature_in_celsius: float, outlet_in_celsius: float
 ) -> None:
     """Catches a full load that counts the backup heating rod, or one taken at another operating point.
 
     The full load is a whole step at the compressor's capacity at the rated 5 K lift above the buffer's start
-    temperature, at the nominal flow. At 0 °C outside the compressor stops at its configured 60 °C limit, so a
-    58 °C start asking for 63 °C needs the rod; the published full load is then still the compressor's share alone,
-    the part the controller's ratio scales.
+    temperature, but at an outlet of at most the compressor's 60 °C supply limit. So the full load of a buffer that warms
+    up to the limit and past it neither falls to 0 W nor jumps, and the rod is no part of it.
     """
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
     outputs = SingleStep.step(
@@ -146,7 +147,6 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
         space_heating_set_temperature_without_raise_in_celsius=0.0,
         hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )
-    outlet_in_celsius = return_temperature_in_celsius + MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
     results = heat_pump.capacity_at_outlet(conditions, outlet_temperature_in_celsius=outlet_in_celsius)
     full_capacity_flow_in_kg_per_second = results.thermal_power_in_watt / (
         4180.0 * MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
@@ -157,7 +157,7 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
         RodHeatingCircuit(
             part_load_ratio=1.0,
             mass_flow_in_kg_per_second=full_capacity_flow_in_kg_per_second,
-            return_temperature_in_celsius=return_temperature_in_celsius,
+            return_temperature_in_celsius=outlet_in_celsius - MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN,
             required_outlet_temperature_in_celsius=outlet_in_celsius,
             required_outlet_temperature_without_raise_in_celsius=outlet_in_celsius,
         ),
@@ -165,7 +165,7 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
             heat_pump.config.maximal_space_heating_supply_temperature_in_celsius
         ),
     )
-    assert (full_load.heating_rod_electrical_power_in_watt > 0.0) == rod_runs
+    assert full_load.heating_rod_electrical_power_in_watt == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt] == pytest.approx(
         full_load.compressor_electrical_power_in_watt, rel=1e-12
     )

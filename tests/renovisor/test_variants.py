@@ -93,14 +93,19 @@ class TestTheMappingFile:
         """Every code is mapped, every entry used, every measure, option and material is the contract's."""
         assert not TabulaMeasures.problems()
 
-    def test_the_selectable_refurbished_rows_use_44_codes_and_the_file_maps_exactly_those(self) -> None:
-        """92 refurbished rows (IE 48, NL 44) use 44 distinct codes, zero-area parts included."""
+    def test_the_selectable_refurbished_rows_use_61_codes_and_the_file_maps_exactly_those(self) -> None:
+        """140 refurbished rows (IE 48, NL 44, ES 48) use 44 codes and 17 Spanish ones, zero-area parts included.
+
+        Spain counts although it is still refused, so its mapping is right before it is served.
+        """
         rows = TabulaMeasures.selectable_refurbished_rows()
         used = {row[f"Code_Measure_{sub_element.value}"] for row in rows for sub_element in SubElement} - {"0"}
 
-        assert len(rows) == 92
+        assert len(rows) == 140
+        assert sum(1 for row in rows if row[TabulaIndex.CODE_COLUMN].startswith("ES.")) == 48
         assert sum(1 for row in rows if row[TabulaIndex.CODE_COLUMN].startswith("IE.")) == 48
-        assert len(used) == 44
+        assert len(used) == 61
+        assert len([code for code in used if code.startswith("ES.")]) == 17
         assert used == set(TabulaMeasures.entries())
 
     def test_a_code_without_an_entry_fails_the_build(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -501,6 +506,77 @@ class TestTheOccurrences:
 
 
 @pytest.mark.base
+class TestSpain:
+    """The document's Spanish part, built as if Spain were accepted already."""
+
+    @pytest.fixture(name="spanish", scope="class")
+    def fixture_spanish(self) -> Iterator[RefurbishmentVariants]:
+        """The document with Spain accepted; its build validates it against the schema and the contract."""
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(SemanticChecks, "NOT_SERVED_YET", {})
+            yield RefurbishmentVariants.build()
+
+    def test_it_lists_the_24_houses_and_says_that_they_are_mediterranean(self, spanish: RefurbishmentVariants) -> None:
+        """The other countries carry no such note."""
+        countries = {country["country_code"]: country for country in spanish.body["countries"]}
+
+        assert list(countries) == ["ES", "IE", "NL"]
+        assert not spanish.body["unsupported_countries"]
+        assert "Mediterranean" in countries["ES"]["note"]
+        assert "note" not in countries["IE"] and "note" not in countries["NL"]
+        assert len([band for country, _, band in bands(spanish) if country == "ES"]) == 24
+
+    def test_every_layer_gives_the_corrected_u_value(self, spanish: RefurbishmentVariants) -> None:
+        """T-SER for Spain; 0.006 because the corrected roof U-values have two decimals only."""
+        entries = [entry for code, entry in insulation_entries(spanish) if code.startswith("ES.")]
+
+        assert len(entries) > 80
+        for entry in entries:
+            tabula = entry["tabula"]
+            series = 1 / (1 / tabula["u_value_unrenovated_in_watt_per_m2_per_kelvin"] + layer_resistance(entry))
+            assert series == pytest.approx(tabula["u_value_in_watt_per_m2_per_kelvin"], abs=0.006), tabula["measure_code"]
+
+    def test_a_house_of_1960_to_1979(self, spanish: RefurbishmentVariants) -> None:
+        """Usual: 20 mm on the roof, 30 mm in the cavity, new windows; advanced: 60 mm, 50 mm outside, the same windows; the floor stays."""
+        variants = band_of(spanish.body, "ES", "SFH", "04")["variants"]
+        usual, advanced = (variants[status]["already_performed_measures"] for status in ("usual_refurb", "advanced_refurb"))
+
+        assert set(usual) == {"rafter_insulation", "cavity_wall_insulation", "windows"}
+        assert set(advanced) == {"rafter_insulation", "external_insulation", "windows"}
+        assert (usual["rafter_insulation"]["thickness_in_mm"], advanced["rafter_insulation"]["thickness_in_mm"]) == (20, 60)
+        assert advanced["external_insulation"]["thickness_in_mm"] == 50
+        (cavity,) = variants["usual_refurb"]["elements"]["facade"]["measures"]
+        assert (cavity["id"], cavity["tabula"]["insulation_thickness_in_mm"]) == ("cavity_wall_insulation", 30)
+        assert usual["windows"] == advanced["windows"]
+        assert len(variants["advanced_refurb"]["tabula_row_notes"]) == 2
+        assert "tabula_row_notes" not in variants["unrenovated"]
+
+    def test_each_refurbishment_lowers_every_u_value_or_keeps_it(self, spanish: RefurbishmentVariants) -> None:
+        """No element of a Spanish house gets worse from one state to the next."""
+        worse = []
+        for country, _, band in bands(spanish):
+            if country != "ES":
+                continue
+            states = [band["variants"][status]["elements"] for status in ("unrenovated", "usual_refurb", "advanced_refurb")]
+            for element in states[0]:
+                built, usual, advanced = (state[element]["u_value_in_watt_per_m2_per_kelvin"] for state in states)
+                if not built >= usual >= advanced:
+                    worse.append((band["tabula_code_stem"], element, usual, advanced))
+
+        assert not worse
+
+    def test_a_confirmed_zero_surcharge_is_the_rows_own(self, spanish: RefurbishmentVariants) -> None:
+        """The newest Spanish houses have 0 from the table; a Dutch 0 is still HiSim's 0.1."""
+        spanish_house = band_of(spanish.body, "ES", "SFH", "06")["variants"]["unrenovated"]
+        dutch_house = band_of(spanish.body, "NL", "SFH", "05")["variants"]["unrenovated"]
+
+        assert (
+            spanish_house["thermal_bridging_surcharge_in_watt_per_m2_per_kelvin"], spanish_house["thermal_bridging_surcharge_origin"]
+        ) == (0.0, "tabula_row")
+        assert dutch_house["thermal_bridging_surcharge_origin"] == "hisim_default_for_zero_row"
+
+
+@pytest.mark.base
 class TestTheRules:
     """The small rules the occurrences are built from, each checked directly."""
 
@@ -574,7 +650,10 @@ class TestTheRules:
 
     def test_the_unsupported_country_sentence_names_the_country(self) -> None:
         """The request's refusal and the document's entry share it."""
-        assert SemanticChecks.unsupported_country_message("ES").startswith("'ES' has no TABULA '.N.' building typology")
+        assert SemanticChecks.unsupported_country_message("ES") == (
+            "a dwelling in 'ES' cannot be calculated yet: HiSim has house types and weather for Spain, but no prices"
+        )
+        assert SemanticChecks.unsupported_country_message("DE").startswith("'DE' has no TABULA '.N.' building typology")
 
 
 @pytest.mark.base

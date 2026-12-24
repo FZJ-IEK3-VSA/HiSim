@@ -57,7 +57,7 @@
 # (translate._report_orienting_face, _report_face_areas). A face's shading, and every face no
 # simulated record reads, has no target.
 - path: home_inventory.building_config.envelope_details.roof.faces
-  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area, and its shading has no target, since HiSim's PV system loses a general 3 % to shading whatever the face and its collector is simulated unshaded. Beside that, the cost of a roof covering over an unheated attic reads the pitch of the largest face."
+  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area. Its shading is not used: every PV array loses the same 14 % before its inverter, 3 % of it for shading, and a collector is simulated unshaded. Beside that, the cost of a roof covering over an unheated attic reads the pitch of the largest face."
   tracked: hisim-8ik8
 
 - path: home_inventory.building_config.envelope_details.facade.cavity_width_in_mm

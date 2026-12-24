@@ -121,7 +121,7 @@ class PVSystem(cp.PhysicsComponent):
     stands in an unheated space or outdoors; the other is 0 in every step, so the inverter's loss is the sum of the
     two. :attr:`DcPowerInWatt` tells the split and carries no port. For example, at noon of a clear June day in Aachen
     a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 7.73 kW DC after the system losses and
-    7.49 kW AC through its 9.09 kW generic PVWatts inverter, and so loses 36.3 kW on the roof and 0.24 kW in its inverter.
+    7.50 kW AC through its 9.09 kW generic PVWatts inverter, and so loses 36.3 kW on the roof and 0.24 kW in its inverter.
 
     Dirt, shade, cables and faults (:attr:`PVSystemConfig.system_loss_in_percent`) come off the DC power before the
     inverter converts or limits it, because they lower the power that reaches it. So an array can deliver up to its

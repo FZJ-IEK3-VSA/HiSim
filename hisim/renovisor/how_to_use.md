@@ -71,7 +71,7 @@ regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of th
 can be placed in, the three values of `building_config.general.retrofit_status` as HiSim simulates
 them: the TABULA row (`001`, `002`, `003`; `001` with a `fallback` note where the band lacks `002`), the
 U-value the `Building` uses for each element and its origin sentence, the air infiltration rate, the
-thermal-bridging surcharge (`hisim_default_for_zero_row` where the row says 0, every NL row), and what
+thermal-bridging surcharge (`hisim_default_for_zero_row` where the row says 0 and HiSim's corrections do not confirm it, every NL row), and what
 the refurbished variants did to each part of the envelope as occurrences of `measures.yaml` measures,
 with the row's figures as `tabula` provenance, plus the flat `already_performed_measures` object a
 frontend can paste. The spec, its schema and a worked example are the interface bundle
@@ -313,7 +313,13 @@ Spanish provinces between Bilbao and Barcelona by their ISO 3166-2 code (`ES-BI`
 is required: a missing one is refused with `required.missing`, an unknown one with
 `location.region.unsupported`, and both list the valid codes under `accepted`. A house stated in another
 `climate_zone` than its station's gets a remark on the `location.region` line. Spain itself is still
-refused (`location.country.unsupported`) until its houses and prices are in.
+refused (`location.country.unsupported`) until its prices are in (`SemanticChecks.NOT_SERVED_YET`).
+
+Spanish houses are TABULA's Mediterranean ones (`ES.ME.…`), wherever in Spain the dwelling stands: the
+`tabula_building_type` and `construction_year` lines are `approximated` and say so. Where HiSim corrects the
+TABULA row (`hisim/inputs/housing/tabula_corrections.yaml`) or a value of it is unusual, the
+`retrofit_status` line ends with one sentence per case. No Spanish row states a door, so a door the request does
+not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value says.
 
 ## The emitters and the heat pump's rating
 

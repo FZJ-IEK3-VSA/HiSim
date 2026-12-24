@@ -164,7 +164,7 @@ class PVSystemConfig(ConfigBase):
     share_of_maximum_pv_potential: float = field(default=1.0, metadata={"unit": lt.Units.ANY})
     #: The share of the electricity the array loses on the way from an ideal, clean and unshaded module to the meter,
     #: beside what the calculation counts by itself: the modules' temperature and their weaker conversion of low light,
-    #: and the inverter. In percent, taken off in every step.
+    #: and the inverter. In percent, taken off the modules' DC power in every step, before the inverter converts and limits it.
     #:
     #: The default is that of PVWatts, whose loss list leaves out the same things: soiling 2, shading 3, mismatch 2,
     #: wiring 2, connections 0.5, light-induced degradation 1.5, nameplate rating 1 and availability 3 %, multiplied
@@ -174,7 +174,7 @@ class PVSystemConfig(ConfigBase):
     #: (Leloux et al., "Performance Analysis of 10,000 Residential PV Systems in France and Belgium", 2011).
     #: Not in it: the reflection of the glass, 3 to 3.5 % a year, which the Sandia module model counts and the CEC model of
     #: the default module does not. State 0 for an array whose losses are known and counted elsewhere.
-    system_loss_in_percent: float = field(default=14.0, metadata={"unit": lt.Units.PERCENT})
+    system_loss_in_percent: float = field(default=14.0, metadata={"unit": lt.Units.PERCENT, "minimum": 0.0})
     load_module_data: bool = False
     source_weight: int = 0
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
@@ -262,7 +262,7 @@ class PVSystemConfig(ConfigBase):
         if not 0.0 <= self.system_loss_in_percent < 100.0:
             raise ValueError(
                 f"The PV system loss is a percentage from 0 to below 100, not {self.system_loss_in_percent}. The array's "
-                "electricity is reduced by it in every step."
+                "DC power is reduced by it in every step."
             )
 
     @preset

@@ -5,7 +5,8 @@ array's request, :class:`~hisim.components.generic_pv_system.calculation.PvSerie
 and carries the weather's series over the run's window as a payload that is not part of the key. The result, a
 :class:`PvPowerRatioSeries`, is the AC, the DC and the solar power divided by the peak power, so it does not depend on
 the array's size, which the sizing decides later; the :class:`~hisim.components.generic_pv_system.PVSystem` component
-multiplies by the peak power in every timestep. Arrays that differ only in size share one result.
+multiplies by the peak power in every timestep. Arrays that differ only in size share one result. The AC and the DC
+power are those after the system losses, so arrays with different losses have results of their own.
 
 This module is not part of the producer: :mod:`hisim.components.generic_pv_system.calculation` does not import it, so an
 edit here moves no cache key.
@@ -89,7 +90,7 @@ class PvPowerRatioSeries:
 
     #: The AC power behind the inverter, or the DC power of an array simulated without one.
     ac_power_ratio: np.ndarray
-    #: The DC power of the modules, which the inverter receives.
+    #: The DC power of the modules after the system losses, which the inverter receives.
     dc_power_ratio: np.ndarray
     #: The solar power on the modules.
     solar_power_on_modules_ratio: np.ndarray
@@ -170,6 +171,7 @@ class PvSeriesStep:
                 # the identical array would be computed twice and filed under two keys.
                 tilt_in_degrees=float(config.tilt),
                 azimuth_in_degrees=float(config.azimuth),
+                system_loss_in_percent=float(config.system_loss_in_percent),
                 number_of_timesteps=simulation_parameters.timesteps,
                 window_start=simulation_parameters.start_date.isoformat(),
                 module_database_path=module_database_path,

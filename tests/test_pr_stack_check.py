@@ -1,0 +1,232 @@
+"""Tests of the command that checks a branch before it is pushed (``scripts/pr_stack/check.py``)."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Callable, Dict, List, Sequence
+
+import pytest
+
+from scripts.pr_stack import check
+from scripts.pr_stack.check import Branch, Checks, TextRules, Tools, check_branch
+from scripts.pr_stack.follow import Checkout
+
+pytestmark = pytest.mark.base
+
+GOOD_TEXT = f"## Problem\n\nx\n\n## Done\n\ny\n\n## Result\n\nz\n\n{TextRules.FOOTER}\n"
+
+
+class Repository:
+    """A clone with the branch ``feature`` checked out on top of the remote's ``main``."""
+
+    def __init__(self, folder: Path) -> None:
+        """Create the remote and the clone; both branches start at the same commit."""
+        remote = folder / "remote.git"
+        self.root = folder / "clone"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+        subprocess.run(["git", "clone", "-q", str(remote), str(self.root)], check=True, capture_output=True)
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.org")
+        self.commit({"kept.md": "a\n", "removed.md": "b\n"}, "start")
+        self.git("push", "-q", "origin", "main")
+        self.git("switch", "-q", "-c", "feature")
+
+    def git(self, *args: str) -> str:
+        """Run git in the clone."""
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files: Dict[str, str], message: str) -> None:
+        """Write files and commit them."""
+        for name, text in files.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text, encoding="utf-8")
+            self.git("add", name)
+        self.git("commit", "-q", "-m", message)
+
+    def check(self, pull_request_text: str = GOOD_TEXT) -> Dict[str, List[str]]:
+        """Check the branch against ``main``."""
+        return check_branch(Checkout(self.root), "main", Tools(self.root / "tools", self.root), pull_request_text)
+
+
+@pytest.fixture(name="repository")
+def fixture_repository(tmp_path: Path) -> Repository:
+    """A clone with an empty branch."""
+    return Repository(tmp_path)
+
+
+def _branch(root: Path, *files: str) -> Branch:
+    """A branch that changes these files."""
+    return Branch(root, files, files, ())
+
+
+def _names(root: Path, *files: str) -> List[str]:
+    """The checks a branch with these files gets."""
+    return list(Checks(_branch(root, *files), Tools(root, root)).selected())
+
+
+class TestTheTexts:
+    """The rules for commit messages, pull request texts, beads and the release history."""
+
+    def test_a_complete_pull_request_text_has_no_fault(self) -> None:
+        """Headings may be written as headings or in bold."""
+        assert not TextRules.pull_request_text(GOOD_TEXT)
+        assert not TextRules.pull_request_text(GOOD_TEXT.replace("## Done", "**Done.**"))
+
+    @pytest.mark.parametrize(
+        "old, new, fault",
+        [
+            ("## Result", "The Result", "the section 'Result' is missing"),
+            (TextRules.FOOTER, "", "the footer that names Claude Code is missing"),
+            ("x", "https://claude.ai/code/session_01", "it links to an agent session"),
+        ],
+    )
+    def test_each_fault_of_a_pull_request_text_is_named(self, old: str, new: str, fault: str) -> None:
+        """One fault at a time."""
+        assert TextRules.pull_request_text(GOOD_TEXT.replace(old, new, 1)) == [fault]
+
+    def test_a_commit_message_must_not_link_to_a_session(self) -> None:
+        """The fault names the commit by its title; the trailer of the author is allowed."""
+        messages = ["Good\n\nCo-Authored-By: X <x@example.org>", "Bad\n\nClaude-Session: https://example.org/1"]
+        assert TextRules.commit_messages(messages) == ["the commit 'Bad' links to an agent session"]
+
+    def test_beads_stand_in_the_string_order_of_their_ids(self) -> None:
+        """``.10`` stands before ``.9``; a bead twice is a fault as well."""
+        def faults(*ids: str) -> List[str]:
+            return TextRules.beads([json.dumps({"id": bead}) for bead in ids] + [""])
+
+        assert not faults("hisim-a.10", "hisim-a.9", "hisim-b")
+        assert faults("hisim-a.9", "hisim-a.10") == ["the bead hisim-a.10 stands after hisim-a.9"]
+        assert faults("hisim-a", "hisim-a") == ["the bead hisim-a stands after hisim-a"]
+
+    def test_the_release_history_is_left_alone(self) -> None:
+        """An entry in a pull request is a fault."""
+        assert TextRules.release_history(["HISTORY.rst"]) and not TextRules.release_history(["README.md"])
+
+
+class TestWhichChecksRun:
+    """The files a branch changes decide."""
+
+    ALWAYS = ["commit messages", "release history"]
+
+    def test_a_text_change_gets_the_text_rules_only(self, tmp_path: Path) -> None:
+        """No linter reads a specification."""
+        assert _names(tmp_path, "roadmap/plan.md") == self.ALWAYS
+
+    def test_beads_are_read_when_they_change(self, tmp_path: Path) -> None:
+        """They are no Python and concern no linter."""
+        assert _names(tmp_path, TextRules.BEADS) == [*self.ALWAYS, "beads"]
+
+    def test_a_change_of_the_model_gets_everything(self, tmp_path: Path) -> None:
+        """All linters, all mypy runs, semgrep and the translation map."""
+        names = _names(tmp_path, "hisim/building.py")
+        assert {"check_file_size", "check_config_attrs", "check_criteria", "mypy hisim", "mypy tests", "mypy system_setups"} <= set(names)
+        assert {"pylint", "prospector", "semgrep", "translation map"} <= set(names)
+
+    def test_a_price_row_calls_for_the_translation_map_but_no_linter_of_python_files(self, tmp_path: Path) -> None:
+        """A price is data, and the map shows it."""
+        names = _names(tmp_path, "hisim/economics/prices.yaml")
+        assert "translation map" in names and not {"pylint", "prospector", "semgrep"} & set(names)
+
+    def test_a_test_changes_nothing_on_the_translation_map(self, tmp_path: Path) -> None:
+        """Rendering it takes minutes."""
+        names = _names(tmp_path, "tests/renovisor/test_map.py")
+        assert "prospector" in names and "translation map" not in names
+
+    def test_the_scripts_are_not_linted_by_prospector(self, tmp_path: Path) -> None:
+        """The CI does not either; this package has its own mypy run."""
+        names = _names(tmp_path, "scripts/pr_stack/check.py")
+        assert {"pylint", "mypy scripts.pr_stack"} <= set(names) and "prospector" not in names
+
+
+class TestTheBranch:
+    """What is read from git, on a small repository."""
+
+    def test_deleted_files_are_changed_but_not_linted(self, repository: Repository) -> None:
+        """A linter would fail on a file that is gone."""
+        repository.commit({"new.py": "X = 1\n"}, "add")
+        repository.git("rm", "-q", "removed.md")
+        repository.git("commit", "-q", "-m", "remove")
+        branch = Branch.of_checkout(Checkout(repository.root), "origin/main")
+        assert branch.files == ("new.py",) and branch.changed_files == ("new.py", "removed.md")
+        assert branch.commit_messages == ("remove", "add")
+
+    def test_a_good_branch_has_no_faults(self, repository: Repository) -> None:
+        """Every check that ran is listed."""
+        repository.commit({"kept.md": "c\n"}, "change")
+        assert repository.check() == {"base": [], "pull request text": [], "commit messages": [], "release history": []}
+
+    def test_uncommitted_changes_stop_the_check(self, repository: Repository) -> None:
+        """The other checks would judge a state that is not pushed."""
+        (repository.root / "kept.md").write_text("d\n", encoding="utf-8")
+        assert repository.check() == {"working folder": ["not committed: M kept.md"]}
+
+    def test_a_branch_behind_its_base_is_a_fault(self, repository: Repository) -> None:
+        """The base got a commit the branch does not contain; only the remote knows it."""
+        repository.commit({"kept.md": "c\n"}, "change")
+        repository.git("switch", "-q", "main")
+        repository.commit({"other.md": "e\n"}, "meanwhile")
+        repository.git("push", "-q", "origin", "main")
+        repository.git("reset", "-q", "--hard", "HEAD~1")
+        repository.git("switch", "-q", "feature")
+        assert repository.check()["base"] == ["the branch does not contain the last commit of main"]
+
+
+class TestRunning:
+    """How the programs are run and how the tools get there."""
+
+    def test_a_program_that_fails_shows_its_last_lines(self, tmp_path: Path) -> None:
+        """A program that succeeds shows nothing, one that fails silently is a fault too."""
+        checks = Checks(_branch(tmp_path), Tools(tmp_path, tmp_path))
+
+        def faults(code: str) -> List[str]:
+            return checks.command([sys.executable, "-c", code])
+
+        assert not faults("print('fine')")
+        assert faults("print(*range(100), sep='\\n'); raise SystemExit(1)") == [str(number) for number in range(60, 100)]
+        assert faults("raise SystemExit(3)") == ["it ended with 3 and printed nothing"]
+
+    def test_the_tools_folder_comes_first_on_the_python_path(self, tmp_path: Path) -> None:
+        """Otherwise the installed versions would lint."""
+        checks = Checks(_branch(tmp_path / "repository"), Tools(tmp_path, tmp_path))
+        (tmp_path / "repository").mkdir()
+        code = f"import os; raise SystemExit(os.environ['PYTHONPATH'].split(os.pathsep)[:2] != [{str(tmp_path / 'x')!r}, {str(tmp_path / 'repository')!r}])"
+        assert not checks.command([sys.executable, "-c", code], tmp_path / "x")
+
+    def test_an_outdated_translation_map_is_a_fault_and_the_new_page_stays(self, repository: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A page that renders the same is none."""
+        repository.commit({Checks.TRANSLATION_MAP: "old\n"}, "map")
+        page = repository.root / Checks.TRANSLATION_MAP
+        checks = Checks(_branch(repository.root, Checks.TRANSLATION_MAP), Tools(repository.root, repository.root))
+        rendered = ["old\n"]
+
+        def render(_checks: Checks, _arguments: Sequence[str]) -> List[str]:
+            page.write_text(rendered[0], encoding="utf-8")
+            return []
+
+        monkeypatch.setattr(Checks, "command", render)
+        find: Callable[[], List[str]] = checks.selected()["translation map"]
+        assert not find()
+        rendered[0] = "new\n"
+        assert "out of date" in find()[0] and page.read_text(encoding="utf-8") == "new\n"
+
+    def test_the_tools_are_installed_once_and_a_failed_installation_leaves_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Other pins get another folder, so an old version never lints."""
+        calls: List[Sequence[str]] = []
+        exit_codes = [1, 0, 0]
+
+        def pip(command: Sequence[str], **_options: object) -> "subprocess.CompletedProcess[str]":
+            calls.append(command)
+            Path(command[command.index("--target") + 1]).mkdir()
+            return subprocess.CompletedProcess(command, exit_codes.pop(0), "", "no network")
+
+        monkeypatch.setattr(check.subprocess, "run", pip)
+        (tmp_path / Tools.PINS).write_text("pylint==1\n", encoding="utf-8")
+        tools = Tools(tmp_path / "tools", tmp_path)
+        with pytest.raises(RuntimeError, match="no network"):
+            tools.linters()
+        assert not list((tmp_path / "tools").iterdir())
+        first = tools.linters()
+        assert first.is_dir() and tools.linters() == first and len(calls) == 2
+        (tmp_path / Tools.PINS).write_text("pylint==2\n", encoding="utf-8")
+        assert tools.linters() != first

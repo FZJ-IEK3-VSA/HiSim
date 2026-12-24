@@ -130,7 +130,7 @@ class TestTheRawFrame:
         path = pathlib.Path(CloudlessYear.write(tmp_path, "Bilbao", CloudlessYear.rows("Bilbao")))
         path.write_text(path.read_text(encoding="utf-8").replace(",utc_offset_in_hours", "", 1), encoding="utf-8")
 
-        with pytest.raises(ValueError, match="states no 'utc_offset_in_hours' in its header.*for example 1 for Spain"):
+        with pytest.raises(ValueError, match="states no 'utc_offset_in_hours' in its header.*how many hours the place's standard time is ahead of UTC"):
             calculation.read_era5_data(str(path), 2019)
 
     @pytest.mark.parametrize("place", CloudlessYear.PLACES)
@@ -175,7 +175,7 @@ class TestTheWeatherYear:
     def test_the_sun_is_highest_when_it_shines_most(self, tmp_path: pathlib.Path, place: str, noon_of_21_june: str) -> None:
         """On every day the irradiance is centred on HiSim's own solar noon, within two minutes, and that noon is in standard time.
 
-        An irradiance left at its stamp would be centred half centred half an hour later, a year left in UTC would show the noon an hour earlier.
+        An irradiance left at its stamp would be centred half an hour later, a year left in UTC would show the noon an hour earlier.
         """
         series = CloudlessYear.series(tmp_path, place, 60)
         irradiance = series["GHI"].to_numpy().reshape(365, 1440)

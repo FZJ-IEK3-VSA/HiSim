@@ -21,9 +21,8 @@ the four anchors that make the lookup trustworthy:
 
 import datetime
 import pathlib
-from typing import Any, Dict
+from typing import Any, Callable, Dict, List
 
-import numpy as np
 import pandas as pd
 import pytest
 
@@ -438,7 +437,7 @@ class TestInStandardTime:
 @pytest.mark.parametrize("stated, expected", [("1", 1.0), ("+2", 2.0), ("-7.0", -7.0), ("0", 0.0)])
 def test_a_stated_offset_is_read(stated: str, expected: float) -> None:
     """The headers spell an offset as a whole number of hours, with or without a sign."""
-    assert calculation.standard_time_offset_in_hours(stated, label="Time Zone", filepath="file") == expected
+    assert calculation.standard_time_offset_in_hours(stated, label="Time Zone", clock="the clock of its rows", filepath="file") == expected
 
 
 @pytest.mark.base
@@ -446,17 +445,51 @@ def test_a_stated_offset_is_read(stated: str, expected: float) -> None:
 def test_a_missing_or_impossible_offset_is_refused(stated: Any) -> None:
     """The error names the file and the entry it needs."""
     with pytest.raises(ValueError, match="'?file.csv'? states.*Time Zone"):
-        calculation.standard_time_offset_in_hours(stated, label="Time Zone", filepath="file.csv")
+        calculation.standard_time_offset_in_hours(stated, label="Time Zone", clock="the clock of its rows", filepath="file.csv")
+
+
+def _madrid(folder: pathlib.Path, edit: Callable[[List[str]], List[str]]) -> str:
+    """Write the shipped file of Madrid with its lines edited, and return its source path, which has no extension."""
+    lines = (ShippedSources.WEATHER_DIRECTORY / "NSRDB/Madrid/Madrid.dat").read_text(encoding="utf-8").splitlines(keepends=True)
+    (folder / "Madrid.dat").write_text("".join(edit(lines)), encoding="utf-8")
+    return str(folder / "Madrid")
 
 
 @pytest.mark.base
 def test_an_hourly_nsrdb_file_without_its_standard_time_is_refused(tmp_path: pathlib.Path) -> None:
     """The hourly files say nothing else about their clock, so a file without the line cannot be placed."""
-    text = (ShippedSources.WEATHER_DIRECTORY / "NSRDB/Madrid/Madrid.dat").read_text(encoding="utf-8")
-    (tmp_path / "Madrid.dat").write_text(text.replace("Normalzeit        : UTC+1", ""), encoding="utf-8")
+    source_path = _madrid(tmp_path, lambda lines: [line for line in lines if not line.startswith("Normalzeit")])
 
     with pytest.raises(ValueError, match="states no 'Normalzeit' in its header"):
-        calculation.read_nsrdb_data(str(tmp_path / "Madrid"), 2019)
+        calculation.read_nsrdb_data(source_path, 2019)
+
+
+@pytest.mark.base
+def test_an_hourly_nsrdb_file_of_two_years_is_refused(tmp_path: pathlib.Path) -> None:
+    """Twice the rows are two years, not one year of half-hours."""
+    source_path = _madrid(tmp_path, lambda lines: lines + lines[12:])
+
+    with pytest.raises(ValueError, match="holds 17520 rows, not the 8760 hours of a 365-day year"):
+        calculation.read_nsrdb_data(source_path, 2019)
+
+
+@pytest.mark.base
+def test_the_standard_time_of_an_hourly_nsrdb_file_may_stand_anywhere_above_its_table(tmp_path: pathlib.Path) -> None:
+    """Here it stands in the tenth line of the eleven, and is a bare UTC."""
+    source_path = _madrid(tmp_path, lambda lines: [*lines[:4], *lines[5:10], "Normalzeit : UTC\n", *lines[10:]])
+
+    assert calculation.read_nsrdb_data(source_path, 2019).index[0] == pd.Timestamp("2019-01-01 00:30", tz="UTC")
+
+
+@pytest.mark.base
+def test_a_quarter_hourly_file_without_the_clock_of_its_rows_is_told_what_is_missing(tmp_path: pathlib.Path) -> None:
+    """The error asks for the clock of the rows and not for the place's standard time, which another entry states."""
+    lines = (ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Amsterdam/469536_52.37_4.90_2019.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    path = tmp_path / "file.csv"
+    path.write_text("".join([lines[0].replace(",Time Zone", ",Zone"), *lines[1:]]), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="states no 'Time Zone' in its header.*how many hours the clock of its rows is ahead of UTC"):
+        calculation.read_nsrdb_15min_data(str(path), 2019)
 
 
 @pytest.mark.base
@@ -478,11 +511,10 @@ def test_an_hourly_nsrdb_file_without_its_standard_time_is_refused(tmp_path: pat
 def test_the_sun_stands_highest_at_the_places_own_solar_noon(
     data_source: WeatherDataSourceEnum, relative_path: str, noon_of_21_june: str
 ) -> None:
-    """Every source delivers the sun in the place's standard time, and shines most when the sun stands highest.
+    """Every source delivers the sun in the place's standard time.
 
     The noon follows from the place's longitude alone: 12:00 less four minutes per degree east of its zone's meridian, plus
-    two minutes on 21 June. The irradiance of the clearest days is centred on it within 25 minutes; the hour between UTC and
-    UTC+1 would show in either.
+    two minutes on 21 June. That the irradiance stands in the same clock is ``tests/test_weather_and_household_clock.py``.
     """
     path = str(ShippedSources.WEATHER_DIRECTORY / relative_path)
     place = calculation.get_coordinates(path, data_source)
@@ -501,13 +533,6 @@ def test_the_sun_stands_highest_at_the_places_own_solar_noon(
     noon = series.loc[f"{year}-06-21", "altitude"].idxmax()
     expected_noon = pd.Timestamp(f"{year}-06-21 {noon_of_21_june}")
     assert abs(noon - expected_noon) <= pd.Timedelta(minutes=5)
-
-    sun = series["GHI"].to_numpy()[: 365 * 288].reshape(365, 288)
-    height = np.sin(np.radians(series["altitude"].to_numpy()[: 365 * 288])).clip(0.0).reshape(365, 288)
-    clearest = np.argsort(-sun.sum(axis=1) / height.sum(axis=1))[:40]
-    minutes = np.arange(288) * 5
-    centre_of_sun, centre_of_height = ((day[clearest] * minutes).sum(axis=1) / day[clearest].sum(axis=1) for day in (sun, height))
-    assert abs((centre_of_sun - centre_of_height).mean()) < 25.0
 
 
 @pytest.mark.base

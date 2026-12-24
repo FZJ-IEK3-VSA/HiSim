@@ -10,7 +10,8 @@ The data comes from the IFS weather model of the European Centre for Medium-Rang
 at a resolution of 9 km. Cite: Zippenfenig, P. (2023). Open-Meteo.com Weather API. Zenodo.
 https://doi.org/10.5281/ZENODO.7970649
 
-**Changes made:** the variables were selected and renamed, and written as CSV. The values are as delivered. Open-Meteo
+**Changes made:** the variables were selected and renamed, the place's offset from UTC was added to the header, and the result was written as
+CSV. The values are as delivered. Open-Meteo
 corrected the temperature to the height of the station, which the request states.
 
 Anyone who passes these files on has to keep the credit, the link to the licence and the note on the changes.

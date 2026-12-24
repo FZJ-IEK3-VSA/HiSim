@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import functools
 import json
+import runpy
+import sys
 from pathlib import Path
 
 import pytest
 
+from hisim.loadtypes import LpgSourceKind
 from scripts.golden_check import (
     PORT_NAMED_KPIS,
     _parse_args,
@@ -527,6 +530,33 @@ def test_a_shard_of_several_modes_with_one_pair_missing_its_golden_fails_every_m
     for subdir in ("golden-ref-check", "golden-ref-check-composed"):
         pairs = json.loads((tmp_path / subdir / "report.json").read_text())["pairs"]
         assert [(p["parameter_set_id"], p["status"]) for p in pairs] == [("one_week_900s", "missing_golden")]
+
+
+@pytest.mark.parametrize("source", [kind.name for kind in LpgSourceKind])
+def test_the_lpg_source_of_the_command_line_reaches_the_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -> None:
+    """Catches ``--lpg-source`` read and then dropped, so that CI computes its households on the runner and no check says so.
+
+    The script is executed as CI does, with its own ``__main__`` block; only the runs are replaced.
+    """
+    golden_dir = tmp_path / "golden_references"
+    _write_golden(golden_dir, general({"a": 1.0}))
+    sources: list[str | None] = []
+
+    def run_modes(config: GoldenConfig, _results_root: Path, _repo_root: Path, _subdirs: dict[str, str], _jobs: int) -> dict[str, list[RunResult]]:
+        """Note the source of every parameter set and answer with matching results."""
+        sources.extend(parameter_set.lpg_source for parameter_set in config.parameter_sets)
+        return {"python": [RunResult("setup_a", "one_week_60s", "rd", kpis=general({"a": 1.0}))]}
+
+    monkeypatch.setattr("runner.run_modes", run_modes)
+    monkeypatch.setattr(sys, "argv", [
+        "golden_check.py", "--lpg-source", source, "--mode", "python", "--config", str(_write_config(tmp_path)),
+        "--golden-dir", str(golden_dir), "--results-root", str(tmp_path), "--repo-root", str(tmp_path),
+    ])
+    with pytest.raises(SystemExit) as end:
+        runpy.run_path(str(REPO_ROOT / "scripts" / "golden_check.py"), run_name="__main__")
+
+    assert end.value.code == 0
+    assert sources == [source]
 
 
 def test_cli_mode_both() -> None:

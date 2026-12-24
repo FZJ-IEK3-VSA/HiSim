@@ -29,7 +29,7 @@ Read these to understand the layer as it stands.
 ## Proposed
 
 - `one_plan_request_spec.md` (draft, 2026-12-24) — one request for a whole renovation plan with the year of every measure,
-  instead of one request per step. Nothing of it is built.
+  instead of one request per step, and quotes that say what they cover. Nothing of it is built.
 
 ## History
 

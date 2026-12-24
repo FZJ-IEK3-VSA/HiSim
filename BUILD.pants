@@ -1,3 +1,4 @@
+# Named BUILD.pants and not BUILD: where file names ignore case, BUILD would stand in the way of the folder build/ of an installation.
 python_requirements(
     name="reqs",
     source="requirements.txt",

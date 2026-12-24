@@ -58,7 +58,8 @@ python_tests(
         "test_component_id.py": {"dependencies": ["simulation_parameters:files"]},
         "test_component_identity_by_address.py": {"dependencies": ["simulation_parameters:files"]},
         "test_component_kinds.py": {"dependencies": ["hisim/components:all_components", "simulation_parameters:files"]},
-        "test_component_trace.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
+        # It runs "python -m hisim.component_trace"; Pants infers imports, and nothing imports its __main__.py.
+        "test_component_trace.py": {"dependencies": ["energy_systems:files", "hisim/component_trace", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_controller_l1_fuel_cell.py": {"dependencies": ["simulation_parameters:files"]},
         "test_controller_l1_generic_electrolyzer.py": {"dependencies": ["simulation_parameters:files"]},
         "test_controller_l2_district_ems_sort_source_weights.py": {"tags": ["excluded_from_pr"]},
@@ -194,6 +195,7 @@ python_tests(
         "test_multiple_pv_arrays.py": {"dependencies": ["energy_systems:files", "hisim/economics:economics", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_night_setback_controller.py": {"dependencies": ["simulation_parameters:files"]},
         "test_no_per_step_finite_checks.py": {"dependencies": ["hisim/components:all_components", "hisim:hisim"]},
+        "test_open_meteo_weather.py": {"dependencies": ["scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_output_aggregation.py": {"dependencies": ["simulation_parameters:files"]},
         "test_p3_parity.py": {"dependencies": ["energy_systems:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts", "simulation_parameters:files", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups", "tests/energy_systems:yamls"], "tags": ["repo_lint"]},
         "test_part_load_threshold.py": {"dependencies": ["simulation_parameters:files"]},

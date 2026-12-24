@@ -35,7 +35,7 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture(autouse=True)
-def _isolate_cache_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+def _isolate_cache_environment() -> Iterator[None]:
     """Clears every ``HISIM_CACHE_*`` variable, so the suite runs the same on every machine.
 
     ``SimulationParameters.cache_locations()`` reads these variables on every call; a developer with

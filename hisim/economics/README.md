@@ -628,7 +628,7 @@ of its stated origin, else `simulation.useful_heat_delivered`, `SIMULATION_OUTPU
 of a subsidy decision, awarded or not, carries the ids of the scheme, its answers and the purchase records its
 eligible cost counts (`SchemeMaximum.provenance_ids`, `calculators/subsidy_application.maximum_provenance_ids`; not
 serialized). A staged plan composes these by its own rule (`staged_side_figures.PlanSideFigures`): the operational
-and heat ids of every stage active in years 1..T, the embodied ids of the stage whose mass it takes, the sunk-cost
+and heat ids of every stage active in years 1..T, the embodied ids of every stage that installs the subject, the sunk-cost
 ids of every stage.
 
 Today every value is `judgement`: no source in the registries stores the passage that states the

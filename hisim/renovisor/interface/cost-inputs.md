@@ -402,7 +402,7 @@ priced run of §7, reference / plan.
 | `/<e>/annual/<y>` | the row of year `y`: the cash flows of that year, plus the interest rate and the horizon for its discounted figure | `[]` for the reference's year 0 |
 | `/<e>/cumulative/<y>` | the row: the cash flows of the years 0 to `y` | `[]` for the reference's year 0 |
 | `/<e>/energy_year1/<i>` | the row: the carrier's year-1 volumes, charges, revenue and effective price | 8 for the plan's electricity |
-| `/<e>/co2/embodied_in_kg` | per cost item its embodied CO2 (or the factor, size and count it is computed from) and what dates its installations and so their number: its service life, a kept device's age, and the horizon | |
+| `/<e>/co2/embodied_in_kg` | per cost item its embodied CO2 (or the factor, size and count it is computed from) and what dates its installations and so their number: its service life, a kept device's age, and the horizon; on the plan those of every stage that installs the item | |
 | `/<e>/co2/operational_year1_in_kg` | per carrier the emission factor and the energy bought per year; on the plan those of the stage the house is in during year 1 | 2 on the plan |
 | `/<e>/co2/by_year_in_kg/<y>` | the same for year `y`; on the plan those of the stage the house is in during that year; `[]` for year 0, which has no operation | |
 | `/<e>/co2/lifecycle_in_kg` | the union of the embodied list and all by-year lists | |

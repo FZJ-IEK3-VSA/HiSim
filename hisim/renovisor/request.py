@@ -2750,7 +2750,8 @@ class SemanticChecks:
         return problems
 
     #: The countries HiSim has houses and weather for and still refuses, each with the reason its refusal gives.
-    #: Deleting a row accepts the country (hisim-es-country-data-krhj).
+    #: Deleting a row accepts the country: a request then has to state its region, if it has any, and the capability
+    #: document lists it, provided its probe states a region (``ProbeSet.VALUE_PRELUDE``).
     NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim has house types and weather for Spain, but no prices"}
 
     @classmethod
@@ -2763,7 +2764,7 @@ class SemanticChecks:
 
     @classmethod
     def _country(cls, inventory: Mapping[str, Any]) -> List[Problem]:
-        """Refuse a country HiSim has no TABULA typology, design temperature or weather station for, or a region it has no weather for.
+        """Refuse a country HiSim has no houses, design temperature or weather for, one listed in :attr:`NOT_SERVED_YET`, or a region without weather.
 
         The region is checked in an accepted country only: a refused country's houses cannot be simulated in any region.
         """

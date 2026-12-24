@@ -9,7 +9,7 @@ a scaffold of its own and costs its whole price.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, AbstractSet, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
 from hisim.economics.facts import ComponentCostFacts
 from hisim.loadtypes import ComponentType
@@ -31,29 +31,32 @@ class SharedPurchases:
 
     @staticmethod
     def by_year(
-        stages: Sequence[Stage], bought_by_stage: Sequence[Iterable[str]], quoted_by_stage: Sequence[FrozenSet[str]]
+        stages: Sequence[Stage], bought_by_stage: Sequence[Iterable[str]], quoted_by_stage: Sequence[AbstractSet[str]]
     ) -> Tuple[Stage, ...]:
         """Return the plan with a subject at its share where the one it shares its work with is bought in the same year, else at its whole price.
 
         A subject beside one that a reader's quote prices costs its whole price too: the quote does not say whether it
-        holds a finish. Two stages that start in one year are one job, in either order: cladding in the first and
-        insulation in the second costs its share, which only the second stage's request states.
+        holds a finish. That holds for the whole year, and also where the quote prices only an enlargement. Two stages
+        that start in one year are one job, in either order: cladding in the first and insulation in the second costs
+        its share, which only the second stage's request states.
 
         Args:
             stages: The plan.
             bought_by_stage: Per stage, the subjects it buys, an enlargement under the name of what it enlarges.
-            quoted_by_stage: Per stage, the subjects a reader's quote prices.
+            quoted_by_stage: Per stage, the subjects a reader's quote prices, an enlargement under the same name.
 
         Returns:
             The plan; a stage in which no share changes is returned as it was.
         """
         bought_in: Dict[int, Set[str]] = {}
+        quoted_in: Dict[int, Set[str]] = {}
         for stage, bought, quoted in zip(stages, bought_by_stage, quoted_by_stage):
-            bought_in.setdefault(stage.from_year, set()).update(subject for subject in bought if subject not in quoted)
+            bought_in.setdefault(stage.from_year, set()).update(bought)
+            quoted_in.setdefault(stage.from_year, set()).update(quoted)
         shares: Dict[Tuple[int, str, ComponentType], ComponentCostFacts] = {
             (stage.from_year, item.subject, item.facts.asset_class): item.facts
             for stage in stages for item in stage.inputs.cost_facts
-            if item.facts.purchase_share < 1.0 and item.facts.share_is_beside_subject in bought_in[stage.from_year]
+            if item.facts.purchase_share < 1.0 and item.facts.share_is_beside_subject in bought_in[stage.from_year] - quoted_in[stage.from_year]
         }
         result: List[Stage] = []
         for stage in stages:

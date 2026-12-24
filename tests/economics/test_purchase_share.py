@@ -115,6 +115,19 @@ class TestThePlan:
 
         assert paid[CostCategory.INVESTMENT] == {0: pytest.approx(15000.0)}
 
+    @pytest.mark.parametrize("year_of_the_first_part", [0, 5])
+    def test_beside_a_quote_for_more_insulation_it_costs_its_whole_price(self, tmp_path, year_of_the_first_part: int) -> None:
+        """50 of the 100 m2 are insulated in stage 1; the quote prices the other 50, bought in year 5 with the cladding."""
+        first = Facade.stage(year_of_the_first_part, Facade.INSULATION)
+        insulation = replace(first.inputs.cost_facts[0].facts, size=50.0)
+        first = replace(first, inputs=replace(first.inputs, cost_facts=[SubjectCostFacts(Facade.INSULATION, insulation)]))
+        quote = InvestmentOverride(
+            stage=2, measure_id=Facade.INSULATION, amount_in_euro=9000.0, source="installer", main_subject=Facade.INSULATION
+        )
+        paid = Facade.paid(Facade.result(str(tmp_path), [Facade.stage(0), first, Facade.stage(5, Facade.INSULATION, Facade.CLADDING)], [quote]))
+
+        assert paid[CostCategory.INVESTMENT] == {5: pytest.approx(15000.0 * 1.02 ** 5)}
+
     def test_a_quote_for_the_cladding_is_paid_as_stated(self, tmp_path) -> None:
         """The share is no discount on a price somebody stated for this very job."""
         quote = InvestmentOverride(stage=1, measure_id=Facade.CLADDING, amount_in_euro=9000.0, source="installer", main_subject=Facade.CLADDING)

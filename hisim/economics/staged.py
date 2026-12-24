@@ -744,7 +744,7 @@ class StagedEvaluator:
         lives_by_stage: List[Dict[str, SubjectLife]] = []
         quoted_by_stage = SharedPurchases.quoted_by_stage(overrides, len(ordered))
         bought = [[IncrementSubjects.base_of(name) or name for name in self._charged_subjects(ordered, index)] for index in range(len(ordered))]
-        ordered = SharedPurchases.by_year(ordered, bought, quoted_by_stage)
+        ordered = SharedPurchases.by_year(ordered, bought, [{IncrementSubjects.base_of(name) or name for name in quoted} for quoted in quoted_by_stage])
         for index, stage in enumerate(ordered):
             quotes = [override for override in overrides if override.stage == index]
             charged = self._charged_subjects(ordered, index)

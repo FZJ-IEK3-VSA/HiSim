@@ -42,7 +42,7 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `system_setups` | Tests that run one of the Python setup files under `system_setups/` end to end. Nothing else. | `pytest (system-setups)` |
 | `buildingtest` | The systematic sweeps of the building component. | `pytest (buildingtest)` |
 | `assemblies` | Every test under `tests/assemblies/` except the nightly tier. `tests/assemblies/conftest.py` adds it and refuses `base`, `extendedbase` and `extendedbase2` there; never written by hand. Needs a household of the LoadProfileGenerator (below). | `pytest (assemblies)` |
-| `nightly` | The Latin hypercube tier of the assembly test contracts, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
+| `nightly` | The Latin hypercube tier of the assembly test contracts, their `monotone` sweeps except one per entry, which runs in `assemblies`, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
 | `renovisor_probes` | The RenoVisor tests that read the capability document, translation map or path-verification report (the session fixtures of `tests/renovisor/conftest.py`, which translate the whole probe set once through one `ArtefactCache`, about 250 s measured). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
 | `postprocessingoptions` | One named test per `PostProcessingOptions` value. | `pytest (postprocessingoptions)` |
 | `local_lpg` | The one test that computes a household with the local LoadProfileGenerator, `tests/test_lpg_local_smoke.py`; about two minutes and 5 GB of disk. The session refuses a second test with this marker. | `pytest (local-lpg)` |
@@ -50,6 +50,7 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `hpcharness` | The HPC-harness tests. | `pytest (others)` |
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
 | `verification` | The building-model verification suite under `tests/verification/`: full-year runs of the ANSI/ASHRAE 140 cases at three step lengths, compared with reference ranges that stay outside the repository. Each test skips unless `HISIM_VERIFICATION_DATA` names that private folder. The unit tests of the suite's own helpers (schema, parameter derivation, aggregation) carry the base marker instead. | `pytest (others)`, where every test skips: the data is private; the suite runs where the folder is mounted |
+| `golden_year` | One full-year golden KPI regression check per file under `tests/golden_year/` (60 s and 900 s, `python` and `composed` modes), matching the matrix of `golden-year.yml` so Pants can parallelize, dependency-track, and cache each run individually. The coverage guard (`tests/golden_year/test_golden_year_coverage.py`) carries `base` instead. | `golden-year.yml` / `tests (pants)` |
 
 Three markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
 module's hand-computed examples, inside `base`), `xdist_group` (pytest-xdist's grouping) and `criterion`.
@@ -100,7 +101,7 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session
   service into an empty cache, compares them with each other and the first with the same hash, so a difference between
   the two generators shows in CI.
 - **Without a key** in `RENOVISOR_LPG_KEY`, a test whose household is not cached is skipped, and the reason says so.
-  To run it, set the key, or compute the household once on your machine, which puts it into `hisim/inputs/cache`:
+  To run it, set the key, or compute the household once on your machine, which puts it into `.hisim-cache`:
   `hisim energy-system run <energy-system file> <simulation parameters>`. A cached household is used whoever
   computed it.
 - **In CI** the key is a repository secret, and `--lpg-key-required` turns the skip into a failure. GitHub gives no
@@ -108,9 +109,13 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session
   golden or freshness job whose household is not cached fails and names the missing key.
 - **When the service cannot be reached**, a test whose household is not cached fails after the client's repeats. It is
   neither skipped nor computed locally.
-- **At most 5 households may be computed anew in one workflow run**, 10 in the nightly ones. The job
-  `lpg-profile-cap` adds up what the jobs report and names the households and the tests. If a change is meant to
-  alter more, run the workflow again: the service keeps what it computed, so the next run has nothing new.
+- **A workflow run fails when more than 5 households were computed anew for it**, 10 in the nightly ones. The job
+  `lpg-profile-cap` adds up what the jobs report and names each household, the jobs and, where it ran in one, the test.
+  The limit is a one-time alarm and prevents no computation: if a change is meant to alter more, run the workflow again.
+  The service keeps what it computed, so the next run has nothing new and is green.
+
+- **Pants** follows the same rules. It keeps a test's environment beside the cached result, so the key lies readable in the
+  shared Pants cache; that is accepted, because the key only allows asking for household profiles.
 
 How the workflows do this is in `.github/actions/lpg-households/action.yml`.
 

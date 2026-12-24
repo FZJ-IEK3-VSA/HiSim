@@ -14,7 +14,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from scripts.pr_stack.carried import CarriedChecks
 from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, workflows_without_success
@@ -97,6 +97,10 @@ class Checkout:
         message = CarriedChecks.message(merged_number) if skips_ci else f"{CarriedChecks.MERGE_OF_MAIN}{merged_number}"
         return Update(self.read("commit-tree", tree, "-p", next_head, "-p", main, "-m", message), brought_in, both, skips_ci)
 
+    def commits_between(self, lower: str, upper: str) -> List[str]:
+        """Return the commits of a pull request that neither the one below it nor ``main`` as fetched last contains."""
+        return self.read("rev-list", upper, f"^{lower}", f"^origin/{ReadyRule.MAIN}").split()
+
     def _changed_files(self, old: str, new: str) -> Tuple[str, ...]:
         """Return the files that differ between two commits or trees; a renamed file counts under both names."""
         return tuple(filter(None, self.read("diff", "--name-only", "--no-renames", "-z", old, new).split("\0")))
@@ -113,6 +117,13 @@ class FollowClient(NextClient):
         """Return the commit of ``main`` that merged a pull request."""
         out = self._run_checked(["gh", "pr", "view", str(pr_number), "--repo", self.repo, "--json", "mergeCommit"])
         return str(json.loads(out)["mergeCommit"]["oid"])
+
+    def merged_heads(self) -> Dict[str, int]:
+        """Return the last commits of the pull requests merged into ``main`` lately, each with its number."""
+        out = self._run_checked(
+            ["gh", "pr", "list", "--repo", self.repo, "--state", "merged", "--base", ReadyRule.MAIN, "--limit", "100", "--json", "number,headRefOid"]
+        )
+        return {str(item["headRefOid"]): int(item["number"]) for item in json.loads(out)}
 
     def target_main(self, pr_number: int) -> None:
         """Let a pull request target ``main``."""
@@ -167,6 +178,10 @@ class Follower:
         report: dict[str, Any] = {"merged": merged.number, "next": following.number}
         main = self.client.merge_commit(merged.number)
         self.checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, following.head_ref, f"refs/pull/{merged.number}/head")
+        merged_heads = self.client.merged_heads()
+        for commit in self.checkout.commits_between(merged.head_sha, following.head_sha):
+            if commit in merged_heads:  # GitHub let the next one target main when it deleted that pull request's branch
+                raise WrongStack(f"#{following.number} was built on #{merged_heads[commit]}, which is merged and missing in the list.")
         update: Optional[Update] = None
         if self.checkout.contains(following.head_sha, main):
             report["done"] = "it already holds the merge"
@@ -261,10 +276,9 @@ class Follower:
 def run(args: argparse.Namespace) -> int:
     """Carry out the command: once, or with ``--wait`` until every pull request of the list was merged."""
     follower = Follower(FollowClient(repo=args.repo), Checkout(Path(__file__).resolve().parents[2]), args.dry_run)
-    exit_code, settled = follower.once(args.prs)
-    if exit_code or not args.wait:
-        return exit_code
-    return follower.until_all_are_merged(args.prs[settled:], args.interval)
+    if args.wait:
+        return follower.until_all_are_merged(args.prs, args.interval)
+    return follower.once(args.prs)[0]
 
 
 def add_command(commands: Any) -> None:

@@ -719,6 +719,10 @@ def roll_once(
         for pr in snapshots
     ]
     if all(row["phase"] in ("GREEN", "MERGED", "CLOSED") for row in summary_rows):
+        incomplete = {pr.number: workflows_without_success(pr) for pr in snapshots if evals[pr.number].phase == "GREEN"}
+        incomplete = {number: workflows for number, workflows in incomplete.items() if workflows}
+        if incomplete:  # nothing runs any more, so these workflows will not report by themselves
+            return (EXIT_REAL_FAILURE, {"event": "REAL_FAILURE", "kind": "workflow-missing", "without_success": incomplete}, actions)
         return (EXIT_ALL_GREEN, {"event": "ALL_GREEN", "stack": summary_rows}, actions)
 
     only_conflicts_left = bool(conflicting) and active_count == 0 and not awaiting_localreview and not asked_again_next_round

@@ -499,6 +499,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   supply (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, and a plan's
   `warm_air_heating` as new emitters of the type the house has; each says so in the report. `micro_chp`
   is refused on the building and in a plan, a building's `warm_air_heating` too.
+- **A new door without a stated U-value** takes the table's value for its panes (`constants.OpeningUValues`). In
+  Ireland a door with two panes gets 1.4 W/(m²·K) instead of 1.8, the most SEAI's grant allows
+  (`grant_thickness.GrantDoor`). Its price does not change with the U-value.
 - **Single glazing** (`glazing_panes: 1`). A planned `windows` or `external_doors` measure with one pane
   and no stated U-value writes 4.8 W/(m²·K), the wood/PVC-U value of SEAI DEAP Table 2.28
   (`constants.OpeningUValues`), approximated. That table has no coated single pane, so single-glazed

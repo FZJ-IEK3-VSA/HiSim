@@ -1,4 +1,4 @@
-"""How thick an insulation layer is when the request states no thickness: as thick as the country's grant needs.
+"""How thick an insulation layer is when the request states no thickness: as thick as the country's grant needs. A door likewise.
 
 An installer working under a grant builds what the grant asks for, so a plan that leaves the thickness open is simulated
 and priced that way. A stated thickness never reaches this module.
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import ClassVar, FrozenSet, Mapping, Optional, Sequence, Tuple
 
-from hisim.renovisor.constants import LayerDefaults
+from hisim.renovisor.constants import LayerDefaults, OpeningUValues
 from hisim.renovisor.envelope import UValueComposer
 from hisim.renovisor.request import Material, MaterialTable, Measure
 from hisim.renovisor.vocabulary import Country, HeatDistributionType
@@ -74,6 +74,31 @@ class GrantMinimums:
         "solid_ground_floor_insulation": 3.5,
         "suspended_ground_floor_insulation": 3.5,
     })
+
+
+class GrantDoor:
+    """The U-value of a new door whose request states none: no worse than the country's grant needs.
+
+    Ireland asks 1.4 W/(m2K) of a door, and nobody who claims the grant buys a worse one. The Dutch grants start at 1.5
+    and are left as they are.
+    """
+
+    #: The highest U-value in W/(m2K) of a new door, in Ireland, from the same document as the insulation's.
+    HIGHEST_U_VALUE_IRELAND: ClassVar[float] = 1.4
+
+    @classmethod
+    def u_value_of(cls, country: Country, glazing_panes: int) -> Tuple[float, str]:
+        """Return the whole-door U-value in W/(m2K) and where it comes from, for the mapping report.
+
+        Example: a door with two panes has 1.4 instead of 1.8 W/(m2K) in Ireland; with three it keeps its 1.2. A
+        single-glazed door reaches no such value, so it keeps its 4.8 and earns no grant.
+        """
+        usual = OpeningUValues.door(glazing_panes)
+        table = f"the whole-door U-value of a {glazing_panes}-pane door, {usual:g} W/(m2K), comes from the translator's table"
+        if country is not Country.IE or glazing_panes == 1 or usual <= cls.HIGHEST_U_VALUE_IRELAND:
+            return usual, table
+        grant = GrantMinimums.GRANT_NAMES[country]
+        return cls.HIGHEST_U_VALUE_IRELAND, f"{table}, but {grant} asks for {cls.HIGHEST_U_VALUE_IRELAND:g} W/(m2K), which is assumed"
 
 
 class LayerLimits:

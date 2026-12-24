@@ -2,7 +2,7 @@
 
 import dataclasses
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 from tests import functions_for_testing as fft
@@ -108,8 +108,9 @@ def test_photovoltaic_sandia() -> None:
 
     Configures a PVSystem using a Hanwha HSL60P6-PA-4-250T module and an ABB
     MICRO-0.25 inverter from the SANDIA databases, wires it to an Aachen weather
-    component, and asserts the electricity output (~334.88 W, less the default system
-    loss of 14 %) and energy output at timestep 655.
+    component, and asserts the electricity output and energy output at timestep 655. The
+    modules give 417.52 W DC, of which the default system loss of 14 % leaves 359.07 W for
+    the inverters, which make 277.82 W AC of it.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.module_name = "Hanwha HSL60P6-PA-4-250T [2013]"
@@ -119,7 +120,7 @@ def test_photovoltaic_sandia() -> None:
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=334.8800144821672 * 0.86
+        pvs_config=my_pvs_config, expected_power_w=277.8189390170622
     )
 
 
@@ -128,16 +129,16 @@ def test_photovoltaic_cec() -> None:
     """Test the generic PV system with the default CEC module/inverter databases.
 
     Configures a PVSystem using the default CEC module behind the generic PVWatts inverter,
-    wires it to an Aachen weather component, and asserts the electricity output
-    (~326.22 W, less the default system loss of 14 %) and energy output at timestep 655. The named Enphase IQ8P microinverters gave
-    340.55 W here (-4.21 %): at this low-light step the array's DC power is about 3.9 % of its peak,
-    where the PVWatts curve's part-load efficiency is lower than the microinverter's.
+    wires it to an Aachen weather component, and asserts the electricity output and energy
+    output at timestep 655. The modules give 385.92 W DC, of which the default system loss of
+    14 % leaves 331.89 W for the inverter. That is 3.3 % of the array's peak power, a low load at
+    which the PVWatts curve's efficiency is only 82 %, so the output is 272.79 W AC.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=326.22140586672265 * 0.86
+        pvs_config=my_pvs_config, expected_power_w=272.78954030755034
     )
 
 
@@ -448,16 +449,7 @@ class PvBalance:
         Returns:
             One mapping from output field name to value, in W, per step.
         """
-        repo = sim_repository.SimRepository()
-        parameters = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
-        weather_config = weather.WeatherConfig.preset_aachen("Weather")
-        my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
-        config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
-        config.power_in_watt = 10000.0
-        config.integrate_inverter = integrate_inverter
-        config.installation_location = installation_location
-        my_pvs = generic_pv_system.PVSystem(config=dataclasses.replace(config, **fields), my_simulation_parameters=parameters)
-        fft.prepare_together(repo, my_weather, my_pvs)
+        my_weather, my_pvs = cls.prepared(installation_location, integrate_inverter=integrate_inverter, **fields)
         fft.add_global_index_of_components([my_weather, my_pvs])
         stsv = component.SingleTimeStepValues(fft.get_number_of_outputs([my_weather, my_pvs]))
         steps: List[Dict[str, float]] = []
@@ -466,6 +458,27 @@ class PvBalance:
             my_pvs.i_simulate(timestep, stsv, False)
             steps.append({output.field_name: stsv.values[output.global_index] for output in my_pvs.outputs})
         return steps
+
+    @staticmethod
+    def prepared(installation_location: lt.InstallationLocation, **fields: Any) -> Tuple[weather.Weather, generic_pv_system.PVSystem]:
+        """Return the Aachen weather and a 10 kWp default rooftop array over the year 2021 at 900 s, both prepared.
+
+        Args:
+            installation_location: Where the array's inverter stands.
+            fields: Other fields of the configuration, by name.
+
+        Returns:
+            The weather and the array.
+        """
+        parameters = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
+        weather_config = weather.WeatherConfig.preset_aachen("Weather")
+        my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
+        config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
+        config.power_in_watt = 10000.0
+        config.installation_location = installation_location
+        my_pvs = generic_pv_system.PVSystem(config=dataclasses.replace(config, **fields), my_simulation_parameters=parameters)
+        fft.prepare_together(sim_repository.SimRepository(), my_weather, my_pvs)
+        return my_weather, my_pvs
 
 
 @pytest.mark.base
@@ -496,12 +509,11 @@ def test_the_array_closes_with_the_sun_the_ac_power_and_both_losses_in_every_ste
 
 @pytest.mark.base
 @pytest.mark.parametrize("mode", [mode for mode in Given.MODES if mode != "parameters fetched online"])
-def test_the_system_loss_reduces_the_electricity_in_every_mode(mode: str) -> None:
-    """With 14 % loss every step gives 86 % of the DC and AC power without it, on the same sun, and the balance still closes.
+def test_the_system_loss_reduces_the_power_the_inverter_receives_in_every_mode(mode: str) -> None:
+    """With 14 % loss every step gives 86 % of the DC power without it, on the same sun, and the balance still closes.
 
-    The fifth mode differs only in where the parameters come from, and needs the internet.
-
-    Catches: a loss applied in one pvlib model only, to one of the two powers, to the sun, or twice.
+    Without an inverter the AC power falls by the same share. The fifth mode differs only in where the parameters come
+    from, and needs the internet. Catches: a loss applied in one pvlib model only, to the sun, or twice.
     """
     pv = generic_pv_system.PVSystem
     fields = Given.MODES[mode]
@@ -510,12 +522,50 @@ def test_the_system_loss_reduces_the_electricity_in_every_mode(mode: str) -> Non
 
     assert max(values[pv.ElectricityOutput] for values in lossless) > 5000.0
     for without, with_loss in zip(lossless, default, strict=True):
-        assert with_loss[pv.ElectricityOutput] == pytest.approx(0.86 * without[pv.ElectricityOutput], abs=1e-9)
         assert with_loss[pv.DcPowerInWatt] == pytest.approx(0.86 * without[pv.DcPowerInWatt], abs=1e-9)
-        assert with_loss[pv.SolarPowerOnModulesInWatt] == without[pv.SolarPowerOnModulesInWatt]
+        if mode == "no inverter":
+            assert with_loss[pv.ElectricityOutput] == with_loss[pv.DcPowerInWatt]
+        assert with_loss[pv.SolarPowerOnModulesInWatt] == pytest.approx(without[pv.SolarPowerOnModulesInWatt], rel=1e-12)
         assert with_loss[pv.SolarPowerOnModulesInWatt] == pytest.approx(
             with_loss[pv.ElectricityOutput] + with_loss[pv.ModuleLossInWatt] + with_loss[pv.HeatLossInWatt], abs=1e-9
         )
+
+
+@pytest.mark.base
+def test_an_array_behind_a_small_inverter_delivers_and_forecasts_the_inverters_full_rating() -> None:
+    """One 250 W microinverter per 435.16 W module limits a 10 kWp array to 5,745 W AC, with the default system loss too.
+
+    On the clear June days the modules give more than the inverter takes even after the loss, so the loss does not lower
+    the highest output. The solar forecast for the controllers reaches the same rating. Catches: a loss taken off
+    the AC power, in the output or in the forecast, which would end at 86 % of the rating.
+    """
+    pv = generic_pv_system.PVSystem
+    fields = {**Given.MODES["named row, CEC modules"], "predictive_control": True, "prediction_horizon": PvBalance.NUMBER_OF_TIMESTEPS * 900}
+    rating_in_watt = 250.0 / 435.16 * 10000.0
+
+    steps = PvBalance.outputs_per_step(lt.InstallationLocation.OUTDOORS, **fields)
+    assert max(values[pv.ElectricityOutput] for values in steps) == pytest.approx(rating_in_watt, rel=1e-9)
+
+    _, my_pvs = PvBalance.prepared(lt.InstallationLocation.OUTDOORS, **fields)
+    fft.add_global_index_of_components([my_pvs])
+    my_pvs.i_simulate(PvBalance.FIRST_TIMESTEP, component.SingleTimeStepValues(len(my_pvs.outputs)), False)
+    forecast_in_watt = my_pvs.simulation_repository.get_dynamic_entry(lt.ComponentType.PV, my_pvs.pvconfig.source_weight)
+    assert forecast_in_watt == [values[pv.ElectricityOutput] for values in steps]
+
+
+@pytest.mark.base
+def test_an_array_its_inverter_hardly_limits_yields_less_by_about_the_system_loss() -> None:
+    """Over the year in Aachen the default array yields 14 % less with the default loss, within half a percentage point.
+
+    The generic inverter limits it in 8 hours without the loss and in none with it, and works a little less efficiently
+    at the lower load. Catches: a prepared series without the loss, or one that takes it off twice.
+    """
+    yields = []
+    for loss_in_percent in (0.0, 14.0):
+        _, my_pvs = PvBalance.prepared(lt.InstallationLocation.OUTDOORS, system_loss_in_percent=loss_in_percent)
+        yields.append(float(my_pvs.power_ratio_series.ac_power_ratio.sum()))
+
+    assert yields[1] / yields[0] == pytest.approx(0.86, abs=0.005)
 
 
 @pytest.mark.base

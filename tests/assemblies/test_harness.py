@@ -1049,7 +1049,7 @@ def test_the_contracts_collect_without_xdist() -> None:
             "no:cacheprovider",
             "--collect-only",
             "-q",
-            str(Path(__file__).with_name("test_library_contracts.py")),
+            *(str(p) for p in sorted(Path(__file__).parent.glob("test_library_contract*.py"))),
         ],
         capture_output=True,
         text=True,
@@ -1057,7 +1057,7 @@ def test_the_contracts_collect_without_xdist() -> None:
         cwd=Path(__file__).parents[2],
     )
     assert completed.returncode == 0, completed.stdout[-2000:] + completed.stderr[-2000:]
-    assert re.search(r"^\d+ tests collected", completed.stdout, re.MULTILINE), completed.stdout[-2000:]
+    assert re.search(r"^\d+(?:/\d+)? tests collected", completed.stdout, re.MULTILINE), completed.stdout[-2000:]
 
 
 @pytest.mark.assemblies

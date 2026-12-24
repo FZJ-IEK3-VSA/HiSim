@@ -221,6 +221,7 @@ python_tests(
         "test_preparation_declarations.py": {"dependencies": ["hisim/components:all_components", "simulation_parameters:files"]},
         "test_project_code_overview_generator.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_prove_golden_rename.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
+        "test_pytest_warning_policy.py": {"dependencies": ["//:repo_metadata"]},
         "test_pv_cache_round_trip.py": {"dependencies": ["energy_systems:files", "hisim/inputs:photovoltaic", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_pv_inverter_selection.py": {"dependencies": ["hisim/inputs:photovoltaic"]},
         "test_pv_mode_twin.py": {"dependencies": ["energy_systems:files", "hisim/inputs:photovoltaic", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},

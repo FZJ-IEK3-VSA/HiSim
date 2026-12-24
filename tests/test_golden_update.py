@@ -8,12 +8,15 @@ happens outside ``tmp_path``.
 from __future__ import annotations
 
 import json
+import runpy
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
 
+from hisim.loadtypes import LpgSourceKind
 from scripts.golden_update import (
     MAX_NAMED_KEYS,
     MergeRecord,
@@ -339,6 +342,33 @@ def test_cli_blesses_a_shard_several_pairs_at_once() -> None:
     assert parsed.jobs == 2 and parsed.force_rewrite
     with pytest.raises(SystemExit):
         _parse_args(["--jobs", "0"])
+
+
+@pytest.mark.parametrize("source", [kind.name for kind in LpgSourceKind])
+def test_the_lpg_source_of_the_command_line_reaches_the_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -> None:
+    """Catches ``--lpg-source`` read and then dropped, so that a bless computes its households on the runner and no check says so.
+
+    The script is executed as CI does, with its own ``__main__`` block; only the runs are replaced.
+    """
+    sources: list[str | None] = []
+
+    def run_all(config: GoldenConfig, _results_root: Path, _repo_root: Path, _subdir: str, jobs: int) -> list[RunResult]:
+        """Note the source of every parameter set and answer with one result."""
+        assert jobs == 1
+        sources.extend(parameter_set.lpg_source for parameter_set in config.parameter_sets)
+        return [RunResult("setup_a", "one_week_60s", "rd", kpis=general({"a": 1.0}))]
+
+    monkeypatch.setattr("runner.run_all", run_all)
+    monkeypatch.setattr(sys, "argv", [
+        "golden_update.py", "--lpg-source", source, "--config", str(_write_config(tmp_path)),
+        "--golden-dir", str(tmp_path / "golden_references"), "--results-root", str(tmp_path), "--repo-root", str(tmp_path),
+    ])
+    script = Path(__file__).resolve().parent.parent / "scripts" / "golden_update.py"
+    with pytest.raises(SystemExit) as end:
+        runpy.run_path(str(script), run_name="__main__")
+
+    assert end.value.code == 0
+    assert sources == [source]
 
 
 # --------------------------------------------------------------------------- #

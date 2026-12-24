@@ -11,7 +11,7 @@ import json
 import time
 from typing import Any, List, Sequence, Tuple
 
-from scripts.pr_stack.checks import CI_WORKFLOWS, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot
+from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.client import StackClient
 
 
@@ -44,9 +44,7 @@ class ReadyRule:
             missing.append("it is a draft")
         if not any(label.startswith(cls.REVIEWED_LABEL_PREFIX) for label in pull_request.labels):
             missing.append("no review")
-        own_checks = newest_checks(pull_request.checks)
-        succeeded = {check.workflow for check in own_checks if check.conclusion == "SUCCESS"}
-        not_run = [workflow for workflow in CI_WORKFLOWS if workflow not in succeeded]
+        not_run = workflows_without_success(pull_request)
         evaluation = classify_pr(pull_request)
         if evaluation.phase == "FAILED":
             missing.append("CI failed: " + ", ".join(sorted({check.name for check in evaluation.failed_checks})))
@@ -78,7 +76,7 @@ class NextClient(StackClient):
             raw = json.loads(self._run_checked(["gh", "pr", "view", str(pr_number), "--repo", self.repo, "--json", fields]))
             if raw["mergeable"] != ReadyRule.UNKNOWN:
                 break
-        return parse_pr_snapshot(raw), str(raw["mergeable"])
+        return self.carried_checks.fill_in(parse_pr_snapshot(raw)), str(raw["mergeable"])
 
 
 def _followers(pull_request: PullRequestSnapshot, all_open: Sequence[PullRequestSnapshot]) -> List[int]:

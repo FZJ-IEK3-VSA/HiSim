@@ -35,6 +35,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.pr_stack.carried import CarriedChecks  # noqa: E402  pylint: disable=wrong-import-position
 from scripts.pr_stack.checks import (  # noqa: E402  pylint: disable=wrong-import-position
     FAIL_CONCLUSIONS,
     CheckItem,
@@ -169,6 +170,7 @@ class GitHubClient:
         """Initialize the GitHub CLI wrapper for ``repo``."""
         self.repo = repo
         self._run = runner
+        self.carried_checks = CarriedChecks(repo, self._run_checked)
 
     def _run_checked(self, cmd: Sequence[str]) -> str:
         proc = self._run(cmd)
@@ -177,7 +179,7 @@ class GitHubClient:
         return proc.stdout
 
     def fetch_pr(self, pr_number: int) -> PullRequestSnapshot:
-        """Fetch metadata and check rollup for one pull request."""
+        """Fetch metadata and check rollup for one pull request; a last commit without a change has the checks before it."""
         out = self._run_checked(
             [
                 "gh",
@@ -190,7 +192,7 @@ class GitHubClient:
                 "number,headRefName,baseRefName,headRefOid,state,isDraft,labels,statusCheckRollup,mergeable",
             ]
         )
-        return parse_pr_snapshot(json.loads(out))
+        return self.carried_checks.fill_in(parse_pr_snapshot(json.loads(out)))
 
     def list_open_prs_by_prefix(self, head_prefix: str) -> List[int]:
         """List open PR numbers whose head branch starts with ``head_prefix``."""

@@ -136,3 +136,7 @@ added. The file's origin, integrity and licence are in `EPW/Denver_Intl_AP/PROVE
 | `dwd_15min_data/dwd_15min_2024_Duesseldorf_6.7686_51.2960.csv` | 1 657 790 | 1 836 838     |
 
 In all, the weather inputs grow by about 5.1 MB (11 %).
+
+## Open-Meteo files (`OPEN_METEO`, `open_meteo/*/*.csv`)
+
+The humidity is Open-Meteo's own `relative_humidity_2m`, delivered with the other columns. See `open_meteo/README.md`.

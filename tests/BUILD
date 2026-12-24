@@ -58,7 +58,7 @@ python_tests(
         "test_component_id.py": {"dependencies": ["simulation_parameters:files"]},
         "test_component_identity_by_address.py": {"dependencies": ["simulation_parameters:files"]},
         "test_component_kinds.py": {"dependencies": ["hisim/components:all_components", "simulation_parameters:files"]},
-        "test_component_trace.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"], "extra_env_vars": ["PYTHONPATH=."]},
+        "test_component_trace.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_controller_l1_fuel_cell.py": {"dependencies": ["simulation_parameters:files"]},
         "test_controller_l1_generic_electrolyzer.py": {"dependencies": ["simulation_parameters:files"]},
         "test_controller_l2_district_ems_sort_source_weights.py": {"tags": ["excluded_from_pr"]},

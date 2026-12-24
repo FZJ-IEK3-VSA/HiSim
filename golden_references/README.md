@@ -74,13 +74,21 @@ The parameter sets, each run by every setup:
 | id | window | step | tier |
 |---|---|---|---|
 | `one_week_60s` | first week of January | 60 s | `golden-check` |
-| `july_week_60s` | first week of July | 60 s | `golden-check`, when dispatched with the `july_week` horizon |
+| `july_week_60s` | first week of July | 60 s | `golden-check` |
+| `october_week_60s` | first week of October | 60 s | `golden-check` |
 | `full_year_60s` | 2021 | 60 s | `golden-year` |
 | `one_week_900s` | first week of January | 900 s | `golden-check` |
+| `october_week_900s` | first week of October | 900 s | `golden-check` |
 | `full_year_900s` | 2021 | 900 s | `golden-year` |
 
+**Why these three weeks.** January covers heating, July cooling, solar heat and domestic hot water alone. In the
+first week of October the heating season goes off and on again (in Aachen in 2021 on 3 and 5 October), so it
+covers the switch between the two and the devices at part load. Pull requests run the three weeks; the full year
+runs every night on main and whenever goldens are blessed. A change that only shows over months, such as in a
+storage or a sizing rule, is therefore found the next morning; dispatch `golden-year` on its branch to see it earlier.
+
 A tier picks its sets by their `SimulationParameters` factory (`one_week_only`, `one_week_july`,
-`full_year`; `scripts/golden_horizons.py`), not by their id, so a set of another step length joins
+`one_week_october`, `full_year`; `scripts/golden_horizons.py`), not by their id, so a set of another step length joins
 the tier of its window with no change to the scripts or the workflows. The step length is the
 set's `seconds_per_timestep`; its id names it too, ending in `_60s` or `_900s`.
 
@@ -144,12 +152,12 @@ compares with an earlier run of its own.
 
 In CI this runs as two tiers (see `.github/workflows/`):
 
-- **`golden-check.yml`** — the January-week pairs of both step lengths (`one_week_60s`,
-  `one_week_900s`), on simulation-relevant PRs to `main` (and stacked `bot/**` PRs labeled
-  `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), each pair's Python
+- **`golden-check.yml`** — the pairs of the January week (`one_week_60s`, `one_week_900s`), the July week
+  (`july_week_60s`) and the October week (`october_week_60s`, `october_week_900s`), on simulation-relevant
+  PRs to `main` (and stacked `bot/**` PRs labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), each pair's Python
   setup, its recorded YAML twin and, where it has one, its composed file side by side
-  (`golden_check.py --mode all`, one report per mode), in four shards
-  (`scripts/golden_matrix.py --shards 4 --with-yaml --with-composed`) that run four simulations at
+  (`golden_check.py --mode all`, one report per mode), in four shards per week
+  (`scripts/golden_matrix.py --horizon week july_week october_week --shards 4 --with-yaml --with-composed`) that run four simulations at
   once each. A diverging YAML twin or composed file fails it. The shards are
   balanced by each pair's measured duration, `"seconds"` in `scripts/golden_config.json`;
   `report.json` records a fresh `duration_s` per pair when they need refreshing. The 900 s weights
@@ -157,10 +165,8 @@ In CI this runs as two tiers (see `.github/workflows/`):
   CI to workstation time at 60 s, and a full-year weight that came out below its week's was raised
   to the week's (2026-10-26). Refresh them from the `duration_s` of the first CI runs at 900 s.
 - **`golden-year.yml`** — the full-year pairs of both step lengths (`full_year_60s`,
-  `full_year_900s`), on simulation-relevant PRs to `main` (and stacked `bot/**` PRs labeled
-  `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), starting at the
-  same time as `golden-check` and the rest of CI on the self-hosted runners and reporting as
-  ordinary checks of the pull request; a pull request from a fork skips it. One job per 60 s run
+  `full_year_900s`), every night on main (`nightly-main.yml`, on Mondays `weekly-cold-cache.yml`) and by hand
+  on any branch, but on no pull request. One job per 60 s run
   (`golden_matrix.py --runs --with-composed`, `golden_check.py --jobs 1 --mode <mode> --pairs
   <pair>`): each Python setup's full-year pair and, separately, where the setup has one, its
   composed file's, so the tier takes as long as its slowest run. The 900 s years run in about a
@@ -205,7 +211,7 @@ reference environment matches the check environment:
 > bless PR names the branch it ran on.
 
 It regenerates every pair of every parameter set in the CI container (a job per 60 s full-year
-pair, four shards for the 900 s years, four for each week; 35 jobs) and opens a PR with
+pair, four shards for the 900 s years, four for each week; 39 jobs) and opens a PR with
 the updated `golden_references/`. Review the per-KPI diff, then merge — that merge
 is the bless. (`scripts/golden_update.py` can be run locally for inspection, but
 locally produced goldens are not the canonical committed ones. A local run is

@@ -93,8 +93,8 @@ def test_build_matrix_real_config_expands_to_the_pairs_the_horizons_allow() -> N
     The expected counts are hand-written truths about the shipped config — twenty-three entries (the
     twenty-two Python setups and the energy-system file ``gas_boiler_household``) run the week, and all
     of them but those in :data:`CANNOT_RUN_A_FULL_YEAR` (today none) the full year as well (owner
-    decision 2026-10-11), and all of them the July week (hisim-midyear-windows-9g2.8, the electrolyzer since hisim-xgzf).
-    The week and the year each run at 60 s and at 900 s (hisim-repo-cleanup-o6a.35), so those horizons
+    decision 2026-10-11), and all of them the July and the October week.
+    The January week, the October week and the year each run at 60 s and at 900 s (hisim-repo-cleanup-o6a.35), so those horizons
     hold two pairs per entry — rather than re-derived through the very predicate under test, which would
     reproduce any logic error on both sides of the assertion. A new setup joining the config moves
     these literals on purpose: the reviewer of that change should see the gate grow.
@@ -104,21 +104,23 @@ def test_build_matrix_real_config_expands_to_the_pairs_the_horizons_allow() -> N
     assert len(config["setups"]) == 23
     assert len(build_matrix(config, horizon="week")["include"]) == 46
     assert len(build_matrix(config, horizon="july_week")["include"]) == 23
+    assert len(build_matrix(config, horizon="october_week")["include"]) == 46
     assert len(build_matrix(config, horizon="year")["include"]) == 46
-    assert len(build_matrix(config)["include"]) == 115
+    assert len(build_matrix(config)["include"]) == 161
 
 
-def test_every_shipped_setup_runs_the_july_week() -> None:
-    """Catches a setup slipping out of the July week pairs.
+@pytest.mark.parametrize("horizon", ["july_week", "october_week"])
+def test_every_shipped_setup_runs_the_july_and_the_october_week(horizon: str) -> None:
+    """Catches a setup slipping out of the July or the October week pairs.
 
     The July pairs bless the first true July references (hisim-midyear-windows-9g2.8). The last setup kept out of them,
     ``electrolyzer_with_renewables``, reads its wind profile's time column since hisim-xgzf; every profile
     owner now reads July, so no setup has a reason to stay out.
     """
     config = json.loads(REAL_CONFIG.read_text())
-    july_setups = {pair["setup"] for pair in build_matrix(config, horizon="july_week")["include"]}
+    setups_of_the_week = {pair["setup"] for pair in build_matrix(config, horizon=horizon)["include"]}
 
-    assert july_setups == {setup["id"] for setup in config["setups"]}
+    assert setups_of_the_week == {setup["id"] for setup in config["setups"]}
 
 
 #: The setups that cannot complete a full year yet, each with the bead whose fix lifts its week-only
@@ -173,7 +175,7 @@ def test_every_shipped_pair_has_a_measured_weight() -> None:
 
 
 def test_every_step_length_runs_in_the_week_tier_and_the_year_tier() -> None:
-    """The January week and the full year each run at 60 s and at RenoVisor's 900 s (hisim-repo-cleanup-o6a.35).
+    """The January week, the October week and the full year each run at 60 s and at RenoVisor's 900 s (hisim-repo-cleanup-o6a.35).
 
     The tiers pick their parameter sets by factory, so a 900 s set dropped from the config, or given another
     window, would shrink a tier without anything failing. The part-load rules and the start-of-step nodes act
@@ -183,10 +185,12 @@ def test_every_step_length_runs_in_the_week_tier_and_the_year_tier() -> None:
 
     steps_by_factory = {
         factory: sorted(p["seconds_per_timestep"] for p in config["parameter_sets"] if p["factory"] == factory)
-        for factory in ("one_week_only", "one_week_july", "full_year")
+        for factory in ("one_week_only", "one_week_july", "one_week_october", "full_year")
     }
 
-    assert steps_by_factory == {"one_week_only": [60, 900], "one_week_july": [60], "full_year": [60, 900]}
+    assert steps_by_factory == {
+        "one_week_only": [60, 900], "one_week_july": [60], "one_week_october": [60, 900], "full_year": [60, 900],
+    }
 
 
 def test_every_system_setup_is_in_the_golden_config() -> None:
@@ -317,7 +321,7 @@ def test_shards_run_as_many_pairs_at_once_as_the_horizon_memory_allows() -> None
     """A week shard runs four pairs at once, a full-year shard two (about 6 GiB each on a 16 GB runner)."""
     cells = build_shards(_weighted_config(), 3)["include"]
     assert {cell["horizon"]: cell["jobs"] for cell in cells} == {"week": 4, "year": 2}
-    assert PAIRS_AT_ONCE["week"] == PAIRS_AT_ONCE["july_week"] == 4 and PAIRS_AT_ONCE["year"] == 2
+    assert PAIRS_AT_ONCE["week"] == PAIRS_AT_ONCE["july_week"] == PAIRS_AT_ONCE["october_week"] == 4 and PAIRS_AT_ONCE["year"] == 2
 
 
 def test_shards_separate_the_heaviest_pairs_and_list_them_first() -> None:
@@ -385,12 +389,12 @@ def test_the_shipped_config_shards_into_the_workflows_jobs() -> None:
 
 
 def test_the_shipped_config_gives_the_bless_a_job_per_year_pair_and_four_week_shards() -> None:
-    """The bless's call (golden-update.yml, ``--shards 4 --one-pair-per-job year``): 23 + 4 + 4 + 4 jobs.
+    """The bless's call (golden-update.yml, ``--shards 4 --one-pair-per-job year``): 23 + 4 + 4 + 4 + 4 jobs.
 
-    Every Python pair of the three horizons is blessed exactly once: each 60 s full-year pair in a job
+    Every Python pair of the four horizons is blessed exactly once: each 60 s full-year pair in a job
     of its own running only it (``jobs`` 1), the 900 s full-year pairs in the four shards their
-    ``pack_into_shards`` names, the January week pairs of both step lengths in four shards and the July
-    week pairs in four shards of their own. Catches a pair the bless would no longer regenerate, which
+    ``pack_into_shards`` names, the January week pairs of both step lengths in four shards, the July
+    week pairs and the October week pairs in four shards each. Catches a pair the bless would no longer regenerate, which
     would leave its golden stale without anyone noticing.
     """
     config = json.loads(REAL_CONFIG.read_text())
@@ -399,15 +403,17 @@ def test_the_shipped_config_gives_the_bless_a_job_per_year_pair_and_four_week_sh
     packed = [cell for cell in cells if cell["name"].startswith("year-full_year_900s-")]
     week = [cell for cell in cells if cell["horizon"] == "week"]
     july_week = [cell for cell in cells if cell["horizon"] == "july_week"]
+    october_week = [cell for cell in cells if cell["horizon"] == "october_week"]
     assert len(year) == 23 and all(cell["jobs"] == 1 and cell["pairs"].endswith(":full_year_60s") for cell in year)
     assert len(packed) == 4 and sum(cell["count"] for cell in packed) == 23
     assert all(cell["jobs"] == PAIRS_AT_ONCE["year"] for cell in packed)
-    assert len(cells) == 35
+    assert len(cells) == 39
     assert len(week) == 4 and sum(cell["count"] for cell in week) == 46
     assert len(july_week) == 4 and sum(cell["count"] for cell in july_week) == 23
+    assert len(october_week) == 4 and sum(cell["count"] for cell in october_week) == 46
     emitted = sorted(pair for cell in cells for pair in _pairs_of(cell))
     assert emitted == sorted((p["setup"], p["param"]) for p in build_matrix(config)["include"])
-    assert len(emitted) == 115
+    assert len(emitted) == 161
 
 
 def test_one_pair_per_job_gives_each_pair_of_the_horizon_a_cell_first_and_shards_the_rest() -> None:
@@ -581,6 +587,17 @@ def test_the_cli_prints_shards_as_one_json_line(capsys: pytest.CaptureFixture[st
     printed = capsys.readouterr().out
     assert printed.count("\n") == 1
     assert json.loads(printed)["include"][0]["name"] == "year-1"
+
+
+def test_the_cli_takes_several_horizons(capsys: pytest.CaptureFixture[str]) -> None:
+    """golden-check asks for its three weeks in one call and gets four shards of each, and no full-year pair."""
+    assert main(["--horizon", "week", "july_week", "october_week", "--shards", "4"]) == 0
+    cells = json.loads(capsys.readouterr().out)["include"]
+
+    assert [cell["name"] for cell in cells] == [
+        f"{week}-{number}" for week in ("week", "july_week", "october_week") for number in (1, 2, 3, 4)
+    ]
+    assert sum(cell["count"] for cell in cells) == 46 + 23 + 46
 
 
 def test_with_yaml_counts_each_pair_twice_on_two_lanes() -> None:

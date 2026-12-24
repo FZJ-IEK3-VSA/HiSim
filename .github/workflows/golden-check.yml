@@ -1,12 +1,17 @@
-# Tier 1 of the golden-reference gate: re-runs the short (one-week) pairs on every
+# Tier 1 of the golden-reference gate: re-runs the one-week pairs of January, July and October on every
 # simulation-relevant PR (selected by scripts/ci_changes.py) and push to main,
 # comparing KPIs against the committed golden references, first
 # from the Python setups and then from their recorded '.energy_system.yaml' twins.
 #
-# BOTH STEP LENGTHS. The week horizon holds every parameter set built by the one_week_only factory,
-# so the January week runs at 60 s (one_week_60s) and at 900 s (one_week_900s): RenoVisor's step
+# THREE WEEKS. January covers heating, July cooling, solar heat and domestic hot water alone, and the
+# first week of October the switch of the heating season, which goes off and on again in it. The full
+# years run in Pants (golden-year-in-pants.yml), without the recorded YAML twins, which only the weeks run.
+# Whether the July and October weeks find anything the full years do not is looked at in the middle of
+# January 2027 (bead hisim-week-goldens-beside-pants-j7k2).
+#
+# BOTH STEP LENGTHS. The January and the October week run at 60 s and at 900 s: RenoVisor's step
 # length, and the only one at which the part-load rules and the start-of-step nodes act (above
-# 600 s); see golden_references/README.md.
+# 600 s); the July week runs at 60 s. See golden_references/README.md.
 #
 # SHARDS. The pairs run as a handful of shards (scripts/golden_matrix.py --shards), each
 # job running its pairs several at a time (golden_check.py --jobs, a child process per
@@ -54,14 +59,14 @@ on:
     types: [ opened, synchronize, reopened, ready_for_review, labeled ]
   # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
   # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
-  # Runnable by hand as well for july_week/year runs.
+  # Runnable by hand as well, for the three weeks together (the default), one of them or the year.
   workflow_dispatch:
     inputs:
       horizon:
         description: "Parameter horizon to check (the Python setups, their recorded YAML twins and the composed files)"
         type: choice
-        default: week
-        options: [ week, july_week, year ]
+        default: week july_week october_week
+        options: [ week july_week october_week, week, july_week, october_week, year ]
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
     inputs:
@@ -107,17 +112,18 @@ jobs:
       - id: filter
         run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
       - id: gen
-        # week for automatic triggers; the chosen horizon for a manual dispatch.
+        # The three weeks for automatic triggers; the chosen horizons for a manual dispatch.
         # golden_matrix.py is stdlib-only, so no dependency install is needed here.
         env:
-          HORIZON: ${{ inputs.horizon || 'week' }}
+          HORIZONS: ${{ inputs.horizon || 'week july_week october_week' }}
         run: |
           if [ "${{ steps.filter.outputs.run_goldens }}" != "true" ]; then
             echo 'matrix={"include":[{"name":"skipped","pairs":"","jobs":1,"count":0}]}' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "horizon=$HORIZON"
-          matrix="$(python3 scripts/golden_matrix.py --horizon "$HORIZON" --shards 4 --with-yaml --with-composed)"
+          echo "horizons=$HORIZONS"
+          # Unquoted on purpose: one argument per horizon.
+          matrix="$(python3 scripts/golden_matrix.py --horizon $HORIZONS --shards 4 --with-yaml --with-composed)"
           echo "$matrix" | python3 -m json.tool
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       # Kept on failure too: a job killed for running out of memory is the one

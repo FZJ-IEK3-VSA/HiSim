@@ -62,7 +62,7 @@ class SetupConfig:
 
     id: str
     path: str
-    #: The horizons this setup participates in (``"day"``/``"week"``/``"july_week"``/``"year"``), or
+    #: The horizons this setup participates in (``"day"``/``"week"``/``"july_week"``/``"october_week"``/``"year"``), or
     #: ``None`` for all of them. Every shipped setup runs both the week and the full year
     #: (owner decision 2026-10-11: every system setup has a full-year golden) and the July week
     #: (hisim-midyear-windows-9g2.8); the shipped config sets it for no setup today

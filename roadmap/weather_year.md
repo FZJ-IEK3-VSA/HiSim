@@ -7,8 +7,8 @@ Status: **decided by cmf on 2026-09-27**. Base: origin/main @ faa88f3b.
 
 `Weather.build_calculation_inputs` hands `year=C` to `WeatherSeriesInputs`. Every reader in `hisim/components/weather/calculation.py` stamps the file's rows onto C **by position** (`pd.date_range(f"{year}-01-01 …", periods=N)`):
 
-(The anchors below are those of September. Since 2026-12-22 every reader anchors its rows at 00:00 of the place's standard
-time, `in_standard_time`; the test reference years and the EPW already did.)
+(The anchors below are those of September. Since 2026-12-22 every reader anchors its rows on 1 January in the place's
+standard time, `in_standard_time`, at 00:00 or, with hourly means, at 00:30; the test reference years and the EPW already did.)
 
 | source | reader | anchor | data year in file | shipped |
 |---|---|---|---|---|

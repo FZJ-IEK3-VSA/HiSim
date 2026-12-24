@@ -1,0 +1,70 @@
+# Shadow Pants golden-year workflow (runs inside the rootless Podman `hisim-local` runners).
+#
+# Notes:
+# - Executes the 66 per-run full-year golden modules under `tests/golden_year/` (from #1809),
+#   each wired to only its single golden JSON and exact component dependencies.
+# - Unchanged full-year runs hit the shared `bazel-remote` cache in <1 s instead of re-simulating.
+# - Full-year 60 s runs peak at ~6 GiB RAM, so local parallelism is capped at 1 (`tests-pants.yml`
+#   excludes `golden_year` so unit/integration tests keep parallelism 4 and fast wall times).
+# - `push` to `main` warms `bazel-remote` across all 66 targets; `pull_request` runs only
+#   targets transitively affected since `origin/main`.
+# - Uses a dedicated `HISIM_CACHE_DIRECTORIES` (`/var/cache/hisim-pants/hisim-cache-golden`)
+#   isolated from unit tests.
+# - External fork PRs are skipped so untrusted code never runs on the private cluster.
+
+name: golden (pants)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "Target scope: 'changed' (affected since origin/main) or 'all' (warm cache)"
+        type: choice
+        default: all
+        options:
+          - changed
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-pants-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  golden-year:
+    name: golden-year pants (${{ matrix.shard }}/16)
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Run Pants golden-year targets
+        run: |
+          mkdir -p /var/cache/hisim-pants/hisim-cache-golden
+          export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-golden
+          SHARD="${{ matrix.shard }}/16"
+          if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; }; then
+            pants --no-pantsd --stats-log \
+              --process-execution-local-parallelism=1 \
+              test --shard="$SHARD" tests/golden_year:: -- -m golden_year
+          else
+            git fetch origin main || true
+            pants --no-pantsd --stats-log \
+              --process-execution-local-parallelism=1 \
+              --changed-since=origin/main --changed-dependents=transitive \
+              --filter-address-regex='^tests/golden_year/' \
+              test --shard="$SHARD" -- -m golden_year
+          fi

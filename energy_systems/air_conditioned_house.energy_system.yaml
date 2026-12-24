@@ -56,37 +56,37 @@ components:
   AirConditioner:
     class: hisim.components.air_conditioner.AirConditioner
     config:
-      manufacturer: Panasonic
-      model_name: CS-TZ71WKEW + CU-TZ71WKE
-      scale_factor: 0.9522207460597581
+      manufacturer: Daikin
+      model_name: FTXZ35N/RXZ35N
+      scale_factor: 0.910909129696
       t_out_cooling_ref:
         - 23
         - 30
         - 35
       t_out_heating_ref:
         - -8
-        - 1
         - 7
+        - 15
       eer_ref:
-        - 4.1844
-        - 3.6138
-        - 3.17
+        - 6.996
+        - 6.042
+        - 5.3
       cop_ref:
-        - 2.47
-        - 2.85
-        - 3.51
+        - 4.25
+        - 5.0
+        - 5.25
       cooling_capacity_ref:
-        - 8520
-        - 7668
-        - 7100
+        - 4200
+        - 3780
+        - 3500
       heating_capacity_ref:
-        - 6130
-        - 7170
-        - 8600
-      investment_costs_in_euro: 4899.0
+        - 3200
+        - 5000
+        - 6150
+      investment_costs_in_euro: 4080.0
       lifetime_in_years: 12
       co2_emissions_kg_co2_eq: 165.84
-      maintenance_costs_in_euro_per_year: 244.95000000000002
+      maintenance_costs_in_euro_per_year: 204.0
     inputs:
       - AirConditionerControllerConfig
       - Weather

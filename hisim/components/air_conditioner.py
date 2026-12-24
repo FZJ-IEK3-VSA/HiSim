@@ -120,6 +120,10 @@ class AirConditionerConfig(ConfigBase):
     #: power, while 1.0 and 1.2 gain little comfort and run the unit beyond its rating.
     CAPACITY_SHARE_FOR_BUILDING_LOAD: ClassVar[float] = 0.8
 
+    #: Decimals of the scale factor :meth:`for_building_load` computes. The last digits of the line fit behind it differ
+    #: between processors; rounded, a recorded energy system is the same on every machine.
+    SCALE_FACTOR_DECIMALS: ClassVar[int] = 12
+
     component_id: ComponentID
     #: Manufacturer as the smart-devices database spells it, the first half of the catalogue key.
     manufacturer: str
@@ -269,8 +273,9 @@ class AirConditionerConfig(ConfigBase):
            temperature -- the same fit the component interpolates with. The unit the
            simulation runs therefore delivers exactly that share of the design load at the
            reference temperature, and a building with a larger load gets a proportionally
-           larger unit. (Until 2026-10 the factor was the inverse, share × capacity / load,
-           which gave a larger load a smaller unit; bead hisim-h84t.)
+           larger unit. The factor is rounded to :attr:`SCALE_FACTOR_DECIMALS`. (Until 2026-10
+           the factor was the inverse, share × capacity / load, which gave a larger load a
+           smaller unit; bead hisim-h84t.)
 
         The investment costs, maintenance and CO2 figure are those of the selected catalogue
         unit and do not change with ``scale_factor``.
@@ -301,18 +306,16 @@ class AirConditionerConfig(ConfigBase):
             )
             for candidate in air_conditioners
         ]
-        selected = min(range(len(air_conditioners)), key=lambda index: abs(capacities[index] - heating_load_in_watt))
+        selected = air_conditioners[min(range(len(air_conditioners)), key=lambda index: abs(capacities[index] - heating_load_in_watt))]
         rated_heating_capacity_in_watt = cls._fitted_heating_capacity_in_watt(
-            air_conditioners[selected]["Outdoor temperature range - heating"],
-            air_conditioners[selected]["Heating capacity W"],
-            heating_reference_temperature_in_celsius,
+            selected["Outdoor temperature range - heating"], selected["Heating capacity W"], heating_reference_temperature_in_celsius
         )
 
         return cls.for_device(
             name,
-            manufacturer=air_conditioners[selected]["Manufacturer"],
-            model_name=air_conditioners[selected]["Model"],
-            scale_factor=cls.CAPACITY_SHARE_FOR_BUILDING_LOAD * heating_load_in_watt / rated_heating_capacity_in_watt,
+            manufacturer=selected["Manufacturer"],
+            model_name=selected["Model"],
+            scale_factor=round(cls.CAPACITY_SHARE_FOR_BUILDING_LOAD * heating_load_in_watt / rated_heating_capacity_in_watt, cls.SCALE_FACTOR_DECIMALS),
         )
 
     @staticmethod

@@ -70,3 +70,12 @@ def test_a_larger_heating_load_gets_a_larger_unit() -> None:
     assert len({config.model_name for config in configs}) == 1
     assert capacities_in_watt == sorted(capacities_in_watt)
     assert capacities_in_watt[-1] / capacities_in_watt[0] == pytest.approx(10500.0 / 9000.0)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("heating_load_in_watt", [4000.0, 9779.9, 16000.0])
+def test_the_scale_factor_is_rounded(heating_load_in_watt: float) -> None:
+    """Two processors fit the line behind the factor with different last digits; the rounded factor is the same on both."""
+    scale_factor = AirConditionerConfig.for_building_load("AirConditioner", heating_load_in_watt, 5.7).scale_factor
+
+    assert scale_factor == round(scale_factor, AirConditionerConfig.SCALE_FACTOR_DECIMALS)

@@ -895,7 +895,8 @@ def _cancelled(*workflows: str) -> List[Dict[str, Any]]:
         ([*_checks(), {**_checks("FAILURE")[0], "name": "docs", "workflowName": "docs-build"}], False),
         (_checks("FAILURE"), False), ([], False),
     ],
-    ids=["over", "runs", "only Pants runs", "Pants cancelled", "Pants without the CI", "one cancelled while another runs", "one job cancelled", "another workflow failed", "failed", "none"],
+    ids=["over", "runs", "only Pants runs", "Pants cancelled", "Pants without the CI",
+         "one cancelled while another runs", "one job cancelled", "another workflow failed", "failed", "none"],
 )
 def test_when_a_push_may_skip_the_ci(checks: List[Dict[str, Any]], counts: bool) -> None:
     """Only while every required workflow succeeded or runs; the one that is missing would never start after the push."""
@@ -1019,7 +1020,8 @@ def _filled_in(commits: Dict[str, Tuple[str, str, List[Dict[str, Any]]]], checks
         headline, parent, found = commits[next(part for part in cmd if part.startswith("commit=")).split("=")[1]]
         nodes = [{**check, "checkSuite": {"workflowRun": {"workflow": {"name": check["workflowName"]}}}} for check in found]
         rollup = {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}} if nodes else None
-        return json.dumps({"data": {"repository": {"object": {"messageHeadline": headline, "parents": {"nodes": [{"oid": parent}]}, "statusCheckRollup": rollup}}}})
+        commit = {"messageHeadline": headline, "parents": {"nodes": [{"oid": parent}]}, "statusCheckRollup": rollup}
+        return json.dumps({"data": {"repository": {"object": commit}}})
 
     raw = {"number": 1, "headRefName": "a", "baseRefName": "main", "headRefOid": "new", "statusCheckRollup": list(checks)}
     return [check.conclusion for check in CarriedChecks("o/r", answer).fill_in(parse_pr_snapshot(raw)).checks]
@@ -1050,3 +1052,40 @@ def test_a_limit_of_questions_does_not_end_the_starts(stack: Stack, monkeypatch:
     with pytest.raises(RuntimeError):
         follower.start_next_ci()
     assert follower.starts_ci
+
+
+def test_a_push_the_server_refuses_is_not_repeated(stack: Stack) -> None:
+    """The branch of #2 is protected. It needs a person, and a new commit on it is a new try."""
+    hook = stack.remote / "hooks" / "update"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\n[ \"$1\" != refs/heads/branch-2 ]\n", encoding="utf-8")
+    hook.chmod(0o644)
+    stack.commit("branch-1", 4, "late fix")
+    _ready_to_test(stack, 1, 2)
+    follower = stack.follower()
+    hook.chmod(0o755)
+
+    first, second = (follower.ci_starter.start_next()["held"] for _ in range(2))
+
+    assert first == second
+    (reason,) = [reason for reason in first if reason.startswith(CiRule.REFUSED)]
+    assert first[reason] == [2] and "rejected]" in reason
+    hook.unlink()
+    assert follower.ci_starter.start_next()["started"] is None
+    stack.commit("branch-2", 6, "a new commit")
+    assert follower.ci_starter.start_next()["started"] == 2
+
+
+def test_beads_changed_by_main_as_well_do_not_hold_a_merge(stack: Stack) -> None:
+    """Almost every merge changes the list of beads, and no test reads it."""
+    for branch, line in (("main", 0), ("branch-1", 8)):
+        stack.git("switch", "-q", branch)
+        (stack.clone / ".beads").mkdir(exist_ok=True)
+        stack.commit(branch, line, f"bead of {branch}", ".beads/issues.jsonl")
+        if branch == "main":
+            stack.git("switch", "-q", "branch-1")
+            stack.git("merge", "-q", "--no-edit", "main")
+    stack.commit("main", 1, "another bead", ".beads/issues.jsonl")
+    _ready_to_test(stack, 1)
+    stack.follower().renew_labels()
+    assert "POST 1/labels" in stack.label_changes

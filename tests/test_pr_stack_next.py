@@ -33,6 +33,12 @@ def _pull_request(number: int = 7, **fields: Any) -> Dict[str, Any]:
     }
 
 
+def _only_what_is_asked_for(cmd: Sequence[str], item: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the fields a ``gh`` command names after ``--json``."""
+    fields = cmd[cmd.index("--json") + 1].split(",")
+    return {name: value for name, value in item.items() if name in fields}
+
+
 class Clone(Checkout):
     """A clone in which ``main`` changed some files of every pull request since, or none."""
 
@@ -72,9 +78,9 @@ class FakeGitHub:
         """Answer one command like ``gh``."""
         out = ""
         if cmd[1:3] == ["pr", "list"]:
-            out = json.dumps(list(self.pull_requests.values()))
+            out = json.dumps([_only_what_is_asked_for(cmd, item) for item in self.pull_requests.values()])
         elif cmd[1:3] == ["pr", "view"]:
-            out = json.dumps(self.pull_requests[int(cmd[3])])
+            out = json.dumps(_only_what_is_asked_for(cmd, self.pull_requests[int(cmd[3])]))
         elif "--paginate" in cmd:
             out = self.files if "/files" in cmd[-1] else self.events
         elif "graphql" in cmd:
@@ -82,7 +88,9 @@ class FakeGitHub:
         elif "/statuses/" in " ".join(cmd):
             self.statuses.append(f"{cmd[4]} {cmd[6]} {cmd[-1]}")
         elif "/actions/runs?" in cmd[-1]:
-            out = json.dumps([{"id": number, "name": name, "status": "completed", "conclusion": result, "html_url": "https://x"} for name, result, number in self.by_hand])
+            out = json.dumps([
+                {"id": number, "name": name, "status": "completed", "conclusion": result, "html_url": "https://x"} for name, result, number in self.by_hand
+            ])
         elif cmd[1] == "api":
             self.changes.append(f"{cmd[3]} {cmd[4].split('/issues/')[1]}")
         return subprocess.CompletedProcess(list(cmd), 0, out, "")
@@ -114,7 +122,8 @@ class FakeGitHub:
         ({"mergeable": "UNKNOWN"}, ["GitHub has not worked out yet whether it conflicts"]),
     ],
     ids=["ready", "draft", "not reviewed", "only the panel", "panel not done", "failed", "running", "skipped", "tests skipped", "no Pants tests", "nightly failed",
-         "older failure", "newer failure", "idle runs after it", "commit status", "waiting commit status", "commit status in error", "conflict", "marker in the text", "marker in the title", "unknown"],
+         "older failure", "newer failure", "idle runs after it", "commit status", "waiting commit status", "commit status in error", "conflict",
+         "marker in the text", "marker in the title", "unknown"],
 )
 def test_what_a_pull_request_misses(fields: Dict[str, Any], missing: List[str]) -> None:
     """Catches a pull request being called ready although one condition is open, or held up by a fault of main."""
@@ -225,3 +234,11 @@ def test_nothing_comes_after_a_pull_request_of_a_fork() -> None:
     """Its branch may be called ``main`` like the one the others target."""
     github = FakeGitHub(_pull_request(7, headRefName="main", isCrossRepository=True), _pull_request(8))
     assert [entry["after_it"] for entry in next_pull_requests(github.client, Clone(), dry_run=True)["ready"]] == [[], []]
+
+
+def test_a_text_that_stops_the_ci_of_main_takes_the_label_off() -> None:
+    """The owner may write it after the label was set."""
+    label = [{"name": "reviewed: opus"}, {"name": ReadyRule.LABEL}]
+    github = FakeGitHub(_pull_request(labels=label, title="Texts", body="It ends in `[skip ci]`."))
+    assert next_pull_requests(github.client, Clone(), dry_run=False)["waiting"][0]["missing"] == [ReadyRule.TEXT_STOPS_CI]
+    assert github.changes == ["DELETE 7/labels/ready%20to%20merge"]

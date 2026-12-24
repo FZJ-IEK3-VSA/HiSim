@@ -160,9 +160,8 @@ class CiRule:
         """
         if "stale info" in failure:  # git's words for a branch that no longer ends at the expected commit
             return cls.MOVED
-        if any(sign in failure for sign in ("HTTP 404", "HTTP 422", "rejected]")):
-            return cls.REFUSED + failure.strip().splitlines()[-1].strip()
-        return None
+        lines = [line.strip() for line in failure.splitlines() if any(sign in line for sign in ("HTTP 404", "HTTP 422", "rejected]"))]
+        return cls.REFUSED + lines[0] if lines else None
 
     @staticmethod
     def lowest_first(pull_requests: Sequence[PullRequestSnapshot]) -> List[PullRequestSnapshot]:

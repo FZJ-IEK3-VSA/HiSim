@@ -97,7 +97,8 @@ class Repository:
         if any(part in " ".join(cmd) for part in self.failing):
             return subprocess.CompletedProcess(list(cmd), 1, "", "error connecting to api.github.com")
         if cmd[1:3] == ["pr", "list"]:
-            out = json.dumps([{key: value for key, value in item.items() if key != "statusCheckRollup"} for item in self.pull_requests.values()])
+            fields = cmd[cmd.index("--json") + 1].split(",")
+            out = json.dumps([{key: value for key, value in item.items() if key in fields} for item in self.pull_requests.values()])
         elif cmd[1:3] == ["pr", "view"]:
             self.looked_at.append(int(cmd[3]))
             out = json.dumps(self.pull_requests[int(cmd[3])])

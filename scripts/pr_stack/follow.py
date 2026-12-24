@@ -118,7 +118,6 @@ class FollowClient(NextClient):
         """Let a pull request target ``main``."""
         self._run_checked(["gh", "api", "-X", "PATCH", f"repos/{self.repo}/pulls/{pr_number}", "-f", f"base={ReadyRule.MAIN}"])
 
-
     def shows(self, pr_number: int, commit: str) -> bool:
         """Wait until a pull request ends at a pushed commit; return whether it does in the end.
 
@@ -210,7 +209,6 @@ class Follower:
                 return ([self.prepare(previous, current)] if previous else []), position
             previous = current
         return [], len(numbers)
-
 
     def once(self, numbers: Sequence[int]) -> Tuple[int, int]:
         """Carry out one step, print what was done and keep the label ``ready to merge`` true.

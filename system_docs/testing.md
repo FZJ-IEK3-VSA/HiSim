@@ -114,6 +114,9 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session
   The limit is a one-time alarm and prevents no computation: if a change is meant to alter more, run the workflow again.
   The service keeps what it computed, so the next run has nothing new and is green.
 
+- **Pants** follows the same rules. It keeps a test's environment beside the cached result, so the key lies readable in the
+  shared Pants cache; that is accepted, because the key only allows asking for household profiles.
+
 How the workflows do this is in `.github/actions/lpg-households/action.yml`.
 
 ## 3. The runtime budget of `base`

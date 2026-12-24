@@ -37,6 +37,7 @@ class Workflows:
     #: What a step runs when it runs simulations, and what must be in its command so that no household is computed there.
     SIMULATING: ClassVar[Dict[str, str]] = {
         r"\bpytest\b.* -m ": "--lpg-counts-out",
+        r"\bpants\b.* test .*-- -m ": "--lpg-counts-out",
         r"scripts/golden_check\.py": "--lpg-source PYLPG_SERVICE",
         r"scripts/golden_update\.py (?!--manifest-only)": "--lpg-source PYLPG_SERVICE",
         r"scripts/p3_parity_check\.py (?!--summarize)": "--lpg-source PYLPG_SERVICE",
@@ -114,7 +115,7 @@ def test_the_key_is_given_only_to_the_steps_that_simulate() -> None:
 
 def test_every_step_that_simulates_names_the_service_and_has_the_key() -> None:
     """Catches a job, a new one for example, whose households would be computed on the runner."""
-    assert len(Workflows.simulating_jobs()) == 7, "a job that simulates was added or lost: check it by the rules of the action"
+    assert len(Workflows.simulating_jobs()) == 8, "a job that simulates was added or lost: check it by the rules of the action"
     for name, job_name in Workflows.simulating_jobs():
         for step in Workflows.all()[name]["jobs"][job_name]["steps"]:
             for needed in Workflows.simulates(step):
@@ -140,7 +141,7 @@ def test_what_the_key_check_says_reaches_every_pytest() -> None:
             for variable, value in step["env"].items():
                 command = command.replace(f"${variable}", str(value))
             assert f"${{{{ steps.{key_check.get('id')}.outputs.pytest-args }}}}" in command, f"{name}/{job_name}/{step['name']}"
-    assert pytest_steps == 3, "the tests and the two steps of the assemblies' nightly tier"
+    assert pytest_steps == 4, "the tests, the same in Pants and the two steps of the assemblies' nightly tier"
 
 
 def test_every_job_that_simulates_checks_the_key_first_and_uploads_its_count_before_the_cache_is_cleared() -> None:

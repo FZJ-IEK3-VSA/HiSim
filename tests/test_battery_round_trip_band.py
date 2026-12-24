@@ -13,8 +13,9 @@ rule of the bead's second part (amended 2026-12-20 to 2.0x mean daily consumptio
 16.5 kWh / 8.25 kW battery on the shipped profile and a 25.5 kWh / 12.75 kW battery on local LPG.
 
 The twins' committed full-year goldens from ``golden-year`` carry the battery charging and discharging energies at
-60 s and 900 s, so the band is checked without re-running the year. Pull requests only re-check the
-committed goldens here; golden-year keeps them equal to live code every night on main.
+60 s and 900 s, so the band is checked without re-running the year. Fork pull requests skip golden-year and only
+re-check the committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11) that leaves them the live
+week tier in golden-check.yml.
 """
 
 from pathlib import Path

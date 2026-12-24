@@ -258,9 +258,9 @@ def _aggregations(component: Any) -> dict[str, lt.OutputAggregation]:
 def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wrong() -> None:
     """Running totals, stored states, binary flags and prices declare their real aggregation.
 
-    Each class below is used by no system setup, so #1028 left its outputs on the unit rule. This
-    pins the exceptions found by reading each output's code: a running total or counter is LAST, a
-    stored amount or state of charge is MEAN, a price is MEAN, and a multi-valued mode is NONE.
+    Catches an output whose unit suggests the wrong rule, such as a running total in Wh that a year's
+    table would add up again. A running total or counter is LAST, a stored amount or state of charge is
+    MEAN, a price is MEAN, and a multi-valued mode is NONE. No system setup uses these classes.
     Every other output of each class must stay on the aggregation its unit rule gives it.
     """
     from hisim.components import (  # pylint: disable=import-outside-toplevel

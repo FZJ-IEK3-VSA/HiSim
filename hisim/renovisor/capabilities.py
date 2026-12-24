@@ -635,9 +635,7 @@ class ProbeSet:
 
     #: The values of the enumerated inventory leaves whose schema lists none: the countries the
     #: request may name (a free string in the contract), the three HiSim has weather for.
-    FIELD_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {
-        InventoryPaths.COUNTRY: ("IE", "NL", "ES"),
-    }
+    FIELD_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {InventoryPaths.COUNTRY: ("IE", "NL", "ES")}
 
     #: The points of the numeric leaves HiSim's bounds table leaves open at an end, by full request
     #: path or measure item. HiSim's own choice and never published.

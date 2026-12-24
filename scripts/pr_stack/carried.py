@@ -12,7 +12,7 @@ import json
 from dataclasses import replace
 from typing import Any, Callable, List, Optional, Sequence
 
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, CheckItem, PullRequestSnapshot, parse_checks, workflows_without_success
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, CheckItem, PullRequestSnapshot, parse_checks
 
 
 class CarriedChecks:
@@ -20,10 +20,11 @@ class CarriedChecks:
 
     MERGE_OF_MAIN = "Merge main after #"
     MERGE_OF_BELOW = "Merge #"
+    MERGE_OF_MAIN_ALONE = "Merge main into the pull request"
     #: GitHub starts no workflow for a push whose last commit says this.
     SKIP_CI = " [skip ci]"
-    #: How many merges are passed over; each merge below a pull request adds at most one.
-    MAXIMAL_STEPS = 5
+    #: How many merges are passed over. A pull request gets one each time the one below it changes and only Pants has to run.
+    MAXIMAL_MERGES = 10
     QUERY = """query($owner: String!, $name: String!, $commit: GitObjectID!, $after: String) {
       repository(owner: $owner, name: $name) { object(oid: $commit) { ... on Commit {
         messageHeadline
@@ -51,9 +52,14 @@ class CarriedChecks:
         return f"{cls.MERGE_OF_BELOW}{below_number} into the pull request above it{cls.SKIP_CI if keeps_ci else ''}"
 
     @classmethod
+    def message_of_main(cls, keeps_ci: bool) -> str:
+        """Return the message of a merge of ``main`` that follows no merge of the stack."""
+        return f"{cls.MERGE_OF_MAIN_ALONE}{cls.SKIP_CI if keeps_ci else ''}"
+
+    @classmethod
     def _keeps_the_result(cls, headline: str) -> bool:
-        """Return whether a commit's first line is one the two messages write for a merge that keeps the CI result."""
-        return headline.startswith((cls.MERGE_OF_MAIN, cls.MERGE_OF_BELOW)) and headline.endswith(cls.SKIP_CI)
+        """Return whether a commit's first line is one the messages write for a merge that keeps the CI result."""
+        return headline.startswith((cls.MERGE_OF_MAIN, cls.MERGE_OF_BELOW, cls.MERGE_OF_MAIN_ALONE)) and headline.endswith(cls.SKIP_CI)
 
     def _commit(self, commit: str, after: Optional[str] = None) -> dict[str, Any]:
         """Ask GitHub for a commit: its message, its first parent and one page of its checks."""
@@ -97,13 +103,15 @@ class CarriedChecks:
         started by hand on B. The pull request ends at B and gets the checks of A and the run on B. With any other last
         commit it gets only the runs by hand on that one.
 
+        A run by hand is looked up also when nothing is missing: it may have failed after the pull request's own succeeded.
+
         Args:
             pull_request: The pull request with the checks of its last commit.
         """
         commit = pull_request.head_sha
-        if not commit or not workflows_without_success(pull_request, (*CI_WORKFLOWS, *PANTS_WORKFLOWS)):
+        if not commit:
             return pull_request
-        for step in range(self.MAXIMAL_STEPS):
+        for step in range(self.MAXIMAL_MERGES + 1):
             if step:
                 pull_request = replace(pull_request, checks=(*pull_request.checks, *parse_checks(self._checks(commit))))
             pull_request = replace(pull_request, checks=(*pull_request.checks, *self._runs_by_hand(commit)))

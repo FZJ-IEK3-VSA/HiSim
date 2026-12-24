@@ -25,8 +25,17 @@ It applies to people and agents alike.
    files, so it needs no other run, and a run that is not finished yet goes on and counts. Its last commit then says
    `[skip ci]`, and the status `CI of this content` links to the run that tested it.
 
+   Special cases:
+   - A pull request to `main` gets `main` merged in, and its CI runs again, when both changed the same file. The label
+     `ready to merge` waits for that.
+   - One whose CI failed is tested once more when the one below it changed and succeeded: that may have been the correction.
+   - A cancelled run is started a second time. When it is cancelled again, or GitHub refuses the start, a person has to look.
+   - Nothing is ever pushed to `main` or to a fork.
+   - A title or text with a marker like `[skip ci]` blocks the label: a squash merge takes the text over, and `main` would
+     get no CI.
+
    `follow --wait` does all this every 90 seconds and looks at the label `ready to merge` every two minutes. A failed CI, a conflict or a run that
-   did not start is printed with `needs_a_person`; an agent that watches the output is woken by it. After each merge it prepares the next pull request, and before the push
+   did not start or was cancelled twice is printed with `needs_a_person`; an agent that watches the output is woken by it. After each merge it prepares the next pull request, and before the push
    it runs the test files both sides changed.
 4. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes
    the label `review: panel` off and sets `reviewed: panel`. `python -m scripts.pr_stack next` then sets `ready to merge` if nothing else is missing. Only the owner merges.

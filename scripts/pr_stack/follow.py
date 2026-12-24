@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from scripts.pr_stack.checkout import Checkout, RealConflict, Update
-from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, workflows_without_success
+from scripts.pr_stack.checks import PullRequestSnapshot, ci_result_counts
 from scripts.pr_stack.ci_start import CiClient, CiRule, CiStarter
 from scripts.pr_stack.next_up import ReadyRule, next_pull_requests
 
@@ -54,6 +54,8 @@ class Follower:
 
     #: GitHub shows the runners only to an administrator of the repository.
     NO_ADMINISTRATOR = "HTTP 403"
+    #: GitHub gives the same code to somebody who asks too often; that passes.
+    TOO_MANY_QUESTIONS = "rate limit"
     #: So often in a row a step may fail while GitHub answers.
     MAXIMAL_FAILURES = 10
     #: While GitHub does not answer, the pause between two looks doubles up to this.
@@ -77,15 +79,6 @@ class Follower:
         self._held: Dict[str, List[int]] = {}
         #: What a person has to settle, as reason and pull request; each is printed once.
         self._problems: Set[Tuple[str, int]] = set()
-
-    @staticmethod
-    def keeps_ci(pull_request: PullRequestSnapshot) -> bool:
-        """Return whether the CI succeeded on the pull request or is still running; the Pants workflows can follow by themselves.
-
-        A push that skips the CI lets a running one go on. Its result counts for the pushed commit as well.
-        """
-        phase = classify_pr(pull_request).phase
-        return phase == "RUNNING" or (phase == "GREEN" and not workflows_without_success(pull_request))
 
     def prepare(self, merged: PullRequestSnapshot, following: PullRequestSnapshot) -> dict[str, Any]:
         """Bring the next pull request up to ``main`` and let it target ``main``.
@@ -121,7 +114,7 @@ class Follower:
             report["done"] = "nothing to update, it was not a squash merge"
         else:
             try:
-                update = self.checkout.update(main, merged.head_sha, following.head_sha, merged.number, self.keeps_ci(following))
+                update = self.checkout.update(main, merged.head_sha, following.head_sha, merged.number, ci_result_counts(following))
             except RealConflict as conflict:
                 return {**report, "conflict": str(conflict)}
             report["done"] = f"main merged in, {'the CI result before it counts' if update.skips_ci else 'CI runs'}"
@@ -180,7 +173,7 @@ class Follower:
             if "pushed" in report and not self.client.shows(report["next"], report["pushed"]):
                 print(json.dumps({"next": report["next"], "label": "left as it is, GitHub does not show the pushed commit yet"}), flush=True)
                 continue
-            print(json.dumps(next_pull_requests(self.client, dry_run=False)), flush=True)
+            print(json.dumps(next_pull_requests(self.client, self.checkout, dry_run=False)), flush=True)
         return 0, settled
 
     def start_next_ci(self) -> None:
@@ -195,7 +188,7 @@ class Follower:
         try:
             result = self.ci_starter.start_next()
         except RuntimeError as failure:
-            if self.NO_ADMINISTRATOR not in str(failure):
+            if self.NO_ADMINISTRATOR not in str(failure) or self.TOO_MANY_QUESTIONS in str(failure):
                 raise
             self.starts_ci = False
             print(json.dumps({"no_ci_starts": str(failure)}), flush=True)
@@ -263,7 +256,7 @@ class Follower:
 
     def renew_labels(self) -> None:
         """Keep the label ``ready to merge`` true and print what can be merged, but only when a label changed."""
-        result = next_pull_requests(self.client, self.dry_run)
+        result = next_pull_requests(self.client, self.checkout, self.dry_run)
         if result["label_changes"]:
             print(json.dumps(result), flush=True)
 

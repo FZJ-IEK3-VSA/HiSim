@@ -15,7 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
+from scripts.ci_changes import classify_paths
 from scripts.pr_stack.carried import CarriedChecks
+from scripts.pr_stack.checks import PullRequestSnapshot
 
 
 class RealConflict(Exception):
@@ -48,6 +50,8 @@ class Checkout:
     SECONDS_FOR_TESTS = 300.0
     LINES_OF_A_FAILURE = 15
     PASSED = "passed"
+    #: ``main`` as fetched last.
+    MAIN = f"origin/{PullRequestSnapshot.MAIN}"
     #: The exit code of pytest when no test of the files carries the marker ``base``.
     NO_TESTS = 5
 
@@ -104,8 +108,11 @@ class Checkout:
 
     @staticmethod
     def _changes_the_program(files: Sequence[str]) -> bool:
-        """Return whether some files hold more than texts and beads, which no CI run is needed for."""
-        return any(not file.startswith(".beads/") and not file.endswith((".md", ".rst")) for file in files)
+        """Return whether the CI tests anything when some files change, by its own rule (:mod:`scripts.ci_changes`).
+
+        Example: beads and plans under ``roadmap/`` need no run, ``system_docs/testing.md`` does: a test reads it.
+        """
+        return bool(files) and any(vars(classify_paths(files)).values())
 
     def merge_below(self, below_head: str, head: str, below_number: int, keeps_ci: bool) -> Optional[Update]:
         """Merge the pull request below into the one above it, as it will be once the lower one is merged into ``main``.
@@ -130,8 +137,54 @@ class Checkout:
         message = CarriedChecks.message_of_below(below_number, skips_ci)
         return Update(self.read("commit-tree", tree, "-p", head, "-p", below_head, "-m", message), brought_in, both, skips_ci)
 
+    def changed_by_main_too(self, head: str) -> Tuple[str, ...]:
+        """Return the files a pull request to ``main`` and ``main`` itself changed since they parted, if the CI tests any of them.
+
+        Their merged form was never tested. Empty when the pull request holds ``main``.
+
+        Raises:
+            RealConflict: If both changed the same lines; the message lists the files.
+        """
+        if self.contains(head, self.MAIN):
+            return ()
+        _tree, _brought_in, both = self._merge(self.MAIN, head)
+        return both if self._changes_the_program(both) else ()
+
+    def merge_main(self, head: str, keeps_ci: bool) -> Update:
+        """Merge ``main`` into a pull request that targets it.
+
+        Args:
+            head: The last commit of the pull request.
+            keeps_ci: Whether the CI succeeded on it. As in :meth:`update`, the merge then skips the CI unless both changed
+                the same file.
+
+        Raises:
+            RealConflict: If both changed the same lines; the message lists the files.
+        """
+        tree, brought_in, both = self._merge(self.MAIN, head)
+        skips_ci = keeps_ci and not self._changes_the_program(both)
+        message = CarriedChecks.message_of_main(skips_ci)
+        return Update(self.read("commit-tree", tree, "-p", head, "-p", self.MAIN, "-m", message), brought_in, both, skips_ci)
+
+    def on_a_commit_with_ci(self, head: str) -> Optional[Update]:
+        """Return an empty commit on top of one that tells GitHub to start no CI, or ``None`` if the last one does not say so."""
+        message = self.read("log", "-1", "--format=%B", head).lower()
+        if not any(stopper in message for stopper in PullRequestSnapshot.CI_STOPPERS):
+            return None
+        return Update(self.read("commit-tree", f"{head}^{{tree}}", "-p", head, "-m", "Run the CI on this content"), (), (), False)
+
+    def has_file(self, commit: str, file: str) -> bool:
+        """Return whether a commit holds a file."""
+        return bool(self.read("ls-tree", "--name-only", commit, "--", file))
+
     def push(self, commit: str, branch: str, expected: str) -> None:
-        """Push a commit to a branch, but only if the branch still ends at the expected commit."""
+        """Push a commit to a branch, but only if the branch still ends at the expected commit.
+
+        Raises:
+            RuntimeError: If the branch is ``main``: a pull request from ``main`` itself has no branch of its own.
+        """
+        if branch == PullRequestSnapshot.MAIN:
+            raise RuntimeError("Nothing is pushed to main.")
         reference = f"refs/heads/{branch}"
         self.git("push", "--quiet", f"--force-with-lease={reference}:{expected}", "origin", f"{commit}:{reference}")
 

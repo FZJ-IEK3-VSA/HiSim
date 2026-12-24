@@ -32,14 +32,28 @@ class UpToDate(Checkout):
     def __init__(self) -> None:
         """Take any folder; git is never called."""
         super().__init__(Path())
+        self.fetches = 0
 
     def git(self, *args: str, allowed: Sequence[int] = (0,)) -> subprocess.CompletedProcess[str]:
         """Answer the fetch."""
         assert args[0] == "fetch"
+        self.fetches += 1
         return subprocess.CompletedProcess(list(args), 0, "", "")
 
     def merge_below(self, below_head: str, head: str, below_number: int, keeps_ci: bool) -> Optional[Update]:
         """Find nothing to merge."""
+        return None
+
+    def changed_by_main_too(self, head: str) -> Tuple[str, ...]:
+        """Find nothing ``main`` changed as well."""
+        return ()
+
+    def has_file(self, commit: str, file: str) -> bool:
+        """Find every workflow."""
+        return True
+
+    def on_a_commit_with_ci(self, head: str) -> Optional[Update]:
+        """Find that the last commit lets the CI start."""
         return None
 
 
@@ -71,6 +85,10 @@ class Repository:
         #: The questions that fail: the first word of the path or command that differs from the others.
         self.failing: List[str] = []
         self.changed_lines = 1
+        #: What GitHub answers when it refuses to start a workflow, by branch.
+        self.refusals: Dict[str, str] = {}
+        #: The number of the runs started by hand.
+        self.number_by_hand = 9
 
     def answer(self, cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
         """Answer one command like ``gh``."""
@@ -85,13 +103,16 @@ class Repository:
             out = json.dumps(self.pull_requests[int(cmd[3])])
         elif cmd[1:3] == ["workflow", "run"]:
             assert cmd[-1] == "scope=changed"
-            self.started.append(f"{cmd[3]} {cmd[cmd.index('--ref') + 1]}")
+            branch = cmd[cmd.index("--ref") + 1]
+            if branch in self.refusals:
+                return subprocess.CompletedProcess(list(cmd), 1, "", self.refusals[branch])
+            self.started.append(f"{cmd[3]} {branch}")
         elif cmd[1:3] == ["api", "graphql"]:  # the commit before a merge of main; there is none here
             out = json.dumps({"data": {"repository": {"object": {"messageHeadline": "x", "parents": {"nodes": []}, "statusCheckRollup": None}}}})
         elif "/actions/runs?head_sha=" in path:
             assert "event=workflow_dispatch" in path
             out = json.dumps([
-                {"id": 9, "name": name, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion, "html_url": "https://x"}
+                {"id": self.number_by_hand, "name": name, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion, "html_url": "https://x"}
                 for name, conclusion in self.by_hand.get(path.split("head_sha=")[1].split("&")[0], [])
             ])
         elif "/actions/runs?status=" in path:
@@ -414,3 +435,136 @@ def test_one_above_an_unsettled_one_gets_its_run_later() -> None:
     assert starter.start_next()["held"][CiRule.PANTS_LATER] == [7]
     repository.pull_requests[6]["labels"] = [{"name": "reviewed: opus"}]
     assert starter.start_next()["started"] == 7
+
+
+WITHOUT_PANTS = _checks("SUCCESS")[:len(CI_WORKFLOWS)]
+
+
+def test_a_refused_start_holds_only_this_pull_request() -> None:
+    """#1 lacks the workflow file. It is not asked for again on this commit, #2 beside it starts, and #3 above #1 waits."""
+    repository = Repository(3)
+    repository.pull_requests[2]["baseRefName"] = "main"
+    repository.pull_requests[3]["baseRefName"] = "branch-1"
+    for item in repository.pull_requests.values():
+        item["statusCheckRollup"] = WITHOUT_PANTS
+    repository.refusals = {"branch-1": "could not create workflow dispatch event: HTTP 422: Workflow does not exist"}
+    starter = repository.starter()
+
+    result = starter.start_next()
+
+    refused = CiRule.REFUSED + repository.refusals["branch-1"]
+    assert (result["started"], result["held"]) == (2, {refused: [1]})
+    repository.pull_requests[2]["statusCheckRollup"] = _checks("SUCCESS")
+    repository.refusals = {}
+    assert starter.start_next()["held"] == {refused: [1], CiRule.SUCCEEDED: [2], CiRule.PANTS_LATER: [3]}
+    assert CiRule.needs_a_person(refused)
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [("a\nHTTP 404: Not Found\n", CiRule.REFUSED + "HTTP 404: Not Found"), (" ! [rejected] a -> b (stale info)", CiRule.MOVED),
+     (" ! [remote rejected] a -> b (protected)", CiRule.REFUSED + "! [remote rejected] a -> b (protected)"), ("HTTP 502", None), ("HTTP 403: rate limit", None)],
+)
+def test_which_failures_concern_one_pull_request(failure: str, reason: Optional[str]) -> None:
+    """An outage concerns all of them, and trying the next one would change nothing."""
+    assert CiRule.refusal(failure) == reason
+
+
+def test_nothing_starts_for_a_fork_and_nothing_stands_above_it() -> None:
+    """Its branch is called ``main``; the others target the ``main`` of this repository. Its failed CI is not theirs."""
+    repository = Repository(3)
+    repository.pull_requests[1].update(headRefName="main", isCrossRepository=True, statusCheckRollup=_checks("FAILURE"))
+    repository.pull_requests[2]["baseRefName"] = "main"
+    repository.pull_requests[3].update(headRefName="main", baseRefName="branch-2")
+    result = repository.starter().start_next()
+    assert (result["started"], repository.looked_at) == (2, [2])
+    assert repository.starter(dry_run=True).plan().count(CiRule.NO_OWN_BRANCH) == 2
+
+
+def test_a_cancelled_pants_run_is_started_once_more_and_then_left_to_a_person() -> None:
+    """A runner may lose a job, which GitHub ends as cancelled. Somebody who cancels it twice means it. The CI itself stands."""
+    repository = Repository(1)
+    repository.pull_requests[1]["statusCheckRollup"] = WITHOUT_PANTS
+    starter = repository.starter()
+    assert starter.start_next()["started"] == 1
+    assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}
+
+    repository.by_hand = {"commit-1": [("tests (pants)", "cancelled"), ("golden-year-in-pants", "success")]}
+    result = starter.start_next()
+    assert (result["started"], result["workflows"]) == (1, ["tests-pants.yml"])
+    assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}, "the run it saw before does not count"
+
+    repository.number_by_hand = 10
+    assert starter.start_next()["held"] == {CiRule.CANCELLED_AGAIN: [1]} and CiRule.needs_a_person(CiRule.CANCELLED_AGAIN)
+    assert not repository.label_calls
+    assert repository.starter().start_next()["workflows"] == ["tests-pants.yml"], "a new process starts only what is missing"
+
+
+def test_a_remembered_success_is_looked_at_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Somebody may repeat the CI on the same commit, and it may fail."""
+    repository = Repository(1)
+    repository.pull_requests[1]["statusCheckRollup"] = _checks("SUCCESS")
+    starter = repository.starter()
+    starter.start_next()
+    repository.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1]}
+    monkeypatch.setattr(CiStarter, "SECONDS_A_RESULT_IS_REMEMBERED", 0.0)
+    assert list(starter.start_next()["held"])[0].startswith(CiRule.FAILED)
+
+
+def test_a_dry_run_does_not_ask_the_panel() -> None:
+    """It only says that the panel has to look first."""
+    repository = Repository(1)
+    repository.changed_lines = 500
+    assert CiRule.PANEL_FIRST in repository.starter(dry_run=True).plan() and not repository.label_calls
+
+
+def test_above_an_unsettled_one_a_success_is_not_called_final() -> None:
+    """#1 is not reviewed, #2 has its CI but not Pants, and nothing starts for either."""
+    repository = Repository(2)
+    repository.pull_requests[1]["labels"] = []
+    repository.pull_requests[2]["statusCheckRollup"] = WITHOUT_PANTS
+    assert repository.starter().start_next()["held"] == {"no review": [1], CiRule.PANTS_LATER: [2]}
+
+
+def test_each_look_fetches_what_was_pushed_meanwhile() -> None:
+    """Somebody else's commit is merged into the pull request above it only if this clone holds it."""
+    checkout = UpToDate()
+    starter = CiStarter(CiClient(repo="o/r", runner=Repository(2).answer), checkout, CiRule.MAXIMAL_BRANCHES, dry_run=True)
+    starter.start_next()
+    starter.start_next()
+    assert checkout.fetches == 2
+
+
+def test_the_label_stays_when_only_pants_starts() -> None:
+    """Taking it off would only write two more lines on the page of the pull request."""
+    repository = Repository(1)
+    repository.pull_requests[1].update(labels=[{"name": "reviewed: opus"}, {"name": "run-ci"}], statusCheckRollup=WITHOUT_PANTS)
+    assert repository.starter().start_next()["workflows"] and not repository.label_calls
+
+
+@pytest.mark.parametrize(
+    "change", [{"labels": []}, {"statusCheckRollup": [*_checks("SUCCESS")[1:], *_checks("FAILURE")[:1]]}], ids=["not reviewed", "a job failed already"]
+)
+def test_a_run_below_that_leads_to_a_change_starts_nothing_above(change: Dict[str, Any]) -> None:
+    """The CI of #1 still runs, but #1 will get another commit in any case."""
+    repository = Repository(2)
+    repository.pull_requests[1].update(change)
+    repository.pull_requests[2]["statusCheckRollup"] = WITHOUT_PANTS
+    repository.runs = {"in_progress": [(7, "pull_request", "branch-1", 60)]}
+    assert repository.starter().start_next()["held"] == {CiRule.RUNNING: [1], CiRule.PANTS_LATER: [2]}
+
+
+def test_a_fork_does_not_count_as_the_one_below() -> None:
+    """The branch of #5 is called ``main``, and #4 targets the ``main`` of this repository."""
+    fork = parse_pr_snapshot({"number": 5, "headRefName": "main", "baseRefName": "main", "isCrossRepository": True})
+    assert [found.number for found in CiRule.lowest_first([fork, parse_pr_snapshot({"number": 4, "headRefName": "d", "baseRefName": "main"})])] == [4, 5]
+
+
+def test_a_cancelled_run_of_another_workflow_needs_the_whole_ci() -> None:
+    """Only the Pants workflows can be started by themselves, and with a cancelled run nothing is ready."""
+    repository = Repository(1)
+    documents = {**_checks("CANCELLED")[0], "name": "docs", "workflowName": "docs-build"}
+    repository.pull_requests[1]["statusCheckRollup"] = [*_checks("SUCCESS"), documents]
+    result = repository.starter().start_next()
+    assert (result["started"], result["workflows"], repository.label_calls) == (1, [], ["POST 1/labels"])

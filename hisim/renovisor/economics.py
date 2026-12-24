@@ -1668,7 +1668,8 @@ class EconomicContextBuilder:
 
         **A priced insulation measure books its layer's own embodied CO2**, the figure of result.json
         (:class:`LayerCarbon`): the material's footprint at the installed thickness over
-        the area, for a basement wall measure the assumed one. A window or a door has no layer, so the engine takes the database's figure over the area.
+        the area, for a basement wall measure the assumed one. A window or a door has no layer, and three materials have no footprint, so for
+        them the engine takes the database's figure over the area.
 
         Args:
             measure_id: The catalogue measure, which is also the subject's name.
@@ -1676,7 +1677,7 @@ class EconomicContextBuilder:
             asset_class: The cost class the subject is priced and dated under.
             result: The result being assembled, for the subject map, the unpriced flags and their
                 notes.
-            layer: The measure's layer, whose thickness the price is moved to and whose CO2 is booked; None for a unit replacement.
+            layer: The measure's layer, whose thickness the price is moved to and whose CO2 is booked where its material states one; None for a unit replacement.
 
         Returns:
             The measure's cost subject.

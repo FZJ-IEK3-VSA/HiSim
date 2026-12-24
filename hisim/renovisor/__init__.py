@@ -125,4 +125,5 @@ the translator's own build rather than a user's request.
 #: walls, on the inside with the floor, in its cost and its embodied CO2, no longer the ground floor's area.
 #: The price and the embodied CO2 of an insulation layer follow its installed thickness.
 #: An insulation layer whose thickness the request leaves open is as thick as the country's grant needs, where that is more than the usual one.
+#: The economics count an insulation layer's own embodied CO2, as result.json does, instead of its cost class's.
 TRANSLATOR_VERSION: str = "6.4.0"

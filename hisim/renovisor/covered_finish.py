@@ -13,7 +13,8 @@ A finish cheaper than the one in the insulation price adds nothing; it takes not
 
 Only the first purchase is cheaper (`ComponentCostFacts.purchase_share`): the finish is renewed at its whole price, and
 its embodied CO2 is its whole own, since the insulation's is that of its material alone (`layers.LayerCarbon`), with no
-render or tile in it. A plan that adds the finish in another year than the insulation pays the whole price, since the
+render or tile in it; only for the few materials without a footprint the insulation keeps the figure of its cost class,
+which may hold a render too. A plan that adds the finish in another year than the insulation pays the whole price, since the
 scaffold has to be put up again; the staged evaluator sees to that, as one request does not state the years.
 
 The finish keeps its whole price beside insulation without a price, which pays for no render, and beside a price the

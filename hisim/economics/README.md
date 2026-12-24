@@ -602,7 +602,8 @@ element's U-value, the array's peak power) is the translator's `CONFIG_OVERRIDE`
 attributes are stated one by one (`EconomicContext.technical_attribute_origins`). A staged plan prices each stage
 inside `ProvenanceLedger.recording_stage`, so a pointer there also names the stage whose request it points into
 (`request_stage`, the index of `stages`); a calculation priced alone has one request and states none. A priced subject's investment and embodied CO2 cite its
-`<subject>.size` and `<subject>.count` records, whose origin the builder states per field
+`<subject>.size` and `<subject>.count` records (an embodied CO2 stated in kg cites its
+own record alone; that of an insulation layer names the area in it), whose origin the builder states per field
 (`ComponentCostFacts.stated_provenance`): `SIMULATION_OUTPUT` for the size of a simulated component,
 `REQUEST` for a size or price band the RenoVisor request states (citing the band's `source`),
 `CONFIG_OVERRIDE` where a setup states it. A subsidy entry cites, beside its scheme, what its eligibility and

@@ -711,11 +711,14 @@ one without a series of prices behind it is one AI agent's estimate (`from_a_pri
 
 The embodied CO2 of an insulation layer is one figure in every document: its material's footprint at the installed
 thickness over the area (`layers.LayerCarbon`). The economics book it for the measure's cost subject as
-`embodied_co2_override_in_kg`, and `result.json` sums it as `embodied_co2_in_kg`. It counts the insulation material alone,
-without render, plasterboard or fixings, and both documents say so: the measure's `note` and the figure's `source`. Three materials have no footprint in `materials.yaml` (flax and cellulose blankets,
-blown hemp-lime); for them the economics keep the cost class's figure, the subject's `note` says so, and `result.json`
-states none. The economics leave a layer without a price out of every total, its CO2 too, while `result.json` counts it.
-A finish that is a measure of its own counts its own CO2 in full.
+`embodied_co2_override_in_kg`, and `result.json` sums it as `embodied_co2_in_kg`. It counts the insulation material
+alone, without render, plasterboard or fixings, and both documents say so: the measure's `note` and the figure's
+`source`. For three materials (flax and cellulose blankets, blown hemp-lime) `materials.yaml` states no footprint per
+square metre (`co2_footprint_a1_a3_c3_c4_kg_m2`); for them the economics keep the cost class's figure, the subject's
+`note` says so, and `result.json` states none. `external_foundation_insulation` is no simulated layer: the economics
+count its cost class's figure per square metre, whatever its material and thickness, and `result.json` does not count
+it. The economics leave a layer without a price out of every total, its CO2 too, while `result.json` counts it. A
+finish that is a measure of its own counts its own CO2 in full.
 
 A finish beside insulation is paid once. HiSim's own price for the insulation of an outer wall holds new render and the
 scaffold, and its price for insulation above the rafters the old tiles laid again. So a `facade_surface` or

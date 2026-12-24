@@ -1298,7 +1298,8 @@ class KpiSchema:
             PayloadFieldRow(
                 cls.BLOCK,
                 KpiField.EMBODIED_CO2.value,
-                "the request material's co2_footprint_a1_a3_c3_c4_kg_m2 at the installed thickness x element area",
+                "the request material's co2_footprint_a1_a3_c3_c4_kg_m2 at the installed thickness x element area, for "
+                f"{LayerCarbon.MATERIAL_ONLY}",
                 Provenance.SIMULATED,
                 reason=KpiBuilder.EMBODIED_CO2_ABSENT_REASON,
                 when=cls.EMBODIED_CO2_WHEN,

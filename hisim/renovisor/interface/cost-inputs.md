@@ -424,14 +424,15 @@ of a grant rests on the same terms.
 | Pointer | What it covers | Ids |
 |---|---|---|
 | `/kpis/emissions_in_kg_co2_per_year` | per billed carrier the emission factor (`DATABASE_ENTRY`) and the energy bought per year (`SIMULATION_OUTPUT`) | 2 for the package (electricity), 4 for the baseline (gas and electricity) |
-| `/kpis/embodied_co2_in_kg` | per insulation layer the material's CO2 footprint per m2 (`REQUEST`), the thickness it holds for and the installed one (`REQUEST`, or `CONFIG_OVERRIDE` when the translator chose it), and the element's area (`REQUEST` when the request states it, `SIMULATION_OUTPUT` when HiSim scaled it from the archetype), for insulation of the basement's walls the measure's assumed size (`CONFIG_OVERRIDE`); two other layers on one element share the area | 4 for the package (one layer); the baseline has no such KPI |
+| `/kpis/embodied_co2_in_kg` | per insulation layer the material's CO2 footprint per m2 (`REQUEST`), the thickness it holds for (`REQUEST`) and the installed one (`REQUEST`, or `CONFIG_OVERRIDE` when the translator chose it), and the element's area (`REQUEST` when the request states it, `SIMULATION_OUTPUT` when HiSim scaled it from the archetype), for insulation of the basement's walls the measure's assumed size (`CONFIG_OVERRIDE`); two other layers on one element share the area | 4 for the package (one layer); the baseline has no such KPI |
 
 No other KPI of `result.json` gets a pointer: the others are simulation results, placeholders
 (`MOCKED`) or, for the `costs` block, absent with a reason (the money is in
 `economics_result.json`). The embodied CO2 KPI uses no value of the cost database; it has a
 list because every value shows what went into it (D21). Note that it is a different figure
 from `/<e>/co2/embodied_in_kg` of `economics_result.json`, which counts every component
-bought and takes its factors from the cost database.
+bought. For an insulation layer that has a price both use the same figure; every other component's factor,
+and that of the few insulation materials without a footprint, comes from the cost database.
 
 ### 4.4 One table per document, two ledgers behind `result.json`
 

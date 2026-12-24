@@ -844,8 +844,9 @@ class StationHeader:
     #: The fields of :attr:`EPW_LOCATION_FIELDS` that hold the station's name, latitude and longitude.
     EPW_LABELS: ClassVar[Tuple[str, str, str]] = ("City", "Latitude", "Longitude")
 
-    #: How many lines of a ``.dat`` file the header is looked for in; the station block is at the top.
-    DAT_HEADER_LINES: ClassVar[int] = 5
+    #: How many lines of a ``.dat`` file the header is looked for in: those above the table of an hourly NSRDB file. The header
+    #: of a test reference year is longer, but its station block is at the top too.
+    DAT_HEADER_LINES: ClassVar[int] = 11
 
     @classmethod
     def read(cls, filepath: str, source_enum: WeatherDataSourceEnum) -> Dict[str, Any]:
@@ -909,7 +910,8 @@ class StationHeader:
     def read_dat_header(cls, filepath: str) -> Dict[str, str]:
         """Read the ``label : value`` lines at the top of a ``.dat`` file.
 
-        A byte order mark before the first label and the tabs and spaces around the colon are dropped.
+        A byte order mark before the first label and the tabs and spaces around the colon are dropped. If a label stands
+        there twice, the first one counts.
 
         Args:
             filepath: the ``.dat`` file.
@@ -922,7 +924,7 @@ class StationHeader:
             for _, line in zip(range(cls.DAT_HEADER_LINES), file_stream):
                 label, separator, value = line.partition(":")
                 if separator:
-                    header[label.strip()] = value.strip()
+                    header.setdefault(label.strip(), value.strip())
         return header
 
     @classmethod
@@ -1154,15 +1156,21 @@ def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
         pd.DataFrame: the hourly raw frame, from 1 January 00:30 in the place's standard time.
 
     Raises:
-        ValueError: if the header states no standard time, or an impossible one.
+        ValueError: if the header states no standard time, or an impossible one, or the file does not hold the hours of a
+            365-day year.
     """
     offset_label = "Normalzeit"
     stated_standard_time = StationHeader.read_dat_header(filepath + ".dat").get(offset_label)
+    if stated_standard_time is not None:
+        stated_standard_time = "0" if stated_standard_time == "UTC" else stated_standard_time.removeprefix("UTC")
     place_offset_in_hours = standard_time_offset_in_hours(
-        None if stated_standard_time is None else stated_standard_time.removeprefix("UTC"), label=offset_label, filepath=filepath + ".dat"
+        stated_standard_time, label=offset_label, clock="the place's standard time", filepath=filepath + ".dat"
     )
     # get data
-    data = pd.read_csv(filepath + ".dat", sep=",", skiprows=11)
+    data = pd.read_csv(filepath + ".dat", sep=",", skiprows=StationHeader.DAT_HEADER_LINES)
+    hours_per_year = 24 * 365
+    if len(data) != hours_per_year:
+        raise ValueError(f"The hourly NSRDB weather file {filepath + '.dat'!r} holds {len(data)} rows, not the {hours_per_year} hours of a 365-day year.")
     data = in_standard_time(
         data, year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours, minutes_to_first_label=30
     )
@@ -1184,7 +1192,7 @@ def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
     return data
 
 
-def standard_time_offset_in_hours(stated_offset: Optional[str], *, label: str, filepath: str) -> float:
+def standard_time_offset_in_hours(stated_offset: Optional[str], *, label: str, clock: str, filepath: str) -> float:
     """Return how far a clock named in a weather file's header is ahead of UTC, in hours, outside daylight saving.
 
     Example: ``"1"`` under the NSRDB label ``Local Time Zone`` of Stockholm is 1.0.
@@ -1192,6 +1200,7 @@ def standard_time_offset_in_hours(stated_offset: Optional[str], *, label: str, f
     Args:
         stated_offset: what the header states; ``None`` when it has no such entry.
         label: the entry's name in the header, for the error.
+        clock: what the entry describes, for the error: the clock of the file's rows, or the place's standard time.
         filepath: the file, for the error.
 
     Returns:
@@ -1203,7 +1212,7 @@ def standard_time_offset_in_hours(stated_offset: Optional[str], *, label: str, f
     if stated_offset is None:
         raise ValueError(
             f"The weather file {filepath!r} states no {label!r} in its header. Its rows can only be laid onto the place's own "
-            "day with it: the hours its standard time is ahead of UTC, for example 1 for Spain and 0 for Ireland."
+            f"day with it: how many hours {clock} is ahead of UTC, 0 for UTC itself."
         )
     try:
         offset_in_hours = float(stated_offset)
@@ -1284,7 +1293,8 @@ def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
     """
     header = StationHeader.read_csv_header(filepath)
     rows_offset_in_hours, place_offset_in_hours = (
-        standard_time_offset_in_hours(header.get(label), label=label, filepath=filepath) for label in ("Time Zone", "Local Time Zone")
+        standard_time_offset_in_hours(header.get(label), label=label, clock=clock, filepath=filepath)
+        for label, clock in (("Time Zone", "the clock of its rows"), ("Local Time Zone", "the place's standard time"))
     )
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
     rows_per_year = 24 * 4 * 365
@@ -1321,7 +1331,7 @@ def read_dwd_10min_data(filepath: str, year: int) -> pd.DataFrame:
 
     # get data
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
-    data.index = pd.date_range(f"{year}-01-01 00:00:00", periods=24 * 6 * 365, freq="600s", tz="UTC")
+    data.index = pd.date_range(f"{year}-01-01 00:00:00", periods=len(data), freq="600s", tz="UTC")
     data = data.rename(
         columns={
             "diffuse_irradiance": "DHI",
@@ -1428,7 +1438,7 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
     """
     offset_label = "utc_offset_in_hours"
     place_offset_in_hours = standard_time_offset_in_hours(
-        StationHeader.read_csv_header(filepath).get(offset_label), label=offset_label, filepath=filepath
+        StationHeader.read_csv_header(filepath).get(offset_label), label=offset_label, clock="the place's standard time", filepath=filepath
     )
     longitude_in_degrees, latitude_in_degrees = read_station_coordinates(filepath)
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])

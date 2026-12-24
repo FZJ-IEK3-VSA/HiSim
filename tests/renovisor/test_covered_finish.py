@@ -1,13 +1,18 @@
 """A finish beside insulation whose price holds one costs only what it adds, and only at the first purchase."""
 
 import copy
+from dataclasses import replace
 from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 
 import pytest
 
+from hisim.economics.catalog_entries import DeviceEntry
+from hisim.economics.database import CostDatabase
+from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.provenance import ParameterOrigin
-from hisim.loadtypes import ComponentType
+from hisim.economics.uncertainty import UncertainValue
+from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.contract import ContractFiles
@@ -57,6 +62,68 @@ class TestTheShare:
         concrete, slate = Prices.of(ComponentType.ROOF_COVERING_CONCRETE_TILES), Prices.of(ComponentType.ROOF_COVERING_SLATE)
         assert self.share("roof_covering", ComponentType.ROOF_COVERING_CONCRETE_TILES) * concrete == pytest.approx(new_tiles) and new_tiles > 0.0
         assert self.share("roof_covering", ComponentType.ROOF_COVERING_SLATE) * slate == pytest.approx(new_tiles + slate - concrete)
+
+
+class TestTheUpkeep:
+    """`CoveredFinish.without_upkeep_of_the_finish`: insulation above the rafters with and without a slate covering on it."""
+
+    INSULATION: ClassVar[SubjectCostFacts] = SubjectCostFacts(
+        "warm_roof_insulation", ComponentCostFacts(asset_class=ComponentType.ROOF_INSULATION_OVER_JOISTS, size=93.0, size_unit=Units.SQUARE_METER)
+    )
+    COVERING: ClassVar[SubjectCostFacts] = SubjectCostFacts(
+        "roof_covering", ComponentCostFacts(asset_class=ComponentType.ROOF_COVERING_SLATE, size=93.0, size_unit=Units.SQUARE_METER)
+    )
+
+    @staticmethod
+    def unpriced(item: SubjectCostFacts) -> SubjectCostFacts:
+        """Return the subject as one nobody has a price for."""
+        return replace(item, facts=replace(item.facts, price_is_unknown=True))
+
+    @staticmethod
+    def rows() -> List[DeviceEntry]:
+        """Return the Dutch rows of the shipped cost database."""
+        return UnknownAge.database().devices["NL"]
+
+    @classmethod
+    def kept(cls, insulation: SubjectCostFacts, finishes: List[SubjectCostFacts], rows: List[DeviceEntry], notes: Dict[str, str]) -> SubjectCostFacts:
+        """Return the insulation beside the finishes in the Netherlands, where the cost database holds *rows*."""
+        database: CostDatabase = copy.copy(UnknownAge.database())
+        database.devices = {"NL": rows}
+        return CoveredFinish.without_upkeep_of_the_finish([insulation], finishes, "NL", database, notes)[0]
+
+    def test_the_sentence_joins_the_note_the_insulation_has(self) -> None:
+        """What the note said before, here on the CO2, would be lost if the sentence took its place."""
+        notes = {"warm_roof_insulation": "its embodied CO2 is the material's alone"}
+        rate = self.kept(self.INSULATION, [self.COVERING], self.rows(), notes).facts.maintenance_rate_override
+        assert rate == UncertainValue.exact(0.0)
+        assert notes == {"warm_roof_insulation": f"its embodied CO2 is the material's alone; {CoveredFinish.UPKEEP_NOTE.format(finish='roof_covering')}"}
+
+    def test_a_rate_above_zero_in_its_dear_case_alone_is_left_out_too(self) -> None:
+        """A band from 0 to 0.6 % still books money in its dear case, which the covering books already."""
+        band = UncertainValue(best_estimate=0.0, minimum=0.0, maximum=0.006)
+        rows = [
+            replace(row, maintenance_rate_per_year=band) if row.component_type is ComponentType.ROOF_INSULATION_OVER_JOISTS else row for row in self.rows()
+        ]
+        notes: Dict[str, str] = {}
+        assert self.kept(self.INSULATION, [self.COVERING], rows, notes).facts.maintenance_rate_override == UncertainValue.exact(0.0)
+        assert "roof_covering" in notes["warm_roof_insulation"]
+
+    def test_beside_a_covering_nobody_has_a_price_for_the_insulation_keeps_its_upkeep(self) -> None:
+        """The covering's upkeep is a share of its price, so it books none and the roof would have none at all."""
+        notes: Dict[str, str] = {}
+        assert self.kept(self.INSULATION, [self.unpriced(self.COVERING)], self.rows(), notes) == self.INSULATION and not notes
+
+    def test_beside_a_covering_without_a_row_the_insulation_keeps_its_upkeep(self) -> None:
+        """A price the request states buys the covering, but its yearly rate stands in the row that is missing."""
+        rows = [row for row in self.rows() if row.component_type is not ComponentType.ROOF_COVERING_SLATE]
+        notes: Dict[str, str] = {}
+        assert self.kept(self.INSULATION, [self.COVERING], rows, notes) == self.INSULATION and not notes
+
+    def test_insulation_nobody_has_a_price_for_is_left_as_it_is(self) -> None:
+        """It books no upkeep, so there is none the covering could book instead, and the note must not say so."""
+        insulation = self.unpriced(self.INSULATION)
+        notes: Dict[str, str] = {}
+        assert self.kept(insulation, [self.COVERING], self.rows(), notes) == insulation and not notes
 
 
 class TestThePackage:
@@ -139,7 +206,9 @@ class TestThePackage:
         assert rate is not None and (rate.minimum, rate.best_estimate, rate.maximum) == (0.0, 0.0, 0.0)
         assert facts["warm_roof_insulation"].stated_provenance["maintenance_rate_override"].origin is ParameterOrigin.CONFIG_OVERRIDE
         assert facts["roof_covering"].maintenance_rate_override is None
-        assert "no yearly upkeep of its own" in notes["warm_roof_insulation"] and "roof_covering" in notes["warm_roof_insulation"]
+        assert notes["warm_roof_insulation"].endswith(
+            "from the year the new finish on it, roof_covering, is laid, that finish's yearly upkeep is booked instead of this one's"
+        )
 
     def test_the_insulation_of_a_wall_has_no_upkeep_to_leave_out(self) -> None:
         """Its cost class books none, so nothing is stated and nothing is said."""

@@ -88,8 +88,8 @@ class CoveredFinish:
     )
     #: The note beside insulation nobody has a price for.
     UNPRICED_INSULATION_NOTE: ClassVar[str] = "{insulation} has no price, so nothing else pays for {what} and this finish keeps its whole price"
-    #: The note of insulation whose upkeep the finish on it books.
-    UPKEEP_NOTE: ClassVar[str] = "no yearly upkeep of its own, since that of the new finish on it, {finish}, is booked"
+    #: The note of insulation whose upkeep the finish on it books. A plan may lay the finish years after the insulation.
+    UPKEEP_NOTE: ClassVar[str] = "from the year the new finish on it, {finish}, is laid, that finish's yearly upkeep is booked instead of this one's"
     #: The note of a finish of a kind the cost database has no price for.
     NO_COMPARISON_NOTE: ClassVar[str] = (
         "the price of {insulation} holds {what}, but HiSim has no price of its own for this finish to compare it with, so it keeps its "

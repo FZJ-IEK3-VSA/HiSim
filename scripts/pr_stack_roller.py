@@ -37,13 +37,13 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.pr_stack.carried import CarriedChecks  # noqa: E402  pylint: disable=wrong-import-position
 from scripts.pr_stack.checks import (  # noqa: E402  pylint: disable=wrong-import-position
-    CI_WORKFLOWS,
     FAIL_CONCLUSIONS,
     CheckItem,
     PrEvaluation,
     PullRequestSnapshot,
     classify_pr,
     parse_pr_snapshot,
+    workflows_without_success,
 )
 
 DEFAULT_REPO = "FZJ-IEK3-VSA/HiSim"
@@ -426,7 +426,7 @@ def _judge_after_unfinished_runs(client: GitHubClient, pr: PullRequestSnapshot, 
     Args:
         client: The access to GitHub.
         pr: The pull request.
-        evaluation: Its state by its checks: failed, cancelled or idle.
+        evaluation: Its state by its checks: failed, cancelled, idle, or green without a success of every CI workflow.
     """
     if not pr.head_sha:
         return evaluation
@@ -434,7 +434,7 @@ def _judge_after_unfinished_runs(client: GitHubClient, pr: PullRequestSnapshot, 
     if evaluation.phase == "FAILED":
         replaced = all(check.run_id is not None and check.run_id < unfinished.get(check.workflow, 0) for check in evaluation.failed_checks)
     else:
-        replaced = any(workflow in unfinished for workflow in CI_WORKFLOWS)
+        replaced = any(workflow in unfinished for workflow in workflows_without_success(pr))
     return replace(evaluation, phase="RUNNING", pending_checks=1, failed_checks=(), cancelled_checks=()) if replaced else evaluation
 
 
@@ -495,7 +495,8 @@ def roll_once(
     snapshots = order_stack([client.fetch_pr(num) for num in config.pr_numbers])
     evals: Dict[int, PrEvaluation] = {pr.number: classify_pr(pr) for pr in snapshots}
     for pr in snapshots:
-        if evals[pr.number].phase in ("FAILED", "CANCELLED"):
+        phase = evals[pr.number].phase
+        if phase in ("FAILED", "CANCELLED") or (phase == "GREEN" and workflows_without_success(pr)):
             evals[pr.number] = _judge_after_unfinished_runs(client, pr, evals[pr.number])
     triggered: Dict[int, str] = triggered_shas if triggered_shas is not None else {}
     actions: List[str] = []
@@ -644,6 +645,7 @@ def roll_once(
     all_bless = config.bless_prs | config.bless_force_prs
     awaiting_localreview: Set[int] = set()
     conflicting: List[int] = []
+    asked_again_next_round = False
     for pr in snapshots:
         if active_count >= config.max_slots:
             break
@@ -661,6 +663,7 @@ def roll_once(
                 comments = client.pr_comment_bodies(pr.number) if LOCALREVIEW_READY_LABEL in pr.labels else []
             except RuntimeError as exc:
                 # Only this PR is held back; the other PRs of this round go on.
+                asked_again_next_round = True
                 actions.append(f"Could not read the comments of #{pr.number}, trying again next round: {exc}")
                 continue
             if not is_localreview_ready(pr, comments):
@@ -718,7 +721,7 @@ def roll_once(
     if all(row["phase"] in ("GREEN", "MERGED", "CLOSED") for row in summary_rows):
         return (EXIT_ALL_GREEN, {"event": "ALL_GREEN", "stack": summary_rows}, actions)
 
-    only_conflicts_left = bool(conflicting) and active_count == 0 and not awaiting_localreview
+    only_conflicts_left = bool(conflicting) and active_count == 0 and not awaiting_localreview and not asked_again_next_round
     payload: Dict[str, Any] = (
         {"event": "REAL_FAILURE", "kind": "conflict", "prs": conflicting}
         if only_conflicts_left

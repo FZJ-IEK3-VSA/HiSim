@@ -264,9 +264,13 @@ def test_roll_once_reports_real_test_failure_immediately_with_log_tail() -> None
         ([_check("summary", conclusion="FAILURE", run_id=5)], {"tests": 6}, False),
         ([_check("summary", conclusion="FAILURE", run_id=5)], {"tests": 5}, True),
         ([_check("summary", conclusion="FAILURE", run_id=5)], {"quality": 6}, True),
+        ([_check("a", conclusion="FAILURE", run_id=5), _check("b", workflow="quality", conclusion="FAILURE", run_id=5)], {"tests": 6}, True),
         ([], {"tests": 6}, False),
+        ([_check("a", conclusion="CANCELLED", run_id=5)], {"tests": 6}, False),
+        ([_check("a"), _check("b", workflow="golden-check")], {"quality": 6}, False),
     ],
-    ids=["replaced", "its own run goes on", "another workflow", "no checks yet"],
+    ids=["replaced", "its own run goes on", "another workflow", "one of two replaced", "no checks yet", "cancelled for a newer one",
+         "one workflow still waits"],
 )
 def test_a_result_about_to_be_replaced_does_not_count(checks: List[Any], unfinished: Dict[str, int], stops: bool) -> None:
     """Catches the roller stopping at a run GitHub cancelled for a newer one, or starting the CI a push has started already."""
@@ -277,6 +281,18 @@ def test_a_result_about_to_be_replaced_does_not_count(checks: List[Any], unfinis
 
     assert code == (roller.EXIT_REAL_FAILURE if stops else None)
     assert not client.added_labels
+
+
+def test_a_conflict_does_not_end_the_round_of_another_pull_request() -> None:
+    """Catches the roller stopping at a conflict although it still has to read the comments of another pull request again."""
+    client = FakeGitHubClient({
+        7: _make_pr(7, "a", "main", mergeable="CONFLICTING"), 8: _make_pr(8, "b", "main", labels=(roller.LOCALREVIEW_READY_LABEL,)),
+    })
+    client.unreadable_comments = {8}
+
+    code, _, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(7, 8), require_localreview=True), {}, {})
+
+    assert code is None
 
 
 def test_unfinished_runs_names_the_newest_of_each_workflow() -> None:

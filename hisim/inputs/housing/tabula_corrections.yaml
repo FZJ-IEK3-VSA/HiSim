@@ -10,7 +10,7 @@
 # differ. A corrected value equal to the table's confirms the value where HiSim would otherwise take it as missing.
 # A remark changes nothing: it is a note on rows whose values are kept although they look unusual.
 #
-# U-values are in W/(m2 K), areas in m2, the solar transmittance g_gl_n is a fraction.
+# U-values are in W/(m2 K), thermal resistances in m2 K/W, areas in m2, the solar transmittance g_gl_n is a fraction.
 corrections:
   - id: roof_insulation_on_the_whole_roof
     note: >-
@@ -311,6 +311,28 @@ corrections:
         ES.ME.MFH.02.Gen.ReEx.001.001: {table: 170.6, corrected: 0}
         ES.ME.MFH.02.Gen.ReEx.001.002: {table: 170.6, corrected: 0}
         ES.ME.MFH.02.Gen.ReEx.001.003: {table: 170.6, corrected: 0}
+  - id: wall_insulation_with_the_resistance_of_its_thickness
+    note: >-
+      The 100 mm of insulation outside the wall insulate as well as 100 mm of the usual material; the TABULA row gives
+      them the effect of about 45 mm.
+    reason: >-
+      The rows with ES.Wall.ExteriorInsulation.06 state 0.10 m and 1.49 m2K/W, a conductivity of 0.067 W/(m K); every
+      other Spanish insulation has 0.020 to 0.037. The usual refurbishment of MFH.05, 50 mm inside, then insulates
+      better than the advanced one. The corrected resistance is 0.10 m / 0.031 W/(m K) = 3.23 m2K/W, with the
+      conductivity ES.Wall.ExteriorInsulation.01 and .03 share (0.03 m with 0.97, 0.05 m with 1.61 m2K/W). The
+      corrected U-value is 1 / (1 / U_Wall_1 + 3.23), the way the table adds a layer.
+    source: >-
+      Columns d_Insulation_Measure_Wall_1, R_Measure_Wall_1 and U_Wall_1 of the Spanish rows; the table's own 100 mm
+      of roof insulation, ES.Roof.Insulation.06, has 3.23 m2K/W as well. Owner decision of 2026-12-24.
+    columns:
+      R_Measure_Wall_1:
+        ES.ME.AB.06.Gen.ReEx.001.002: {table: 1.49, corrected: 3.23}
+        ES.ME.AB.06.Gen.ReEx.001.003: {table: 1.49, corrected: 3.23}
+        ES.ME.MFH.05.Gen.ReEx.001.003: {table: 1.49, corrected: 3.23}
+      U_Actual_Wall_1:
+        ES.ME.AB.06.Gen.ReEx.001.002: {table: 0.28, corrected: 0.188}
+        ES.ME.AB.06.Gen.ReEx.001.003: {table: 0.28, corrected: 0.188}
+        ES.ME.MFH.05.Gen.ReEx.001.003: {table: 0.317, corrected: 0.204}
 
 remarks:
   - id: well_insulating_adobe_wall

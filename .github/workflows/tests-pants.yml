@@ -43,7 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check BUILD files are up to date
-        run: pants --no-pantsd tailor --check hisim:: tests::
+        run: |
+          pants --no-pantsd tailor --check hisim:: tests::
 
   pants-test:
     name: pants test (${{ matrix.shard }}/16)

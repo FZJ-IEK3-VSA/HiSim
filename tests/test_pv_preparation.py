@@ -96,7 +96,7 @@ def test_the_prepared_key_is_the_key_the_pv_series_always_had() -> None:
         '{"azimuth_in_degrees":180.0,"integrate_inverter":true,"inverter_database":"CEC_INVERTER_DATABASE",'
         '"inverter_database_content_hash":null,"inverter_name":"Generic PVWatts V5 inverter","load_module_data":false,'
         f'"module_database":"CEC_MODULE_DATABASE","module_database_content_hash":"{database_hash}",'
-        '"module_name":"Trina Solar TSM-435NE09RC.05","number_of_timesteps":24,"tilt_in_degrees":30.0,'
+        '"module_name":"Trina Solar TSM-435NE09RC.05","number_of_timesteps":24,"system_loss_in_percent":14.0,"tilt_in_degrees":30.0,'
         f'"weather_artifact_key":"{request.weather_artifact_key}","window_start":"2021-01-01T00:00:00"}}'
     )
 
@@ -140,15 +140,27 @@ def test_no_mode_reads_the_arrays_size(mode: str) -> None:
         getattr(UnsizedConfigView(sizes[1], step.kind), "power_in_watt")
 
 
+@pytest.mark.parametrize("mode", list(Given.MODES))
+def test_two_system_losses_give_two_keys(mode: str) -> None:
+    """Catches an array served the series of one with another loss, whose inverter limits at other times, in any mode.
+
+    The loss written as the integer 14 gives the key of 14.0, because a file and a Python setup may write either.
+    """
+    [step] = PreparationStep.steps_of(PVSystemConfig)
+
+    keys = [step.key_of(Given.request(Given.array(system_loss_in_percent=loss, **Given.MODES[mode]))) for loss in (0.0, 14.0, 30.0, 14)]
+
+    assert len(set(keys)) == 3 and keys[1] == keys[3]
+
+
 @pytest.mark.parametrize("mode", [mode for mode in Given.MODES if mode != "parameters fetched online"])
 def test_the_output_of_an_array_is_its_ratio_times_its_size(mode: str, tmp_path: pathlib.Path) -> None:
-    """Catches a size that enters the output twice, or not at all, in any mode that runs without the internet."""
+    """Catches a size or a system loss that enters the output twice, or a size not at all, in any mode that runs without the internet."""
     parameters = Given.parameters(tmp_path)
-    parameters_of_mode = Given.MODES[mode]
-    [ratios] = PvSeriesStep.produce_missing([Given.request(Given.array(**parameters_of_mode))], parameters)
+    [ratios] = PvSeriesStep.produce_missing([Given.request(Given.array(**Given.MODES[mode]))], parameters)
     assert ratios.ac_power_ratio.max() > 0.01
     for power_in_watt in (1_000.0, 50_000.0):
-        array = PVSystem(my_simulation_parameters=parameters, config=Given.array(power_in_watt=power_in_watt, **parameters_of_mode))
+        array = PVSystem(my_simulation_parameters=parameters, config=Given.array(power_in_watt=power_in_watt, **Given.MODES[mode]))
         store = PreparedSeriesStore()
         store.file("k", ratios)
         store.assign("PVSystem", PreparedKind.PV_POWER_RATIO_SERIES, ("k",))

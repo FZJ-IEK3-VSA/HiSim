@@ -162,6 +162,19 @@ class PVSystemConfig(ConfigBase):
     tilt: float = field(default=30, metadata={"unit": lt.Units.DEGREES})
     #: How much of the roof's potential is built, as a fraction in [0, 1].
     share_of_maximum_pv_potential: float = field(default=1.0, metadata={"unit": lt.Units.ANY})
+    #: The share of the electricity the array loses on the way from an ideal, clean and unshaded module to the meter,
+    #: beside what the calculation counts by itself: the modules' temperature and their weaker conversion of low light,
+    #: and the inverter. In percent, taken off the modules' DC power in every step, before the inverter converts and limits it.
+    #:
+    #: The default is that of PVWatts, whose loss list leaves out the same things: soiling 2, shading 3, mismatch 2,
+    #: wiring 2, connections 0.5, light-induced degradation 1.5, nameplate rating 1 and availability 3 %, multiplied
+    #: to 14 % (A. P. Dobos, "PVWatts Version 5 Manual", NREL/TP-6A20-62641, 2014, Table 6 and Eqn. 9). Snow and age are 0
+    #: in it. A plausible range is 10 to 17: PVGIS's default of 14 % includes the inverter, which leaves 11 % here
+    #: (JRC, PVGIS FAQ, "System loss"), and an average home system reaches a performance ratio of only 76 to 78 %
+    #: (Leloux et al., "Performance Analysis of 10,000 Residential PV Systems in France and Belgium", 2011).
+    #: Not in it: the reflection of the glass, 3 to 3.5 % a year, which the Sandia module model counts and the CEC model of
+    #: the default module does not. State 0 for an array whose losses are known and counted elsewhere.
+    system_loss_in_percent: float = field(default=14.0, metadata={"unit": lt.Units.PERCENT, "minimum": 0.0})
     load_module_data: bool = False
     source_weight: int = 0
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
@@ -223,19 +236,20 @@ class PVSystemConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Normalize ``GenericInverter`` to its string value and refuse a share outside ``[0, 1]``.
+        """Normalize ``GenericInverter`` to its string value and refuse a share or a system loss outside its range.
 
         The share is a fraction in ``[0, 1]``: the rooftop law multiplies the array's maximum by
         it, so a percentage typed as ``50`` sizes a fifty-fold rooftop and a negative share sizes a
         generator that consumes -- each producing a run that finishes and reports plausible
         numbers for a question nobody asked. It is also the provenance a record carries beside the
         power it explains, so a value outside the range is a record that cannot be read back as
-        one. Only the share is checked here: ``power_in_watt`` is a sizable field and may still
+        one. The system loss is checked for the same reason. ``power_in_watt`` is a sizable field, not checked here, and may still
         hold ``AUTO`` or a law at construction time. A :class:`GenericInverter` enum member passed
         as ``inverter_name`` is normalized to its plain string value so recorded YAML round-trips.
 
         Raises:
-            ValueError: If ``share_of_maximum_pv_potential`` lies outside ``[0, 1]``.
+            ValueError: If ``share_of_maximum_pv_potential`` lies outside ``[0, 1]`` or ``system_loss_in_percent``
+                outside ``[0, 100)``.
         """
         if isinstance(self.inverter_name, GenericInverter):
             self.inverter_name = self.inverter_name.value
@@ -244,6 +258,11 @@ class PVSystemConfig(ConfigBase):
                 "The share of the maximum PV potential is a fraction between 0 and 1, not "
                 f"{self.share_of_maximum_pv_potential}. It is multiplied onto the array's maximum "
                 "power, so a percentage or a negative value would size a different array in silence."
+            )
+        if not 0.0 <= self.system_loss_in_percent < 100.0:
+            raise ValueError(
+                f"The PV system loss is a percentage from 0 to below 100, not {self.system_loss_in_percent}. The array's "
+                "DC power is reduced by it in every step."
             )
 
     @preset

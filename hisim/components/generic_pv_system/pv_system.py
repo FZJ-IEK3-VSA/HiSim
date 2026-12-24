@@ -120,8 +120,13 @@ class PVSystem(cp.PhysicsComponent):
     stands in the heated zone, and :attr:`HeatLossInWatt`, a ``LOSS`` of electricity that leaves the house, when it
     stands in an unheated space or outdoors; the other is 0 in every step, so the inverter's loss is the sum of the
     two. :attr:`DcPowerInWatt` tells the split and carries no port. For example, at noon of a clear June day in Aachen
-    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.71 kW AC through its
-    9.09 kW generic PVWatts inverter, and so loses 35.0 kW in its modules and 0.28 kW in its inverter.
+    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 7.73 kW DC after the system losses and
+    7.49 kW AC through its 9.09 kW generic PVWatts inverter, and so loses 36.3 kW on the roof and 0.24 kW in its inverter.
+
+    Dirt, shade, cables and faults (:attr:`PVSystemConfig.system_loss_in_percent`) come off the DC power before the
+    inverter converts or limits it, because they lower the power that reaches it. So an array can deliver up to its
+    inverter's rating, and the inverter works at the lower load. The electricity they cost counts to the modules' loss,
+    as sunlight that is not converted.
     """
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
@@ -144,9 +149,9 @@ class PVSystem(cp.PhysicsComponent):
     ElectricityEnergyOutput = "ElectricityEnergyOutput"
     #: The solar power on the modules, the plane-of-array irradiance times the array's module area, in W.
     SolarPowerOnModulesInWatt = "SolarPowerOnModulesInWatt"
-    #: The modules' DC power at their maximum power point, the power the inverter receives, in W.
+    #: The modules' DC power at their maximum power point after the system losses, the power the inverter receives, in W.
     DcPowerInWatt = "DcPowerInWatt"
-    #: What the modules do not convert: the solar power on the modules minus the DC power, in W.
+    #: What does not reach the inverter: the solar power on the modules minus the DC power, in W.
     ModuleLossInWatt = "ModuleLossInWatt"
     #: The heat the inverter releases into the building's heated zone, in W: its loss when it stands in the heated
     #: zone, 0 elsewhere.
@@ -297,7 +302,7 @@ class PVSystem(cp.PhysicsComponent):
             load_type=lt.LoadTypes.ELECTRICITY,
             unit=lt.Units.WATT,
             output_description=(
-                "The modules' DC power at their maximum power point, in W: the power the inverter receives. It equals "
+                "The modules' DC power at their maximum power point after the system losses, in W: the power the inverter receives. It equals "
                 "the electricity output when the array is simulated without an inverter. It stays inside the array "
                 "and carries no energy port."
             ),
@@ -308,8 +313,8 @@ class PVSystem(cp.PhysicsComponent):
             load_type=lt.LoadTypes.HEATING,
             unit=lt.Units.WATT,
             output_description=(
-                "What the modules do not convert to DC power, in W: the solar power on the modules minus the DC power. "
-                "It stays on the roof as unconverted sunlight."
+                "What does not reach the inverter as DC power, in W: the solar power on the modules minus the DC power, system losses included. "
+                "It is counted as unconverted sunlight that stays on the roof."
             ),
             energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.SOLAR),
         )
@@ -510,7 +515,8 @@ class PVSystem(cp.PhysicsComponent):
         The power ratios for the whole simulation period are computed in one
         vectorized pvlib run (or loaded from the cache file) in the preparation
         phase, so simulating a timestep reduces to indexing
-        into those arrays and scaling by the configured peak power. The weather
+        into those arrays and scaling by the configured peak power; the system
+        losses are already in the DC and the AC ratio. The weather
         input channels declared in ``__init__`` are therefore not read here;
         they remain wired to document and enforce the dependency on the weather
         component. When predictive control is active, the rolling forecast over
@@ -597,7 +603,8 @@ class PVSystem(cp.PhysicsComponent):
         configuration did not pass the phase raises :class:`hisim.preparation.store.SeriesNotPreparedError`.
 
         The configured peak power is resolved and checked here once, as ``peak_power_in_watt``, which
-        every step multiplies the three ratios with, and the generic inverter's size is logged.
+        every step multiplies the ratios with; the system losses are already in the DC and the AC ratio. The generic
+        inverter's size is logged.
         """
         self.peak_power_in_watt = self.require_valid_peak_power_in_watt()
         self.log_generic_inverter_size()

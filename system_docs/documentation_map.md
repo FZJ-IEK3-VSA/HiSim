@@ -33,6 +33,7 @@ authority. It changes by pull request, with the owner's agreement.
 | `results_and_interfaces.md` | How a result-changing change is made; which names are public interfaces. |
 | `module_graph.md` | Which module group may import which; the graph is `module_graph.yaml`, its baseline `tests/module_graph_baseline.yaml`. |
 | `testing.md` | Markers, the `base` budget, what a test must prove, test only what changed. |
+| `pull_request_reviews.md` | The order of reviews, where the review panel's findings are, how they are handled. |
 | `documentation_map.md` | This page. |
 
 ## `roadmap/`: specs, plans and records

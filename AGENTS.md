@@ -50,6 +50,7 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
 - After a merge, touch nothing except the next PR in the stack. No rebase, no push of any other open PR, unless GitHub reports an actual conflict on one.
 - Handling that next PR: rebase it onto main (`git rebase --onto origin/main <old parent head> <branch>`), push once, let its one CI run finish, merge. The rebase is not optional — `main` received the parent as a squash, and a child cut before the parent's late fix commits would silently revert them on merge.
 - Delete the merged PR's head branch from the merge screen's own button, immediately. GitHub then retargets the child PR to `main`. Deleting the branch later, from the branches page, closes the child PR instead — it cannot be reopened, and a new PR has to be created.
+- Reviews follow `system_docs/pull_request_reviews.md`. The review panel posts its findings on jugit, not on GitHub; `tools/pull_pr_review.py` of the `hisim-workflow` repository fetches them.
 - Review fixes land as new commits on the PR branch, never by amending a pushed commit. A fix commit on a parent is what makes the child's rebase necessary.
 - Test only what changed: the targeted pytest files, and the CI lint invocations on the changed files. Never the full suite in a fix loop.
 

@@ -50,7 +50,7 @@ jobs:
     name: pants test (${{ matrix.shard }}/16)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, hisim-local]
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

@@ -63,6 +63,7 @@ class JobMarkers:
             "hpcharness",
             "upstream_history",
             "verification",
+            "golden_year",
         }
     )
     #: The guide's group markers: they select a group inside a job, are carried beside a job marker, and are

@@ -463,7 +463,7 @@ def test_a_refused_start_holds_only_this_pull_request() -> None:
     repository.refusals = {}
     assert starter.start_next()["held"] == {refused: [1], CiRule.SUCCEEDED: [2], CiRule.PANTS_LATER: [3]}
     assert CiRule.needs_a_person(refused)
-    names = [(name, "success") for name in PANTS_WORKFLOWS]
+    names: List[Tuple[str, Optional[str]]] = [(name, "success") for name in PANTS_WORKFLOWS]
     repository.by_hand = {"commit-1": names, "commit-3": names}
     assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1, 2, 3]}, "somebody started them by hand"
 

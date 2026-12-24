@@ -153,13 +153,15 @@ def test_a_limit_of_questions_does_not_end_the_starts(stack: Stack, monkeypatch:
     assert follower.starts_ci
 
 
-def test_a_push_the_server_refuses_is_not_repeated(stack: Stack) -> None:
+@pytest.mark.parametrize("checks", [ci_checks(), []], ids=["tested before", "never tested"])
+def test_a_push_the_server_refuses_is_not_repeated(stack: Stack, checks: List[Dict[str, Any]]) -> None:
     """The branch of #2 is protected. It needs a person, and a new commit on it is a new try."""
     hook = stack.remote / "hooks" / "update"
     hook.parent.mkdir(exist_ok=True)
     hook.write_text("#!/bin/sh\n[ \"$1\" != refs/heads/branch-2 ]\n", encoding="utf-8")
     hook.chmod(0o644)
     stack.commit("branch-1", 4, "late fix")
+    stack.pull_requests[2]["statusCheckRollup"] = checks
     ready_to_test(stack, 1, 2)
     follower = stack.follower()
     hook.chmod(0o755)
@@ -219,17 +221,32 @@ def test_one_built_on_a_merged_one_waits_for_its_preparation(stack: Stack, check
 
     assert stack.follow()["done"].startswith("main merged in")
     assert stack.git("show", f"{stack.head(2)}:text").splitlines()[5] == Stack.LINES[5]
-    assert waits not in look_once(stack)["held"]
+    stack.commit("main", 3, "from elsewhere", file="other")
+    assert waits not in look_once(stack)["held"], "it still holds the commits of #1, but also their merge"
 
 
-def test_a_conflict_that_only_the_preparation_solves_wakes_nobody(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_commits_of_a_merged_one_are_fetched(stack: Stack, tmp_path: Path) -> None:
+    """Its branch is deleted, so a clone made later holds none of them."""
+    stack.commit("branch-1", 4, "late fix")
+    stack.merge()
+    fresh = tmp_path / "fresh"
+    subprocess.run(["git", "clone", "-q", str(stack.remote), str(fresh)], check=True)
+    merged = {1: stack.pull_requests[1]["headRefOid"]}
+    assert Checkout(fresh).built_on(stack.head(2), merged) == 1
+    assert Checkout(fresh).built_on("origin/main", merged) is None
+
+
+def test_a_conflict_that_only_the_preparation_solves_wakes_nobody(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """#2 changes a line again that #1 changed. GitHub reports a conflict until ``follow`` has merged ``main``."""
     stack.commit("branch-2", 0, "changed by 1 and then by 2")
     stack.merge()
     stack.pull_requests[2].update(baseRefName="main", mergeable="CONFLICTING", statusCheckRollup=[])
     ready_to_test(stack, 2)
     following = stack.follower()
-    following._followed = {1, 2}  # pylint: disable=protected-access
+    monkeypatch.setattr(following, "once", lambda numbers: (0, len(numbers)))
+    following.until_all_are_merged([1, 2], 0.0)
     assert _problems(following, capsys) == []
     assert _problems(stack.follower(), capsys) == [2], "a pull request nobody follows would wait for good"
 
@@ -305,7 +322,7 @@ def test_a_late_answer_leads_to_no_second_start(stack: Stack, monkeypatch: pytes
     ("message", "stops"), [("Texts", False), ("Texts [skip ci]", True), ("Texts\n\nNo run: [Skip CI]", True), ("Texts\n\nskip-checks: true", True)]
 )
 def test_which_last_commits_stop_the_ci(stack: Stack, message: str, stops: bool) -> None:
-    """GitHub reads the whole message and does not care about capitals."""
+    """The whole message counts, whatever its capitals."""
     stack.git("switch", "-q", "branch-2")
     stack.git("commit", "-q", "--allow-empty", "-m", message)
     assert (Checkout(stack.clone).on_a_commit_with_ci("branch-2") is not None) is stops

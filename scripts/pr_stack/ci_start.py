@@ -534,7 +534,7 @@ class CiStarter:
         needs_the_whole_ci = reason is None or (merge is not None and not merge.skips_ci)
         if reason is not None and not needs_the_whole_ci and not missing:  # what the merge brings in was tested below, so it needs no push
             return self._settle(listed, below, reason)
-        held = self._refused(listed) or (None if needs_the_whole_ci else self._after_the_request(listed))
+        held = self._refused(listed) or self._after_the_request(listed)
         if held:
             return Decision(listed, held)
         if needs_the_whole_ci:

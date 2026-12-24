@@ -35,6 +35,7 @@ class TestGateSelection:
             "tests.yml",
             "quality.yml",
             "golden-check.yml",
+            "golden-year-in-pants.yml",
             "energy-system-freshness.yml",
             "docs-build.yml",
             "worked-examples.yml",
@@ -45,8 +46,6 @@ class TestGateSelection:
             assert "labeled" in text, f"{filename} missing pull_request labeled trigger"
             assert "run-ci" in text, f"{filename} missing run-ci label gate"
             assert "-noop" in text, f"{filename} missing -noop concurrency isolation for skipped events"
-        golden_year = (workflows_dir / "golden-year.yml").read_text(encoding="utf-8")
-        assert "pull_request:" not in golden_year, "the full year runs every night on main, not on pull requests"
         golden_check = (workflows_dir / "golden-check.yml").read_text(encoding="utf-8")
         assert "needs.discover.result != 'skipped'" in golden_check
 
@@ -76,7 +75,7 @@ class TestGateSelection:
         assert not html_gates.run_goldens
 
     def test_test_only_pr_runs_tests_and_quality_but_skips_goldens_and_docs(self) -> None:
-        """Editing an ordinary test file runs pytest and linters without the golden weeks."""
+        """Editing an ordinary test file runs pytest and linters without 265 min of golden-year."""
         gates = ci_changes.classify_paths(["tests/test_economics_bridge.py", ".beads/issues.jsonl"])
         assert gates.run_tests
         assert gates.run_quality

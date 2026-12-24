@@ -18,11 +18,13 @@ branches on.
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
 from hisim.economics.__main__ import main
+from hisim.economics.adapter import _hds_facts
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import InvestmentOrigin, InvestmentOverride, StagedEvaluator, StagedResult
@@ -35,6 +37,7 @@ from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.economics import MainSubjects, MeasureSubjects
 from hisim.renovisor.request import CatalogueTable
+from hisim.renovisor.vocabulary import HeatDistributionType
 
 from tests.economics.synthetic_stages import (
     StageReports,
@@ -268,6 +271,13 @@ class TestTheMainSubject:
             {"HeatPump": ComponentType.HEAT_PUMP, BUFFER_SUBJECT: ComponentType.SPACE_HEATING_STORAGE},
         )
         assert (main_subject, others) == ("HeatPump", (BUFFER_SUBJECT,))
+
+    @pytest.mark.parametrize("emitters", HeatDistributionType)
+    def test_every_emitter_a_request_can_ask_for_takes_a_quote(self, emitters: HeatDistributionType) -> None:
+        """The rule lists the emitters' asset classes by hand; one missing there stops the pricing of every quote for it."""
+        facts = _hds_facts(SimpleNamespace(heating_system=emitters.hisim_member, absolute_conditioned_floor_area_in_m2=110.0))
+        assert facts is not None
+        assert self._resolve("heat_distribution_system", {"HeatDistributionSystem": facts.asset_class}) == ("HeatDistributionSystem", ())
 
     def test_an_envelope_measure_and_the_lagging_are_their_own_subjects(self) -> None:
         """Named by the measure id, with or without cost facts."""

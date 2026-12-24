@@ -39,6 +39,7 @@ on:
   workflow_run:
     workflows:
       - tests
+      - tests (pants)
       - quality
       - docs-build
       - golden-check

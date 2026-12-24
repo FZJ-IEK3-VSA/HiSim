@@ -6,7 +6,7 @@ import argparse
 import sys
 from typing import Optional, Sequence
 
-from scripts.pr_stack import check, findings, follow, next_up, panel
+from scripts.pr_stack import check, ci_slots, findings, follow, next_up, panel
 from scripts.pr_stack_roller import DEFAULT_REPO
 
 
@@ -16,6 +16,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--repo", default=DEFAULT_REPO, help=f"GitHub owner/repo (default: {DEFAULT_REPO}).")
     commands = parser.add_subparsers(dest="command", required=True)
     check.add_command(commands)
+    ci_slots.add_command(commands)
     findings.add_command(commands)
     follow.add_command(commands)
     next_up.add_command(commands)

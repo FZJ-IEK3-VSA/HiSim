@@ -246,9 +246,114 @@ def test_a_real_conflict_is_left_to_a_person(stack: Stack) -> None:
     stack.commit("branch-1", 8, "late fix of the line pull request 2 changes")
     stack.merge()
 
-    assert stack.follow() == {"merged": 1, "next": 2, "conflict": "text"}
+    assert stack.follow() == {"merged": 1, "next": 2, "branch": "branch-2", "conflict": "text"}
     assert stack.follower().once([1, 2]) == (1, 1) and not stack.label_changes
     assert stack.head(2) == before and not stack.changed_bases
+
+
+def _change_a_test_on_both_sides(stack: Stack, name: str = "test_shared.py") -> None:
+    """Merge a pull request whose late commit adds a test that fails on the change of the next one.
+
+    Both change the same module, one its first line and the other its last, so Git merges them without a conflict.
+    """
+    module = f"tests/{name}"
+    (stack.clone / "tests").mkdir()
+    stack.git("switch", "-q", "branch-1")
+    (stack.clone / module).write_text("# start\n\n\n\n\n# end\n", encoding="utf-8")
+    stack.commit("branch-1", 5, "# end", module)
+    stack.git("switch", "-q", "branch-2")
+    stack.git("merge", "-q", "--no-edit", "branch-1")
+    stack.commit("branch-2", 5, "# the end", module)
+    test = "import pathlib, pytest\n@pytest.mark.base\ndef test_text():\n    assert 'changed by 2' not in pathlib.Path('text').read_text()"
+    stack.commit("branch-1", 0, test, module)
+    stack.merge()
+
+
+def test_a_test_that_fails_after_the_merge_stops_the_push(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
+    """Neither side has run the test in its merged form. Nothing is pushed, no base or label changes, and no checkout is left."""
+    _change_a_test_on_both_sides(stack)
+    head = stack.head(2)
+    exit_code, _settled = stack.follower().once([1, 2])
+    report = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert "1 failed" in report["failed_tests"] and report["done"] == "nothing was pushed"
+    assert (stack.head(2), stack.changed_bases, stack.label_changes) == (head, [], [])
+    assert len(stack.git("worktree", "list").splitlines()) == 1
+
+
+def test_the_tests_can_be_left_out(stack: Stack) -> None:
+    """For a failure that has another cause, for example a profile this computer does not hold."""
+    _change_a_test_on_both_sides(stack)
+    follower = stack.follower()
+    follower.runs_tests = False
+    (report,), _settled = follower.step([1, 2])
+    assert "failed_tests" not in report and stack.head(2) == report["pushed"]
+
+
+def test_only_test_modules_are_run(stack: Stack) -> None:
+    """A helper both sides changed is no test module; the CI covers it."""
+    _change_a_test_on_both_sides(stack, "helper.py")
+    assert "tests_changed_on_both_sides" not in stack.follow()
+
+
+@pytest.mark.parametrize(
+    ("body", "seconds", "expected"),
+    [
+        ("@pytest.mark.base\ndef test_a():\n    pass\n", 60.0, (True, "passed")),
+        ("def test_slow_tier():\n    assert False\n", 60.0, (True, "passed")),
+        ("@pytest.mark.base\ndef test_a():\n    import time; time.sleep(60)\n", 3.0, (True, "not finished after 3 s, left to the CI")),
+    ],
+    ids=["a success", "no base test", "too long"],
+)
+def test_what_does_not_stop_a_push(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, body: str, seconds: float, expected: Tuple[bool, str]
+) -> None:
+    """Only a failed test does. A file the commit does not hold is passed over."""
+    monkeypatch.setattr(Checkout, "SECONDS_FOR_TESTS", seconds)
+    (stack.clone / "tests").mkdir()
+    (stack.clone / "tests" / "test_a.py").write_text("import pytest\n" + body, encoding="utf-8")
+    stack.git("add", "tests/test_a.py")
+    stack.git("commit", "-q", "-m", "a test")
+    assert Checkout(stack.clone).test(stack.git("rev-parse", "HEAD"), ["tests/test_a.py", "tests/test_deleted.py"]) == expected
+
+
+def test_the_tests_read_the_merged_code_and_no_key(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests of a merge must not import another checkout, nor ask the paid profile service."""
+    monkeypatch.setenv("RENOVISOR_LPG_KEY", "a key")
+    monkeypatch.setenv("PYTHONPATH", "/another/checkout")
+    (stack.clone / "tests").mkdir()
+    (stack.clone / "tests" / "test_a.py").write_text(
+        "import os, pytest\n@pytest.mark.base\ndef test_a():\n"
+        "    assert os.environ['PYTHONPATH'] == os.getcwd() and not os.environ['RENOVISOR_LPG_KEY']\n",
+        encoding="utf-8",
+    )
+    stack.git("add", "tests/test_a.py")
+    stack.git("commit", "-q", "-m", "a test")
+    assert Checkout(stack.clone).test(stack.git("rev-parse", "HEAD"), ["tests/test_a.py"]) == (True, "passed")
+
+
+def test_a_slot_that_becomes_free_during_the_wait_is_filled(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a merge the wait still starts the CI of the next pull request."""
+    stack.pull_requests[3].update(labels=[{"name": "reviewed: opus"}], statusCheckRollup=[], baseRefName="main")
+
+    def pause(_seconds: float) -> None:
+        """End the wait after the first look."""
+        for number in (1, 2, 3):
+            stack.pull_requests[number]["state"] = "CLOSED"
+
+    _replace_pauses(monkeypatch, pause)
+    with pytest.raises(WrongStack):
+        stack.follower().until_all_are_merged([1, 2, 3], 0.0)
+    assert "POST 3/labels" in stack.label_changes
+
+
+def test_a_free_slot_goes_to_the_next_reviewed_one(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
+    """The pushed pull request takes one slot, and the next one, reviewed and without a CI run, gets another."""
+    stack.pull_requests[3].update(labels=[{"name": "reviewed: opus"}], statusCheckRollup=[], baseRefName="main")
+    stack.merge()
+    stack.follower().once([1, 2, 3])
+    started = json.loads(capsys.readouterr().out.splitlines()[-1])["ci"]
+    assert (started["in_ci"], started["started"]) == (["branch-2"], [3])
 
 
 def test_a_merge_commit_needs_no_update(stack: Stack) -> None:
@@ -365,7 +470,7 @@ def test_waiting_follows_every_merge_and_survives_a_failing_answer(stack: Stack,
 
 def test_the_first_look_may_fail_as_well(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches ``--wait`` ending at a failed answer to its first question, and a command without it that waits."""
-    monkeypatch.setattr("scripts.pr_stack.follow.Follower", lambda _client, _checkout, dry_run: stack.follower(dry_run))
+    monkeypatch.setattr("scripts.pr_stack.follow.Follower", lambda _client, _checkout, dry_run, _runs_tests, _slots: stack.follower(dry_run))
     _replace_pauses(monkeypatch, lambda seconds: None)
     for number in (1, 2, 3):
         stack.merge(number)

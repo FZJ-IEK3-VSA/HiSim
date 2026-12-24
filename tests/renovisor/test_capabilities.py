@@ -755,22 +755,15 @@ class TestTheDocument:
         # Direct electric heating and a storage heater have no water circuit, so the emitter such a house still states is not used.
         storage_heater = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]}]
         emitters = {item["value"]: item for item in fields["home_inventory.already_performed_measures.heat_distribution_system.type_of_system"]["values"]}
+        reason = "because direct electric heating, which HiSim also uses for a storage heater, has no water circuit."
         for emitter in ("surface_heating", "low_temperature_radiator", "conventional_radiator"):
             assert emitters[emitter]["conditions"] == [
-                {"when": when, "status": "not_implemented_yet", "note": "The emitter is not used because direct electric heating has no water circuit."}
-                for when in (electric, storage_heater)
+                {"when": when, "status": "not_implemented_yet", "note": f"The emitter is not used {reason}"} for when in (electric, storage_heater)
             ]
         # The building's emitters stated as {} are not used either.
         occurrence = fields["home_inventory.already_performed_measures.heat_distribution_system"]
         assert occurrence["conditions"] == [
-            {
-                "when": electric, "status": "not_implemented_yet",
-                "note": "The emitters are not used because direct electric heating has no water circuit.",
-            },
-            {
-                "when": storage_heater, "status": "not_implemented_yet",
-                "note": "The emitters are not used because direct electric heating has no water circuit.",
-            },
+            {"when": when, "status": "not_implemented_yet", "note": f"The emitters are not used {reason}"} for when in (electric, storage_heater)
         ]
         # A plan installing emitters beside a planned generator without a water circuit is refused
         # (owner decision D15 of 2026-12-14): the measure keeps its status, each emitter value is unsupported.

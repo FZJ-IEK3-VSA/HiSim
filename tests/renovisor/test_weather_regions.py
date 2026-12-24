@@ -155,6 +155,7 @@ class TestSite:
 
         assert (site.station, site.design_temperature_in_celsius) == ("IE", DesignTemperatures.BY_COUNTRY["IE"])
         assert (site.path, site.value) == (InventoryPaths.COUNTRY, "IE")
+        assert site.note == f"this country has one weather station; {WeatherSite.DATASET}"
 
     def test_a_region_selects_station_and_temperature(self) -> None:
         """Lleida, the coldest of the eleven."""

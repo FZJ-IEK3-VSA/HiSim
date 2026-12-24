@@ -266,7 +266,7 @@
 
 - path: home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius
   when: heating.type_of_system == electric_heating
-  note: "Not used: direct electric heating has no water circuit, so there is no flow temperature to read."
+  note: "Not used: direct electric heating, which HiSim also uses for a storage heater, has no water circuit, so there is no flow temperature to read."
   deliberate: A direct electric heater warms the rooms without a water circuit, so a flow temperature
     describes nothing in the house.
 
@@ -383,12 +383,12 @@
 # the list about by the bare measure id (translate._empty_occurrences).
 - measure: heat_distribution_system
   when: heating.type_of_system == electric_heating
-  note: The emitters are not used because direct electric heating has no water circuit.
+  note: The emitters are not used because direct electric heating, which HiSim also uses for a storage heater, has no water circuit.
   tracked: hisim-mgsn
 
 - measure: heat_distribution_system.type_of_system
   when: heating.type_of_system == electric_heating
-  note: The emitter is not used because direct electric heating has no water circuit.
+  note: The emitter is not used because direct electric heating, which HiSim also uses for a storage heater, has no water circuit.
   tracked: hisim-mgsn
 
 # Contract 12da9bb. The house is written with new emitters of the type it has, which the cost engine

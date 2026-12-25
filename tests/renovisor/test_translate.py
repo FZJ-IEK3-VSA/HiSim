@@ -1395,7 +1395,7 @@ class TestAValueThatSelectsNothingIsNotUsed:
 class TestTheEmitterOnDirectElectricHeating:
     """hisim-vdbp: a stated emitter beside direct electric heating, which has no water circuit for it."""
 
-    NOTE = "The emitter is not used because direct electric heating has no water circuit."
+    NOTE = "The emitter is not used because direct electric heating, which HiSim also uses for a storage heater, has no water circuit."
 
     @pytest.mark.parametrize(
         "emitter",
@@ -1462,9 +1462,8 @@ class TestAnEmitterMeasureOnDirectElectricHeating:
 
         line = system.report.line("home_inventory.already_performed_measures.heat_distribution_system")
         assert line is not None
-        assert (line.status, line.value, line.note) == (
-            ReportStatus.NOT_IMPLEMENTED_YET, {}, "The emitters are not used because direct electric heating has no water circuit."
-        )
+        assert (line.status, line.value) == (ReportStatus.NOT_IMPLEMENTED_YET, {})
+        assert line.note == "The emitters are not used because direct electric heating, which HiSim also uses for a storage heater, has no water circuit."
         assert not config_of(system, Targets.HEAT_DISTRIBUTION_CONTROLLER)
 
     def test_the_buildings_empty_emitters_beside_a_boiler_are_the_default_radiators(self) -> None:

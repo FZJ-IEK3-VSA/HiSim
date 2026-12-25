@@ -920,7 +920,7 @@ class TestTheTranslatorRatesTheEmitters:
         [
             ("conventional_oil_heating", "boilers follow the heating curve"),
             ("district_heating", "substation supplies the house's water circuit at the heating curve's temperature"),
-            ("electric_heating", "direct electric heating has no water circuit"),
+            ("electric_heating", "direct electric heating, which HiSim also uses for a storage heater, has no water circuit"),
         ],
     )
     def test_a_stated_flow_temperature_is_listed_with_its_generators_own_reason(self, generator: str, reason: str) -> None:

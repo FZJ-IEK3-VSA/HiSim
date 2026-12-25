@@ -4,7 +4,7 @@ from typing import Optional
 
 import pytest
 
-from hisim.economics.provenance import ParameterOrigin
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.renovisor.apply import AddedLayer, MeasureRegistry, apply
 from hisim.renovisor.layers import BasementInsulationArea, ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Material, Request
@@ -83,22 +83,24 @@ def test_the_stated_storeys_shorten_the_walls_for_the_cost_and_the_carbon(storey
     assert layer.area_in_m2 == pytest.approx(one_storey_in_m2 / storeys)
 
 
-@pytest.mark.parametrize("measure_id, label", [
-    ("basement_internal_insulation", "Basement insulation from inside, size"), ("basement_external_insulation", "Basement insulation from outside, size"),
+@pytest.mark.parametrize("measure_id, parameter, label", [
+    ("basement_internal_insulation", "basement_internal_insulation.size", "Basement insulation from inside, size"),
+    ("basement_external_insulation", "basement_external_insulation.size", "Basement insulation from outside, size"),
+    ("basement_ceiling_insulation", "envelope.floor.area_in_m2", "Floor, area"),
 ])
-def test_the_published_area_is_the_measures_and_not_the_floors(measure_id: str, label: str) -> None:
-    """result.json lists the assumed area as the size of the measure; the floor has another one."""
+def test_the_published_area_is_named_for_what_it_covers(measure_id: str, parameter: str, label: str) -> None:
+    """result.json lists an assumed area as the size of its measure and the ceiling's as the floor's, which it is."""
     addition = AddedLayer(
         element=ThermalElement.FLOOR, material=Material.of("xps_rigid_board"), thickness_in_mm=80, measure_id=measure_id,
         placement=MeasureRegistry.INSULATION[measure_id].placement,
     )
-    areas = ElementAreas({ThermalElement.FLOOR: 100.0}, {}, lambda: 40.0)
+    areas = ElementAreas({ThermalElement.FLOOR: 100.0}, {ThermalElement.FLOOR: StatedProvenance(ParameterOrigin.REQUEST, source_text="the request")}, lambda: 40.0)
     (layer,) = EnvelopeLayers.of([addition], areas, {measure_id: "package.measures[0]"}).all()
 
     record = layer.area_record()
     assert record is not None
     (entry,) = ResultInputs({"embodied_co2_in_kg": (record,)}).sections()["input_values"]
-    assert (entry["parameter"], entry["label"], entry["value"]) == (f"{measure_id}.size", label, pytest.approx(layer.area_in_m2))
+    assert (entry["parameter"], entry["label"], entry["value"]) == (parameter, label, pytest.approx(layer.area_in_m2))
 
 
 @pytest.mark.parametrize("measure_id, outer_walls_in_m, area_in_m2", [

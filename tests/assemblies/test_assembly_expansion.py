@@ -174,13 +174,12 @@ def test_a_parameter_at_its_presets_value_auto_or_none_writes_no_config_line() -
         + imports("pv: {assembly: pv/array}", "battery: {assembly: storage/battery}")
     )
     flat, _record = expand_text(house)
-    # azimuth 180 and tilt 30 are the rooftop preset's, the share 1.0 too, and the power resolves to AUTO; the
-    # location is a literal of the assembly, not a parameter.
-    assert flat.components["pv-PVSystem"].config == {"location": "AACHEN"}
+    # azimuth 180 and tilt 30 are the rooftop preset's, the share 1.0 too, and the power resolves to AUTO.
+    assert flat.components["pv-PVSystem"].config == {}
     # The capacity and the inverter power resolve to AUTO, which leaves both fields with their laws.
     assert flat.components["battery-Battery"].config == {}
     flat, _record = expand_text(array("{tilt_in_degree: 40}"))
-    assert flat.components["pv-PVSystem"].config == {"location": "AACHEN", "tilt": 40}
+    assert flat.components["pv-PVSystem"].config == {"tilt": 40}
 
 
 @pytest.mark.assemblies
@@ -382,7 +381,7 @@ def test_stating_one_member_of_an_exactly_one_of_unstates_the_others_defaults(tm
     """
     flat, record = expand_text(array("{power_in_watt: 5000}"))
     assert record.instance("pv").parameters_resolved["share_of_maximum_pv_potential"] is None
-    assert flat.components["pv-PVSystem"].config == {"location": "AACHEN", "power_in_watt": 5000}
+    assert flat.components["pv-PVSystem"].config == {"power_in_watt": 5000}
     text = array("{share_of_maximum_pv_potential: 0.5}")
     flat, record = expand_text(text)
     assert record.instance("pv").parameters_resolved["power_in_watt"] is None

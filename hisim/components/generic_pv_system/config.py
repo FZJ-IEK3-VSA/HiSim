@@ -146,7 +146,6 @@ class PVSystemConfig(ConfigBase):
     component_id: ComponentID
     #: The year the array is simulated in.
     time: int = 2019
-    location: str = "Aachen"
     module_name: str = "Trina Solar TSM-435NE09RC.05"
     integrate_inverter: bool = True
     #: The generic PVWatts inverter of the whole array, or the database row of a microinverter, one per

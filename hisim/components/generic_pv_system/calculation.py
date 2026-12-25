@@ -506,8 +506,7 @@ class PvSeriesInputs:
 
     What is deliberately *not* here, although ``PVSystemConfig`` carries it: the peak power and the
     share of the rooftop potential (the series is a ratio, and the component multiplies), the source
-    weight, the location label, the ``time`` field, the predictive-control flag and its horizon (they
-    decide what the component publishes, not what it computes), every cost, CO2, lifetime and subsidy
+    weight, the ``time`` field, every cost, CO2, lifetime and subsidy
     field, the component identity -- and ``weather_identity``, whose whole purpose was to get the
     weather into the old configuration-JSON key and which :attr:`weather_artifact_key` now does
     properly.

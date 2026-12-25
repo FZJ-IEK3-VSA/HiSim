@@ -29,7 +29,6 @@ components:
     class: hisim.components.generic_pv_system.PVSystem
     config:
       time: 2021
-      location: Seville
       module_name: Hanwha HSL60P6-PA-4-250T [2013]
       integrate_inverter: true
       inverter_name: ABB__MICRO_0_25_I_OUTD_US_208_208V__CEC_2014_

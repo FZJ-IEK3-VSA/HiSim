@@ -113,7 +113,6 @@ components:
     class: hisim.components.generic_pv_system.PVSystem
     config:
       time: 2019
-      location: Aachen
       module_name: Trina Solar TSM-435NE09RC.05
       integrate_inverter: true
       inverter_name: "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"

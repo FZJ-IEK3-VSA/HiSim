@@ -83,9 +83,6 @@ class PVSystem(cp.PhysicsComponent):
     ----------
     time : int, optional
         Simulation timeline. The default is 2019.
-    location : str, optional
-        Object Location with temperature and solar data.
-        The default is "Aachen".
     power : float, optional
         Power in kWp to be provided by the PV System.
         The default is 10E3.

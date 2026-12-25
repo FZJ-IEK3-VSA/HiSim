@@ -4183,9 +4183,6 @@
                   "time": {
                     "type": "integer"
                   },
-                  "location": {
-                    "type": "string"
-                  },
                   "module_name": {
                     "type": "string"
                   },

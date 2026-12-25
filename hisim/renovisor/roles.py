@@ -116,7 +116,6 @@ class WriteRole(str, Enum):
     DHW_STORAGE_VOLUME = "dhw.storage_volume_in_liter"
     DHW_HEAT_TRANSFER_COEFFICIENT = "dhw.heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
 
-    PV_LOCATION = "pv.location"
     PV_PRESENT = "pv.present"
     PV_POWER = "pv.power_in_watt"
     PV_AZIMUTH = "pv.azimuth"
@@ -348,7 +347,6 @@ class ComposedRoleTable:
             WriteRole.HEATING_BOILER_TYPE: DocumentPaths.import_assembly(HEATING_IMPORT),
             WriteRole.HEATING_INSTALLATION_YEAR: DocumentPaths.import_installation_year(HEATING_IMPORT),
             WriteRole.HEATING_DOMESTIC_HOT_WATER: DocumentPaths.import_assembly("dhw"),
-            WriteRole.PV_LOCATION: DocumentPaths.import_presence("pv"),
             WriteRole.PV_INSTALLATION_YEAR: DocumentPaths.import_installation_year("pv", "pv_system"),
         }
     )
@@ -422,7 +420,6 @@ class ComposedRoleTable:
             WriteRole.HEATING_DOMESTIC_HOT_WATER: FieldTarget(names.generator, "with_domestic_hot_water_preparation"),
             WriteRole.DHW_STORAGE_VOLUME: FieldTarget(names.dhw_storage, "volume_heating_water_storage_in_liter"),
             WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT: FieldTarget(names.dhw_storage, "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"),
-            WriteRole.PV_LOCATION: FieldTarget(names.pv, "location"),
             WriteRole.PV_PRESENT: FieldTarget(names.pv, "power_in_watt"),
             WriteRole.PV_POWER: FieldTarget(names.pv, "power_in_watt"),
             WriteRole.PV_INSTALLATION_YEAR: FieldTarget(names.pv, "installation_year"),
@@ -624,8 +621,6 @@ class RoleWriter:
         Returns:
             ``True`` when the value was written; ``False`` when the house has no such component or import.
         """
-        if role is WriteRole.PV_LOCATION:
-            return False
         param, site_target = self._table.import_param_target(role), self._table.site_field_target(role)
         param = None if param is None else param.of_instance(instance)
         if site_target is not None:

@@ -13,19 +13,18 @@ The snippets below show the principle. The houses that come with HiSim are descr
 Create a Component Object
 --------------------------------------
 
-All the implemented *Component* classes are implemented in directory *hisim/components*. The Python modules are named after the corresponded class, but it might have supplementary classes implemented, as such, the module *battery.py* has the *Battery* class implemented in it along with *BatteryController*.
+The component classes are in the directory *hisim/components*, one module or folder per device. A module holds the component and its configuration class, for example *PVSystem* and *PVSystemConfig* in *hisim/components/generic_pv_system*.
 
-In the following example, the object component *PVSystem* (for Photovoltaic System) from setup function *setup_function* is explored. The class *PVSystem* is found under the directory *hisim/components* in module *pvs.py*. To create an object, the module *pvs.py* has to be imported, and the required parameters from the class constructor have to be passed in the instantiation, as shown in the following snippet.
+A configuration starts from a named preset. Set the fields that differ and pass it to the component:
 
 .. code-block:: python
 
-    my_photovoltaic_system = pvs.PVSystem(location=location,
-                                          power=power,
-                                          load_module_data=load_module_data,
-                                          module_name=module_name,
-                                          integrateInverter=integrateInverter,
-                                          inverter_name=inverter_name,
-                                          sim_params=my_sim_params)
+    from hisim.components.generic_pv_system import PVSystem, PVSystemConfig
+
+    pv_config = PVSystemConfig.preset_rooftop("PVSystem")
+    pv_config.power_in_watt = 10000.0
+    pv_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
+    my_photovoltaic_system = PVSystem(config=pv_config, my_simulation_parameters=my_simulation_parameters)
 
 
 Connect Component Objects

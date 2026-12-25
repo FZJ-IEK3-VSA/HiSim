@@ -73,6 +73,7 @@ from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
+from hisim.renovisor.covered_finish import CoveredFinish
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice, PricedLayer
@@ -877,6 +878,7 @@ class EconomicContextBuilder:
         only_facts, only_assets = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist).build(result)
         register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets])
         facts = self._envelope_cost_facts(result)
+        only_facts = CoveredFinish.beside_insulation(only_facts, facts, self._request.country.value, UnknownAge.database(), result.subject_notes)
         kept_elements, living_area = self._kept_element_facts(result), self._living_area(result)
         purchased_sizes, attributes = self._purchased_sizes(), self._technical_attributes(facts)
         result.context = EconomicContext(

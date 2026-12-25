@@ -110,6 +110,8 @@ def facts_to_json(facts: ComponentCostFacts) -> dict:
         "lifetime_of_asset_class": facts.lifetime_of_asset_class.name if facts.lifetime_of_asset_class else None,
         "own_register_entry": facts.own_register_entry,
         "share_of_energy_sold": facts.share_of_energy_sold,
+        "purchase_share": facts.purchase_share,
+        "share_is_beside_subject": facts.share_is_beside_subject,
         "one_off": facts.one_off,
         "technical_attributes": facts.technical_attributes,
         "stated_provenance": {name: statement.to_json() for name, statement in facts.stated_provenance.items()},
@@ -154,6 +156,8 @@ def facts_from_json(raw: dict) -> ComponentCostFacts:
         own_register_entry=bool(raw.get("own_register_entry", False)),
         share_of_energy_sold=float(raw.get("share_of_energy_sold", 1.0)),
         # Optional key; a file written before one-off purchases existed holds none.
+        purchase_share=float(raw.get("purchase_share", 1.0)),
+        share_is_beside_subject=raw.get("share_is_beside_subject"),
         one_off=bool(raw.get("one_off", False)),
         technical_attributes=raw.get("technical_attributes", {}),
         # Optional key; a file written before the origins were stated loads with none.

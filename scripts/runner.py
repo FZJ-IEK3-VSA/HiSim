@@ -60,12 +60,9 @@ class SetupConfig:
 
     id: str
     path: str
-    #: The horizons this setup participates in (``"day"``/``"week"``/``"july_week"``/``"october_week"``/``"year"``), or
-    #: ``None`` for all of them. Every shipped setup runs both the week and the full year
-    #: (owner decision 2026-10-11: every system setup has a full-year golden) and the July week
-    #: (hisim-midyear-windows-9g2.8); the shipped config sets it for no setup today
-    #: (``tests/test_golden_matrix.py``).
-    horizons: Optional[list[str]] = None
+    #: The ids of the parameter sets this setup runs, or ``None`` for all of them. ``household_heatpump_without_energy_manager``
+    #: runs ``one_week_60s`` alone; ``tests/test_golden_matrix.py`` lists the setups that have such a restriction.
+    parameter_sets: Optional[list[str]] = None
     #: The recorded wall time of each of its pairs on a GitHub runner, in seconds, by parameter-set
     #: id: the config's ``seconds`` entry. The CI shards are balanced by it, and a pair run in a
     #: child process gets a timeout from it (:meth:`ChildRuns.timeout_in_seconds`).
@@ -102,21 +99,20 @@ class SetupConfig:
 
         return self.path.endswith(EnergySystemMode.SUFFIXES)
 
-    def runs_factory(self, factory: str) -> bool:
-        """Whether this setup participates in parameter sets built by ``factory``.
+    def runs_parameter_set(self, parameter_set_id: str) -> bool:
+        """Whether this setup runs one parameter set of the config.
 
         The rule itself lives in :class:`HorizonVocabulary`, shared with the CI matrix
         emitter, so the pairs the gate fans out and the pairs a local run selects can never
         silently disagree.
 
         Args:
-            factory: the ``SimulationParameters`` factory name of a parameter set.
+            parameter_set_id: the id of a parameter set of the config.
 
         Returns:
-            bool: True when the setup carries no restriction, or the factory's horizon
-            is among the ones it names.
+            bool: True when the setup carries no restriction or names the parameter set.
         """
-        return bool(HorizonVocabulary.runs_factory(self.horizons, factory))
+        return bool(HorizonVocabulary.runs_parameter_set(self.parameter_sets, parameter_set_id))
 
     def runs_local_lpg_household(self, repo_root: Path) -> bool:
         """Whether this setup has a computed LoadProfileGenerator household, whichever source computes it.
@@ -202,7 +198,7 @@ class GoldenConfig:
     setups: list[SetupConfig]
     parameter_sets: list[ParameterSetConfig]
     #: An explicit ``(setup id, parameter set id)`` list, in the order to run it, or ``None`` for
-    #: every pair the horizons allow. Set by :func:`filter_config` for a CI shard.
+    #: every pair the setups' restrictions allow. Set by :func:`filter_config` for a CI shard.
     pairs: Optional[list[tuple[str, str]]] = None
 
 
@@ -275,15 +271,16 @@ def load_config(config_path: Path) -> GoldenConfig:
     if not isinstance(param_sets_raw, list) or not param_sets_raw:
         raise ValueError("Golden config 'parameter_sets' must be a non-empty list.")
 
+    known_parameter_sets = [entry["id"] for entry in param_sets_raw if isinstance(entry, dict) and "id" in entry]
     setups: list[SetupConfig] = []
     for idx, entry in enumerate(setups_raw):
         if not isinstance(entry, dict) or "id" not in entry or "path" not in entry:
             raise ValueError(f"Golden config setups[{idx}] must have 'id' and 'path'.")
-        horizons = entry.get("horizons")
-        HorizonVocabulary.check_horizons(horizons, f"Golden config setups[{idx}]")
+        restriction = entry.get("parameter_sets")
+        HorizonVocabulary.check_parameter_sets(restriction, known_parameter_sets, f"Golden config setups[{idx}]")
         pair_seconds(entry, "")  # refuses a malformed 'seconds' entry
         setups.append(
-            SetupConfig(id=entry["id"], path=entry["path"], horizons=horizons, seconds=dict(entry.get("seconds", {})))
+            SetupConfig(id=entry["id"], path=entry["path"], parameter_sets=restriction, seconds=dict(entry.get("seconds", {})))
         )
 
     parameter_sets: list[ParameterSetConfig] = []
@@ -343,7 +340,7 @@ def filter_config(
     Raises:
         ValueError: if a requested id matches no entry (a typo should fail loudly,
             not silently run nothing), or if both ids are given and the setup's
-            ``horizons`` exclude that parameter set — asking explicitly for a pair
+            ``parameter_sets`` exclude that parameter set — asking explicitly for a pair
             the gate never runs is a mistake, not an empty run. The same holds for
             every entry of ``pairs``, which must also not repeat a pair.
     """
@@ -370,10 +367,10 @@ def filter_config(
         raise ValueError(f"No setup with id {setup_id!r} in config.")
     if param_id is not None and not params:
         raise ValueError(f"No parameter set with id {param_id!r} in config.")
-    if setup_id is not None and param_id is not None and not setups[0].runs_factory(params[0].factory):
+    if setup_id is not None and param_id is not None and not setups[0].runs_parameter_set(params[0].id):
         raise ValueError(
-            f"Setup {setup_id!r} does not run parameter set {param_id!r}: its horizons are "
-            f"{setups[0].horizons}. Asking for the pair explicitly is a mistake, not an empty run."
+            f"Setup {setup_id!r} does not run parameter set {param_id!r}: it runs only "
+            f"{setups[0].parameter_sets}. Asking for the pair explicitly is a mistake, not an empty run."
         )
     return GoldenConfig(
         check_subdir=config.check_subdir,
@@ -409,9 +406,9 @@ def with_lpg_source(config: GoldenConfig, lpg_source: Optional[str]) -> GoldenCo
 
 
 def select_pairs(config: GoldenConfig) -> list[tuple[SetupConfig, ParameterSetConfig]]:
-    """Return every ``(setup, parameter_set)`` pair the config's horizons allow, in config order.
+    """Return every ``(setup, parameter_set)`` pair the setups' restrictions allow, in config order.
 
-    A setup that restricts its horizons is simply absent from the other horizons' pairs;
+    A setup that names its parameter sets is absent from the pairs of the others;
     the golden matrix applies the identical rule, so CI slices and a full local run agree
     on what the gate covers. An explicit :attr:`GoldenConfig.pairs` list is returned as given,
     in its order (:func:`filter_config` has already checked every entry).
@@ -424,7 +421,7 @@ def select_pairs(config: GoldenConfig) -> list[tuple[SetupConfig, ParameterSetCo
         (setup, param)
         for setup in config.setups
         for param in config.parameter_sets
-        if setup.runs_factory(param.factory)
+        if setup.runs_parameter_set(param.id)
     ]
 
 

@@ -480,7 +480,7 @@ cylinder's solar coil),
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
 wallbox) and `cooling/simple_air_conditioner` (a split unit and its controller). 
-**The composed houses.** Twelve houses of this directory are composed of these assemblies and have golden references.
+**The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
 `household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
 water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and
 hydrogen houses (`household_<fuel>_building_sizer.composed.energy_system.yaml`) have the fuel's boiler and its supply in
@@ -500,13 +500,15 @@ feeds the weights 5 and 7 in the manager's `inputs`, and lists every other devic
 plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly: the building reads the
 heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`.
 
-The golden references of these twelve houses keep plain component names such as `MoreAdvancedHeatPumpHPLib`, and the
+The golden references of these houses keep plain component names such as `MoreAdvancedHeatPumpHPLib`, and the
 table `hisim/energy_system/assemblies/twins.py` names the member behind each. `tests/assemblies/test_twin_gates.py` runs
 every composed house for one day and asserts that its balance closes and that every KPI has a name in the table;
 `tests/assemblies/test_metered_directly_gates.py` builds each house without battery and energy manager and asserts that
 the meter counts every device itself. Such a house is a copy of the composed file without the imports `battery` and
-`control` and without the `optional-bind:` lines that name `control`. The golden check runs each house for its weeks and the full year
-(`golden_references/README.md`).
+`control` and without the `optional-bind:` lines that name `control`.
+`household_heatpump_without_energy_manager.composed.energy_system.yaml` is that copy of the heat-pump house, wired as
+RenoVisor builds a house without a battery. The golden check runs it for the January week, and the other houses for their
+weeks and the full year (`golden_references/README.md`).
 
 
 `gas_boiler_household.energy_system.yaml` has a second life as a design document:

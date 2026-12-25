@@ -24,10 +24,11 @@ from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
-from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.results import EmbodiedCo2Basis, LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.serialization import result_from_json
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_side_figures import PlanSideFigures
+from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import BenefitKind, OperationalBenefit, SubsidyCatalog
 from hisim.economics.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.economics.timeline import CostCategory
@@ -286,18 +287,60 @@ class TestPlanSideFigures:
                             operational_provenance_ids_by_carrier={"GAS": [1, 2]})
         second = self._stage(result, operational_co2_by_year_in_kg=[0.0, 5.0, 5.0], operational_co2_by_carrier_in_kg={"ELECTRICITY": 10.0},
                              operational_provenance_ids_by_carrier={"ELECTRICITY": [3, 4]})
-        co2 = PlanSideFigures.splice_co2([first, second], active=(0, 0, 0), horizon=2)
+        co2 = PlanSideFigures.splice_co2([first, second], [0, 5], [{}, {}], StageYears.of_plan([0, 5], 2))
         assert co2.operational_provenance_ids_by_carrier == {"GAS": [1, 2]}
         assert co2.operational_co2_by_year_in_kg == [0.0, 10.0, 10.0]
 
-    def test_the_embodied_ids_follow_the_mass_taken(self, result):
-        """The larger mass wins with its ids; an equal mass joins its ids; a negative mass is 0 kg without ids."""
-        first = self._stage(result, embodied_by_subject_in_kg={"A": 10.0, "B": 5.0, "C": -1.0},
-                            embodied_provenance_ids_by_subject={"A": [1], "B": [2], "C": [3]})
-        second = self._stage(result, embodied_by_subject_in_kg={"A": 12.0, "B": 5.0}, embodied_provenance_ids_by_subject={"A": [4], "B": [5]})
-        co2 = PlanSideFigures.splice_co2([first, second], active=(0, 0, 1), horizon=2)
-        assert co2.embodied_by_subject_in_kg == {"A": 12.0, "B": 5.0, "C": 0.0}
-        assert co2.embodied_provenance_ids_by_subject == {"A": [4], "B": [2, 5]}
+    @staticmethod
+    def _basis(mass_in_kg: float, installations: int) -> EmbodiedCo2Basis:
+        """One unit of the given mass, installed so many times in the stage's own evaluation."""
+        return EmbodiedCo2Basis(factor_in_kg_per_unit=mass_in_kg, size=1.0, size_unit="-", per_installation_in_kg=mass_in_kg, installations=installations)
+
+    def test_the_plan_counts_the_installations_it_makes_with_their_ids(self, result):
+        """Horizon 20, the heat pump comes in year 0: the boiler's two replacements are not made, the kept tank's one is.
+
+        The heat pump is bought and replaced in year 16; the tank stands in both evaluations and counts for the active one.
+        """
+        one = UncertainValue.exact(1.0)
+        first = replace(
+            self._stage(result, embodied_basis_by_subject={"Boiler": self._basis(461.0, 2), "Tank": self._basis(375.0, 1)},
+                        embodied_provenance_ids_by_subject={"Boiler": [1], "Tank": [2]}),
+            replacement_flows=[("Boiler", 1, one), ("Boiler", 17, one), ("Tank", 9, one)],
+        )
+        second = replace(
+            self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 2), "Tank": self._basis(375.0, 1)},
+                        embodied_provenance_ids_by_subject={"HeatPump": [3], "Tank": [2, 4]}),
+            replacement_flows=[("HeatPump", 16, one), ("Tank", 9, one)],
+        )
+        co2 = PlanSideFigures.splice_co2([first, second], [0, 0], [{"Boiler": 1.0, "Tank": 1.0}, {"HeatPump": 1.0}], StageYears.of_plan([0, 0], 20))
+        assert co2.embodied_by_subject_in_kg == {"HeatPump": 2000.0, "Tank": 375.0}
+        assert co2.embodied_provenance_ids_by_subject == {"HeatPump": [3], "Tank": [2, 4]}
+        assert co2.embodied_co2_in_kg == 2375.0
+
+    def test_a_replacement_counts_for_the_stage_installed_in_its_year(self, result):
+        """The heat pump comes in year 5: the boiler's replacement in year 1 is made, the ones in years 5 and 17 not; the pump's moves to 21."""
+        one = UncertainValue.exact(1.0)
+        first = replace(self._stage(result, embodied_basis_by_subject={"Boiler": self._basis(461.0, 3)}),
+                        replacement_flows=[("Boiler", 1, one), ("Boiler", 5, one), ("Boiler", 17, one)])
+        second = replace(self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 2)}), replacement_flows=[("HeatPump", 16, one)])
+        installed = StageYears.of_plan([0, 5], 20).installed
+        assert PlanSideFigures.surviving_replacements(first, 0, 0, {"Boiler": 1.0}, installed) == [("Boiler", 1, one)]
+        assert PlanSideFigures.installations(first, 0, 0, {"Boiler": 1.0}, installed) == {"Boiler": 1}
+        assert PlanSideFigures.installations(second, 1, 5, {"HeatPump": 1.0}, installed) == {"HeatPump": 1}
+
+    def test_a_plan_of_one_stage_holds_the_mass_of_its_own_evaluation(self, result):
+        """The reference is one stage priced alone, so both ways of counting must agree on it."""
+        own = result.lifecycle_co2_result
+        horizon = PARAMETERS.observation_period_in_years
+        co2 = PlanSideFigures.splice_co2([result], [0], [dict.fromkeys(own.embodied_by_subject_in_kg, 1.0)], StageYears.of_plan([0], horizon))
+        assert own.embodied_co2_in_kg > 0
+        assert co2.embodied_co2_in_kg == pytest.approx(own.embodied_co2_in_kg)
+        assert co2.total_co2_in_kg == pytest.approx(own.total_co2_in_kg)
+
+    def test_a_stage_after_the_horizon_installs_nothing(self, result):
+        """Its purchase is never made."""
+        stage = self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 1)})
+        assert PlanSideFigures.installations(stage, 1, 21, {"HeatPump": 1.0}, (0,) * 21) == {"HeatPump": 0}
 
     def test_the_sunk_cost_ids_join_over_stages(self, result):
         """A subject two stages write off cites both."""

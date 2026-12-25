@@ -12,38 +12,104 @@ emission factor and gas bought, its electricity mass the package's.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections import Counter
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.staged_years import StageYears
+from hisim.economics.uncertainty import UncertainValue
 
 
 class PlanSideFigures:
     """Composes the plan's CO2 accounting, sunk-cost ids, heat and delivered-heat ids from its stages' evaluations."""
 
     @staticmethod
-    def splice_co2(per_stage: Sequence[LifecycleCostResult], active: Sequence[int], horizon: int) -> LifecycleCo2Result:
+    def surviving_replacements(
+        result: LifecycleCostResult, index: int, from_year: int, charged: Mapping[str, float], installed: Sequence[int]
+    ) -> List[Tuple[str, int, UncertainValue]]:
+        """Return the replacements of one stage's own evaluation that the plan makes, in their plan years.
+
+        Every stage is evaluated as if it lasted the whole horizon, so its evaluation also holds replacements that fall
+        in another stage's years. The plan makes a replacement only while its stage is the last one installed: from its
+        start year on, the next stage schedules the remaining ones from its own register. A replacement of something the
+        stage bought is dated from the stage's start; one of something the stage inherited already stands in its plan year.
+
+        Example: stage 0 keeps a gas boiler due in year 5 and stage 1 replaces it by a heat pump in year 3. The boiler's
+        replacement is not made.
+
+        Args:
+            result: The stage's own evaluation.
+            index: The stage's index.
+            from_year: The stage's start year.
+            charged: The subjects the stage pays for (`StagedEvaluator._charged_subjects`).
+            installed: The last stage installed in each horizon year 0..T (`StageYears.installed`).
+
+        Returns:
+            ``(subject, plan year, amount in the evaluation's own money)`` per replacement, in the evaluation's order.
+        """
+        horizon = len(installed) - 1
+        moved = ((subject, year + from_year if charged.get(subject, 0.0) > 0.0 else year, amount) for subject, year, amount in result.replacement_flows)
+        return [(subject, year, amount) for subject, year, amount in moved if 0 <= year < horizon and installed[year] == index]
+
+    @classmethod
+    def installations(
+        cls, result: LifecycleCostResult, index: int, from_year: int, charged: Mapping[str, float], installed: Sequence[int]
+    ) -> Dict[str, int]:
+        """Return how many times the plan installs each subject of one stage: its purchase plus its surviving replacements.
+
+        The stage's purchase counts when the stage pays for the subject and starts within the horizon; a subject the
+        stage keeps or inherits is not bought.
+
+        Example: a heat pump bought in year 0 and living 16 years is installed twice in 20 years. The old gas boiler of
+        the stage before is installed not at all when the heat pump comes in year 0.
+
+        Args:
+            result: The stage's own evaluation.
+            index: The stage's index.
+            from_year: The stage's start year.
+            charged: The subjects the stage pays for.
+            installed: The last stage installed in each horizon year 0..T.
+
+        Returns:
+            Subject -> number of installations, for every subject whose embodied mass the evaluation states.
+        """
+        own = Counter(subject for subject, _year, _amount in result.replacement_flows)
+        surviving = Counter(subject for subject, _year, _amount in cls.surviving_replacements(result, index, from_year, charged, installed))
+        counts: Dict[str, int] = {}
+        for subject, basis in result.lifecycle_co2_result.embodied_basis_by_subject.items():
+            purchases = basis.installations - own[subject]
+            bought = charged.get(subject, 0.0) > 0.0 and from_year < len(installed)
+            counts[subject] = (purchases if bought else 0) + surviving[subject]
+        return counts
+
+    @classmethod
+    def splice_co2(
+        cls, per_stage: Sequence[LifecycleCostResult], from_years: Sequence[int], charged_by_stage: Sequence[Mapping[str, float]], years: StageYears
+    ) -> LifecycleCo2Result:
         """Compose the plan's CO2 accounting from the stages', by the same active-year rule, with its ledger ids.
 
-        Masses are not cash flows, so they are composed here. Operational emissions of year `y` are the active stage's;
-        embodied emissions sum, over stages, what each stage's evaluation attributes to the subjects that stage
-        installed (a subject's mass is the largest any stage states, and at least 0 kg). Per-carrier totals are apportioned by active
-        years, which is exact because emission factors are constant over the horizon. A carrier's ids are the union of
-        its ids in every stage active in some year 1..T; a subject's embodied ids are those of the stage its mass is
-        taken from, joined over stages that state the same mass.
+        Masses are not cash flows, so they are composed here. Operational emissions of year `y` are the active stage's.
+        Embodied emissions are the mass of one installation times the installations the plan makes (`installations`),
+        summed over the stages. Per-carrier totals are apportioned by active years, which is exact because emission factors
+        are constant over the horizon. A carrier's ids are the union of its ids in every stage active in some year 1..T; a
+        subject's embodied ids are joined over the stages that install it.
 
         Example: stage 0 (gas boiler) active in year 1, stage 1 (heat pump) in years 2..20: year 1 is stage 0's mass,
-        GAS's total is 1/20 of stage 0's twenty-year GAS mass and cites stage 0's GAS factor and energy.
+        GAS's total is 1/20 of stage 0's twenty-year GAS mass and cites stage 0's GAS factor and energy. The heat pump's
+        embodied mass counts, and the boiler's replacement in year 5 does not.
 
         Args:
             per_stage: Each stage's own evaluation, in stage order.
-            active: Which stage is active in each horizon year 0..T (`StageYears.active`).
-            horizon: The last year index of the horizon.
+            from_years: Each stage's start year.
+            charged_by_stage: The subjects each stage pays for.
+            years: Which stage is installed and which is active in each horizon year 0..T.
 
         Returns:
             The plan's CO2 accounting.
         """
+        active, horizon = years.active, len(years.active) - 1
         by_year: List[float] = []
         for year in range(horizon + 1):
             series = per_stage[active[year]].lifecycle_co2_result.operational_co2_by_year_in_kg
@@ -63,17 +129,17 @@ class PlanSideFigures:
         embodied_by_subject: Dict[str, float] = {}
         embodied_ids: Dict[str, Tuple[int, ...]] = {}
         factors: Dict[str, float] = {}
-        for result in per_stage:
+        for index, result in enumerate(per_stage):
             co2 = result.lifecycle_co2_result
             factors.update(co2.emission_factor_by_carrier_in_kg_per_kwh)
-            for subject, mass in co2.embodied_by_subject_in_kg.items():
+            counts = cls.installations(result, index, from_years[index], charged_by_stage[index], years.installed)
+            for subject, count in counts.items():
+                if count == 0:
+                    continue
+                mass = co2.embodied_basis_by_subject[subject].per_installation_in_kg * count
+                embodied_by_subject[subject] = embodied_by_subject.get(subject, 0.0) + mass
                 ids = tuple(co2.embodied_provenance_ids_by_subject.get(subject, ()))
-                known = embodied_by_subject.get(subject, 0.0)
-                embodied_by_subject[subject] = max(known, mass)
-                if mass > known:
-                    embodied_ids[subject] = ids
-                elif mass == known:
-                    embodied_ids[subject] = ProvenanceLedger.union_of_ids([embodied_ids.get(subject, ()), ids])
+                embodied_ids[subject] = ProvenanceLedger.union_of_ids([embodied_ids.get(subject, ()), ids])
         embodied = sum(embodied_by_subject.values())
         return LifecycleCo2Result(
             embodied_co2_in_kg=embodied,

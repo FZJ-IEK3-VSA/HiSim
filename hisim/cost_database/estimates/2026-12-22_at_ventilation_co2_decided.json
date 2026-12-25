@@ -1,0 +1,677 @@
+{
+  "batch": "2026-12-22_at_ventilation_co2_decided",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Germany and Austria, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for Germany and Austria. Two estimators work from this brief separately. **You must not see the other one's work.** Germany and Austria are two countries with two prices; where a price of one is derived from the other, the brief says how.\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/de-at-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/de-at-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/de-at/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/de-at/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory. Run one call at a time. Look at what was saved: an error or consent page is not a read page. For an interface that returns JSON, save the answer yourself in the same form: the lines `URL: `, `TITLE: ` and `OPENED: `, an empty line, then the text.\n2. **Official and trade sources first.** Germany: IWU, Destatis, KfW, BAFA, BBSR, UBA, Verbraucherzentrale, BKI, trade associations. Austria: Statistik Austria, umweltfoerderung.at, klimaaktiv, the energy agencies of the Länder, WKO, studies such as those of e7. Then consumer guides, then pages of firms that sell the job. Name in the reasoning which kind a price rests on.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own. One page may serve many items. If you found fewer, say so in the reasoning and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. State what you find. If pages disagree or no price exists, say so. **If a page you open contradicts a rule of this brief, say so in the reasoning of the item** and give the value the page leads to.\n\n## Published, derived or estimated\n\nEvery value states its `origin`: `published` (an opened page states this value for this thing, in this unit, unchanged), `derived` (arithmetic on published values only; show it), or `estimated` (anything else).\n\n## What a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy**, in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the structural engineer, design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price.\n- What that means for the envelope is spelled out by the funding agencies. They list what they accept as part of one job:\n  - Germany, KfW and BAFA, *Infoblatt zu den förderfähigen Maßnahmen und Leistungen – Sanieren*, version 11.2 of December 2026 (<https://www.kfw.de/PDF/Download-Center/Förderprogramme-(Inlandsförderung)/PDF-Dokumente/6000004863_Infoblatt_BEG_Förderfähige_Maßnahmen.pdf>), number 2: \"Dies umfasst das Material sowie den fachgerechten Einbau.\" Number 8 adds the preparing and restoring work: \"Rüstarbeiten wie Gerüst, Schutzbahnen, Fußgängerschutztunnel, Bauaufzüge\", \"Deinstallation, Ausbau und Entsorgung von Altanlagen\" and \"Wiederherstellungsarbeiten, sofern diese im Zusammenhang mit den energetischen Maßnahmen stehen, inkl. der Wiederherstellung von Oberflächen in Innenräumen\". Numbers 2.1 to 2.4 list the work per element: for walls for example \"Verlegung der Regenrohre, Spenglerarbeiten\", for roofs \"Verkleidung der Dämmung (z. B. Gipskartonplatten), auch Maler- und Tapezierarbeiten\".\n  - Austria, Umweltförderung, *Förderungsfähige Kosten Sanierungsbonus*, version of May 2025 (<https://www.umweltfoerderung.at/uploads/foerderungsfaehige_kosten_sanierungsscheck_2023_2024.pdf>): for walls \"Putzarbeiten, Malerarbeiten, geringe Maurerarbeiten (z.B. bei Fenstertausch), Fensterbleche, Fassadenanschlüsse\", for roofs and top ceilings \"Lattungen, Sparrenaufdopplung zur Anbringung der Wärmedämmung, Schalungen (auch Innen- und Dachschalung), Dampfbremsen\", for basements \"Perimeterdämmung, Grabungen für die Perimeterdämmung\", for all \"Baustellengemeinkosten (Gerüst, Baustelleneinrichtung/-reinigung), Planungskosten bis zur Entwurfsplanung\".\n- These lists say what belongs to the work, not what is funded here: where the Austrian list leaves out the roof covering or the permit drawings, they are still in our price if the item needs them.\n- The unit is the one named at the item. A price per kW or m2 is the whole job's price divided by its size, for the reference size given.\n- Every price has `min`, `best_estimate` and `max`. The band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are.\n\n**Reference house, the same in both countries**: a detached house of about 1970, 140 m2 of living area on two storeys, unheated basement and attic, solid brick walls with render, 170 m2 of external wall without openings, 110 m2 of pitched roof with tiles, 80 m2 of top ceiling and of basement ceiling, 14 windows with 25 m2 in all, 1 front door of 2.2 m2, 3 wet rooms, 10 radiators, a design heat load of 10 kW.\n\n## Prices for Germany\n\nThe housing institute IWU publishes cost functions for energy renovations from 1,177 billed projects: the study of 2015 (Hinz, \"Kosten energierelevanter Bau- und Anlagenteile bei der energetischen Modernisierung von Altbauten\") and its update to the price level of 2023 (Müller et al., 2024). For an item they cover:\n\n- Use the full cost (`Vollkosten`) at the thickness of the item, and add what the function leaves out. **Read in the 2015 study what each function contains**; scaffolding, for example, is a function of its own.\n- Move the 2023 price to 2026 with the rise of prices for maintenance work on dwellings that Destatis publishes. Show the factor.\n- Then compare with at least one independent page of 2025 or 2026. `best_estimate` is your judgement on both together; say how far they are apart. The band comes from the cheap and expensive cases of the pages.\n\nFor the other items use the other sources.\n\n## Prices for Austria\n\n- Look for Austrian pages first and use them. An Austrian price moves to 2026 with the construction price index of Statistik Austria.\n- If no Austrian page prices the item, derive it from your German price with the price levels Eurostat publishes per country (table `prc_ppp_ind`, price level indices, newest year): the line for residential buildings for construction work, the line for machinery and equipment for devices, a mix of both for a device with much labour. State the shares. These indices compare what is paid, so do not correct for the VAT rate a second time.\n- If one Austrian page and the derived price are far apart, say so and explain your choice.\n\n## The VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT.\n\n- Germany. The VAT Act says: \"Die Steuer beträgt für jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" (§ 12 (1) UStG, <https://www.gesetze-im-internet.de/ustg_1980/__12.html>); paragraph 2 lists what carries 7 %, paragraph 3 what carries 0 %, which are solar panels with their storage.\n- Austria. The Ministry of Finance says: \"Der Normalsteuersatz der Umsatzsteuer beträgt 20 Prozent. Für bestimmte Umsätze wie beispielsweise Lebensmittel oder Vermietung zu Wohnzwecken gelten ermäßigte Steuersätze.\" (<https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/steuersaetze-und-steuerbefreiungen-der-umsatzsteuer.html>, as of 1 July 2026).\n\nNeither page names renovation work among the goods and services with a reduced rate. So take the general rate for material and labour, unless you open a page that shows another rate for the item. Look at both pages yourself.\n\n## Part 1: 48 items\n\nPer item two fields per country, and three fields that hold for both countries, because it is the same job:\n\n| field | unit | what it is |\n|---|---|---|\n| `price_DE`, `price_AT` | EUR per item unit | the price, as defined above |\n| `vat_rate_DE`, `vat_rate_AT` | 1 | see the VAT rule |\n| `service_life_in_years` | a | years until the part is typically renewed. For an assessment: the years its result stays valid |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price; see the rule |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n\nTwo items are needed for Austria only; there leave out the German price and rate.\n\n**Service life.** Look at the table of the German building ministry (BBSR, \"Nutzungsdauern von Bauteilen\") first. The best estimate of an assessment is the time after which a new one is needed because the house or the rules have changed, **not** the time a certificate is formally valid.\n\n**Rule for maintenance.** It is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance.\n- It is **exactly 0** for a service that leaves no part behind (`HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`) and for a part that is passive, protected from the weather and has no moving, electrical or water-carrying piece (`WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`, `GROUND_EXTERNAL_INSULATION`, `AIR_SEALING`, `RADIATOR_REFLECTOR_PANELS`).\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n**Method for embodied CO2** (production of the installed materials, life-cycle stages A1 to A3):\n- List the materials with their weights, multiply by published factors, and name the factor source. Use a manufacturer's declaration (EPD, or TM65 for the A1 to A3 lines only) where one exists.\n- Count everything the job installs: device, indoor units, pipes, cables, fixings, support, protective layers. Do not count refrigerant leakage, transport to the site, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job. It is exactly 0 for a service that leaves no part behind.\n\n### Heat generator, Austria only, unit: kW\n\n1. `ELECTRIC_HEATER`: **Austria only**: direct electric heating of the whole house with electric panels or an electric boiler; one kW is one kW of the house's design heat load of 10 kW\n\n### Building envelope, unit: m2 of the element\n\n2. `WALL_EXTERNAL_INSULATION`: 16 cm of insulation on the outside of the walls with render (WDVS)\n3. `WALL_INTERNAL_INSULATION`: 8 cm of insulation on the inside of the outer walls with vapour barrier and plasterboard, or a capillary-active board with plaster\n4. `ROOF_INSULATION_BETWEEN_JOISTS`: 20 cm of insulation between the rafters from inside with membrane and plasterboard; the roof covering stays\n5. `ROOF_INSULATION_OVER_JOISTS`: 16 cm of insulation above the rafters with taking off and renewing the roof covering\n6. `WARM_ROOF_INSULATION`: 16 cm of insulation above the rafters; the old tiles are taken off and laid again\n7. `TOP_CEILING_UPPER_INSULATION`: 24 cm of insulation laid on the floor of the unheated attic, not walked on\n8. `BASEMENT_CEILING_BOTTOM_INSULATION`: 10 cm of insulation fixed to the underside of the ceiling of an unheated basement, without cladding\n9. `BASEMENT_WALLS_INTERNAL_INSULATION`: 8 cm of insulation on the inside of basement walls with lining\n10. `GROUND_EXTERNAL_INSULATION`: 12 cm of insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; m2 of insulated strip\n11. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window\n12. `EXTERIOR_DOOR`: **Austria only**: a new insulated outside door with frame; m2 of door\n13. `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; **m2 of floor area of the house**\n\n### Whole-house ventilation, unit: one system for the reference house\n\n14. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms\n15. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms by one central fan with ducts; replacement air through vents or leaks\n16. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan controlled by CO2 or humidity sensors, with self-regulating inlets in the living rooms and bedrooms\n17. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with vents in the living rooms and bedrooms\n18. `WINDOW_TRICKLE_VENTS`: vents fitted into the 14 existing windows\n\n### Assessments, a report each, unit: one job\n\n19. `HYGROTHERMAL_ASSESSMENT`: moisture-protection proof of one wall with internal insulation: calculation or simulation, site visit, written report\n20. `MOULD_GROWTH_ASSESSMENT`: the extra amount for also assessing the risk of mould inside that wall, on its surface and at junctions\n21. `VENTILATION_CONCEPT`: a written concept that decides whether infiltration suffices or ventilation measures are needed\n22. `AIRTIGHTNESS_TEST`: a blower-door test of the whole house after the works, with leak detection where the target is missed, and the certificate\n23. `OVERHEATING_RISK_ASSESSMENT`: an assessment of the summer overheating risk of the house, written report\n24. `ELECTRICAL_GRID_CAPACITY_CHECK`: an electrician checks what a heat pump, electric water heater or car charger requires of the connection and the consumer unit, written result, no works\n\n### Facade finishes, unit: m2 of external wall\n\n25. `FACADE_RENDER`: renewing the render: remove or repair the old one, new render, painted where needed; no insulation\n26. `FACADE_IMPERVIOUS_CLADDING`: renewing a cladding of tiles, slates, fibre-cement, wood or plastic boards on battens; no insulation\n27. `FACADE_FACING_MASONRY`: renewing the face of a brick wall: rake out and repoint all joints, replace damaged bricks, clean; not a new brick skin\n28. `VENTILATED_FACADE`: panels hung on a metal or timber substructure with a ventilated gap; no insulation\n\n### Roof coverings, unit: m2 of roof covering\n\n29. `ROOF_COVERING_CONCRETE_TILES`: concrete tiles\n30. `ROOF_COVERING_CLAY_TILES`: clay tiles\n31. `ROOF_COVERING_SLATE`: natural slate\n32. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet\n33. `ROOF_COVERING_BITUMEN_MEMBRANE`: bitumen membrane on a flat roof\n34. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof with new waterproofing, root barrier, drainage and substrate\n\n### Window shading, unit: m2 of window, all 14 windows in one job\n\n35. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter whose box is built into the wall\n36. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: the same with an insulated box\n37. `SHADING_OUTSIDE_MANUAL_IN_WALL`: a roller shutter worked by hand whose box is built into the wall\n38. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: the same with an insulated box\n39. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand\n40. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control\n\n### Heating controls, appliances and charger, unit: one job, set or unit for the reference house\n\n41. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind 7 radiators, fitted by the household\n42. `TRADITIONAL_THERMOSTATS`: conventional controls: a programmable room thermostat for each of two heating zones, zone valves and thermostatic valves on 10 radiators\n43. `SMART_HEATING_CONTROLS`: two smart room thermostats for two heating zones with zone valves; no smart radiator valves\n44. `WHITE_APPLIANCES`: an energy-efficient fridge-freezer, washing machine, dishwasher and heat-pump dryer, delivered and connected\n45. `HOME_CHARGER`: a car charger of 7 to 11 kW, installed outside the house with cable, protection and any extra group in the consumer unit; never the car\n\n### Cooling and small hydro power, unit: kW, of rated cooling capacity or of electrical power\n\n46. `AIR_CONDITIONER_SPLIT`: one outdoor and one indoor unit, 3.5 kW of cooling\n47. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit without refrigerant, 5 kW of cooling\n48. `SMALL_HYDRO_TURBINE`: a micro hydro plant of 5 kW with intake, pipe, turbine, generator, control and grid connection\n\n\nThe renewal of a roof covering is the whole covering: strip the old one, underlay, battens where needed, the covering, flashings and gutters, with scaffolding, without insulation or new roof structure.\n\n## Part 2: 55 envelope prices per country\n\nTwo fields, `price_DE` and `price_AT`: EUR per m2 of insulated surface, or of window or door, as defined above, including the lining, membrane or protective layer the measure needs to be finished. The thickness is given; another material gets the thickness with the same thermal resistance, or the usual one if that is impossible. **State it in the reasoning.** If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials | thickness |\n|---|---|---|---|\n| `external_insulation.mineral_wool` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | stone wool, glass wool | 16 cm; insulating plaster 6 cm; straw bales 35 cm; hemp-lime blocks 20 cm |\n| `external_insulation.foam_board` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | EPS, XPS, PIR, phenolic boards | 16 cm; insulating plaster 6 cm; straw bales 35 cm; hemp-lime blocks 20 cm |\n| `external_insulation.bio_based` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | wood-fibre, wood-wool or cork boards; hemp, flax or sheep's wool mats behind cladding | 16 cm; insulating plaster 6 cm; straw bales 35 cm; hemp-lime blocks 20 cm |\n| `external_insulation.hemp_lime_block` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | hemp-lime blocks | 16 cm; insulating plaster 6 cm; straw bales 35 cm; hemp-lime blocks 20 cm |\n| `external_insulation.straw_bale` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | straw bales | 16 cm; insulating plaster 6 cm; straw bales 35 cm; hemp-lime blocks 20 cm |\n| `external_insulation.insulating_plaster` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | insulating plaster of lime, cork and clay | 16 cm; insulating plaster 6 cm; straw bales 35 cm; hemp-lime blocks 20 cm |\n| `internal_dry_lining_insulation.mineral_wool` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | stone wool, glass wool | 8 cm; hemp-lime blocks 12 cm |\n| `internal_dry_lining_insulation.foam_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | EPS, XPS, PIR, phenolic boards | 8 cm; hemp-lime blocks 12 cm |\n| `internal_dry_lining_insulation.spray_foam` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | open-cell and closed-cell spray foam | 8 cm; hemp-lime blocks 12 cm |\n| `internal_dry_lining_insulation.wood_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | wood-fibre boards, wood-wool boards | 8 cm; hemp-lime blocks 12 cm |\n| `internal_dry_lining_insulation.natural_flexible` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats | 8 cm; hemp-lime blocks 12 cm |\n| `internal_dry_lining_insulation.hemp_lime_block` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp-lime blocks | 8 cm; hemp-lime blocks 12 cm |\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the outer walls, with finishing coat | insulating plaster of lime, cork and clay | 5 cm |\n| `cavity_wall_insulation.mineral_wool` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown stone wool, glass wool | the cavity, 6 cm |\n| `cavity_wall_insulation.eps_beads` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | EPS beads | the cavity, 6 cm |\n| `cavity_wall_insulation.bio_based` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown cellulose, wood fibre, hemp-lime, straw or textile | the cavity, 6 cm |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | stone wool, glass wool | 10 cm; cellular glass 12 cm |\n| `basement_ceiling_insulation.foam_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | EPS, XPS, PIR, phenolic boards | 10 cm; cellular glass 12 cm |\n| `basement_ceiling_insulation.wood_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | wood-fibre boards, wood-wool boards | 10 cm; cellular glass 12 cm |\n| `basement_ceiling_insulation.cellular_glass` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | cellular glass boards | 10 cm; cellular glass 12 cm |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool | 8 cm |\n| `basement_internal_insulation.foam_board` | insulation on the inside of basement walls and floor, with lining | XPS, PIR, phenolic boards | 8 cm |\n| `basement_internal_insulation.spray_foam` | insulation on the inside of basement walls and floor, with lining | open-cell and closed-cell spray foam | 8 cm |\n| `basement_internal_insulation.bio_based` | insulation on the inside of basement walls and floor, with lining | wood-fibre boards, wood-wool boards, hemp mats, cork boards | 8 cm |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards | 12 cm, 2.3 m deep |\n| `basement_external_insulation.cellular_glass` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | cellular glass boards | 12 cm, 2.3 m deep |\n| `solid_ground_floor_insulation.foam_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | XPS, PIR, phenolic boards | 8 cm |\n| `solid_ground_floor_insulation.wood_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | wood-fibre boards, wood-wool boards | 8 cm |\n| `solid_ground_floor_insulation.cellular_glass` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | cellular glass boards | 8 cm |\n| `solid_ground_floor_insulation.insulating_screed` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | insulating screed with perlite, EPS or vermiculite | 8 cm |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | stone wool, glass wool | 12 cm |\n| `suspended_ground_floor_insulation.wood_board` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | wood-fibre boards, wood-wool boards | 12 cm |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | stone wool, glass wool | 20 cm |\n| `room_in_roof_insulation.foam_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | EPS, XPS, PIR, phenolic boards | 20 cm |\n| `room_in_roof_insulation.spray_foam` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | open-cell and closed-cell spray foam | 20 cm |\n| `room_in_roof_insulation.wood_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | wood-fibre boards, wood-wool boards | 20 cm |\n| `room_in_roof_insulation.natural_flexible` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats | 20 cm |\n| `room_in_roof_insulation.hemp_lime_block` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp-lime blocks | 20 cm |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | EPS, PIR boards | 16 cm |\n| `warm_roof_insulation.bio_based` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | wood-fibre boards, wood-wool boards, cork boards | 16 cm |\n| `warm_roof_insulation.cellular_glass` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | cellular glass boards | 16 cm |\n| `rafter_insulation.mineral_wool` | insulation between the rafters from inside, with membrane and plasterboard | stone wool, glass wool | 20 cm |\n| `rafter_insulation.foam_board` | insulation between the rafters from inside, with membrane and plasterboard | PIR, phenolic boards | 20 cm |\n| `rafter_insulation.spray_foam` | insulation between the rafters from inside, with membrane and plasterboard | open-cell and closed-cell spray foam | 20 cm |\n| `rafter_insulation.wood_board` | insulation between the rafters from inside, with membrane and plasterboard | wood-fibre boards, wood-wool boards, cork boards | 20 cm |\n| `rafter_insulation.natural_flexible` | insulation between the rafters from inside, with membrane and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats | 20 cm |\n| `rolled_out_attic_insulation.mineral_wool` | insulation rolled out on the attic floor, attic not walked on | stone wool, glass wool | 24 cm |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling, laid on the attic floor | stone wool, glass wool | 24 cm; straw bales 35 cm |\n| `top_floor_ceiling_insulation.foam_board` | insulation of the top-floor ceiling, laid on the attic floor | EPS, XPS, PIR, phenolic boards | 24 cm; straw bales 35 cm |\n| `top_floor_ceiling_insulation.wood_board` | insulation of the top-floor ceiling, laid on the attic floor | wood-fibre boards, wood-wool boards, cork boards | 24 cm; straw bales 35 cm |\n| `top_floor_ceiling_insulation.natural_flexible` | insulation of the top-floor ceiling, laid on the attic floor | hemp, flax, sheep's wool, cellulose, grass or textile mats | 24 cm; straw bales 35 cm |\n| `top_floor_ceiling_insulation.blown_in` | insulation of the top-floor ceiling, laid on the attic floor | blown cellulose, wood fibre, straw | 24 cm; straw bales 35 cm |\n| `top_floor_ceiling_insulation.straw_bale` | insulation of the top-floor ceiling, laid on the attic floor | straw bales | 24 cm; straw bales 35 cm |\n| `windows.double_glazed` | new windows with frame, the old ones removed; m2 of window | low-emissivity double glazing | Uw about 1.3 W/(m2K) |\n| `external_doors.any` | new insulated outside doors with frame, the old ones removed; m2 of door | any material | Ud about 1.3 W/(m2K) |\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"items\": {\"GREEN_ROOF\": {\n      \"fields\": {\"price_DE\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"...\": \"all seven, or five for an item needed for Austria only\"},\n      \"reasoning\": {\"price_DE\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"envelope\": {\"windows.double_glazed\": {\"fields\": {\"price_DE\": {\"...\": \"...\"}, \"price_AT\": {\"...\": \"...\"}}, \"reasoning\": {\"price_DE\": \"with the thickness\", \"price_AT\": \"...\"}, \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"price_DE\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/de-at/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, and which items have fewer than two pages behind a price. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 6800.0,
+        "best_estimate": 12900.0,
+        "max": 22000.0
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_web_schwaebisch_hall_kosten_bauen_sanieren_kosten_haustechnik_ko",
+        "src_web_greenox_group_wohnraumlueftung",
+        "src_web_co2online_energie_sparen_heizenergie_sparen_lueften_lueftung",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2024_10_pd24_388_61261",
+        "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp"
+      ],
+      "reasoning": "Derived from the German price with Eurostat's price levels of 2024, 50 % as construction work (112.2 over 146.7) and the rest as equipment (100.3 over 98.2), factor 0.89: 12,950. No Austrian page with a price was opened.",
+      "second_estimate": {
+        "value": {
+          "min": 7500,
+          "best_estimate": 12500,
+          "max": 20000
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_web_greenox_group_wohnraumlueftung",
+          "src_web_energie_fachberater_heizung_lueftung_lueftung_klima_lueftung",
+          "src_web_wohnnet_bauen_innenausbau_kontrollierte_wohnraumlueftung_nac",
+          "src_web_wohnnet_bauen_innenausbau_wohnraumlueftung_43677",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_baulinks_webplugin_2024_1375_php4",
+          "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_2"
+        ],
+        "reasoning": "Eurostat price level indices 2025 (prc_ppp_ind_1, the successor of prc_ppp_ind): residential buildings AT 117.6 / DE 151.6 = 0.776; machinery AT 99.5 / DE 97.4 = 1.022. Here derived from the German price: x 0.899 = 13480 EUR. Factor: half labour, half device. Wohnnet says 7,000-12,000 EUR for a central system in an average house, also when added later. Chosen between. Band: as for the German price, narrowed or widened by the Austrian pages.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.01,
+        "best_estimate": 0.02,
+        "max": 0.04
+      },
+      "sources_read": [
+        "src_web_co2online_energie_sparen_heizenergie_sparen_lueften_lueftung"
+      ],
+      "reasoning": "co2online gives 150 to 350 EUR a year for maintenance and 30 to 80 for filters.",
+      "second_estimate": {
+        "value": {
+          "min": 0.012,
+          "best_estimate": 0.02,
+          "max": 0.035
+        },
+        "sources_read": [],
+        "reasoning": "Filters 60-120 EUR a year (Wohnnet) plus service and cleaning of the ducts every 10-20 years, about 2,000 EUR: 250-300 EUR a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 14.0,
+        "best_estimate": 20.0,
+        "max": 27.0
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement: fans and units 15 to 25 years; ducts stay longer.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 30
+        },
+        "sources_read": [],
+        "reasoning": "Own judgement: the unit lasts 15-20 years, ducts longer. The BBSR table opened covers no ventilation.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 260.0,
+        "best_estimate": 460.0,
+        "max": 820.0
+      },
+      "sources_read": [
+        "src_web_cibsejournal_technical_embodied_energy_the_whole_picture"
+      ],
+      "reasoning": "CIBSE's study finds on average 9 kg CO2e per kg of heating product over the whole life, range 3 to 21; for A1 to A3 alone about 4 to 6 is taken. Unit 40 kg at 5, ducts of plastic or steel 60 kg at 2.8, silencers and outlets 20 kg.",
+      "second_estimate": {
+        "value": {
+          "min": 600,
+          "best_estimate": 1000,
+          "max": 1800
+        },
+        "sources_read": [
+          "src_web_admin_dam_it_sd_web_ozssrsowosuy_20141024_2009_1_2014_empfeh"
+        ],
+        "reasoning": "KBOB 2009/1:2014, column production (A1 to A3), kg CO2e per m2 of floor area: dwelling ventilation with PE ducts 6.94, with sheet ducts 12.0; x 140 m2 = 970 and 1,680.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 600,
+          "best_estimate": 1000,
+          "max": 1800
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Second estimate: 1,000, 350, 14 kg",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_AT.VENTILATION_SYSTEM@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.2,
+        "best_estimate": 0.2,
+        "max": 0.2
+      },
+      "sources_read": [
+        "src_web_usp_themen_steuern_finanzen_umsatzsteuer_ueberblick_steuersa"
+      ],
+      "reasoning": "20 %: the general rate named by the Ministry of Finance; no opened page names a reduced rate for this item.",
+      "second_estimate": {
+        "value": {
+          "min": 0.2,
+          "best_estimate": 0.2,
+          "max": 0.2
+        },
+        "sources_read": [
+          "src_web_usp_themen_steuern_finanzen_umsatzsteuer_ueberblick_steuersa"
+        ],
+        "reasoning": "General rate named by the Ministry of Finance; no reduced rate for this work on the page.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 2200.0,
+        "best_estimate": 4200.0,
+        "max": 6700.0
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_web_solar_p_21760",
+        "src_web_energie_fachberater_heizung_lueftung_lueftung_klima_lueftung",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2024_10_pd24_388_61261",
+        "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp"
+      ],
+      "reasoning": "Derived from the German price with Eurostat's price levels of 2024, 50 % as construction work (112.2 over 146.7) and the rest as equipment (100.3 over 98.2), factor 0.89: 4,198. No Austrian page with a price was opened.",
+      "second_estimate": {
+        "value": {
+          "min": 2500,
+          "best_estimate": 4500,
+          "max": 7200
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_web_energie_fachberater_heizung_lueftung_lueftung_klima_lueftung",
+          "src_web_bz_de_print_pdf_node_311",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_baulinks_webplugin_2024_1375_php4",
+          "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_2"
+        ],
+        "reasoning": "Eurostat price level indices 2025 (prc_ppp_ind_1, the successor of prc_ppp_ind): residential buildings AT 117.6 / DE 151.6 = 0.776; machinery AT 99.5 / DE 97.4 = 1.022. Here derived from the German price: x 0.899 = 4493 EUR. Factor: half labour, half device. No opened Austrian page prices this item, so the price rests on the derivation alone.  Band: as for the German price, narrowed or widened by the Austrian pages. Pages of its own country behind this price: none; it rests on the German price and Eurostat's price levels.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.015,
+        "max": 0.03
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a rate. Cleaning fan and outlets, a new fan motor now and then.",
+      "second_estimate": {
+        "value": {
+          "min": 0.012,
+          "best_estimate": 0.022,
+          "max": 0.04
+        },
+        "sources_read": [],
+        "reasoning": "Cleaning and checking fan and valves every two years, a fan motor once: about 110 EUR a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 14.0,
+        "best_estimate": 19.0,
+        "max": 26.0
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement: fans 15 to 25 years.",
+      "second_estimate": {
+        "value": {
+          "min": 12,
+          "best_estimate": 18,
+          "max": 25
+        },
+        "sources_read": [],
+        "reasoning": "Own judgement: the fan about 15 years, ducts longer.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 90.0,
+        "best_estimate": 185.0,
+        "max": 330.0
+      },
+      "sources_read": [
+        "src_web_cibsejournal_technical_embodied_energy_the_whole_picture",
+        "src_web_greencalculus_factors_construction_material_embodied_carbon"
+      ],
+      "reasoning": "CIBSE's study finds on average 9 kg CO2e per kg of heating product over the whole life, range 3 to 21; for A1 to A3 alone about 4 to 6 is taken. Fan 5 kg at 6, ducts 25 kg at 2.6, vents of aluminium 5 kg.",
+      "second_estimate": {
+        "value": {
+          "min": 180,
+          "best_estimate": 350,
+          "max": 550
+        },
+        "sources_read": [
+          "src_web_admin_dam_it_sd_web_ozssrsowosuy_20141024_2009_1_2014_empfeh"
+        ],
+        "reasoning": "KBOB 2009/1:2014, column production (A1 to A3), kg CO2e per m2 of floor area: extract from kitchen and baths 3.32 x 140 = 465 for flats with sheet ducts; short plastic ducts in a house are lighter.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 180,
+          "best_estimate": 350,
+          "max": 550
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Second estimate: 1,000, 350, 14 kg",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_AT.MECHANICAL_EXTRACT_VENTILATION@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.2,
+        "best_estimate": 0.2,
+        "max": 0.2
+      },
+      "sources_read": [
+        "src_web_usp_themen_steuern_finanzen_umsatzsteuer_ueberblick_steuersa"
+      ],
+      "reasoning": "20 %: the general rate named by the Ministry of Finance; no opened page names a reduced rate for this item.",
+      "second_estimate": {
+        "value": {
+          "min": 0.2,
+          "best_estimate": 0.2,
+          "max": 0.2
+        },
+        "sources_read": [
+          "src_web_usp_themen_steuern_finanzen_umsatzsteuer_ueberblick_steuersa"
+        ],
+        "reasoning": "General rate named by the Ministry of Finance; no reduced rate for this work on the page.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 420.0,
+        "best_estimate": 1050.0,
+        "max": 2800.0
+      },
+      "sources_read": [
+        "src_web_clean_invoice_lexikon_fensterfalzluefter",
+        "src_web_enbw_blog_wohnen_modernisieren_und_bauen_fensterfalzluefter",
+        "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp"
+      ],
+      "reasoning": "Derived from the German price with Eurostat's price levels of 2024, 60 % as construction work (112.2 over 146.7) and the rest as equipment (100.3 over 98.2), factor 0.87: 1,084.",
+      "second_estimate": {
+        "value": {
+          "min": 500,
+          "best_estimate": 1050,
+          "max": 2500
+        },
+        "sources_read": [
+          "src_web_clean_invoice_lexikon_fensterfalzluefter",
+          "src_web_enbw_blog_wohnen_modernisieren_und_bauen_fensterfalzluefter",
+          "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_2"
+        ],
+        "reasoning": "Eurostat price level indices 2025 (prc_ppp_ind_1, the successor of prc_ppp_ind): residential buildings AT 117.6 / DE 151.6 = 0.776; machinery AT 99.5 / DE 97.4 = 1.022. Here derived from the German price: x 0.899 = 1078 EUR. Factor: half labour, half device. No opened Austrian page prices this item, so the price rests on the derivation alone.  Band: as for the German price, narrowed or widened by the Austrian pages. Pages of its own country behind this price: none; it rests on the German price and Eurostat's price levels.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.001,
+        "best_estimate": 0.004,
+        "max": 0.012
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a rate. Cleaning, a new flap now and then.",
+      "second_estimate": {
+        "value": {
+          "min": 0.002,
+          "best_estimate": 0.008,
+          "max": 0.02
+        },
+        "sources_read": [],
+        "reasoning": "Single vents cleaned or replaced by a firm: about 10 EUR a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15.0,
+        "best_estimate": 25.0,
+        "max": 38.0
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; as long as the window lasts, moving flaps less.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 25,
+          "max": 35
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_baustoff_gebauededaten_bnb_n"
+        ],
+        "reasoning": "Own judgement: they go with the window; seals in windows last 20 years by BBSR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 45.0,
+        "best_estimate": 95.0,
+        "max": 190.0
+      },
+      "sources_read": [
+        "src_web_greencalculus_factors_construction_material_embodied_carbon"
+      ],
+      "reasoning": "14 vents of 0.6 kg aluminium and 0.3 kg plastic. Factors: Ökobaudat 2024 and other published values as listed by GreenCalculus. ",
+      "second_estimate": {
+        "value": {
+          "min": 6,
+          "best_estimate": 14,
+          "max": 35
+        },
+        "sources_read": [
+          "src_web_admin_dam_it_sd_web_ozssrsowosuy_20141024_2009_1_2014_empfeh"
+        ],
+        "reasoning": "KBOB 2009/1:2014, column production (A1 to A3), kg CO2e per kg: 14 windows x 0.25-0.4 kg of PVC (2.38) or aluminium (8.65), with packaging and electronics none.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 6,
+          "best_estimate": 14,
+          "max": 35
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Second estimate: 1,000, 350, 14 kg",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_AT.WINDOW_TRICKLE_VENTS@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.2,
+        "best_estimate": 0.2,
+        "max": 0.2
+      },
+      "sources_read": [
+        "src_web_usp_themen_steuern_finanzen_umsatzsteuer_ueberblick_steuersa"
+      ],
+      "reasoning": "20 %: the general rate named by the Ministry of Finance; no opened page names a reduced rate for this item.",
+      "second_estimate": {
+        "value": {
+          "min": 0.2,
+          "best_estimate": 0.2,
+          "max": 0.2
+        },
+        "sources_read": [
+          "src_web_usp_themen_steuern_finanzen_umsatzsteuer_ueberblick_steuersa"
+        ],
+        "reasoning": "General rate named by the Ministry of Finance; no reduced rate for this work on the page.",
+        "agrees": true
+      }
+    }
+  ]
+}

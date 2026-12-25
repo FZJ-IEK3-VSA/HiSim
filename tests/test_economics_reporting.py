@@ -127,8 +127,8 @@ PANEL_BEFORE_W42 = [
     ("system cost per unit of heat", "PASS", "0.240 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
     ("maintenance / investment NPV ratio (greenfield_gross)", "PASS", "0.145 ", "0.02 - 0.8 ",
      "a huge ratio usually means an absolute fee stored as a rate (issues #1)"),
-    ("uncertainty band width max/min (greenfield_gross)", "PASS", "1.994 x", "1 - 3.5 x",
-     "over 20 years; very wide bands usually mean a band typo in the data"),
+    ("uncertainty band width (max-min)/gross costs (greenfield_gross)", "PASS", "0.584 x", "0 - 1.1 x",
+     "over 20 years, against 64,876 EUR of costs before credits; very wide bands usually mean a band typo in the data"),
 ]
 
 
@@ -186,7 +186,7 @@ class TestPlausibilityChecks:
 
 
 class TestBandWidthCheck:
-    """The band-width check judges every total, also one whose low end is zero or below."""
+    """The band-width check judges every total by its width over the costs before credits."""
 
     @staticmethod
     def _result(
@@ -217,22 +217,14 @@ class TestBandWidthCheck:
         assert _gross_costs_npv(result) == pytest.approx(74_000.0)
         assert _gross_costs_npv(self._result(matrix, (0.0, 0.0, 0.0), {})) == 0.0
 
-    @pytest.mark.parametrize(
-        "total, expected_value, expected_status",
-        [
-            ((40_000.0, 20_000.0, 60_000.0), 3.0, "PASS"),
-            ((40_000.0, 10_000.0, 60_000.0), 6.0, "WARN"),
-        ],
-    )
-    def test_a_total_above_zero_is_judged_by_max_over_min(self, matrix, total, expected_value, expected_status):
-        """The measure and limit of a positive band are those from before the second measure existed."""
-        (finding,) = _band_width_findings(
-            self._result(matrix, total, {CostCategory.INVESTMENT: 60_000.0}), PlausibilityConfig.load()
-        )
-        assert finding.value == pytest.approx(expected_value)
-        assert finding.status == expected_status
-        assert finding.bounds == (1.0, 3.5)
-        assert "gross_costs" not in finding.context
+    def test_a_credit_does_not_widen_the_band(self, matrix):
+        """The same costs with a sure credit of 70,000 EUR: max/min would go from 1.5 to 5, the measure stays."""
+        costs = {CostCategory.INVESTMENT: 100_000.0}
+        (without,) = _band_width_findings(self._result(matrix, (100_000.0, 80_000.0, 120_000.0), costs), PlausibilityConfig.load())
+        with_credit = {**costs, CostCategory.RESIDUAL_VALUE: -70_000.0}
+        (credited,) = _band_width_findings(self._result(matrix, (30_000.0, 10_000.0, 50_000.0), with_credit), PlausibilityConfig.load())
+        assert without.value == credited.value == pytest.approx(0.4)
+        assert without.status == credited.status == "PASS"
 
     @pytest.mark.parametrize(
         "total, expected_value, expected_status",
@@ -242,10 +234,12 @@ class TestBandWidthCheck:
             ((10_000.0, -5_000.0, 30_000.0), 0.4375, "PASS"),
             ((0.0, -60_000.0, 60_000.0), 1.5, "WARN"),
             ((-50_000.0, -70_000.0, -30_000.0), 0.5, "PASS"),
+            ((40_000.0, 20_000.0, 60_000.0), 0.5, "PASS"),
+            ((60_000.0, 10_000.0, 110_000.0), 1.25, "WARN"),
         ],
-        ids=["across zero", "low end zero", "narrow across zero", "best estimate zero", "all below zero"],
+        ids=["across zero", "low end zero", "narrow across zero", "best estimate zero", "all below zero", "narrow above zero", "wide above zero"],
     )
-    def test_a_low_end_at_or_below_zero_is_judged_against_the_gross_costs(
+    def test_the_band_is_judged_against_the_gross_costs(
         self, matrix, total, expected_value, expected_status
     ):
         """Width over 80,000 EUR of costs; the credits that pull the total down do not enter the measure."""
@@ -259,12 +253,10 @@ class TestBandWidthCheck:
         """Nothing is divided by zero."""
         assert not _band_width_findings(self._result(matrix, (0.0, 0.0, 0.0), {}), PlausibilityConfig.load())
 
-    def test_the_two_shipped_limits_describe_the_same_width(self):
-        """A band around its best estimate with the limit's max/min has the other limit's width."""
-        config = PlausibilityConfig.load()
-        ratio = config.band_width_warn
-        assert config.band_width_over_gross_costs_warn == pytest.approx(2 * (ratio - 1) / (ratio + 1), abs=0.05)
-        assert config.band_width_over_gross_costs_warn == PlausibilityConfig().band_width_over_gross_costs_warn
+    def test_the_shipped_limit_is_the_default_and_the_width_of_a_band_with_the_factor_3_5(self):
+        """The limit stays the one the factor stood for."""
+        limit = PlausibilityConfig.load().band_width_over_gross_costs_warn
+        assert limit == PlausibilityConfig().band_width_over_gross_costs_warn == pytest.approx(2 * (3.5 - 1) / (3.5 + 1), abs=0.05)
 
     def test_the_panel_states_the_measure_and_the_gross_costs(self, matrix):
         """The row names what the width was compared with."""

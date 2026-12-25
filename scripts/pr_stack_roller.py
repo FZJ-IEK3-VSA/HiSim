@@ -8,7 +8,8 @@ so an agent only spends reasoning turns when a real failure or completed golden 
 attention:
 
 * Exit code ``0``: ``ALL_GREEN`` (or ``STATUS`` in ``status`` subcommand).
-* Exit code ``1``: ``REAL_FAILURE`` (failing job metadata + extracted log tails).
+* Exit code ``1``: ``REAL_FAILURE`` (failing job metadata + extracted log tails, or the pull requests that
+  conflict with their base once nothing else is left to do).
 * Exit code ``10``: ``BLESS_READY`` (``golden-update.yml`` succeeded and opened a bless PR).
 
 Stacked pull requests targeting ``bot/**`` stay silent until this script adds the ``run-ci`` label
@@ -186,7 +187,7 @@ class GitHubClient:
                 "--repo",
                 self.repo,
                 "--json",
-                "number,headRefName,baseRefName,headRefOid,state,isDraft,labels,statusCheckRollup",
+                "number,headRefName,baseRefName,headRefOid,state,isDraft,labels,statusCheckRollup,mergeable",
             ]
         )
         return parse_pr_snapshot(json.loads(out))
@@ -560,7 +561,7 @@ def roll_once(
         if not pr.head_sha or triggered.get(pr.number) != pr.head_sha:
             continue
         ev = evals[pr.number]
-        if ev.phase == "IDLE":
+        if ev.phase == "IDLE" and pr.mergeable != "CONFLICTING":
             # Checks have not materialized yet after labeling; keep slot reserved instead of double-triggering.
             evals[pr.number] = PrEvaluation(
                 "RUNNING", ev.total_checks, ev.passed_checks, ev.skipped_checks, 1, (), ()
@@ -601,11 +602,17 @@ def roll_once(
     active_count = len(active_blessing) + sum(1 for pr in snapshots if evals[pr.number].phase == "RUNNING")
     all_bless = config.bless_prs | config.bless_force_prs
     awaiting_localreview: Set[int] = set()
+    conflicting: List[int] = []
     for pr in snapshots:
         if active_count >= config.max_slots:
             break
         ev = evals[pr.number]
         if pr.number in active_blessing or ev.phase not in ("IDLE", "CANCELLED"):
+            continue
+        if pr.mergeable == "CONFLICTING":
+            # GitHub starts no workflow for a pull request that conflicts with its base, so it would hold the slot for good.
+            conflicting.append(pr.number)
+            actions.append(f"Passed over #{pr.number} ({pr.head_ref}): it conflicts with {pr.base_ref}")
             continue
         if config.require_localreview:
             try:
@@ -666,7 +673,13 @@ def roll_once(
     if all(row["phase"] in ("GREEN", "MERGED", "CLOSED") for row in summary_rows):
         return (EXIT_ALL_GREEN, {"event": "ALL_GREEN", "stack": summary_rows}, actions)
 
-    return (None, {"event": "IN_PROGRESS", "stack": summary_rows, "actions": actions}, actions)
+    only_conflicts_left = bool(conflicting) and active_count == 0 and not awaiting_localreview
+    payload: Dict[str, Any] = (
+        {"event": "REAL_FAILURE", "kind": "conflict", "prs": conflicting}
+        if only_conflicts_left
+        else {"event": "IN_PROGRESS", "stack": summary_rows, "actions": actions}
+    )
+    return (EXIT_REAL_FAILURE if only_conflicts_left else None, payload, actions)
 
 
 def cmd_status(client: GitHubClient, pr_numbers: Sequence[int]) -> int:

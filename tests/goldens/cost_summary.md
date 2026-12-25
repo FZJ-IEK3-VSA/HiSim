@@ -24,7 +24,7 @@ Simulation year 2026, country DE, horizon 20 a, interest 3.0%, price basis 2026.
 | OK | maintenance / investment NPV ratio (brownfield_gross) | 0.112  | 0.02 - 0.8  |
 | WARN(!) | uncertainty band width (max-min)/gross costs (brownfield_gross) | 1.211 x | 0 - 1.1 x |
 
-- **uncertainty band width (max-min)/gross costs (brownfield_gross)**: over 20 years; the low end is zero or below, so the width is compared with 90,599 EUR of costs before credits; very wide bands usually mean a band typo in the data
+- **uncertainty band width (max-min)/gross costs (brownfield_gross)**: over 20 years, against 90,599 EUR of costs before credits; very wide bands usually mean a band typo in the data
 
 ## Perspectives
 

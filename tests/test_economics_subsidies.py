@@ -631,7 +631,7 @@ class TestConditionAstAndFieldVocabulary:
         parse_condition({"field": "measure.asset_class", "op": "in", "value": ["HeatPump", "OilHeater"]}, "T")
         parse_condition({"field": "building.existing_heating.asset_class", "op": "exists"}, "T")
 
-    @pytest.mark.parametrize("country", ["AT", "DE", "IE"])
+    @pytest.mark.parametrize("country", ["AT", "DE", "IE", "NL"])
     def test_every_shipped_catalog_names_only_real_asset_classes(self, country):
         """The refusal runs at load, so every shipped catalogue loading is the check."""
         assert SubsidyCatalog.load(country).schemes
@@ -834,8 +834,8 @@ class TestSchemeDisplayNames:
     """
 
     def test_every_shipped_scheme_has_a_unique_display_name(self):
-        """The shipped DE, AT and IE catalogs are complete and unambiguous."""
-        for country in ("DE", "AT", "IE"):
+        """The shipped DE, AT, IE and NL catalogs are complete and unambiguous."""
+        for country in ("DE", "AT", "IE", "NL"):
             catalog = SubsidyCatalog.load(country)
             names = [scheme.display_name for scheme in catalog.schemes]
             assert all(names), f"{country}: a scheme ships without a display name"
@@ -877,7 +877,7 @@ class TestSchemeDisplayNames:
         """No warning about a missing name, no error about a duplicate, on what ships."""
         from hisim.economics.validation import validate_subsidy_catalog
 
-        for country in ("DE", "AT", "IE"):
+        for country in ("DE", "AT", "IE", "NL"):
             report = validate_subsidy_catalog(country)
             assert not [item for item in report.errors if "display_name" in item], report.errors
             assert not [item for item in report.warnings if "display_name" in item], report.warnings

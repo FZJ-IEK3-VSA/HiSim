@@ -829,7 +829,7 @@ class MeasureRegistry:
         generator = context.option("type_of_system")
         context.effects.set("heating.type_of_system", cls.GENERATOR_STAND_INS.get(generator, generator))
         context.record("type_of_system", ReportStatus.USED)
-        context.target("the base file selected by heating.type_of_system")
+        context.target("the starting energy system selected by heating.type_of_system")
         if context.stage_zero:
             for name, path in cls.STAGE_ZERO_HEATING.items():
                 if context.option(name) is not None:

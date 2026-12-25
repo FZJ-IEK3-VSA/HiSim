@@ -347,7 +347,9 @@ Beyond needs, four kinds of port cross an assembly's boundary (`assemblies_spec.
   carrier in), and each consuming output's energy
   port must carry the carrier (`EF-7M`). Electricity has no link and no meter on the provision: the need only requires the one grid
   connection. Two providers of one carrier, a need without one and a fuel provider nobody consumes from
-  are refused;
+  are refused. In a file with several burners the expansion also writes into each fuel meter's `sizing_sources`
+  which of them it reads its fuel, heating value and density from, for example `GasBoiler` for the gas meter
+  beside an oil boiler; consumers of one meter that burn different fuels are refused (`EF-7L`);
 - a **fact need**, `{fact: pv_peak_power_in_watt, into: [Battery]}`, is written only where the author
   must choose among providers or sum them (`many`); a scalar read with one provider in the file
   crosses the boundary by the engine's bare-fact rule and needs no port, as in the twins (D29). It

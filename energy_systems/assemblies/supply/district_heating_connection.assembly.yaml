@@ -5,13 +5,9 @@
 # written explicitly (D30): DistrictHeating's ThermalOutputShEnergy and ThermalOutputDhwEnergy, whose EnergyPort names
 # district heat. That feed is the heat link, and the meter the district-heat port's balance peer.
 #
-# The meter's fuel_loadtype and its two fuel constants stay with its preset's laws, copied from the energy_carrier,
-# heating-value and density facts of the one provider of those facts in the file, heating/district_heating's
-# DistrictHeating, as in household_district_heating_building_sizer, which writes no line for them (D28: overrides only).
-# A second energy_carrier provider of any value leaves the laws no one provider to read, and sizing refuses the file
-# (§5.1, D30; pinning the meter's facts from its provider is hisim-assemblies-lt0b.17). DistrictHeating is itself an
-# energy_carrier provider, as every burner is, so a file with district heating beside a boiler is refused at sizing
-# until hisim-assemblies-lt0b.17 is done.
+# The meter reads its carrier, heating value and density from the DistrictHeating bound to it, through the laws of its
+# preset. A file with one heat generator states nothing for it; in a file with several, for example with a boiler, the
+# expansion writes the bound one into the meter's `sizing_sources`.
 
 schema_version: 5
 kind: assembly

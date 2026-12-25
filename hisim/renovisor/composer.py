@@ -1,7 +1,7 @@
 """The starting energy system of a renovated house, put together from a site template and assemblies.
 
 A site template under ``hisim/renovisor/sites/`` holds what every house of one shape has: the building, its
-thermostat, the residents, the weather and the heat distribution. The composer adds the imports: the heat generator
+thermostat, the residents, the weather and, where it has a water circuit, the heat distribution. The composer adds the imports: the heat generator
 with its fuel, hot water, photovoltaics, battery, energy manager, grid and, where the house has one, the solar
 collector.
 

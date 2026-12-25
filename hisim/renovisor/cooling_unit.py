@@ -4,11 +4,24 @@ The costs, the simulation and the check of the request all read the occurrence t
 unit that is priced is the unit that is simulated.
 """
 
+import math
 from dataclasses import dataclass
-from typing import Any, ClassVar, List, Mapping, Optional, Sequence
+from typing import Any, ClassVar, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig
 from hisim.renovisor.inventory import InventoryPaths
+
+
+class CoolingCapacities(NamedTuple):
+    """The capacities, in kW, the air conditioners of a calculation are simulated with; None where none is simulated.
+
+    Attributes:
+        before_in_kilowatt: The unit of the house before the package.
+        after_in_kilowatt: The unit of the house after the package.
+    """
+
+    before_in_kilowatt: Optional[float] = None
+    after_in_kilowatt: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -16,12 +29,13 @@ class CoolingUnit:
     """A unit that cools the rooms with a refrigerant, in the terms of the ``cooling/simple_air_conditioner`` assembly.
 
     Example: a unit rated 3500 W with an efficiency of 3.2 at 35 °C is
-    ``CoolingUnit(nominal_cooling_power_in_watt=3500.0, rated_energy_efficiency_ratio=3.2, is_assumed=False)``.
+    ``CoolingUnit(nominal_cooling_power_in_watt=3500.0, rated_energy_efficiency_ratio=3.2)``.
 
     Args:
         nominal_cooling_power_in_watt: The cooling capacity.
         rated_energy_efficiency_ratio: Cooling over electrical power at 35 °C outdoors.
-        is_assumed: Whether the occurrence states no cooling point, so that both values are HiSim's assumption.
+        design_load_in_watt: The cooling the house needs, from which the unit is sized because the occurrence states no
+            cooling point; None for a unit of a stated size.
     """
 
     #: The measure whose occurrence is read.
@@ -43,55 +57,73 @@ class CoolingUnit:
     MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 1.0
     MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 9.5
 
+    #: The usual sizes of a single unit in the manufacturers' lists, and the step a load above the largest is rounded up to:
+    #: a larger house gets several units, whose sum is simulated as one.
+    SIZES_IN_WATT: ClassVar[Tuple[float, ...]] = (2000.0, 2500.0, 3500.0, 5000.0, 7100.0)
+    STEP_ABOVE_THE_SIZES_IN_WATT: ClassVar[float] = 500.0
+    #: The largest unit the assembly accepts.
+    LARGEST_SIMULATED_IN_WATT: ClassVar[float] = 50000.0
+
     nominal_cooling_power_in_watt: float
     rated_energy_efficiency_ratio: float
-    is_assumed: bool
+    design_load_in_watt: Optional[float] = None
 
     @classmethod
-    def of(cls, options: Optional[Mapping[str, Any]]) -> Optional["CoolingUnit"]:
-        """Return the unit HiSim simulates for an occurrence, or None when it simulates none.
+    def is_simulated(cls, options: Optional[Mapping[str, Any]]) -> bool:
+        """Return whether HiSim simulates the unit of an occurrence: every type but an evaporative cooler.
 
-        None is a house without a unit and an evaporative cooler. Every other type can cool and heat, so an occurrence
-        that states only heating points, or no points at all, is a unit of the size HiSim assumes. Nothing is taken over
-        from another unit: a split unit planned in place of a 5 kW one states its own size or gets the assumed one.
+        A unit that states only heating points is simulated too, because every other type can cool and heat.
 
         Args:
             options: The occurrence's own options, or None when there is no unit.
         """
-        if options is None or options.get(cls.TYPE) == cls.EVAPORATIVE:
-            return None
+        return options is not None and options.get(cls.TYPE) != cls.EVAPORATIVE
+
+    @classmethod
+    def is_sized_for_the_house(cls, options: Optional[Mapping[str, Any]]) -> bool:
+        """Return whether a simulated unit gets its size from the house, because its occurrence states no cooling point."""
+        return options is not None and cls.is_simulated(options) and cls.nominal_point(options) is None
+
+    @classmethod
+    def stated(cls, options: Mapping[str, Any]) -> "CoolingUnit":
+        """Return the unit of an occurrence that states a cooling point, with the capacity and the efficiency of that point.
+
+        Args:
+            options: The occurrence's options.
+
+        Raises:
+            ValueError: If the occurrence states no cooling point.
+        """
         point = cls.nominal_point(options)
         if point is None:
-            return cls.assumed()
-        return cls(float(point[cls.CAPACITY]), cls.rated_efficiency(point), is_assumed=False)
+            raise ValueError(f"The air conditioner {dict(options)} states no {cls.COOLING_POINTS}, so its size comes from the house.")
+        return cls(float(point[cls.CAPACITY]), cls.rated_efficiency(point))
 
     @classmethod
-    def assumed(cls) -> "CoolingUnit":
-        """Return the unit HiSim takes for an occurrence without a cooling point: the assembly's default, 2000 W with 3.75."""
+    def for_load(cls, design_load_in_watt: float) -> "CoolingUnit":
+        """Return the unit for a house that needs a cooling power: the smallest size that covers it, with HiSim's default efficiency.
+
+        Example: 2366 W takes a unit of 2500 W and 0 W one of 2000 W. Above the largest size the load is rounded up to a
+        multiple of 500 W, so 7474 W takes 7500 W, up to the 50 kW HiSim can simulate.
+
+        Args:
+            design_load_in_watt: The cooling the house needs.
+        """
+        step_in_watt = cls.STEP_ABOVE_THE_SIZES_IN_WATT
+        above_in_watt = math.ceil(design_load_in_watt / step_in_watt) * step_in_watt
+        power_in_watt = next((size for size in cls.SIZES_IN_WATT if size >= design_load_in_watt), min(above_in_watt, cls.LARGEST_SIMULATED_IN_WATT))
         default = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
-        return cls(default.nominal_cooling_power_w, default.rated_energy_efficiency_ratio, is_assumed=True)
+        return cls(power_in_watt, default.rated_energy_efficiency_ratio, design_load_in_watt)
 
     @classmethod
-    def capacity_in_watt(cls, options: Mapping[str, Any]) -> Optional[float]:
-        """Return the cooling capacity a unit is priced at, or None when nothing says how large it is.
-
-        It is the capacity of the point nearest 35 °C, whatever the type, else that of the unit HiSim assumes. Example: an
-        evaporative cooler of 4000 W gives 4000.0, one without a rating point None.
+    def stated_capacity_in_watt(cls, options: Mapping[str, Any]) -> Optional[float]:
+        """Return the capacity of the cooling point nearest 35 °C, whatever the type, or None without a point.
 
         Args:
             options: The occurrence's options.
         """
         point = cls.nominal_point(options)
-        if point is not None:
-            return float(point[cls.CAPACITY])
-        unit = cls.of(options)
-        return None if unit is None else unit.nominal_cooling_power_in_watt
-
-    @classmethod
-    def is_assumed_for(cls, options: Mapping[str, Any]) -> bool:
-        """Return whether the capacity of an occurrence is HiSim's assumption, because it states no cooling point."""
-        unit = cls.of(options)
-        return unit is not None and unit.is_assumed
+        return None if point is None else float(point[cls.CAPACITY])
 
     @classmethod
     def nominal_point(cls, options: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:

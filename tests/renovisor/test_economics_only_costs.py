@@ -23,6 +23,7 @@ from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling import AirConditioning
+from hisim.renovisor.cooling_unit import CoolingCapacities
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.economics_only_costs import ClassChoice, CostPart, EconomicsOnlyCosts, Renewal, SizeBasis
@@ -104,7 +105,7 @@ def acting_on(*measure_ids: str) -> Whitelist:
 
 
 def built(
-    request: Request, database: Optional[CostDatabase] = None, also_implemented: Sequence[str] = ()
+    request: Request, database: Optional[CostDatabase] = None, also_implemented: Sequence[str] = (), cooling: CoolingCapacities = CoolingCapacities()
 ) -> Tuple[Dict[str, ComponentCostFacts], List[ExistingAsset], EconomicContextResult]:
     """Build the economics-only subjects of *request*, with the measures of its package implemented.
 
@@ -112,6 +113,7 @@ def built(
         request: The request.
         database: The cost database, the shipped one when None.
         also_implemented: Further measures off the list, whose part of the house is then kept and renewed.
+        cooling: The capacities the air conditioners are simulated with.
 
     Returns:
         ``(facts by subject, register entries, result)``.
@@ -119,7 +121,7 @@ def built(
     whitelist = acting_on(*also_implemented, *(measure.id for measure in request.measures))
     applied = apply(request, request.measures, whitelist)
     result = EconomicContextResult(context=EconomicContext())
-    subjects, assets = EconomicsOnlyCosts(request, applied, House.envelope(), House.FLOOR_AREA_IN_M2, database, whitelist).build(result)
+    subjects, assets = EconomicsOnlyCosts(request, applied, House.envelope(), House.FLOOR_AREA_IN_M2, database, whitelist, cooling).build(result)
     return {item.subject: item.facts for item in subjects}, assets, result
 
 
@@ -388,12 +390,18 @@ class TestTheSizeBases:
         assert (facts.size, facts.size_unit) == (3.5, Units.KILOWATT)
 
     def test_an_air_conditioner_of_unstated_size_is_priced_as_the_unit_that_is_simulated(self) -> None:
-        """Without rating points HiSim simulates 2 kW, so the unit is booked with 2 kW and the note says that this is an assumption."""
-        facts, _assets, result = built(request_with({"id": "air_conditioners", "options": {"type_of_system": "split"}}))
+        """Without cooling points the translator sizes the unit for the house after the package, here 3.5 kW; the price is that size's."""
+        request = request_with({"id": "air_conditioners", "options": {"type_of_system": "split"}})
+        facts, _assets, result = built(request, cooling=CoolingCapacities(after_in_kilowatt=3.5))
 
-        assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (2.0, Units.KILOWATT)
-        assert "so the unit is taken to be of 2 kW, HiSim's default" in result.subject_notes["air_conditioners"]
+        assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (3.5, Units.KILOWATT)
+        assert "so the unit is of 3.5 kW, sized for the house" in result.subject_notes["air_conditioners"]
         assert not facts["air_conditioners"].price_is_unknown
+
+    def test_an_air_conditioner_of_unstated_size_needs_the_simulated_capacity(self) -> None:
+        """Without it the price would be a guess, so the costs are refused."""
+        with pytest.raises(TranslatorError, match="its simulated capacity, which was not given"):
+            built(request_with({"id": "air_conditioners", "options": {"type_of_system": "split"}}))
 
     def test_an_evaporative_cooler_without_a_cooling_capacity_is_unpriced(self) -> None:
         """No size is assumed for a unit HiSim does not simulate: it is one unit without a price, and the note says why."""

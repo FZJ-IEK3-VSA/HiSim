@@ -486,18 +486,11 @@ class TestTheDocument:
 
     @pytest.mark.renovisor_probes
     def test_an_option_of_records_is_probed_and_announced_like_any_other(self, document: CapabilityDocument) -> None:
-        """Since schema version 2 a list of records is an option value: the PV faces are used, unstated cooling points have a default, the heating points are listed."""
+        """Since schema version 2 a list of records is an option value: the PV faces are used."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
         faces = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "faces")
 
         assert faces == {"name": "faces", "status": ReportStatus.USED.value, "access_level": "basic", "required": True}
-        assumed = "no cooling point stated, so HiSim's default unit of 2000 W with an efficiency of 3.75 at 35 °C; heating points do not say how much a unit cools"
-        for name, status, note in (
-            ("cooling_rating_points", ReportStatus.DEFAULTED, assumed),
-            ("heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET, "HiSim simulates no heating with an air conditioner; the price is per kW of cooling."),
-        ):
-            option = next(option for option in measures["air_conditioners"]["options"] if option["name"] == name)
-            assert option == {"name": name, "status": status.value, "access_level": "advanced", "required": False, "note": note}, name
 
     @pytest.mark.renovisor_probes
     def test_a_material_option_entry_has_exactly_its_name_status_and_note(

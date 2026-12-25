@@ -2379,7 +2379,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Plastics: average plastic rigid | tonnes | 3351.9645500000001 | 1913.3966600000001\" Excerpt: \"Metal: steel cans | tonnes | 2861.5825100000002 | 1821.58251\" Excerpt: \"Plastics: PS (incl. forming) | tonnes | 4374.3868499999999 | 2667.3454900000002\" Excerpt: \"Plastics: HDPE (incl. forming) | tonnes | 3092.8926999999999 | 1768.47219\" Excerpt: \"Concrete | tonnes | 118.80307000000001 | 3.2239800000000001\" Excerpt: \"Aggregates | tonnes | 7.80307 | 2.21 | 3.2239800000000001\""
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Plastics: average plastic rigid | tonnes | 3351.9645500000001 | 1913.3966600000001\" Excerpt: \"Metal: steel cans | tonnes | 2861.5825100000002 | 1821.58251\" Excerpt: \"Plastics: PS (incl. forming) | tonnes | 4374.3868499999999 | 2667.3454900000002\" Excerpt: \"Plastics: HDPE (incl. forming) | tonnes | 3092.8926999999999 | 1768.47219\" Excerpt: \"Concrete | tonnes | 118.80307000000001 | 3.2239800000000001\" Excerpt: \"Aggregates | tonnes | 7.80307 | 2.21 | 3.2239800000000001\" Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Wood pellets | tonnes | 177\" Excerpt: \"Wood Pellets | 2026 | 17.28\" Excerpt: \"Wood chips | tonnes | 30.4\" Excerpt: \"Wood Chips | 2026 | 13.6\""
     },
     {
       "id": "src_web_enter_blog_perimeterdammung_fur_kellerraume",
@@ -4026,6 +4026,407 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. The 2026 point is the carbon tax on natural gas and kerosene in force since 14 October 2026; petrol, diesel and solid fuels carry other rates. Both central paths assume that Ireland's exemption from ETS2 fails for heating fuels. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.spglobal.com/energy/en/news-research/latest-news/natural-gas/112725-brussels-adopts-measures-to-curb-price-volatility-in-eu-ets2.",
       "estimate_batch": "2026-12-22_ie_carbon_price"
+    },
+    {
+      "id": "src_web_selectra_energy_guides_energy_saving_immersion_heater",
+      "citation": "selectra.ie: Immersion Heater Ireland: Running Cost, How Long to Leave It On & Faults",
+      "url": "https://selectra.ie/energy/guides/energy-saving/immersion-heater",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Based on 37.0 c/kWh on a 24-hour meter\""
+    },
+    {
+      "id": "src_web_electricireland_media_docs_default_source_price_plans_reside",
+      "citation": "prd-cdn.electricireland.ie: 0726_pp_es_dual_fuel_10.pdf",
+      "url": "https://prd-cdn.electricireland.ie/media/docs/default-source/price-plans/residential/2026/0726_pp_es_dual_fuel_10.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"24-Hr Price per unit (kWh) 34.90 38.04 31.41 34.24\" Excerpt: \"Price per unit (kWh) 11.229 12.240 10.106 11.016\""
+    },
+    {
+      "id": "src_web_bordgaisenergy_home_our_tariffs",
+      "citation": "bordgaisenergy.ie: Our Tariffs & Prices | Bord G\u00e1is Energy",
+      "url": "https://www.bordgaisenergy.ie/home/our-tariffs",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"262.38 Inc VAT\" Excerpt: \"45.38 Inc VAT\" Excerpt: \"Annual PSO levy of \u20ac6.67 including VAT\" Excerpt: \"12.36 Inc VAT\" Excerpt: \"\u20ac0.00956 per kWh (incl. VAT) effective from 14 October 2026\" Excerpt: \"140.92 Inc VAT\""
+    },
+    {
+      "id": "src_web_seai_publications_domestic_fuel_cost_comparison_pdf",
+      "citation": "seai.ie: Domestic-Fuel-Cost-Comparison.pdf",
+      "url": "https://www.seai.ie/publications/Domestic-Fuel-Cost-Comparison.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"Band DC: >=2,500 <5,000 kWh per annum\" Excerpt: \"Band DC: >=2,500 <5,000 kWh per annum kWh 0.39 1.0 38.71\" Excerpt: \"Band D2: >=5,556 <55,556 kWh per annum\" Excerpt: \"Band D2: >=5,556 <55,556 kWh per annum kWh 0.118 1.0 11.83\" Excerpt: \"Kerosene (typical discounted price)7 Litre 1.61 10.18 15.79\" Excerpt: \"13.5% for all other\" Excerpt: \"Kerosene (schedule)6 Litre 1.72 10.18 16.93\" Excerpt: \"Pellets Bulk Delivery 11 kg 0.51 4.8 10.68\" Excerpt: \"Pellets Bagged kg 0.55 4.8 11.45\""
+    },
+    {
+      "id": "src_web_selectra_energy_news_cost_of_christmas_electricity_ireland",
+      "citation": "selectra.ie: Christmas Electricity Costs Ireland 2026: Up to \u20ac74 Apart",
+      "url": "https://selectra.ie/energy/news/cost-of-christmas-electricity-ireland",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Electric Ireland \u20ac165.75\" Excerpt: \"their standing charges reach up to \u20ac481 a year\" Excerpt: \"\u20ac3.15\""
+    },
+    {
+      "id": "src_web_selectra_energy_guides_prices_energy_price_changes",
+      "citation": "selectra.ie: Energy Price Increases Ireland 2026: Every Supplier",
+      "url": "https://selectra.ie/energy/guides/prices/energy-price-changes",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Residential electricity and gas unit rates and standing charges stay unchanged for the rest of 2026.\""
+    },
+    {
+      "id": "src_web_esb_news_insights_press_releases_article_2026_05_28_electric",
+      "citation": "esb.ie: Electric Ireland announces price increase for residential electricity and gas from 1st of July 2026",
+      "url": "https://esb.ie/news---insights/press-releases/article/2026/05/28/electric-ireland-announces-price-increase-for-residential-electricity-and-gas-from-1st-of-july-2026",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"24 Hour - Urban (DG1) 230.06 250.76\""
+    },
+    {
+      "id": "src_web_esbnetworks_docs_default_source_publications_esb_networks_da",
+      "citation": "esbnetworks.ie: esb-networks-dac-statement-of-charges.pdf",
+      "url": "https://www.esbnetworks.ie/docs/default-source/publications/esb-networks-dac-statement-of-charges.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"Visit to disconnect: 204.00\" Excerpt: \"Where the User requests the disconnection of a site.\""
+    },
+    {
+      "id": "src_web_seai_data_and_insights_seai_statistics_conversion_factors",
+      "citation": "seai.ie: Conversion Factors | SEAI Statistics | SEAI",
+      "url": "https://www.seai.ie/data-and-insights/seai-statistics/conversion-factors",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"Electricity consumption 197.9 54.99\" Excerpt: \"Natural gas (GCV) 184.7 51.29\" Excerpt: \"Kerosene 1.056 44.20 35.36\" Excerpt: \"Kerosene 257.0 71.39\" Excerpt: \"Kerosene 257.0 71.39 3.155 2.524\" Excerpt: \"Road diesel (avg. biofuel content) 1.026 42.95 36.30\" Excerpt: \"Diesel / gasoil (100% petroleum) 263.9\" Excerpt: \"Diesel / gasoil (100% petroleum) 263.9 73.30\" Excerpt: \"Biodiesel ME 0.890 37.27 32.80\" Excerpt: \"Wood pellets & briquettes 0.413 17.28\" Excerpt: \"Wood logs & chips 0.313 13.11\""
+    },
+    {
+      "id": "src_web_selectra_energy_guides_prices_gas_prices",
+      "citation": "selectra.ie: What Are the Current Gas Prices in Ireland?",
+      "url": "https://selectra.ie/energy/guides/prices/gas-prices",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"\u20ac1,420 /yr est. incl. VAT\" Excerpt: \"\u20ac1,496 /yr est. incl. VAT\" Excerpt: \"\u20ac1,778 /yr est. incl. VAT\" Excerpt: \"Based on 11,000 kWh, urban meter, VAT and Carbon Tax included. Updated 21 Dec 2026.\""
+    },
+    {
+      "id": "src_web_dublininquirer_if_district_heating_is_the_future_for_dublin",
+      "citation": "dublininquirer.com: If district heating is the future for Dublin, how much will it cost customers?",
+      "url": "https://www.dublininquirer.com/if-district-heating-is-the-future-for-dublin-how-much-will-it-cost-customers/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"a standing charge of 37.6c a day\" Excerpt: \"It cites a rate of 18.5c/KWh. The standing charge, meanwhile, is 78.4c a day.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_electricireland_residential_news_detail_electric_ireland_ann",
+      "citation": "electricireland.ie: Electric Ireland announces 4% residential gas reduction and electricity remains unchanged",
+      "url": "https://www.electricireland.ie/residential/news/detail/electric-ireland-announces-residential-gas-reduction-and-electricity-remains-unchanged",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"\u20ac 137.35\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_selectra_energy_news_prices_heating_oil_2026_12_14",
+      "citation": "selectra.ie: Heating Oil Prices Ireland: Week of 14 December 2026",
+      "url": "https://selectra.ie/energy/news/prices-heating-oil-2026-12-14",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"The national average for 1,000 litres of kerosene is \u20ac1,200\""
+    },
+    {
+      "id": "src_web_selectra_energy_news_prices_heating_oil_2026_12_07",
+      "citation": "selectra.ie: Heating Oil Prices Ireland: Week of 7 December 2026",
+      "url": "https://selectra.ie/energy/news/prices-heating-oil-2026-12-07",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"\u20ac1,260\""
+    },
+    {
+      "id": "src_web_oilprices",
+      "citation": "oilprices.ie: Heating Oil Prices in Ireland (500 Litres)",
+      "url": "https://www.oilprices.ie/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"\u20ac638.91\" Excerpt: \"Heating Oil Prices in Ireland (500 Litres)\""
+    },
+    {
+      "id": "src_web_irishexaminer_news_spotlight_arid_41918752_html",
+      "citation": "irishexaminer.com: Ireland\u2019s carbon tax explained: What it costs motorists and households \u2014 and where \u20ac1.2bn goes",
+      "url": "https://www.irishexaminer.com/news/spotlight/arid-41918752.html",
+      "publication_year": 2019,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"the average price of 500 litres of kerosene increased from about \u20ac500 in February to \u20ac815 in September\""
+    },
+    {
+      "id": "src_web_revenue_en_companies_and_charities_excise_and_licences_excis",
+      "citation": "revenue.ie: Mineral Oil Tax",
+      "url": "https://revenue.ie/en/companies-and-charities/excise-and-licences/excise-duty-rates/mineral-oil-tax.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"Kerosene used other than as a propellant \u20ac0.00 \u20ac122.83 \u20ac122.83\" Excerpt: \"Used as a propellant \u20ac181.81 \u20ac190.04 \u20ac371.85\""
+    },
+    {
+      "id": "src_web_theaa_aa_membership_fuel_prices",
+      "citation": "theaa.ie: Fuel Prices Ireland Today | Petrol & Diesel | AA Ireland",
+      "url": "https://www.theaa.ie/aa-membership/fuel-prices/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"National Oil Reserves Agency (NORA) levy is charged on oil products such as petrol, autodiesel and kerosene.\" Excerpt: \"Pump price 172.2c 190.99c\" Excerpt: \"3. Carbon Tax 16.43c 19.00c\" Excerpt: \"5. VAT (23%) 32.20c 35.71c\" Excerpt: \"1. Excise* 33.86c 18.18c\""
+    },
+    {
+      "id": "src_web_sage_en_ie_blog_vat_rates_in_ireland",
+      "citation": "sage.com: VAT rates in Ireland 2026: who qualifies for the 9% rate? | Sage Advice Ireland",
+      "url": "https://www.sage.com/en-ie/blog/vat-rates-in-ireland/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"coal and heating oil\""
+    },
+    {
+      "id": "src_web_irishexaminer_business_economy_arid_41950270_html",
+      "citation": "irishexaminer.com: Diesel and petrol prices see sharp declines while EV charging costs remain steady",
+      "url": "https://www.irishexaminer.com/business/economy/arid-41950270.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"The cost of diesel averaged \u20ac1.91 per litre this month\" Excerpt: \"The cost of diesel averaged \u20ac1.91 per litre this month, down 21.89c from \u20ac2.13 in November\""
+    },
+    {
+      "id": "src_web_fuel_prices_ireland_07_12_2026",
+      "citation": "fuel-prices.eu: Fuel prices in Ireland: diesel \u20ac1.917/L, petrol \u20ac1.730/L (14 Dec)",
+      "url": "https://www.fuel-prices.eu/Ireland/07-12-2026/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"\u20ac1.917 \u00b7 EU Weekly Bulletin\""
+    },
+    {
+      "id": "src_web_selectra_energy_guides_boilers_biomass_boiler",
+      "citation": "selectra.ie: How Much Does a Biomass Boiler Cost in Ireland?",
+      "url": "https://selectra.ie/energy/guides/boilers/biomass-boiler",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Bulk deliveries: ~\u20ac430\""
+    },
+    {
+      "id": "src_web_seai_sites_default_files_publications_commercial_fuel_cost_c",
+      "citation": "seai.ie: Commercial-Fuel-Cost-Comparison.pdf",
+      "url": "https://www.seai.ie/sites/default/files/publications/Commercial-Fuel-Cost-Comparison.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Pellets bulk delivery 6 kg 0.428 4.8 8.91\" Excerpt: \"Fuel Chips (35% moisture) kg wet 0.222 3.2 6.95\" Excerpt: \"All prices are inclusive of VAT\""
+    },
+    {
+      "id": "src_web_service_media_6a6c9748862aaf18d9c62ac9_ghg_conversion_factor",
+      "citation": "assets.publishing.service.gov.uk: ghg-conversion-factors-2026-flat-format-revised.xlsx",
+      "url": "https://assets.publishing.service.gov.uk/media/6a6c9748862aaf18d9c62ac9/ghg-conversion-factors-2026-flat-format-revised.xlsx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"WTT- biomass | Wood pellets | tonnes | kg CO2e | 177\" Excerpt: \"WTT- biomass | Wood chips | tonnes | kg CO2e | 30.4\""
+    },
+    {
+      "id": "src_web_seai_results_total_energy_use",
+      "citation": "deapguide.seai.ie: Total energy use | DEAP Guide version 4.3.1",
+      "url": "https://deapguide.seai.ie/results/total-energy-use",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Wood 1 0.1 1.1 0.025\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_owner_decision_2026_12_22",
+      "citation": "Decision of the project owner, 2026-12-22, between AI estimates (a decision, not a check of the sources)",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "human",
+      "notes": "The estimate batches that hold a value decided on this day record both estimates and the wording of the decision."
+    },
+    {
+      "id": "src_web_seai_publications_advice_on_biomass_price_final_issue_5_25_o",
+      "citation": "seai.ie: Advice-on-biomass-price-Final-Issue-5-25-Oct-20-2017.pdf",
+      "url": "https://www.seai.ie/publications/Advice-on-biomass-price-Final-Issue-5-25-Oct-20-2017.pdf",
+      "publication_year": 2017,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"The price of chips is lower (at about 3 c/kWh)\""
+    },
+    {
+      "id": "src_web_carmen_ev_service_marktueberblick_marktpreise_energieholz_ma",
+      "citation": "carmen-ev.de: Marktpreise Hackschnitzel - C.A.R.M.E.N. e.V.",
+      "url": "https://www.carmen-ev.de/service/marktueberblick/marktpreise-energieholz/marktpreise-hackschnitzel/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Gesamt Mittelwert 4. Quartal 2026 107,57 176,80\""
+    },
+    {
+      "id": "src_web_stlouisfed_data_cp0454iem086nest",
+      "citation": "fred.stlouisfed.org: Table Data - Harmonized Index of Consumer Prices: Solid Fuels for Ireland | FRED | St. Louis Fed",
+      "url": "https://fred.stlouisfed.org/data/CP0454IEM086NEST",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"2026-11-01 102.78\""
+    },
+    {
+      "id": "src_web_passivehouseplus_news_projects_price_regulation_promised_to",
+      "citation": "Price regulation promised to address district heating affordability - passivehouseplus.ie",
+      "url": "https://passivehouseplus.ie/news/projects/price-regulation-promised-to-address-district-heating-affordability",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"At the scheme's rates of 24.6c per kWh and a 93.07c daily standing charge, including VAT\" Excerpt: \"24.6c per kWh and a 93.07c daily standing charge, including VAT\""
+    },
+    {
+      "id": "src_web_seai_publications_seai_commissioned_report_viability_retrofi",
+      "citation": "seai.ie: SEAI-Commissioned-Report-Viability-Retrofitting-Communal-Heating.pdf",
+      "url": "https://www.seai.ie/publications/SEAI-Commissioned-Report-Viability-Retrofitting-Communal-Heating.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"Heat sale unit price 220 \u20ac/kWh\" Excerpt: \"This heat sale price (32.7c/kWh,\" Excerpt: \"This results in a delivered carbon factor of 0.39kgCO2e/kWh\" Excerpt: \"the heat network consumed 2,372 MWh of natural gas to heat the properties\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_seai_ber_support_for_ber_assessors_neap_district_heating_fac",
+      "citation": "seai.ie: District-Heating-factors-for-BER-calculations.pdf",
+      "url": "https://seai.ie/ber/support-for-ber-assessors/neap/District-Heating-factors-for-BER-calculations.pdf",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"CO2 emission factor fCO2,DH 0.08 0.08\""
+    },
+    {
+      "id": "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor",
+      "citation": "assets.gov.ie: Residential_cost_optimal_report_2023_revised_May_2025.pdf",
+      "url": "https://assets.gov.ie/static/documents/da53e4a4/Residential_cost_optimal_report_2023_revised_May_2025.pdf",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"efficient district heating, a PE factor of 0.8kWh/kWh and a CO2 factor of 0.08kgCO2/kWh have been used\""
+    },
+    {
+      "id": "src_web_e3g_wp_content_uploads_e3g_briefing_decisions_on_uk_hydrogen",
+      "citation": "e3g.org: E3G-Briefing-Decisions-on-UK-hydrogen-heat-1.pdf",
+      "url": "https://www.e3g.org/wp-content/uploads/E3G-Briefing-Decisions-on-UK-hydrogen-heat-1.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Strike prices for electrolytic, low-carbon hydrogen are currently \u00a3241/MWh\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_raponline_wp_content_uploads_2023_09_rap_rl_jr_hydrogen_heat",
+      "citation": "raponline.org: rap-rl-jr-hydrogen-heating-costs-uk-2023-april-21.pdf",
+      "url": "https://www.raponline.org/wp-content/uploads/2023/09/rap-rl-jr-hydrogen-heating-costs-uk-2023-april-21.pdf",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"added a charge of 2.67p/kWh\" Excerpt: \"cites a hydrogen cost of \u00a3229.5/MWh to \u00a3416/MWh\""
+    },
+    {
+      "id": "src_web_mcsfoundation_wp_content_uploads_2023_10_cornwallinsightscos",
+      "citation": "mcsfoundation.org.uk: CornwallInsightsCostsofHydrogenReport.pdf",
+      "url": "https://mcsfoundation.org.uk/wp-content/uploads/2023/10/CornwallInsightsCostsofHydrogenReport.pdf",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"New build offshore 7.18 6.43 6.01 5.88 5.83\""
+    },
+    {
+      "id": "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan",
+      "citation": "ecb.europa.eu: Pound sterling (GBP)",
+      "url": "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-gbp.en.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"EUR 1 = GBP 0.83743\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_seai_publications_low_carbon_gases_for_heat_pdf",
+      "citation": "seai.ie: Low-Carbon-Gases-for-Heat.pdf",
+      "url": "https://www.seai.ie/publications/Low-Carbon-Gases-for-Heat.pdf",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"to be 17-23 c2019/kWh\""
+    },
+    {
+      "id": "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_hi",
+      "citation": "ec.europa.eu",
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_aind?format=JSON&geo=IE&unit=INX_A_AVG&coicop=CP0451&coicop=CP0452&coicop=CP0453&coicop=CP0454&coicop=CP00&coicop=CP07221",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"101.7\" Excerpt: \"121.9\""
+    },
+    {
+      "id": "src_ai_2026_12_22_ie_energy_prices",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): prices, fixed charges, emission factors and tax shares of household energy carriers in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Four fields keep the placeholder of July 2026 because the two estimates disagree on them; the notes of their rows say which. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.agriland.ie/farming-news/budget-2027-fuel-excise-cuts-extended-until-end-of-february/.",
+      "estimate_batch": "2026-12-22_ie_energy_prices"
     }
   ]
 }

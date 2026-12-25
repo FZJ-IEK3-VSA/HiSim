@@ -450,7 +450,7 @@ which ledger it came from; its `origin` and `parameter` say what it is. No input
 ```jsonc
 "input_values": [
   {"id": 0, "parameter": "simulation.ELECTRICITY.energy_bought", "label": "Electricity bought per year", "unit": "kWh/a", "origin": "SIMULATION_OUTPUT", ...},
-  {"id": 1, "parameter": "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", "label": "Electricity, CO2 emission factor", "value": 0.28, "unit": "kg/kWh", "origin": "DATABASE_ENTRY", "evidence_class": "judgement", "author": "ai", ...},
+  {"id": 1, "parameter": "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", "label": "Electricity, CO2 emission factor", "value": 0.1979, "unit": "kg/kWh", "origin": "DATABASE_ENTRY", "evidence_class": "judgement", "author": "ai", ...},
   {"id": 2, "parameter": "materials.eps_rigid_board.co2_footprint_a1_a3_c3_c4_kg_m2", "label": "EPS Rigid board, CO2 footprint per m2", "unit": "kg/m2", "origin": "REQUEST", "request_pointer": "/package/measures/2/options/material", "request_stage": null, ...},
   {"id": 3, "parameter": "envelope.facade.area_in_m2", "label": "Facade, area", "value": 140.0, "unit": "m2", "origin": "REQUEST", ...}
 ],
@@ -566,12 +566,12 @@ set, in this order, empty unless the leaf is `PARTIAL` and non-empty when it is:
 | `energy_effect_not_simulated` | the package carries out a measure that changes energy use and HiSim does not simulate; the figure leaves out its effect (§6.1) |
 
 ```jsonc
-"emissions_in_kg_co2_per_year": {"value": 1918.0, "provenance": "PARTIAL", "partial_reasons": ["unreviewed_input"], "source": "...", "period": {...}}
+"emissions_in_kg_co2_per_year": {"value": 1355.6, "provenance": "PARTIAL", "partial_reasons": ["unreviewed_input"], "source": "...", "period": {...}}
 ```
 
 **Its consequence.** On a full-year run, `emissions_in_kg_co2_per_year` changes from
 `SIMULATED` to `PARTIAL` with the reason `unreviewed_input`, for the baseline and for the
-package of the Irish mockup: their electricity (0.28 kg/kWh) and gas (0.1803 kg/kWh) emission
+package of the Irish mockup: their electricity (0.1979 kg/kWh) and gas (0.1847 kg/kWh) emission
 factors are `judgement` by `ai`. That is a change of label, not of the figure. The other
 leaves keep their labels; `embodied_co2_in_kg` stays `SIMULATED`, since it has no
 cost-database input. On a run shorter than a year the emissions KPI was `PARTIAL` already;

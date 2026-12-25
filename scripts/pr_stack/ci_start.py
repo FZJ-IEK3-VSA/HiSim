@@ -404,10 +404,15 @@ class CiStarter:
         """Return a pull request with its checks and what GitHub says about conflicts, or ``None`` without an answer.
 
         One failed question must not discard the answers about all the others.
+
+        Raises:
+            RuntimeError: If GitHub refuses because of too many questions; it would refuse the others too.
         """
         try:
             return self.client.with_checks(listed.number)
-        except RuntimeError:
+        except RuntimeError as failure:
+            if self.client.TOO_MANY_QUESTIONS in str(failure):
+                raise
             return None
 
     def _reason_by_checks(

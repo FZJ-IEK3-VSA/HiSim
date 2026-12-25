@@ -132,13 +132,12 @@ class TestThePlan:
 
         assert paid[CostCategory.INVESTMENT] == {0: pytest.approx(15000.0)}
 
-    def test_a_quote_counts_in_a_later_stage_of_the_same_year(self, tmp_path) -> None:
-        """Stage 1 buys the insulation at the quote and stage 2 the cladding, both in year 3."""
+    def test_beside_a_quote_in_another_stage_of_the_year_it_costs_its_whole_price(self, tmp_path) -> None:
+        """Stage 1 insulates at a quoted price and stage 2 clads, both in year 3: one job, whose quote may hold a finish."""
         quote = InvestmentOverride(
             stage=1, measure_id=Facade.INSULATION, amount_in_euro=18000.0, source="installer", main_subject=Facade.INSULATION
         )
         stages = [Facade.stage(0), Facade.stage(3, Facade.INSULATION), Facade.stage(3, Facade.INSULATION, Facade.CLADDING)]
-
         paid = Facade.paid(Facade.result(str(tmp_path), stages, [quote]))
 
         assert paid[CostCategory.INVESTMENT] == {3: pytest.approx(15000.0 * 1.02 ** 3)}

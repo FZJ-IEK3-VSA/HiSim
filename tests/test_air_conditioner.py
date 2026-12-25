@@ -7,7 +7,7 @@ import pytest
 from hisim import loadtypes as lt
 from hisim import log
 from hisim import utils
-from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerRatingPoint, RatingCurve
 from hisim.config import ComponentID
 from hisim.economics.adapter import FactsExtractors
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
@@ -58,11 +58,17 @@ def test_every_catalogue_unit_is_reproduced_at_its_rating_points(entry: Dict[str
 )
 def test_a_value_is_interpolated_between_its_points_and_constant_beyond(outdoor_temperature_in_celsius: float, expected: float) -> None:
     """Catches a line extended beyond the points, which would let the capacity vanish or grow without evidence."""
-    assert AirConditioner.value_at_temperature(
-        outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
-        point_temperatures_in_celsius=[23.0, 35.0],
-        point_values=[4200.0, 3500.0],
-    ) == pytest.approx(expected)
+    assert RatingCurve.value_at(outdoor_temperature_in_celsius, [23.0, 35.0], [4200.0, 3500.0]) == pytest.approx(expected)
+
+
+@pytest.mark.base
+def test_a_curve_reads_the_capacity_and_the_quality_grade_of_its_points() -> None:
+    """Halfway between two points both lie halfway, and a direction without points has a capacity of 0 W."""
+    points = [AirConditionerRatingPoint(23.0, 4200.0, 5.0), AirConditionerRatingPoint(35.0, 3500.0, 4.0)]
+    curve = RatingCurve.through(points, [0.4, 0.5])
+    assert [curve.quality_grade_at(outdoor) for outdoor in (15.0, 29.0, 40.0)] == pytest.approx([0.4, 0.45, 0.5])
+    assert [curve.capacity_in_watt_at(outdoor) for outdoor in (15.0, 29.0, 40.0)] == pytest.approx([4200.0, 3850.0, 3500.0])
+    assert RatingCurve.through([], []).capacity_in_watt_at(20.0) == 0.0
 
 
 @pytest.mark.base

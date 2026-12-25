@@ -5,7 +5,7 @@ from typing import List
 import pytest
 
 from hisim import utils
-from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig
+from hisim.components.air_conditioner import AirConditionerConfig, RatingCurve
 
 
 class HeatingCapacity:
@@ -14,11 +14,7 @@ class HeatingCapacity:
     @staticmethod
     def in_watt(config: AirConditionerConfig, outdoor_temperature_in_celsius: float) -> float:
         """Return the heat the unit delivers at full power at an outdoor temperature, in W."""
-        return AirConditioner.value_at_temperature(
-            outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
-            point_temperatures_in_celsius=[point.outdoor_temperature_in_celsius for point in config.heating_points],
-            point_values=[point.capacity_in_watt for point in config.heating_points],
-        )
+        return RatingCurve.through(config.heating_points, config.heating_quality_grades()).capacity_in_watt_at(outdoor_temperature_in_celsius)
 
 
 @pytest.mark.base

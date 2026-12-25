@@ -1,6 +1,6 @@
 """Result files and lifecycle KPIs written from an evaluated matrix.
 
-Turns an `EvaluationMatrix` into the machine-readable files a webtool, the RenoVisor uploader, a spreadsheet or an
+Turns an `EvaluationMatrix` into the machine-readable files the RenoVisor uploader, a spreadsheet or an
 archive reader consumes. Every monetary figure is min/best_estimate/max: triplet objects in JSON,
 `*_min`/`*_best_estimate`/`*_max` columns in CSV. Nothing is derived here; numbers are read from the result or
 `views.py`. KPI names carry their unit in brackets and the perspective id in parentheses, e.g. `"Equivalent annual cost

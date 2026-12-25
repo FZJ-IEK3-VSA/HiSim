@@ -167,7 +167,7 @@ class PVSystem(cp.PhysicsComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: PVSystemConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Initialize the class."""
         self.my_simulation_parameters = my_simulation_parameters
@@ -273,9 +273,6 @@ class PVSystem(cp.PhysicsComponent):
             field_name=self.ElectricityEnergyOutput,
             load_type=lt.LoadTypes.ELECTRICITY,
             unit=lt.Units.WATT_HOUR,
-            postprocessing_flag=[
-                lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
-            ],
             output_description=f"Here a description for PV {self.ElectricityEnergyOutput} will follow.",
         )
 

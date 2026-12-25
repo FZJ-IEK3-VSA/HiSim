@@ -152,7 +152,7 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: ElectricityMeterConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ):
         """Initialize the component."""
         self.grid_energy_balancer_config = config
@@ -222,7 +222,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
                     [
                         lt.InandOutputType.ELECTRICITY_PRODUCTION,
                         lt.ComponentType.BUILDINGS,
-                        lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
                     ]
                     if lt.DistrictNames.is_district(config.component_id.building)
                     else []
@@ -238,7 +237,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
                     [
                         lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,
                         lt.ComponentType.BUILDINGS,
-                        lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
                     ]
                     if lt.DistrictNames.is_district(config.component_id.building)
                     else []
@@ -255,7 +253,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             postprocessing_flag=(
                 [
                     lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,
-                    lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
                 ]
                 if lt.DistrictNames.is_district(config.component_id.building)
                 else []
@@ -283,7 +280,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             output_description=(
                 "The export to the grid over the step, in Wh: production minus consumption where positive, else zero."
             ),
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.electricity_from_grid_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -294,7 +290,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
                 "The import from the grid over the step, in Wh: consumption minus production where positive, else "
                 "zero."
             ),
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         self.electricity_consumption_channel: cp.ComponentOutput = self.add_output(

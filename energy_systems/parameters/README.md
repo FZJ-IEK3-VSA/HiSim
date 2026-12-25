@@ -42,7 +42,7 @@ The `post_processing_options` array accepts any combination of the following str
 | ------------------------------------------------- | ------------------------------------------------------------------- |
 | `PLOT_LINE`                                     | Line plots for all outputs                                          |
 | `PLOT_CARPET`                                   | Carpet plots (heat maps over time)                                  |
-| `PLOT_SANKEY`                                   | Reserved; draws nothing (see `EXPORT_ENERGY_BALANCE`)               |
+| `PLOT_SANKEY`                                   | Draws the energy flows of the run as one figure in `energy_sankeys/`; needs `COMPUTE_KPIS` and implies `EXPORT_ENERGY_BALANCE` |
 | `EXPORT_ENERGY_BALANCE`                         | Per-component energy balance (`balance_report.json`) and a Sankey per energy carrier (`energy_sankeys/`). Only the files: every run checks the balances and fails on one that does not close |
 | `PLOT_SINGLE_DAYS`                              | Detailed plots for representative single days                       |
 | `PLOT_MONTHLY_BAR_CHARTS`                       | Monthly bar charts for key outputs                                  |

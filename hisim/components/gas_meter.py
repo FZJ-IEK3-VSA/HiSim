@@ -204,7 +204,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: GasMeterConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Initialize the component."""
         self.grid_energy_balancer_config = config
@@ -263,7 +263,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
             load_type=self.gas_loadtype,
             unit=lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.GasFromGrid} will follow.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         self.gas_to_grid_channel: cp.ComponentOutput = self.add_output(

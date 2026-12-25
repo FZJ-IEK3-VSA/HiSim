@@ -133,7 +133,7 @@ class FlagPortAgreement:
         """Return how the postprocessing flags and the energy port of one output relate.
 
         Only the three flags of :attr:`FLAG_ROLES` and the electricity ports of their three roles count; any other
-        flag (``DISPLAY_IN_WEBTOOL``, a ``ComponentType``) is ignored. For example, ``ELECTRICITY_PRODUCTION`` with
+        flag (such as a ``ComponentType``) is ignored. For example, ``ELECTRICITY_PRODUCTION`` with
         ``EnergyPort(PRODUCTION, ELECTRICITY)`` agrees, with ``EnergyPort(CONSUMPTION, ELECTRICITY)`` or with a heat
         port it disagrees, and a heat port without a flag is untagged.
 
@@ -261,10 +261,10 @@ def test_every_listed_output_is_still_one_sided(tagged_outputs: List[TaggedOutpu
         ),
         ([lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED], None, Tagging.FLAG_ONLY),
         ([], EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ELECTRICITY), Tagging.PORT_ONLY),
-        ([lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL], EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY), Tagging.PORT_ONLY),
+        ([lt.ComponentType.CAR], EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY), Tagging.PORT_ONLY),
         ([], EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT), Tagging.UNTAGGED),
         ([], EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ELECTRICITY), Tagging.UNTAGGED),
-        ([lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL], None, Tagging.UNTAGGED),
+        ([lt.ComponentType.CAR], None, Tagging.UNTAGGED),
     ],
 )
 def test_tagging_relates_flags_and_port(flags: List[Any], port: Optional[EnergyPort], expected: Tagging) -> None:

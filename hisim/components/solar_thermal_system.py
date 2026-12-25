@@ -643,7 +643,6 @@ class SolarThermalSystem(PhysicsComponent):
             load_type=loadtypes.LoadTypes.HEATING,
             unit=loadtypes.Units.WATT_HOUR,
             output_description="Thermal energy output [Wh]",
-            postprocessing_flag=[loadtypes.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         self.water_mass_flow_kg_s_output_channel: ComponentOutput = self.add_output(

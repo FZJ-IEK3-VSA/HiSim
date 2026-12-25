@@ -360,10 +360,10 @@ class KpiEntry:
     """Class for storing one KPI entry.
 
     Serialized with camelCase keys (``nameOfSourceComponent``): the dicts produced by
-    ``to_dict`` are the wire format of the webtool KPI JSON, which predates the repo-wide
+    ``to_dict`` are the wire format of the KPI JSON, which predates the repo-wide
     dataclasses_json convention, so the historical spelling is pinned here explicitly.
 
-    Webtool JSON contract (``all_kpis.json``, ``roadmap/kpi_address_spec.md``): the document is
+    KPI JSON contract (``all_kpis.json``, ``roadmap/kpi_address_spec.md``): the document is
     nested ``building -> tag -> key -> entry``. A **component KPI** is always keyed
     ``"<name> (<source.name>)"``, whether or not another component of the building reports the
     same name, and its entry carries ``source`` (:class:`KpiSource`, an object with the fields
@@ -409,7 +409,7 @@ class KpiEntry:
     value: Optional[Union[float, str]]
     description: Optional[str] = None
     # The tag is written as its enum *value* ("Battery", "General", ...) directly in
-    # to_dict(), because the resulting dicts are json.dump'ed as-is by the webtool export.
+    # to_dict(), because the resulting dicts are json.dump'ed as-is by the KPI export.
     tag: Optional[KpiTagEnumClass] = field(
         default=None,
         metadata=dataclasses_json_config(

@@ -2081,7 +2081,7 @@ class KpiPreparation:
     def keyed_component_entries(kpi_entries: List[KpiEntry]) -> Dict[str, Dict]:
         """Keys one building's component KPI entries by name and source (``kpi_address_spec.md``).
 
-        The key is what the report table, the webtool JSON and the flattened golden comparison
+        The key is what the report table, the KPI JSON and the flattened golden comparison
         address a KPI by. Every component entry is keyed ``"<name> (<source.name>)"``
         (:meth:`KpiAddress.key_for`), whether or not another component of the building reports the
         same name, so a key is a property of the KPI and never changes when a neighbour is added.

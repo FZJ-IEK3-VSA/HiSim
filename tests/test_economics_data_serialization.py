@@ -356,7 +356,7 @@ class TestSerializationRoundtrip:
         from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
         from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep, KpiSource
 
-        source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig.show("Heat pump"))
+        source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig(pretty_name="Heat pump"))
         write_inputs(replace(self._inputs(), component_sources={"HeatPump": source}), str(tmp_path))
         assert read_inputs(str(tmp_path)).component_sources == {"HeatPump": source}
 
@@ -396,7 +396,7 @@ class TestSerializationRoundtrip:
         from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
         from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 
-        source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig.show("Heat pump"))
+        source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig(pretty_name="Heat pump"))
         write_inputs(replace(self._inputs(), component_sources={"HeatPump": source}), str(tmp_path))
         path = tmp_path / SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME
         raw = json_module.loads(path.read_text(encoding="utf-8"))

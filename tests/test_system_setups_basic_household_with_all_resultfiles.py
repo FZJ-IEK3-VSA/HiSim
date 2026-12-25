@@ -23,7 +23,7 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
 
     Runs a one-day simulation of the basic household setup with a broad set of
     post-processing options enabled (CSV/PKL export, PDF report, JSON exports
-    for the webtool / KPIs / configs, scenario-evaluation output) and verifies
+    for KPIs / configs, scenario-evaluation output) and verifies
     that the enabled options actually produce their expected result files.
     Without these assertions the test would only check that nothing raised.
     """

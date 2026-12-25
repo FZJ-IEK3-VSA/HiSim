@@ -1358,7 +1358,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.HEATING,
             lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.ThermalEnergyFromHeatGenerator} will follow.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.thermal_energy_from_secondary_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -1366,7 +1365,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.HEATING,
             lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.ThermalEnergyFromSecondaryHeatGenerator} will follow.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.thermal_energy_input_heat_distribution_system_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -1374,7 +1372,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.HEATING,
             lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.ThermalEnergyFromHeatDistribution} will follow.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.thermal_energy_increase_in_storage_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -2714,7 +2711,6 @@ class SimpleDHWStorage(SimpleWaterStorage):
             lt.LoadTypes.HEATING,
             lt.Units.WATT_HOUR,
             output_description="The heat the primary charging circuit brought over the step, m c (T_sup - T̄) dt.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.thermal_energy_from_secondary_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -2722,7 +2718,6 @@ class SimpleDHWStorage(SimpleWaterStorage):
             lt.LoadTypes.HEATING,
             lt.Units.WATT_HOUR,
             output_description="The heat the secondary charging circuit brought over the step, m c (T_sup - T̄) dt.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.thermal_energy_dhw_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -2733,7 +2728,6 @@ class SimpleDHWStorage(SimpleWaterStorage):
                 "The heat the tap drew over the step, positive: m_hot c (T̄ - T_cold) dt. It equals the household's "
                 "hot-water demand while T̄ is above the tap temperature, and falls short of it below."
             ),
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.thermal_energy_unmet_dhw_in_watt_hour_channel: ComponentOutput = self.add_output(
             self.component_name,

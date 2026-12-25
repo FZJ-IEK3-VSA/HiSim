@@ -411,7 +411,7 @@ def test_one_source_name_with_two_addresses_is_refused() -> None:
             unit="kWh",
             value=5.0,
             tag=KpiTagEnumClass.CHP,
-            source=KpiSource.for_component(ComponentID("CHP1"), DisplayConfig.show("Combined heat and power")),
+            source=KpiSource.for_component(ComponentID("CHP1"), DisplayConfig(pretty_name="Combined heat and power")),
             name_of_source_component="CHP1",
         ),
     ]

@@ -681,7 +681,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     kpi_entries = manager.component_kpi_entries(all_outputs=[dispatch_output], postprocessing_results=results)
 
     assert [entry.name for entry in kpi_entries] == ["Residents' electricity consumption from grid"]
-    expected_source = KpiSource.for_component(residents_output.component_id, DisplayConfig.show("Residents"))
+    expected_source = KpiSource.for_component(residents_output.component_id, DisplayConfig(pretty_name="Residents"))
     assert kpi_entries[0].source == expected_source
     assert kpi_entries[0].source.display_name == "Residents"
     assert kpi_entries[0].name_of_source_component == "Household"
@@ -710,7 +710,7 @@ def _wire_measured_participant(
         lt.Units.WATT,
         output_description="the participant's consumption",
         component_id=ComponentID(name=participant_name),
-        display_config=DisplayConfig.show("Residents"),
+        display_config=DisplayConfig(pretty_name="Residents"),
     )
     manager.add_component_input_and_connect(
         source_object_name=participant_name,

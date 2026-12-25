@@ -158,7 +158,7 @@ class TariffProvider(cp.DataSourceComponent):
             my_simulation_parameters: Simulation clock; supplies `seconds_per_timestep`,
                 `timesteps` and `start_date`, all three of which this component reads.
             config: The tariff configuration, above all the contract id.
-            my_display_config: Standard HiSim webtool/report visibility settings.
+            my_display_config: the name under which the results show this component.
         """
         self.config = config
         super().__init__(

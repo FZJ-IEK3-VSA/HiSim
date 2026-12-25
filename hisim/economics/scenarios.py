@@ -663,7 +663,7 @@ def export_cube_csv(cube: ScenarioCube, path: str, variant: str = "default") -> 
 
 
 def export_cube_json(cube: ScenarioCube, path: str, variant: str = "default") -> None:
-    """Write ``scenario_cube.json``: every cell as a full serialized `LifecycleCostResult`, for the webtool.
+    """Write ``scenario_cube.json``: every cell as a full serialized `LifecycleCostResult`, for downstream consumers.
 
     Includes `base_scenario`, since most readings of a cube are relative to the base cell.
 

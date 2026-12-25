@@ -80,7 +80,7 @@ class CHPController(cp.StatelessComponent, cp.L1ControllerComponent):
         Args:
             my_simulation_parameters: The run's parameters.
             config: The controller's configuration, which holds its name.
-            my_display_config: Whether the result columns appear in the webtool and report.
+            my_display_config: the name under which the results show this component.
         """
         if my_display_config is None:
             my_display_config = DisplayConfig()

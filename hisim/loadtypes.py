@@ -377,14 +377,6 @@ class OutputAggregation(str, enum.Enum):
 
 
 @enum.unique
-class OutputPostprocessingRules(str, enum.Enum):
-
-    """Rules for postprocessing."""
-
-    DISPLAY_IN_WEBTOOL = "DISPLAY_IN_WEBTOOL"
-
-
-@enum.unique
 class EnergyRole(str, enum.Enum):
 
     """What an energy port of a component is in that component's energy balance (hisim-energy-sankeys-9uoo.1).

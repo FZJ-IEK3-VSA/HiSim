@@ -434,13 +434,13 @@ class MeasureRegistry:
 
     #: The note every ``material`` option carries: the row's conductivity is physics, the rest is data.
     MATERIAL_NOTE: ClassVar[str] = (
-        "the materials.yaml row's conductivity used; heat capacity, density, CO2 footprint and lifespan recorded only"
+        "the materials.yaml row's conductivity used; heat capacity, density, CO2 footprint with its thickness and lifespan recorded only"
     )
 
     #: The note of a ``material`` option beside a declared conductivity, which overrides the row's.
     DECLARED_MATERIAL_NOTE: ClassVar[str] = (
-        "the declared conductivity used instead of the row's; heat capacity, density, CO2 footprint and lifespan "
-        "of the materials.yaml row recorded only"
+        "the declared conductivity used instead of the row's; heat capacity, density, CO2 footprint with its thickness and "
+        "lifespan of the materials.yaml row recorded only"
     )
 
     #: The heating facts that described the generator a heating_system measure replaces: its flow
@@ -1052,7 +1052,10 @@ class MeasureRegistry:
 
     @classmethod
     def _defer_record_fields(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]], read: Tuple[str, ...]) -> None:
-        """Defer every face-record field the translator does not read to the list, one item per field name.
+        """Defer every face-record field that is not simulated to the list, one item per field name.
+
+        Some of them still decide something, as the notes of the list say: the condition of a solar array is compared to
+        tell a kept array from a new one.
 
         The building's records keep their year, which dates the asset, so a stage-0 ``installation_year``
         is read rather than deferred.
@@ -1305,7 +1308,7 @@ class MeasureRegistry:
         if setpoint is not None:
             context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
             context.record(option, ReportStatus.USED)
-        context.target("RoomThermostat.config.set_heating_temperature_in_celsius")
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.SITE_ROOM_SET_TEMPERATURE))
 
     #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
     SETPOINT_KEPT_NOTE: ClassVar[str] = (

@@ -6498,6 +6498,719 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_nl_appliances_cooling_hydro (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_appliances_cooling_hydro.json). Final household price incl. VAT, before subsidies, per kW of electrical power, at 5 kW. No Dutch price was found; it rests on British guides and a Dutch figure for 1 MW plants."
+    },
+    {
+      "component_type": "WALL_EXTERNAL_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 165.0,
+          "best_estimate": 264.0,
+          "max": 345.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0.0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 38.0,
+      "embodied_co2": {
+        "value": 14.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.158,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": 5.0,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_wall_and_roof_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_wall_and_roof_insulation.json). Final household price incl. VAT, before subsidies, per m2 of wall. The permit is added by judgement. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB008a, WB008b), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: vat_rate; the batch file holds both estimates."
+    },
+    {
+      "component_type": "WALL_INTERNAL_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 65.0,
+          "best_estimate": 184.0,
+          "max": 240.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0.0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 42.0,
+      "embodied_co2": {
+        "value": 11.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.16,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": 5.0,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_wall_and_roof_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_wall_and_roof_insulation.json). Final household price incl. VAT, before subsidies, per m2 of wall, lined and ready for wallpaper. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB207), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price took the reduced VAT rate for all labour; the tax decree puts the lining, sills, skirting, radiators and wiring at the general rate. Corrected from 178 to 184; no second estimate confirms the correction. Decided by the project owner, without a check of the sources: vat_rate; the batch file holds both estimates."
+    },
+    {
+      "component_type": "BASEMENT_WALLS_INTERNAL_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 60,
+          "best_estimate": 155,
+          "max": 230
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0.0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 38.0,
+      "embodied_co2": {
+        "value": 11.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.16,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": 5.0,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation",
+            "src_owner_decision_2026_12_22"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_wall_and_roof_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_wall_and_roof_insulation.json). Final household price incl. VAT, before subsidies, per m2 of basement wall. RVO has no such measure; the price follows its linings of outer walls, with a simpler finish and a moisture barrier, by judgement. Decided by the project owner, without a check of the sources: specific_investment, vat_rate; the batch file holds both estimates."
+    },
+    {
+      "component_type": "ROOF_INSULATION_BETWEEN_JOISTS",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 55.0,
+          "best_estimate": 124.0,
+          "max": 170.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0.0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 42.0,
+      "embodied_co2": {
+        "value": 8.5,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.19,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": 5.0,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_wall_and_roof_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_wall_and_roof_insulation.json). Final household price incl. VAT, before subsidies, per m2 of roof slope, with a plasterboard lining. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB264), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price took the reduced VAT rate for all labour; the tax decree puts the plasterboard and its battens at the general rate. Corrected from 119 to 124; no second estimate confirms the correction. Decided by the project owner, without a check of the sources: vat_rate; the batch file holds both estimates."
+    },
+    {
+      "component_type": "ROOF_INSULATION_OVER_JOISTS",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 200.0,
+          "best_estimate": 293.0,
+          "max": 400.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.001,
+        "best_estimate": 0.004,
+        "max": 0.009
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 42.0,
+      "embodied_co2": {
+        "value": 31.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": 5.0,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_wall_and_roof_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_wall_and_roof_insulation.json). Final household price incl. VAT, before subsidies, per m2 of roof slope, with new tiles. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB004, WB413), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price took the reduced VAT rate for all labour; the tax decree puts taking off the old roof covering, battens, tiles, lead and gutters at the general rate. Corrected from 282 to 293; no second estimate confirms the correction. Decided by the project owner, without a check of the sources: vat_rate; the batch file holds both estimates."
+    },
+    {
+      "component_type": "WARM_ROOF_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 130.0,
+          "best_estimate": 243.0,
+          "max": 300.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.001,
+        "best_estimate": 0.003,
+        "max": 0.008
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 40.0,
+      "embodied_co2": {
+        "value": 16.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": 5.0,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_wall_and_roof_insulation",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_wall_and_roof_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_wall_and_roof_insulation.json). Final household price incl. VAT, before subsidies, per m2 of roof slope, with the old tiles laid again. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB004, WB413), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price took the reduced VAT rate for all labour; the tax decree puts taking off and relaying the tiles, battens, lead and gutters at the general rate. Corrected from 232 to 243; no second estimate confirms the correction. Decided by the project owner, without a check of the sources: vat_rate; the batch file holds both estimates."
     }
   ]
 }

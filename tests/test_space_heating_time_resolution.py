@@ -2,45 +2,21 @@
 
 The space-heating buffer is a two-mode buffer (``roadmap/two_mode_buffer_spec.md``, decision 23 of
 ``roadmap/hydronic_part_load_spec.md``): at and below the part-load threshold (600 s) an iterated mixed node, above it
-a start-of-step node. Above 600 s every circuit books its heat on the temperature the buffer starts the step at, and
-the generator's charge and the heat distribution system's draw each run the fraction of the step that keeps the buffer
-between the room and the heating curve's supply temperature (``hisim/part_load.py``, decisions 21 and 22). The owner
-decided on 2026-10-16 (review of the stage-D spec, finding M-B, option a) what stage D is held to against the 60 s
-reference, and kept it for the two-mode buffer:
-
-* asserted: the heat the heat distribution system delivers to the building over the full year 2021 at 900 s,
-  RenoVisor's step length, lies within 1 % of the 60 s value, for the four twins with a buffer: gas, pellets, heat
-  pump, and heat pump with solar thermal;
-* recorded, not asserted: the generator's booked space heat, the fuel and the electricity, and every 3600 s value
-  (stage D's pull requests and ``roadmap/hydronic_coupling_spec.md`` §12 list them).
-
-**The references are the blessed goldens, not runs** (owner, 2026-10-16; golden-year deduplication of
-hisim-ci-speed-60sv.11). On branches with push access the golden-year gate runs all four twins over 2021 at both
-60 s and 900 s and keeps ``golden_references/<twin>__full_year_60s.json`` and
-``golden_references/<twin>__full_year_900s.json`` equal to live code, so the year's delivered heat is compared from
-those golden KPIs in a base test that runs no simulation. Fork pull requests skip golden-year and only re-check the
-committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11) that leaves them the live week tier in
-golden-check.yml. The
-900 s goldens against the 60 s goldens measure gas -0.03 %, pellets -0.03 %, heat pump +0.04 % and heat pump with
-solar thermal +0.06 % for the delivered heat.
-
-The week runs at the end of the module (:class:`SpaceHeatingWeekRuns`, ``system_setups``, about 35 s for all 22 runs
-with the predefined occupancy) are live runs because they check per-step behaviour absent from the KPIs: neither model
-of the buffer aborts at the step lengths it runs: the iterated buffer at 300 and 600 s within 50 passes per step, the
-start-of-step buffer at 900, 1800 and 3600 s. Their pass counts, forced steps and delivered heat against 60 s are
-recorded, not asserted (owner decision Q7).
+a start-of-step node. This module compares the blessed full-year 60 s and 900 s goldens (fast ``base`` check); the
+live week-convergence runs live in per-twin ``tests/test_space_heating_time_resolution_*.py`` modules so Pants runs
+them in parallel and caches each twin against only its own YAML and components.
 """
 
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Tuple
+from typing import Any, ClassVar, Mapping, Tuple
 
 import pytest
-import yaml
 
-from hisim.calculation_scope import CalculationScope
-from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from scripts.golden_kpis import load_golden
+from tests.space_heating_time_resolution_helper import SpaceHeatingWeekRuns
 from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+
+__all__ = ["SpaceHeatingGoldenRuns", "SpaceHeatingWeekRuns"]
 
 
 class SpaceHeatingGoldenRuns:
@@ -93,205 +69,15 @@ class SpaceHeatingGoldenRuns:
 @pytest.mark.base
 @pytest.mark.parametrize("twin", SpaceHeatingGoldenRuns.TWINS)
 def test_the_heat_delivered_to_the_building_at_900_s_is_within_1_percent_of_the_60_s_golden(twin: str) -> None:
-    """The blessed year's heat delivered at 900 s lies within 1 % of the twin's blessed full-year 60 s golden.
-
-    Fails when the buffer's part-load mode no longer keeps a coarse step's space heating on the 60 s reference: a
-    generator or distribution circuit that ran whole steps into the start-of-step buffer, a floor that let the buffer
-    drain, or a comfort remainder that went missing would each move the heat delivered at 900 s away from 60 s.
-    """
+    """The blessed year's heat delivered at 900 s lies within 1 % of the twin's blessed full-year 60 s golden."""
     reference = SpaceHeatingGoldenRuns.delivered_heat_in_kwh(twin, SpaceHeatingGoldenRuns.REFERENCE_PARAMETER_SET)
     compared = SpaceHeatingGoldenRuns.delivered_heat_in_kwh(twin, SpaceHeatingGoldenRuns.COMPARED_PARAMETER_SET)
-    # Every one of the four houses takes about 11,000 kWh a year; a reference far below it would be the wrong KPI or
-    # a broken golden, which a relative comparison would not notice.
     assert reference > 5000.0
     assert compared == pytest.approx(reference, rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE)
 
 
-class SpaceHeatingWeekRuns:
-    """A week of a twin with a buffer at one step length, and how many passes its steps needed.
-
-    The two-mode buffer (``roadmap/two_mode_buffer_spec.md`` §2, §7.1) iterates as a mixed node at and below 600 s,
-    where a step's passes grow with the step's turnover of the buffer, and runs as a start-of-step node above it, where
-    nothing the buffer publishes moves within a step. These runs show that neither aborts at the step lengths it runs:
-
-    * the iterated buffer, the four twins with a buffer at 300 and 600 s, one January and one July week each: the
-      largest pass count of any step is asserted below :attr:`ITERATED_LARGEST_PASS_COUNT` (measured at most 35 over
-      the full year 2021 at 600 s);
-    * the start-of-step buffer, the gas and heat-pump twins at 900, 1800 and 3600 s, one January week: they finish.
-
-    Forced steps (a pass after the tenth, in which the controllers hold their decision) are recorded, not asserted
-    (owner decision Q7): with the iterated buffer at 600 s about half of all steps are forced, which is intended.
-    Every run replaces the load-profile generator by the shipped predefined profile, as the buffer's per-step checks
-    do, so a week takes a few seconds.
-    """
-
-    #: The repository's root.
-    ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
-
-    #: The weeks, Monday to Monday, of the runs: one in the heating season and one outside it.
-    WEEKS: ClassVar[Dict[str, Tuple[str, str]]] = {
-        "january": ("2021-01-11T00:00:00", "2021-01-18T00:00:00"),
-        "july": ("2021-07-12T00:00:00", "2021-07-19T00:00:00"),
-    }
-
-    #: The twins with a buffer that the iterated buffer is run in, one per generator kind of the golden gate.
-    ITERATED_TWINS: ClassVar[Tuple[str, ...]] = SpaceHeatingGoldenRuns.TWINS
-
-    #: The step lengths of the iterated buffer's runs, s: up to the default part-load threshold of 600 s.
-    ITERATED_SECONDS: ClassVar[Tuple[int, ...]] = (300, 600)
-
-    #: The twins the start-of-step buffer is run in at the coarse step lengths.
-    START_OF_STEP_TWINS: ClassVar[Tuple[str, ...]] = (
-        "household_gas_building_sizer",
-        "household_heatpump_building_sizer",
-    )
-
-    #: The step lengths of the start-of-step buffer's runs, s: above the threshold.
-    START_OF_STEP_SECONDS: ClassVar[Tuple[int, ...]] = (900, 1800, 3600)
-
-    #: The asserted bound on any step's passes with the iterated buffer: the full year 2021 needed at most 35 at 600 s
-    #: (gas twin) and 32 (heat-pump twin), so 50 leaves a margin and still catches a slower contraction.
-    ITERATED_LARGEST_PASS_COUNT: ClassVar[int] = 50
-
-    #: Measured on 2026-10-18, recorded and not asserted: per (twin, week, step length in s) the largest pass count of
-    #: any step, the number of forced steps of the week, and the heat delivered to the building over the week against
-    #: the same week at 60 s, a fraction (predefined occupancy, as the runs). A week has 2016 steps at 300 s, 1008 at
-    #: 600 s, 672 at 900 s, 336 at 1800 s and 168 at 3600 s. The January weeks deliver 381 to 398 kWh; the July weeks
-    #: only 7 to 51 kWh, so there a few kWh are several percent. The heat-pump twin's January week at 900, 1800 and
-    #: 3600 s was re-measured on 2026-10-19 with the space-heating target half the band's upper offset above the supply
-    #: temperature (hisim-hydronics-fxix.27); before the change, measured the same day, 900 s gave (28, 44, -0.0054).
-    MEASURED: ClassVar[Dict[Tuple[str, str, int], Tuple[int, int, float]]] = {
-        ("household_gas_building_sizer", "january", 300): (21, 1559, -0.0002),
-        ("household_gas_building_sizer", "january", 600): (35, 938, +0.0002),
-        ("household_gas_building_sizer", "january", 900): (12, 1, -0.0015),
-        ("household_gas_building_sizer", "january", 1800): (13, 1, -0.0021),
-        ("household_gas_building_sizer", "january", 3600): (19, 24, -0.0130),
-        ("household_gas_building_sizer", "july", 300): (17, 285, -0.0098),
-        ("household_gas_building_sizer", "july", 600): (25, 192, -0.0180),
-        ("household_heatpump_building_sizer", "january", 300): (23, 463, -0.0095),
-        ("household_heatpump_building_sizer", "january", 600): (25, 817, -0.0104),
-        ("household_heatpump_building_sizer", "january", 900): (28, 49, -0.0027),
-        ("household_heatpump_building_sizer", "january", 1800): (44, 24, -0.0020),
-        ("household_heatpump_building_sizer", "january", 3600): (75, 16, -0.0137),
-        ("household_heatpump_building_sizer", "july", 300): (22, 116, -0.0703),
-        ("household_heatpump_building_sizer", "july", 600): (26, 155, -0.0654),
-        ("household_heatpump_solar_thermal_building_sizer", "january", 300): (21, 487, +0.0071),
-        ("household_heatpump_solar_thermal_building_sizer", "january", 600): (25, 824, +0.0026),
-        ("household_heatpump_solar_thermal_building_sizer", "july", 300): (21, 68, -0.0049),
-        ("household_heatpump_solar_thermal_building_sizer", "july", 600): (23, 82, -0.0017),
-        ("household_pellets_building_sizer", "january", 300): (15, 616, -0.0001),
-        ("household_pellets_building_sizer", "january", 600): (21, 860, -0.0001),
-        ("household_pellets_building_sizer", "july", 300): (15, 16, -0.0098),
-        ("household_pellets_building_sizer", "july", 600): (21, 30, -0.0180),
-    }
-
-    @classmethod
-    def iterated_parameters(cls) -> List[Any]:
-        """One parameter per twin, step length and week of the iterated buffer."""
-        return [
-            pytest.param(twin, seconds, week, id=f"{twin}-{seconds}s-{week}")
-            for twin in cls.ITERATED_TWINS
-            for seconds in cls.ITERATED_SECONDS
-            for week in cls.WEEKS
-        ]
-
-    @classmethod
-    def start_of_step_parameters(cls) -> List[Any]:
-        """One parameter per twin and step length of the start-of-step buffer, in the January week."""
-        return [
-            pytest.param(twin, seconds, "january", id=f"{twin}-{seconds}s-january")
-            for twin in cls.START_OF_STEP_TWINS
-            for seconds in cls.START_OF_STEP_SECONDS
-        ]
-
-    @classmethod
-    def run(cls, twin: str, seconds_per_timestep: int, week: str, work: Path) -> List[Tuple[int, bool]]:
-        """Run a twin over one of :attr:`WEEKS` at a step length; return every step's passes and whether it was forced.
-
-        The passes are read from the simulator's own step function, which returns them per step; nothing is added to
-        the simulator's loop.
-
-        Args:
-            twin: The twin's name, ``energy_systems/<twin>.energy_system.yaml``.
-            seconds_per_timestep: The step length, s.
-            week: A key of :attr:`WEEKS`.
-            work: The directory to write the files and results into.
-
-        Returns:
-            Per step, the number of passes and whether the step was forced.
-        """
-        model = yaml.safe_load(
-            (cls.ROOT / "energy_systems" / f"{twin}.composed.energy_system.yaml").read_text(encoding="utf-8")
-        )
-        for entry in model["components"].values():
-            if str(entry.get("class", "")).endswith("LpgHousehold"):
-                entry.setdefault("config", {})["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
-        energy_system = work / f"{twin}.composed.energy_system.yaml"
-        energy_system.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")
-        parameters_path = work / "week.simulation.yaml"
-        start, end = cls.WEEKS[week]
-        parameters_path.write_text(
-            yaml.safe_dump(
-                {
-                    "start_date": start,
-                    "end_date": end,
-                    "seconds_per_timestep": seconds_per_timestep,
-                    "country": "DE",
-                    "logging_level": 3,
-                    "post_processing_options": [],
-                },
-                sort_keys=False,
-            ),
-            encoding="utf-8",
-        )
-        steps: List[Tuple[int, bool]] = []
-        results_directory = work / "results"
-        with CalculationScope.open(label=str(energy_system), run_directory=str(results_directory)):
-            parameters = SimulationParametersReader.read(parameters_path)
-            parameters.result_directory = str(results_directory)
-            simulator = build_energy_system(energy_system, parameters, assembly_resolver=None).simulator
-            step_function = simulator.process_one_timestep
-
-            def counting_step(timestep: int, previous_stsv: Any) -> Any:
-                """The simulator's step, noting its passes and its forcing."""
-                result = step_function(timestep, previous_stsv)
-                steps.append((result[1], result[2]))
-                return result
-
-            setattr(simulator, "process_one_timestep", counting_step)
-            simulator.run_all_timesteps()
-        return steps
-
-
-@pytest.mark.system_setups
-@pytest.mark.parametrize("twin, seconds_per_timestep, week", SpaceHeatingWeekRuns.iterated_parameters())
-def test_the_iterated_buffer_finishes_a_week_at_300_and_600_s_within_50_passes_per_step(
-    twin: str, seconds_per_timestep: int, week: str, tmp_path: Path
-) -> None:
-    """A January and a July week of each twin with a buffer at 300 and 600 s, where the buffer is an iterated node.
-
-    Fails if a step aborts at the simulator's pass limit or needs 50 passes or more, as a contraction slower than the
-    measured one would. A controller that reads the step mean instead of the start temperature does not fail it: the
-    forced passes hold its decision (measured: the gas and heat-pump twins rewired so still need at most 32 and 31
-    passes in the January week at 600 s); ``tests/test_space_heating_buffer_sensor_port.py`` checks that wiring.
-    """
-    steps = SpaceHeatingWeekRuns.run(twin, seconds_per_timestep, week, tmp_path)
-    start, end = SpaceHeatingWeekRuns.WEEKS[week]
-    assert len(steps) == 7 * 86400 // seconds_per_timestep, (start, end, len(steps))
-    largest_pass_count = max(passes for passes, _ in steps)
-    assert largest_pass_count < SpaceHeatingWeekRuns.ITERATED_LARGEST_PASS_COUNT, largest_pass_count
-
-
-@pytest.mark.system_setups
-@pytest.mark.parametrize("twin, seconds_per_timestep, week", SpaceHeatingWeekRuns.start_of_step_parameters())
-def test_the_start_of_step_buffer_finishes_a_january_week_at_900_to_3600_s(
-    twin: str, seconds_per_timestep: int, week: str, tmp_path: Path
-) -> None:
-    """A January week of the gas and the heat-pump twin at 900, 1800 and 3600 s, the start-of-step buffer.
-
-    Fails if a step aborts at the simulator's pass limit (1500 passes at 900 s, 6000 at 3600 s), which the simulator
-    raises within the run, or if the week ends early; the largest pass counts are recorded in
-    :attr:`SpaceHeatingWeekRuns.MEASURED`, not asserted.
-    """
-    steps = SpaceHeatingWeekRuns.run(twin, seconds_per_timestep, week, tmp_path)
-    assert len(steps) == 7 * 86400 // seconds_per_timestep
+@pytest.mark.base
+def test_every_space_heating_week_twin_has_a_split_module() -> None:
+    """Every twin in :attr:`SpaceHeatingWeekRuns.ITERATED_TWINS` and ``START_OF_STEP_TWINS`` has a split module."""
+    assert set(SpaceHeatingWeekRuns.TWIN_MODULES) == set(SpaceHeatingWeekRuns.ITERATED_TWINS)
+    assert set(SpaceHeatingWeekRuns.START_OF_STEP_TWINS) <= set(SpaceHeatingWeekRuns.TWIN_MODULES)

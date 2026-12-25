@@ -612,7 +612,7 @@ def replace_config(config: ConfigT, **changes: Any) -> ConfigT:
 
     :func:`dataclasses.replace` copies *fields*, and the provenance stamp is an attribute
     rather than a field, so a plain ``replace`` silently returns a config that no longer
-    knows which preset it came from. The run's record and the class description would then no longer name the preset.
+    knows which preset it came from.
 
     Args:
         config: The configuration to copy. Any dataclass; only a stamped one has anything

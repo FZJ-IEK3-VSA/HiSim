@@ -980,12 +980,7 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
         state.report.used(area_path, state.writer.target_of(area_role), value=block.area_in_m2)
     else:
         state.report.defaulted(
-            area_path,
-            "TABULA",
-            note=(
-                "absent from the request; the archetype's own area, scaled to the conditioned "
-                "floor area, is used"
-            ),
+            area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used",
         )
     if element in InventoryPaths.OPENING_OCCURRENCES:
         for name in ("frame_material", "glazing_panes", "low_emissivity_coating"):
@@ -995,15 +990,23 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
     if element is ThermalElement.ROOF:
         shape_path = InventoryPaths.ROOF_SHAPE
         if block.shape is not None:
-            mounted = state.house.pv_system is not None or state.house.solar_thermal_system is not None
-            note = "the roof's shape sets the tilt of anything mounted on it" + ("" if mounted else "; this house has nothing on its roof")
-            state.report.used(shape_path, state.writer.target_of(WriteRole.PV_TILT) if mounted else None, value=state.stated(shape_path), note=note)
+            target = _roof_shape_target(state)
+            note = "the roof's shape sets the tilt of what stands on it and names no face" + ("" if target else "; nothing on this roof does")
+            state.report.used(shape_path, target, value=state.stated(shape_path), note=note)
         else:
-            state.report.defaulted(
-                shape_path,
-                RoofDefaults.SHAPE,
-                note="absent from the request; a pitched roof is assumed, which sets the tilt",
-            )
+            state.report.defaulted(shape_path, RoofDefaults.SHAPE, note="absent from the request; a pitched roof is assumed, which sets the tilt")
+
+
+def _roof_shape_target(state: _TranslationState) -> Optional[str]:
+    """Return where the tilt of the roof's shape is written: at the solar array or else the collector whose face is unknown, or None."""
+    stated = state.stated(InventoryPaths.occurrence(PvInstallation.MEASURE_ID))
+    arrays = PvInstallation.of(stated, state.planned_options(PvInstallation.MEASURE_ID)).after
+    unknown = next((array for array in arrays if array.face is None), None)
+    if unknown is not None:
+        return state.writer.target_of(WriteRole.PV_TILT, instance=unknown.name)
+    collector = state.house.solar_thermal_system
+    takes_shape = collector is not None and collector.tilt is None and BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system)
+    return state.writer.target_of(WriteRole.SOLAR_TILT) if takes_shape else None
 
 
 def _weather(state: _TranslationState) -> None:
@@ -2003,7 +2006,7 @@ def _write_array(state: _TranslationState, installation: PvInstallation, array: 
 
 
 def _report_installed_arrays(state: _TranslationState, installation: PvInstallation) -> None:
-    """Report the building's face records: ``used`` for an array the house keeps, ``approximated`` for one the plan removes."""
+    """Report the building's face records: ``used`` for an array the house keeps, ``approximated`` for one the plan takes down or replaces."""
     for old in installation.before:
         kept = old in installation.after
         fate = "takes them down" if installation.successor_of(old) is None else "replaces them"

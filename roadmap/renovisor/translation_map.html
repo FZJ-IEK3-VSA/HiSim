@@ -670,9 +670,8 @@ imports:
     {
       &quot;path&quot;: &quot;home_inventory.building_config.envelope_details.roof.shape&quot;,
       &quot;status&quot;: &quot;used&quot;,
-      &quot;target&quot;: &quot;imports.pv.instances.pv_system.tilt_in_degree&quot;,
       &quot;value&quot;: &quot;pitched&quot;,
-      &quot;note&quot;: &quot;the roof&#x27;s shape sets the tilt of anything mounted on it&quot;
+      &quot;note&quot;: &quot;the roof&#x27;s shape sets the tilt of what stands on it and names no face; nothing on this roof does&quot;
     },
     {
       &quot;path&quot;: &quot;home_inventory.building_config.envelope_details.roof.u_value_in_watt_per_m2_per_kelvin&quot;,
@@ -1038,7 +1037,7 @@ imports:
       &quot;value&quot;: 180.0,
       &quot;origin&quot;: &quot;request_direct&quot;,
       &quot;sources&quot;: {
-        &quot;package.measures[photovoltaic_system].options.faces[0].azimuth_in_degree&quot;: 180
+        &quot;package.measures[id=photovoltaic_system].options.faces[0].azimuth_in_degree&quot;: 180
       },
       &quot;rule&quot;: &quot;Copied directly from azimuth_in_degree of the array&#x27;s face record.&quot;
     },
@@ -1047,7 +1046,7 @@ imports:
       &quot;value&quot;: 12030.0,
       &quot;origin&quot;: &quot;request_direct&quot;,
       &quot;sources&quot;: {
-        &quot;package.measures[photovoltaic_system].options.faces[0].power_in_watt&quot;: 12030
+        &quot;package.measures[id=photovoltaic_system].options.faces[0].power_in_watt&quot;: 12030
       },
       &quot;rule&quot;: &quot;Copied directly from power_in_watt of the array&#x27;s face record.&quot;
     },
@@ -1056,7 +1055,7 @@ imports:
       &quot;value&quot;: 30.0,
       &quot;origin&quot;: &quot;request_direct&quot;,
       &quot;sources&quot;: {
-        &quot;package.measures[photovoltaic_system].options.faces[0].tilt_in_degree&quot;: 30
+        &quot;package.measures[id=photovoltaic_system].options.faces[0].tilt_in_degree&quot;: 30
       },
       &quot;rule&quot;: &quot;Copied directly from tilt_in_degree of the array&#x27;s face record.&quot;
     }

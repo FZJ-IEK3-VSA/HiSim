@@ -342,7 +342,7 @@ class TestTheTranslatedHouse:
         assert config["cooling_points"] == [Units.point(25.0, 5.0, 3500.0)]
         assert config["minimum_power_share"] == pytest.approx(1300 / 3500)
         assert config_of(system, "Building")["enable_opening_windows"] is True
-        for option, parameter in (("type_of_system", "air_conditioner_type"), ("cooling_rating_points", "nominal_cooling_power")):
+        for option, parameter in (("type_of_system", "air_conditioner_type"), ("cooling_rating_points", "cooling_points")):
             line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.{option}")
             assert line is not None and line.status is ReportStatus.USED and parameter in str(line.target), option
 

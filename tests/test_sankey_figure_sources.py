@@ -10,7 +10,7 @@ from typing import Sequence
 import pytest
 
 from hisim.postprocessing.energy_balance.figure import SankeyInputs
-from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, Flow, FlowKind, GraphBuilder
+from hisim.postprocessing.energy_balance.figure.graph import FlowKind, GraphBuilder
 from hisim.postprocessing.energy_balance.figure.inputs import ViewLink, ViewNode
 from hisim.postprocessing.energy_balance.figure.orientation import Orientation
 from hisim.postprocessing.energy_balance.figure.search import Layout, PlacementSearch, TreePlacement
@@ -25,11 +25,6 @@ def with_pv_systems(inputs: SankeyInputs, meter: str, energies_in_kwh: Sequence[
     links = [ViewLink("sun", name, kwh, "solar", "boundary", f"{name}.in") for name, kwh in zip(names, energies_in_kwh)]
     links += [ViewLink(name, meter, kwh, "electricity", "metered", f"{name}.out") for name, kwh in zip(names, energies_in_kwh)]
     return dataclasses.replace(inputs, nodes=inputs.nodes + tuple(ViewNode(name, "component") for name in names), links=inputs.links + tuple(links))
-
-
-def input_from(graph: DrawnGraph, node: str, source: str) -> Flow:
-    """Return a node's input from another node."""
-    return next(f for f in graph.node(node).flows if f.is_input and f.other_end == source)
 
 
 def assert_sources_are_clear(layout: Layout, meter: str) -> int:
@@ -86,7 +81,7 @@ def test_the_chain_goes_before_the_largest_consumer() -> None:
 
 
 def test_of_equal_sources_the_name_decides() -> None:
-    """Two PV systems of the same energy give the same figure whatever order the run lists them in."""
+    """Of two PV systems of the same energy the same one stands in front of the meter whatever order the run lists them in."""
     house = SankeySystems.heat_pump_house()
     own = next(link.value_kwh for link in house.links if (link.source, link.target) == ("PV", "Meter"))
     inputs = with_pv_systems(house, "Meter", [own])

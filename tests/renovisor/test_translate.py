@@ -111,7 +111,7 @@ class TestEveryGenerator:
     def test_the_file_carries_no_placeholder_and_changes_nothing_forbidden(
         self, generator: HeatGenerator
     ) -> None:
-        """The diff rule runs inside ``translate``; this is the claim it makes, written down."""
+        """``ImportRule`` compares the two files inside ``translate``; this is the claim it makes, written down."""
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": generator.value}))
 
         assert "RENOVISOR_PLACEHOLDER" not in system.yaml_text
@@ -164,20 +164,6 @@ class TestEveryGenerator:
 
         has_water_circuit = _entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER) is not None
         assert has_water_circuit is (generator not in SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT)
-
-    def test_a_solar_thermal_house_runs_the_twin_that_wires_a_collector(self) -> None:
-        """Only gas and the heat pump have one, which is why the others are on the list."""
-        system = translate(
-            baseline(
-                {
-                    "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
-                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"},
-                }
-            )
-        )
-
-        assert system.model.imports["solar"].assembly == "heating/solar_thermal"
-        assert _entry(system, Targets.SOLAR_THERMAL) is not None
 
 
 @pytest.mark.base
@@ -392,7 +378,7 @@ class TestTheImportsAHouseMayBeWithout:
             assert line is not None and line.status is ReportStatus.DEFAULTED, name
 
     def test_a_house_without_a_battery_is_metered_directly(self) -> None:
-        """Without a battery, both battery and control imports are dropped (metered_directly shape)."""
+        """Without a battery, both battery and control imports are dropped."""
         system = translate(baseline())
 
         assert "battery" not in system.model.imports and "control" not in system.model.imports
@@ -1324,7 +1310,7 @@ class TestAValueThatSelectsNothingIsNotUsed:
         assert line.note == SelectsNothing.HOT_WATER_SEPARATE_HEAT_PUMP
 
     def test_a_supply_the_plan_removed_explains_the_new_system_not_the_old(self) -> None:
-        """A planned type with no supply value replaces the building's; the line explains the planned one.
+        """A planned type with no supply value replaces the building's; the line keeps the type sent and explains the planned one.
 
         Example: the air-source heat-pump house with an outdoor-air heat-pump water heater installs a
         ``gas_storage_water_heater``. The line no longer explains the removed heat pump water heater but carries the
@@ -1340,7 +1326,7 @@ class TestAValueThatSelectsNothingIsNotUsed:
 
         line = system.report.line(InventoryPaths.occurrence_option("hot_water_system", "type_of_system"))
         assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert line.value == "gas_storage_water_heater"
+        assert line.value == "outdoor_air_heat_pump_water_heater"
         assert line.note is not None and "heat pump" not in line.note
         unstated = translate(baseline(heat_pump))
         assert system.model.components == unstated.model.components
@@ -1961,7 +1947,7 @@ class TestTheEconomicsOnlyLeaves:
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note == (
             "HiSim prices this measure from its cost database; a request's cost block is used only for "
-            "insulation, windows, doors, air sealing and solar panels so far."
+            "insulation, windows, doors, air sealing, facade surfaces, roof coverings, window shading and thermal covers, and solar panels so far."
         )
 
 

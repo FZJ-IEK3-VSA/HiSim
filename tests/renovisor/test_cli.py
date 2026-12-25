@@ -150,6 +150,7 @@ class TestExitZero:
             "base_file",
             "energy_system_file",
             "fields",
+            "writes",
             "measures",
             # The economics half (step 10 §4.2): which measure created which cost subject, and
             # which of those subjects the request carried no price for.

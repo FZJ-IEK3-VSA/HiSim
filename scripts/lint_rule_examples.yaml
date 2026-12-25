@@ -1307,6 +1307,385 @@ ruff:
       """Doc."""
       from collections import OrderedDict as OD
       print(OD)
+  D100 undocumented-public-module:
+    rule: D100
+    code: |
+      A = 1
+  D101 undocumented-public-class:
+    rule: D101
+    code: |
+      """Doc."""
+
+
+      class A:
+          a = 1
+  D102 undocumented-public-method:
+    rule: D102
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+
+          def f(self):
+              print(self)
+  D103 undocumented-public-function:
+    rule: D103
+    code: |
+      """Doc."""
+
+
+      def f():
+          print(1)
+  D105 undocumented-magic-method:
+    rule: D105
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+
+          def __str__(self):
+              return "a"
+  D106 undocumented-public-nested-class:
+    rule: D106
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+
+          class B:
+              a = 1
+  D107 undocumented-public-init:
+    rule: D107
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+
+          def __init__(self):
+              print(self)
+  D200 unnecessary-multiline-docstring:
+    rule: D200
+    code: |
+      """Doc."""
+
+
+      def f():
+          """
+          F.
+          """
+  D201 blank-line-before-function-docstring:
+    rule: D201
+    code: |
+      """Doc."""
+
+
+      def f():
+
+          """F."""
+  D204 incorrect-blank-line-after-class-docstring:
+    rule: D204
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+          a = 1
+  D205 incorrect-blank-line-after-docstring-summary:
+    rule: D205
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+          More.
+          """
+  D206 docstring-tab-indentation:
+    rule: D206
+    code: "\"\"\"Doc.\"\"\"\n\n\ndef f():\n    \"\"\"F.\n\n\tMore.\n    \"\"\"\n"
+  D207 under-indented-docstring-line:
+    rule: D207
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+        More.
+          """
+  D208 over-indented-docstring-line:
+    rule: D208
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+              More.
+          """
+  D209 missing-newline-after-last-docstring-paragraph:
+    rule: D209
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          More."""
+  D212 multiline-docstring-summary-on-separate-line:
+    rule: D212
+    code: |
+      """Doc."""
+
+
+      def f():
+          """
+          F.
+
+          More.
+          """
+  D214 over-indented-docstring-section:
+    rule: D214
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+              Returns:
+              One.
+          """
+          return 1
+  D215 over-indented-docstring-section-underline:
+    rule: D215
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns
+              -------
+          One.
+          """
+          return 1
+  D300 unconventional-docstring-quotes:
+    rule: D300
+    code: |
+      """Doc."""
+
+
+      def f():
+          '''F.'''
+  D301 escape-sequence-in-docstring:
+    rule: D301
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F \d."""
+  D400 docstring-summary-without-period:
+    rule: D400
+    code: |
+      """Doc."""
+
+
+      def f():
+          """Return one"""
+  D402 signature-in-docstring:
+    rule: D402
+    code: |
+      """Doc."""
+
+
+      def f(a):
+          """f(a)."""
+          return a
+  D403 docstring-starts-with-lowercase-letter:
+    rule: D403
+    code: |
+      """Doc."""
+
+
+      def f():
+          """return one."""
+  D404 docstring-starts-with-this:
+    rule: D404
+    code: |
+      """Doc."""
+
+
+      def f():
+          """This returns one."""
+  D405 incorrectly-capitalized-docstring-section-name:
+    rule: D405
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          returns:
+              One.
+          """
+          return 1
+  D408 blank-line-before-docstring-section-underline:
+    rule: D408
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns
+
+          -------
+          One.
+          """
+          return 1
+  D409 incorrect-docstring-section-underline-length:
+    rule: D409
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns
+          ---
+          One.
+          """
+          return 1
+  D410 missing-blank-line-after-docstring-section:
+    rule: D410
+    code: |
+      """Doc."""
+
+
+      def f(a):
+          """F.
+
+          Args:
+              a: A.
+          Returns:
+              One.
+          """
+          return a
+  D411 missing-blank-line-before-docstring-section:
+    rule: D411
+    code: |
+      """Doc."""
+
+
+      def f(a):
+          """F.
+
+          More.
+          Returns:
+              One.
+          """
+          return a
+  D412 extra-blank-line-before-docstring-section-content:
+    rule: D412
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns:
+
+              One.
+          """
+          return 1
+  D414 empty-docstring-section:
+    rule: D414
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns:
+          """
+          return 1
+  D415 docstring-summary-without-terminal-punctuation:
+    rule: D415
+    code: |
+      """Doc."""
+
+
+      def f():
+          """Return one"""
+  D416 docstring-section-name-without-colon:
+    rule: D416
+    code: |
+      """Doc."""
+
+
+      def f(a):
+          """F.
+
+          Args
+              a: A.
+          """
+          return a
+  D417 undocumented-parameter:
+    rule: D417
+    code: |
+      """Doc."""
+
+
+      def f(a, b):
+          """F.
+
+          Args:
+              a: A.
+          """
+          return a, b
+  D418 overload-with-docstring:
+    rule: D418
+    code: |
+      """Doc."""
+      from typing import overload
+
+
+      @overload
+      def f(a: int) -> int:
+          """F."""
+
+
+      def f(a):
+          """F."""
+          return a
+  D419 empty-docstring:
+    rule: D419
+    code: |
+      """Doc."""
+
+
+      def f():
+          """"""
 
 pylint:
   consider-using-ternary:

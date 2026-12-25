@@ -42,9 +42,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  # What does not run here: the nightly tier, the one test that computes a household on the runner, and the private
-  # verification data. One expression for the Pants jobs, the repository tests and the list of all tests they must cover.
-  MARKER_EXPR: "not nightly and not local_lpg and not verification"
+  # What does not run here: the nightly tier and the private verification data. One expression for the Pants jobs, the
+  # repository tests and the list of all tests they must cover.
+  MARKER_EXPR: "not nightly and not verification"
 
 jobs:
   tailor-check:
@@ -108,7 +108,7 @@ jobs:
           mkdir -p /var/cache/hisim-pants/hisim-cache-v2
           export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-v2
           SHARD="${{ matrix.shard }}/16"
-          pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year test --shard="$SHARD" --report --report-dir=dist/test-reports :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+          pants --no-pantsd --stats-log --tag=-repo_lint --tag=-golden_year test --shard="$SHARD" --report --report-dir=dist/test-reports :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
 
       # What the closing job all-tests-ran compares with the list of all tests.
       - name: Upload the reports of the tests
@@ -128,7 +128,9 @@ jobs:
           scope: tests-pants-${{ matrix.shard }}
 
   # The test files with the tag repo_lint read the repository itself, some of them its .git directory, which the sandbox of
-  # Pants does not hold. They run here with plain pytest; the BUILD files say which ones they are.
+  # Pants does not hold. The two tests of the LoadProfileGenerator carry it too: one computes a household with the program
+  # of the image below, the other asks the real service, so a result from a cache would prove nothing. All of them run here
+  # with plain pytest; the BUILD files say which ones they are.
   repository-tests:
     name: repository tests
     if: >-

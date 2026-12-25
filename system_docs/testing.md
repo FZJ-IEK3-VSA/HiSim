@@ -83,6 +83,7 @@ Rules:
   sandbox with its declared files only, without `.git` and without linters, so a test that scans all files, asks git or
   runs mypy cannot run there. The job `repository tests` of `tests (pants)` runs these files with plain pytest;
   `scripts/ci_repository_tests.py` reads from the BUILD files which ones they are.
+  Without the tag, a test that lists a folder stays green in Pants and checks only the files it happens to get there.
 - **Every run of `tests (pants)` proves that all tests ran.** Its closing job `all tests ran`
   (`scripts/ci_all_tests_ran.py`) compares pytest's list of all tests with the reports of the jobs, which Pants writes
   for cached results too. It fails for a test that is in no report, and for one that skipped itself unless the script

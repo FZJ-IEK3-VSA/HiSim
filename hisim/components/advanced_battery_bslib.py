@@ -9,18 +9,15 @@ from typing import ClassVar, List, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import log
-from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, OpexCostDataClass, PhysicsComponent, SingleTimeStepValues
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 
 # Import modules from HiSim
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.economics.uncertainty import UncertainValue
 from hisim.energy_port import EnergyPort
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, Units
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -840,52 +837,6 @@ class Battery(PhysicsComponent):
 
         return virtual_number_of_full_charge_cycles, config.lifetime_in_cycles
 
-    @staticmethod
-    def get_cost_capex(
-        config: BatteryConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-
-        # Note for the parity harness: the legacy computation below scales the kWh capacity by
-        # 1e-3 (latent unit bug, roadmap/cost_module_issues.md #20a); get_cost_facts() declares the
-        # physically correct size, so the parity report shows an explained battery delta.
-        component_type = ComponentType.BATTERY
-        kpi_tag = KpiTagEnumClass.BATTERY
-        unit = Units.KWH
-        size_of_energy_system = concrete(config.custom_battery_capacity_generic_in_kilowatt_hour) * 1e-3
-
-        capex_cost_data_class = (
-            CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-                simulation_parameters=simulation_parameters,
-                component_type=component_type,
-                unit=unit,
-                size_of_energy_system=size_of_energy_system,
-                config=config,
-                kpi_tag=kpi_tag
-            )
-        )
-
-        # Todo: think about livetime in cycles not in years
-        (virtual_number_of_full_charge_cycles, lifetime_in_cycles) = Battery.get_battery_aging_information(
-            config=config
-        )
-        if lifetime_in_cycles > 0:
-            capex_per_simulated_period = (capex_cost_data_class.capex_investment_cost_in_euro / lifetime_in_cycles) * (virtual_number_of_full_charge_cycles)
-            device_co2_footprint_per_simulated_period = (capex_cost_data_class.device_co2_footprint_in_kg / lifetime_in_cycles) * (
-                virtual_number_of_full_charge_cycles
-            )
-
-        else:
-            log.warning("Capex calculation not valid. Check lifetime_in_cycles in Configuration of Battery.")
-            return capex_cost_data_class
-
-        # overwrite capex and emission based on battery cycles
-        capex_cost_data_class.capex_investment_cost_for_simulated_period_in_euro = capex_per_simulated_period
-        capex_cost_data_class.device_co2_footprint_for_simulated_period_in_kg = device_co2_footprint_per_simulated_period
-
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-        return capex_cost_data_class
-
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts for the lifecycle cost engine (roadmap/cost_spec.md §3.3, §9.1).
 
@@ -929,87 +880,6 @@ class Battery(PhysicsComponent):
                 else None
             ),
         )
-
-    def get_cost_opex(self, all_outputs: List, postprocessing_results: pd.DataFrame,) -> OpexCostDataClass:
-        """Calculate the OPEX: the maintenance, and the electricity the battery lost, priced and with its CO2.
-
-        The lost electricity is what was charged minus what was discharged minus the increase of the stored energy over
-        the run (:meth:`KpiHelperClass.compute_storage_losses_in_kilowatt_hour`), so energy the battery still holds at
-        the end, or held already at the start, is not booked as a loss. The three energies enter unrounded, the same
-        sums the KPI "Battery losses" uses, and only the loss is rounded, to 0.01 kWh, the resolution of the OPEX
-        table. Rounding each term first could put the loss up to 0.15 kWh off the KPI, and below zero for a battery
-        that barely cycles. The charged energy here includes the standby draw (:attr:`Battery.AcBatteryPowerUsed`), so the
-        lost electricity includes it as well: the battery uses it up as surely as its conversion losses. The KPI
-        "Battery losses" leaves the standby out, so the OPEX exceeds it by the KPI "Battery standby energy".
-
-        The charged energy without standby and the discharged energy are also stored on the config, rounded to 0.1 kWh,
-        as ``charge_in_kwh`` and ``discharge_in_kwh``; :meth:`get_battery_aging_information` counts the charge cycles
-        from them so idle standby does not inflate cell cycling.
-
-        Raises:
-            ValueError: If ``all_outputs`` holds no stored-energy output of this battery, which would book the energy
-                it holds at the end as lost.
-        """
-        stored_energy_increase_in_kwh: Optional[float] = None
-        charged_energy_in_kwh = 0.0
-        discharged_energy_in_kwh = 0.0
-        standby_energy_in_kwh = 0.0
-        for index, output in enumerate(all_outputs):
-            if output.postprocessing_flag is not None and output.component_name == self.component_name:
-                if InandOutputType.STORED_ENERGY_INCREASE in output.postprocessing_flag:
-                    stored_energy_increase_in_kwh = float(postprocessing_results.iloc[:, index].sum()) / 1e3
-                if InandOutputType.STANDBY_CONSUMPTION in output.postprocessing_flag:
-                    standby_energy_in_kwh += float(
-                        postprocessing_results.iloc[:, index].clip(lower=0).sum()
-                        * self.my_simulation_parameters.seconds_per_timestep
-                        / 3.6e6
-                    )
-                if InandOutputType.CHARGE_DISCHARGE in output.postprocessing_flag:
-                    charged_energy_in_kwh = float(
-                        postprocessing_results.iloc[:, index].clip(lower=0).sum()
-                        * self.my_simulation_parameters.seconds_per_timestep
-                        / 3.6e6
-                    )
-                    discharged_energy_in_kwh = float(
-                        postprocessing_results.iloc[:, index].clip(upper=0).sum()
-                        * self.my_simulation_parameters.seconds_per_timestep
-                        / 3.6e6
-                    ) * (-1)
-        self.battery_config.charge_in_kwh = round(max(charged_energy_in_kwh - standby_energy_in_kwh, 0.0), 1)
-        self.battery_config.discharge_in_kwh = round(discharged_energy_in_kwh, 1)
-        if stored_energy_increase_in_kwh is None:
-            raise ValueError(
-                f"The outputs passed to the OPEX of battery {self.component_name} hold no output flagged "
-                f"{InandOutputType.STORED_ENERGY_INCREASE.name}, so its losses cannot subtract the change of its "
-                "stored energy."
-            )
-        battery_losses_in_kwh = round(
-            KpiHelperClass.compute_storage_losses_in_kilowatt_hour(
-                charged_energy_in_kilowatt_hour=charged_energy_in_kwh,
-                discharged_energy_in_kilowatt_hour=discharged_energy_in_kwh,
-                stored_energy_increase_in_kilowatt_hour=stored_energy_increase_in_kwh,
-            ),
-            2,
-        )
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        co2_per_unit = emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh
-        euro_per_unit = emissions_and_cost_factors.electricity_costs_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = battery_losses_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = battery_losses_in_kwh * euro_per_unit
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=battery_losses_in_kwh,
-            loadtype=LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.BATTERY,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame,) -> List[KpiEntry]:
         """Return the energy the battery drew for standby over the run, in kWh, as its one KPI entry.

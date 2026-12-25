@@ -92,93 +92,6 @@ def test_advanced_battery_bslib() -> None:
     )
 
 
-@pytest.mark.base
-def test_advanced_battery_bslib_get_cost_capex_zero_lifetime_in_cycles() -> None:
-    """Regression test: get_cost_capex must not raise NameError when lifetime_in_cycles <= 0.
-
-    When ``lifetime_in_cycles`` is zero (or negative), the original code logged a warning but
-    then fell through to lines that referenced ``capex_per_simulated_period`` and
-    ``device_co2_footprint_per_simulated_period`` which were only defined in the ``if`` branch,
-    causing a ``NameError``. The fix adds an early ``return capex_cost_data_class`` in the
-    ``else`` branch so that the base capex data (computed from ``lifetime_in_years``) is
-    returned unchanged.
-
-    Expected behaviour: the returned ``CapexCostDataClass`` has all fields populated from the
-    ``compute_capex_costs_and_emissions`` helper (scaled by simulation duration, rounded to 2 dp).
-    It must NOT have zero/None per-simulated-period fields, which would indicate the return
-    statement was accidentally removed.
-    """
-    seconds_per_timestep = 60
-    my_simulation_parameters = SimulationParameters.one_day_only(2017, seconds_per_timestep)
-
-    # Set Advanced Battery with lifetime_in_cycles = 0
-    system_id = "SG1"  # Generic ac coupled battery storage system
-    p_inv_custom = 5000  # W
-    e_bat_custom = 10  # kWh
-    name = "Battery"
-    source_weight = 1
-    charge_in_kwh = 0
-    discharge_in_kwh = 0
-    co2_footprint = e_bat_custom * 130.7
-    cost = e_bat_custom * 535.81
-    lifetime = 10
-    lifetime_in_cycles = 0  # This should trigger the warning path
-    maintenance_costs_in_euro_per_year = 0.02 * cost
-    subsidy_as_percentage_of_investment_costs = 0.0
-
-    my_advanced_battery_config = advanced_battery_bslib.BatteryConfig(
-        installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-        system_id=system_id,
-        custom_pv_inverter_power_generic_in_watt=p_inv_custom,
-        custom_battery_capacity_generic_in_kilowatt_hour=e_bat_custom,
-        component_id=ComponentID(name=name),
-        source_weight=source_weight,
-        charge_in_kwh=charge_in_kwh,
-        discharge_in_kwh=discharge_in_kwh,
-        device_co2_footprint_in_kg=co2_footprint,
-        investment_costs_in_euro=cost,
-        lifetime_in_years=lifetime,
-        lifetime_in_cycles=lifetime_in_cycles,
-        maintenance_costs_in_euro_per_year=maintenance_costs_in_euro_per_year,
-        subsidy_as_percentage_of_investment_costs=subsidy_as_percentage_of_investment_costs,
-    )
-
-    # Call get_cost_capex - should not raise NameError
-    result = advanced_battery_bslib.Battery.get_cost_capex(
-        config=my_advanced_battery_config, simulation_parameters=my_simulation_parameters
-    )
-
-    # Result should be a CapexCostDataClass
-    assert result is not None
-
-    # Verify base fields are set correctly (values are rounded to 2 decimal places by the helper)
-    assert result.capex_investment_cost_in_euro == pytest.approx(round(cost, 2), rel=1e-9)
-    assert result.device_co2_footprint_in_kg == pytest.approx(round(co2_footprint, 2), rel=1e-9)
-    assert result.lifetime_in_years == pytest.approx(round(lifetime, 2), rel=1e-9)
-
-    # Verify per-simulated-period fields are sensible (derived from lifetime_in_years, not zeroed).
-    # compute_capex_costs_and_emissions scales by (simulation_duration / seconds_per_year).
-    # For a 1-day simulation starting Jan 1, duration.total_seconds() == 86400 exactly,
-    # so the scale factor is 86400 / 31536000 == 1/365.
-    seconds_per_year = 365 * 24 * 60 * 60
-    scale_factor = my_simulation_parameters.duration.total_seconds() / seconds_per_year
-    expected_capex_per_simulated_period = round(cost / lifetime * scale_factor, 2)
-    expected_co2_per_simulated_period = round(co2_footprint / lifetime * scale_factor, 2)
-
-    assert result.capex_investment_cost_for_simulated_period_in_euro == pytest.approx(
-        expected_capex_per_simulated_period, rel=1e-9
-    ), (
-        f"Expected capex_per_simulated_period to be {expected_capex_per_simulated_period}, "
-        f"got {result.capex_investment_cost_for_simulated_period_in_euro}"
-    )
-    assert result.device_co2_footprint_for_simulated_period_in_kg == pytest.approx(
-        expected_co2_per_simulated_period, rel=1e-9
-    ), (
-        f"Expected co2_footprint_per_simulated_period to be {expected_co2_per_simulated_period}, "
-        f"got {result.device_co2_footprint_for_simulated_period_in_kg}"
-    )
-
-
 class TestTheChargingLimits:
     """The battery publishes, from its state at the step's start, the largest and smallest power it charges with."""
 
@@ -475,27 +388,6 @@ class TestStoredEnergyAndLosses:
         # The per-step increases add up exactly to the state-of-charge change; 1e-9 absorbs float summation only.
         assert frame.iloc[:, increase_column].sum() == pytest.approx(expected_in_watt_hour, rel=1e-9)
 
-    @pytest.mark.base
-    def test_energy_the_battery_still_holds_at_the_end_is_not_booked_as_a_loss(self) -> None:
-        """Catches the OPEX losses booking the charge the battery ends with as lost electricity.
-
-        Two hours of charging at 4 kW from empty and nothing discharged: the old formula, charged minus discharged,
-        reports all of the charged energy as lost. The losses are what was charged minus what the cells hold more at
-        the end, which for bslib's SG1 at 4 kW is a few percent of the charge, not all of it.
-        """
-        battery, outputs, frame = self.run_steps([4000.0] * 120, state_of_charge_at_start=0.0)
-        ac_power_column = outputs.index(battery.ac_battery_power_channel)
-        charged_in_kilowatt_hour = round(frame.iloc[:, ac_power_column].sum() * 60 / 3.6e6, 1)
-        stored_in_kilowatt_hour = round(
-            frame.iloc[-1, outputs.index(battery.state_of_charge_channel)] * self.CAPACITY_IN_WATT_HOUR / 1e3, 1
-        )
-        opex = battery.get_cost_opex(all_outputs=outputs, postprocessing_results=frame)
-        assert charged_in_kilowatt_hour == pytest.approx(8.0, abs=0.05)
-        # Both sides are rounded to 0.1 kWh, so the expected losses are exact up to that rounding.
-        expected_losses_in_kilowatt_hour = charged_in_kilowatt_hour - stored_in_kilowatt_hour
-        assert opex.total_consumption_in_kwh == pytest.approx(expected_losses_in_kilowatt_hour, abs=0.11)
-        assert 0.0 < opex.total_consumption_in_kwh < 0.2 * charged_in_kilowatt_hour
-
     @staticmethod
     def bare_kpi_preparation(battery: advanced_battery_bslib.Battery) -> KpiPreparation:
         """Build a KPI preparation that knows only the battery's simulation parameters.
@@ -550,41 +442,6 @@ class TestStoredEnergyAndLosses:
                 results=frame_without_increase,
                 building_objects_in_district=battery.component_id.building_label,
             )
-
-    @pytest.mark.base
-    def test_the_opex_refuses_outputs_without_the_stored_energy_output(self) -> None:
-        """Catches the OPEX falling back to charged minus discharged when its stored-energy output is not passed."""
-        battery, outputs, frame = self.run_steps([4000.0] * 10, state_of_charge_at_start=0.0)
-        increase_column = outputs.index(battery.stored_energy_increase_channel)
-        increase = battery.stored_energy_increase_channel
-        outputs_without_increase = [output for output in outputs if output is not increase]
-        frame_without_increase = frame.drop(columns=frame.columns[increase_column])
-        with pytest.raises(ValueError, match="STORED_ENERGY_INCREASE"):
-            battery.get_cost_opex(all_outputs=outputs_without_increase, postprocessing_results=frame_without_increase)
-
-    @pytest.mark.base
-    def test_a_battery_that_barely_cycles_books_its_small_loss_and_the_opex_equals_the_kpi(self) -> None:
-        """Catches the OPEX losses rounding each energy before subtracting, which books a negative loss.
-
-        Six minutes of charging at 1.4 kW from half full, then four minutes of discharging at 1 kW: about 0.14 kWh
-        charged, 0.067 kWh discharged and 0.051 kWh more stored, a loss of about 0.02 kWh. Rounding the three terms to
-        0.1 kWh first gives 0.1 - 0.1 - 0.1 = -0.1 kWh, a negative consumption, cost and CO2. The OPEX loss must be the
-        KPI "Battery losses" rounded to the OPEX table's 0.01 kWh, and above zero.
-        """
-        battery, outputs, frame = self.run_steps([1400.0] * 6 + [-1000.0] * 4, state_of_charge_at_start=0.5)
-        preparation = self.bare_kpi_preparation(battery)
-        filtered = preparation.filter_results_according_to_postprocessing_flags(
-            all_outputs=outputs, results=frame, building_objects_in_district=battery.component_id.building_label
-        )
-        _, _, kpi_losses_in_kilowatt_hour = preparation.compute_battery_kpis(result_dataframe=filtered)
-        opex = battery.get_cost_opex(all_outputs=outputs, postprocessing_results=frame)
-        assert 0.01 < kpi_losses_in_kilowatt_hour < 0.05  # the scenario must stay a nearly idle battery
-        assert opex.total_consumption_in_kwh == round(kpi_losses_in_kilowatt_hour, 2)
-        assert opex.opex_energy_cost_in_euro > 0.0
-        assert opex.co2_footprint_in_kg > 0.0
-        # The config keeps the energies rounded to 0.1 kWh for the aging count.
-        assert battery.battery_config.charge_in_kwh == pytest.approx(0.1)
-        assert battery.battery_config.discharge_in_kwh == pytest.approx(0.1)
 
 
 @pytest.mark.base
@@ -798,8 +655,8 @@ def test_the_standby_power_is_a_positive_ac_power_without_dc_power_into_the_cell
     ) == pytest.approx(expected_in_watt)
 
 
-class TestStandbyInTheKpisAndTheOpex:
-    """The battery reports its standby energy as a KPI of its own; the charging KPI leaves it out, the OPEX prices it."""
+class TestStandbyInTheKpis:
+    """The battery reports its standby energy as a KPI of its own; the charging KPI leaves it out."""
 
     @pytest.mark.base
     def test_the_standby_energy_is_reported_apart_and_not_counted_in_the_charging(self) -> None:
@@ -829,20 +686,6 @@ class TestStandbyInTheKpisAndTheOpex:
         without_standby = [out for out in outputs if out is not battery.standby_power_channel]
         with pytest.raises(ValueError, match="StandbyPowerInWatt"):
             battery.get_component_kpi_entries(without_standby, frame)
-
-    @pytest.mark.base
-    def test_the_opex_prices_the_standby_with_the_round_trip_loss_and_excludes_it_from_cycle_aging(self) -> None:
-        """Catches OPEX omitting standby or billing idle standby as cell cycling in ``config.charge_in_kwh``.
-
-        An hour of charging at 2 kW (2.0 kWh) and twenty-five hours of charged idling (4 W = 0.10 kWh):
-        the lost electricity priced in OPEX includes the 0.10 kWh standby (~0.19 kWh total), while
-        ``battery.battery_config.charge_in_kwh`` excludes standby and stays at 2.0 kWh so idle hours do not
-        inflate virtual full charge cycles.
-        """
-        battery, outputs, frame = TestStoredEnergyAndLosses.run_steps([2000.0] * 60 + [0.0] * 1500, 0.5)
-        opex = battery.get_cost_opex(all_outputs=outputs, postprocessing_results=frame)
-        assert battery.battery_config.charge_in_kwh == pytest.approx(2.0)
-        assert opex.total_consumption_in_kwh == pytest.approx(0.20, abs=0.005)
 
 
 class TestTheDischargeStopsAtEmpty:

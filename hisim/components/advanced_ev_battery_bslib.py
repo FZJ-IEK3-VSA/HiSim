@@ -9,7 +9,7 @@ from bslib import bslib as bsl
 from dataclasses_json import dataclass_json
 
 # Import modules from HiSim
-from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, OpexCostDataClass, PhysicsComponent, SingleTimeStepValues
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
@@ -452,49 +452,6 @@ class CarBattery(PhysicsComponent):
             charged_energy_in_kwh=charged_energy_in_kwh,
             discharged_energy_in_kwh=discharged_energy_in_kwh,
         )
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs.
-
-        No electricity costs for components except for Electricity Meter,
-        because part of electricity consumption is feed by PV
-
-        electricity_consumption is considered vor generic_car already
-        """
-        totals = self.compute_energy_totals_in_kwh(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-            component_name=self.component_name,
-            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-        )
-        charged_energy_in_kwh = 0.0 if totals.charged_energy_in_kwh is None else totals.charged_energy_in_kwh
-        discharged_energy_in_kwh = 0.0 if totals.discharged_energy_in_kwh is None else totals.discharged_energy_in_kwh
-        # calculate battery losses
-        battery_losses_in_kwh = charged_energy_in_kwh - discharged_energy_in_kwh
-        # Todo: Battery Aging like in component advanced_battery_bslib? Or is this considered in maintenance cost of car?
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=battery_losses_in_kwh,
-            loadtype=LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.CAR_BATTERY,
-        )
-
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: CarBatteryConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

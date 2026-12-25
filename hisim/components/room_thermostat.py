@@ -13,7 +13,7 @@ from typing import ClassVar, List, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues, StatelessComponent
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues, StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, SizingContext, preset
 from hisim.economics.facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
@@ -258,13 +258,3 @@ class RoomThermostat(StatelessComponent, L2ControllerComponent):
         """
         return self.config.get_string_dict()
 
-    @staticmethod
-    def get_cost_capex(
-        config: RoomThermostatConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Return no investment: the thermostat is control logic, not a device.
-
-        Returns:
-            The zero investment.
-        """
-        return CapexCostDataClass.get_default_capex_cost_data_class()

@@ -23,7 +23,6 @@ from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
@@ -1565,63 +1564,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             f"{(self.my_building_information.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin):.2f}"
         )
         return self.buildingconfig.get_string_dict() + lines
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> cp.OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        if (
-                self.config.maintenance_costs_in_euro_per_year in [None, 0.0] or
-                self.config.investment_costs_in_euro in [None, 0.0]
-        ):
-            opex_cost_data_class = cp.OpexCostDataClass.get_default_opex_cost_data_class()
-        else:
-            opex_cost_data_class = cp.OpexCostDataClass(
-                opex_energy_cost_in_euro=0,
-                opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-                co2_footprint_in_kg=0,
-                total_consumption_in_kwh=0,
-                loadtype=lt.LoadTypes.ANY,
-                kpi_tag=KpiTagEnumClass.BUILDING,
-            )
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: BuildingConfig, simulation_parameters: SimulationParameters
-    ) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        if (
-                config.lifetime_in_years in [None, 0.0] or
-                config.investment_costs_in_euro in [None, 0.0] or
-                config.device_co2_footprint_in_kg in [None, 0.0]
-        ):
-            capex_cost_data_class = cp.CapexCostDataClass.get_default_capex_cost_data_class()
-        else:
-            assert config.lifetime_in_years is not None
-            assert config.investment_costs_in_euro is not None
-            assert config.device_co2_footprint_in_kg is not None
-            # No maintenance rate is configured for this component -- the field is optional and
-            # is None in every config today, and get_cost_opex books nothing for a building
-            # without one -- so the proration receives zero rather than a None it could not
-            # divide, and the maintenance fields keep their zero defaults.
-            prorated = prorate_to_simulated_period(
-                investment_in_euro=config.investment_costs_in_euro,
-                co2_footprint_in_kg=config.device_co2_footprint_in_kg,
-                maintenance_in_euro_per_year=0.0,
-                lifetime_in_years=config.lifetime_in_years,
-                simulation_parameters=simulation_parameters,
-            )
-            capex_cost_data_class = cp.CapexCostDataClass(
-                capex_investment_cost_in_euro=config.investment_costs_in_euro,
-                device_co2_footprint_in_kg=config.device_co2_footprint_in_kg,
-                lifetime_in_years=config.lifetime_in_years,
-                capex_investment_cost_for_simulated_period_in_euro=prorated.investment_for_simulated_period_in_euro,
-                device_co2_footprint_for_simulated_period_in_kg=prorated.co2_footprint_for_simulated_period_in_kg,
-            )
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

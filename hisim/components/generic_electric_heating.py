@@ -10,24 +10,13 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt
-from hisim.component import (
-    CapexCostDataClass,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    L1ControllerComponent,
-    OpexCostDataClass,
-    PhysicsComponent,
-    SingleTimeStepValues,
-)
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
 from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
 from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, is_auto, preset, sized_field
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, Units
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump
@@ -690,55 +679,6 @@ class ElectricHeating(PhysicsComponent):
             raise ValueError(f"Could not find {self.ElectricOutputDhwPower} output for component {self.component_name}")
         return sh_consumption_in_kwh, dhw_consumption_in_kwh
 
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of energy and maintenance costs."""
-        sh_consumption_in_kwh, dhw_consumption_in_kwh = self._electricity_consumption_in_kwh(
-            all_outputs, postprocessing_results
-        )
-        unrounded_total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=unrounded_total_consumption_in_kwh * emissions_and_cost_factors.electricity_costs_in_euro_per_kwh,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=unrounded_total_consumption_in_kwh * emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh,
-            total_consumption_in_kwh=round(unrounded_total_consumption_in_kwh, 1),
-            consumption_for_space_heating_in_kwh=round(sh_consumption_in_kwh, 1),
-            consumption_for_domestic_hot_water_in_kwh=round(dhw_consumption_in_kwh, 1),
-            loadtype=LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.ELECTRIC_HEATING,
-        )
-
-    @staticmethod
-    def get_cost_capex(
-        config: ElectricHeatingConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = ComponentType.ELECTRIC_HEATER
-        kpi_tag = KpiTagEnumClass.ELECTRIC_HEATING
-        unit = Units.KILOWATT
-        size_of_energy_system = concrete(config.maximum_electric_power_w) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-
-        return capex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List,
@@ -1070,22 +1010,6 @@ class ElectricHeatingController(L1ControllerComponent):
         else:
             raise ValueError("Electric Heating Controller control_signal unknown.")
         return delta_temperature_for_dhw_in_celsius
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        return OpexCostDataClass.get_default_opex_cost_data_class()
-
-    @staticmethod
-    def get_cost_capex(
-        config: ElectricHeatingControllerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        return CapexCostDataClass.get_default_capex_cost_data_class()
 
     def get_component_kpi_entries(
         self,

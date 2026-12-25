@@ -11,7 +11,6 @@ from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
-from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.components.configuration import PhysicsConfig
 
 # EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
@@ -22,7 +21,6 @@ from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.hydronics import Water
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
@@ -1230,60 +1228,6 @@ class HeatDistribution(cp.PhysicsComponent):
             effective_supply_temperature_in_celsius - return_temperature_in_celsius
         ) / (inlet_temperature_in_celsius - return_temperature_in_celsius)
 
-    @staticmethod
-    def get_cost_capex(
-        config: HeatDistributionConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        # consider costs of changing heat distribution system to floor heating
-        if config.heating_system == lt.HeatDistributionSystemType.FLOORHEATING:
-            component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING
-        elif config.heating_system == lt.HeatDistributionSystemType.RADIATOR:
-            component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR
-        elif config.heating_system == lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
-            component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR
-        else:
-            raise ValueError(
-                f"Unknown heating_system type {config.heating_system!r} in HeatDistributionConfig; "
-                f"expected one of {list(lt.HeatDistributionSystemType)}."
-            )
-
-        kpi_tag = KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM
-        unit = lt.Units.SQUARE_METER
-        size_of_energy_system = concrete(config.absolute_conditioned_floor_area_in_m2)
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for Heat Distribution System."""
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ANY,
-            kpi_tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[cp.ComponentOutput],
@@ -2053,23 +1997,6 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
                 return 0
             case _:
                 assert_never(mode)
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> cp.OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = cp.OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: HeatDistributionControllerConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

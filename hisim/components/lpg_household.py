@@ -13,8 +13,7 @@ from pylpg.lpgpythonbindings import JsonReference
 
 # Owned
 from hisim import component as cp, loadtypes as lt, log, utils
-from hisim.component import OpexCostDataClass
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, constructor, preset
 from hisim.economics.facts import CostRelevance
@@ -749,51 +748,3 @@ class LpgHousehold(cp.DataSourceComponent):
         ]
         return list_of_kpi_entries
 
-    @staticmethod
-    def get_cost_capex(
-        config: LpgHouseholdConfig, simulation_parameters: SimulationParameters
-    ) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = cp.CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, snd write total energy consumption to component-config.
-
-        No electricity costs for components except for Electricity Meter,
-        because part of electricity consumption is feed by PV
-        """
-        consumption_in_kwh: float = 0.0
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.load_type == lt.LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricalPowerConsumption
-                and output.unit == lt.Units.WATT
-            ):
-                occupancy_total_electricity_consumption_in_watt_series = postprocessing_results.iloc[:, index]
-                consumption_in_kwh = KpiHelperClass.compute_total_energy_from_power_timeseries(
-                    power_timeseries_in_watt=occupancy_total_electricity_consumption_in_watt_series,
-                    time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                )
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        co2_per_unit = emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh
-        euro_per_unit = emissions_and_cost_factors.electricity_costs_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = consumption_in_kwh * euro_per_unit
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=consumption_in_kwh,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.RESIDENTS,
-        )
-
-        return opex_cost_data_class

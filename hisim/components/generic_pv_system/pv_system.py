@@ -22,7 +22,6 @@ import pandas as pd
 
 # Owned
 from hisim import component as cp, loadtypes as lt, log, utils
-from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.components.generic_pv_system import calculation
 from hisim.components.generic_pv_system.calculation import PvWattsInverter
 from hisim.components.generic_pv_system.config import PVSystemConfig
@@ -33,7 +32,6 @@ from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, r
 from hisim.config import DisplayConfig, concrete
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
@@ -334,28 +332,6 @@ class PVSystem(cp.PhysicsComponent):
 
         self.add_default_connections(self.get_default_connections_from_weather())
 
-    @staticmethod
-    def get_cost_capex(config: PVSystemConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = lt.ComponentType.PV
-        kpi_tag = KpiTagEnumClass.ROOFTOP_PV
-        unit = lt.Units.KILOWATT
-        size_of_energy_system = concrete(config.power_in_watt) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-
-        return capex_cost_data_class
-
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts for the lifecycle cost engine (roadmap/cost_spec.md §3.3, §9.1).
 
@@ -395,35 +371,6 @@ class PVSystem(cp.PhysicsComponent):
                 else None
             ),
         )
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for PV."""
-        production_in_kwh: float = 0.0
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.load_type == lt.LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricityEnergyOutput
-                and output.unit == lt.Units.WATT_HOUR
-            ):
-                production_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
-
-        # for production use negative value (co2 and revenue is handled by electricity meter)
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=(-1) * production_in_kwh,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.ROOFTOP_PV,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,

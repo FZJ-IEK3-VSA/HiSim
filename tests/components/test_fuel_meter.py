@@ -16,7 +16,7 @@ import dataclasses
 
 import pytest
 
-from hisim import component as cp, loadtypes as lt
+from hisim import loadtypes as lt
 from hisim.components.fuel_meter import FuelMeter, FuelMeterConfig, FuelMeterState
 from hisim.config import ComponentID, DisplayConfig, SizingContext, auto_fields
 from hisim.simulationparameters import SimulationParameters
@@ -92,23 +92,6 @@ def test_a_meter_built_for_one_carrier_can_be_named_per_building() -> None:
 
     assert config.component_id.building == "BUI2"
     assert config.component_id.name == "FuelMeter"
-
-
-def test_get_cost_capex_returns_default_capex_and_ignores_none_inputs() -> None:
-    """``get_cost_capex`` ignores its arguments and returns the default capex data.
-
-    Because both arguments are unused (``config`` and ``simulation_parameters``),
-    passing ``None`` must not raise and must yield the default capex data class.
-    """
-    # Should not raise with None inputs - pins the "unused argument" contract.
-    capex = FuelMeter.get_cost_capex(config=None, simulation_parameters=None)  # type: ignore[arg-type]
-
-    expected = cp.CapexCostDataClass.get_default_capex_cost_data_class()
-    # CapexCostDataClass is a dataclass, so == compares field-by-field.
-    assert capex == expected
-    # And it is a fresh instance rather than the cached module-level singleton,
-    # should one ever be introduced.
-    assert isinstance(capex, cp.CapexCostDataClass)
 
 
 @pytest.mark.parametrize(

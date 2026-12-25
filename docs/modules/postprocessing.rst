@@ -40,13 +40,6 @@ subroutines:
   :class:`~hisim.postprocessing.postprocessing_datatransfer.PostProcessingDataTransfer`
   object for downstream use.
 
-* **Costs and emissions** — CAPEX and OPEX are calculated by the
-  :mod:`hisim.postprocessing.cost_and_emission_computation` sub-package
-  (:func:`~hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation.opex_calculation`,
-  :func:`~hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation.capex_calculation`,
-  :class:`~hisim.postprocessing.cost_and_emission_computation.capex_computation.CapexComputationHelperFunctions`)
-  and written to CSV.
-
 * **CSV / Pickle export** — raw time-series data is written to disk for
   further analysis outside HiSim.
 
@@ -89,15 +82,6 @@ Sub-packages and Modules
   :mod:`hisim.postprocessing.kpi_computation.kpi_structure`
   (:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiEntry`,
   :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiTagEnumClass`).
-
-* :mod:`hisim.postprocessing.cost_and_emission_computation` — sub-package
-  containing
-  :mod:`hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation`
-  (:func:`~hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation.opex_calculation`,
-  :func:`~hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation.capex_calculation`)
-  and
-  :mod:`hisim.postprocessing.cost_and_emission_computation.capex_computation`
-  (:class:`~hisim.postprocessing.cost_and_emission_computation.capex_computation.CapexComputationHelperFunctions`).
 
 API Reference
 -------------

@@ -145,28 +145,6 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
     )
 
 
-@pytest.mark.base
-def test_get_cost_capex_raises_on_unknown_heating_system() -> None:
-    """Unknown heating_system values must raise ValueError, not silently return defaults.
-
-    Regression test for the silent-default ``else`` branch in
-    ``HeatDistribution.get_cost_capex``: an invalid ``heating_system`` used to
-    return a default ``CapexCostDataClass`` (zero/default CAPEX), masking
-    configuration errors. It must now raise a ``ValueError`` naming the
-    offending value.
-    """
-    invalid_heating_system = "NOT_A_HEATING_SYSTEM"  # not a HeatDistributionSystemType member
-    config = heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
-    config.water_mass_flow_rate_in_kg_per_second = 0.1
-    config.absolute_conditioned_floor_area_in_m2 = 100.0
-    config.heating_system = invalid_heating_system  # type: ignore[assignment]  # intentionally invalid
-    simulation_parameters = SimulationParameters.one_day_only(2017, 60)
-    with pytest.raises(ValueError, match="Unknown heating_system type"):
-        heat_distribution_system.HeatDistribution.get_cost_capex(
-            config=config, simulation_parameters=simulation_parameters
-        )
-
-
 class TestHeatDistributionValve:
 
     """The heat-distribution controller's valve: its transitions on the building's demand and its published state."""

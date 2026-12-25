@@ -7,8 +7,7 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt
-from hisim.component import ComponentInput, OpexCostDataClass
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.component import ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
@@ -413,79 +412,6 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         )
         self.state.cumulative_consumption_in_watt_hour = cumulative_consumption_in_watt_hour
 
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX fuel costs and CO2 emissions for the simulation period.
-
-        Args:
-            all_outputs: List of all component outputs from the simulation.
-            postprocessing_results: DataFrame of time-series results for all outputs.
-
-        Returns:
-            An OpexCostDataClass with energy cost, CO2 footprint, and total
-            consumption for the configured fuel type.
-        """
-        total_heat_consumed_in_kwh: float
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.HeatConsumption and output.unit == lt.Units.WATT_HOUR:
-                    total_heat_consumed_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        if (
-            self.heating_value_of_fuel_in_kwh_per_liter is not None
-            and self.fuel_density_in_kg_per_m3 is not None
-        ):
-            fuel_consumption_in_liter = round(
-                total_heat_consumed_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1
-            )
-            fuel_consumption_in_kg = round(fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1)
-
-        if self.fuel_loadtype == lt.LoadTypes.OIL:
-
-            co2_footprint_in_kg_per_l = emissions_and_cost_factors.oil_footprint_in_kg_per_l
-            fuel_cost_in_euro_per_l = emissions_and_cost_factors.oil_costs_in_euro_per_l
-            opex_cost_per_simulated_period_in_euro = fuel_consumption_in_liter * fuel_cost_in_euro_per_l
-            co2_per_simulated_period_in_kg = fuel_consumption_in_liter * co2_footprint_in_kg_per_l
-
-        elif self.fuel_loadtype == lt.LoadTypes.PELLETS:
-
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.pellet_footprint_in_kg_per_kwh
-            fuel_cost_in_euro_per_t = emissions_and_cost_factors.pellet_costs_in_euro_per_t
-            co2_per_simulated_period_in_kg = total_heat_consumed_in_kwh * co2_footprint_in_kg_per_kwh
-            opex_cost_per_simulated_period_in_euro = fuel_consumption_in_kg / 1000 * fuel_cost_in_euro_per_t
-
-        elif self.fuel_loadtype == lt.LoadTypes.WOOD_CHIPS:
-
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.wood_chip_footprint_in_kg_per_kwh
-            fuel_cost_in_euro_per_t = emissions_and_cost_factors.wood_chip_costs_in_euro_per_t
-            co2_per_simulated_period_in_kg = total_heat_consumed_in_kwh * co2_footprint_in_kg_per_kwh
-            opex_cost_per_simulated_period_in_euro = fuel_consumption_in_kg / 1000 * fuel_cost_in_euro_per_t
-
-        elif self.fuel_loadtype == lt.LoadTypes.DISTRICTHEATING:
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.district_heating_footprint_in_kg_per_kwh
-            fuel_cost_in_euro_per_kwh = emissions_and_cost_factors.district_heating_costs_in_euro_per_kwh
-            co2_per_simulated_period_in_kg = total_heat_consumed_in_kwh * co2_footprint_in_kg_per_kwh
-            opex_cost_per_simulated_period_in_euro = total_heat_consumed_in_kwh * fuel_cost_in_euro_per_kwh
-        else:
-            raise ValueError(f"The loadtype {self.fuel_loadtype} is not implemented for the Fuel meter.")
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=round(opex_cost_per_simulated_period_in_euro, 2),
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=round(co2_per_simulated_period_in_kg, 2),
-            total_consumption_in_kwh=round(total_heat_consumed_in_kwh, 2),
-            loadtype=self.fuel_loadtype,
-            kpi_tag=KpiTagEnumClass.FUEL_METER,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[cp.ComponentOutput],
@@ -511,15 +437,6 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
             description=self.component_name,
         )
         return [energy_consumption]
-
-    @staticmethod
-    def get_cost_capex(
-        config: FuelMeterConfig, simulation_parameters: SimulationParameters
-    ) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = cp.CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
-
 
 @dataclass
 class FuelMeterState:

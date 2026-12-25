@@ -12,14 +12,12 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, dynamic_component, loadtypes as lt
-from hisim.component import CapexCostDataClass, ComponentInput, ComponentOutput, OpexCostDataClass
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
 from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, MeteredExchange
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -527,41 +525,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         self.state.cumulative_production_in_watt_hour = cumulative_production_in_watt_hour
         self.state.cumulative_consumption_in_watt_hour = cumulative_consumption_in_watt_hour
 
-    def get_cost_opex(
-        self,
-        all_outputs: List[ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of gas costs and revenues."""
-        total_energy_from_grid_in_kwh: float = 0.0
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.GasFromGrid:
-                    total_energy_from_grid_in_kwh = postprocessing_results.iloc[:, index].sum() * 1e-3
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        if self.gas_loadtype == lt.LoadTypes.GAS:
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.gas_footprint_in_kg_per_kwh
-            gas_cost_in_euro_per_kwh = emissions_and_cost_factors.gas_costs_in_euro_per_kwh
-        elif self.gas_loadtype == lt.LoadTypes.GREEN_HYDROGEN:
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.green_hydrogen_gas_footprint_in_kg_per_kwh
-            gas_cost_in_euro_per_kwh = emissions_and_cost_factors.green_hydrogen_gas_costs_in_euro_per_kwh
-
-        opex_cost_per_simulated_period_in_euro = total_energy_from_grid_in_kwh * gas_cost_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = total_energy_from_grid_in_kwh * co2_footprint_in_kg_per_kwh
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_energy_from_grid_in_kwh,
-            loadtype=self.gas_loadtype,
-            kpi_tag=KpiTagEnumClass.GAS_METER
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[ComponentOutput],
@@ -596,29 +559,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         list_of_kpi_entries.append(total_energy_consumption_in_kwh_entry)
 
         return list_of_kpi_entries
-
-    @staticmethod
-    def get_cost_capex(config: GasMeterConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = lt.ComponentType.GAS_METER
-        kpi_tag = (
-            KpiTagEnumClass.GAS_METER
-        )
-        unit = lt.Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-        simulation_parameters=simulation_parameters,
-        component_type=component_type,
-        unit=unit,
-        size_of_energy_system=size_of_energy_system,
-        config=config,
-        kpi_tag=kpi_tag
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-
-        return capex_cost_data_class
-
 
 @dataclass
 class GasMeterState:

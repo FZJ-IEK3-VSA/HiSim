@@ -24,7 +24,7 @@ import pandas as pd
 from hisim import config as cfg, loadtypes as lt, log
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
 
@@ -882,40 +882,10 @@ class Component:
         return self.outputs
 
     #: Set on a component that models no physical device -- a signal generator, a summation
-    #: node, a demonstration transformer. Such a component has nothing to buy, nothing to run
-    #: and no indicators of its own, so the three methods below answer for it instead of
-    #: refusing. Never set it on a component whose cost or KPI model has simply not been
-    #: written: the default is to refuse, so a real device that nobody has modelled stops the
-    #: run rather than being summed into the totals as zero and read as an answer.
-    #: That distinction is the whole point of the flag. The default below still raises, so a device
-    #: with real costs that nobody has modelled fails the run loudly instead of being summed into
-    #: the system total as zero, which would understate it silently and look like an answer.
+    #: node, a demonstration transformer. Such a component has no indicators of its own, so
+    #: :meth:`get_component_kpi_entries` returns an empty list instead of refusing. Never set it on
+    #: a component whose KPI model has simply not been written.
     MODELS_NO_DEVICE: ClassVar[bool] = False
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculates operational cost, operational co2 footprint and consumption in kWh (for Diesel in l) during simulation time frame.
-
-        Raises unless the component has declared :attr:`MODELS_NO_DEVICE`. Half the component
-        library does not implement this method, so enabling COMPUTE_OPEX used to be safe only for a
-        system built entirely from the half that does -- and the failure named the component without
-        saying whether its costs were nil or merely unwritten. A component that has none now says so
-        and returns zeros; everything else still stops the run, which is the right outcome for a
-        cost that exists and is missing.
-        """
-        if self.MODELS_NO_DEVICE:
-            return OpexCostDataClass.get_default_opex_cost_data_class()
-        raise NotImplementedError(f"{self.component_name} has no opex costs implemented.")
-
-    @staticmethod
-    def get_cost_capex(config: cfg.ConfigBase, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculates lifetime, total capital expenditure cost and total co2 footprint of production of device."""
-        raise NotImplementedError(f"{config.get_main_classname()} has no capex costs implemented.")
 
     def get_cost_facts(self) -> Optional[ComponentCostFacts]:
         """Return cost-relevant facts for the lifecycle cost engine, or None (roadmap/cost_spec.md §3.3).
@@ -1049,40 +1019,6 @@ class Component:
             :meth:`KpiSource.for_component` of this component's identity and display config.
         """
         return KpiSource.for_component(self.component_id, self.my_display_config)
-
-    def capital_cost_data(
-        self, simulation_parameters: Optional[SimulationParameters] = None
-    ) -> CapexCostDataClass:
-        """Return this component's capital cost, or zeros when it models no device.
-
-        Callers use this rather than :meth:`get_cost_capex` directly, because the flag that says a
-        component has no costs cannot be read from inside that method: it is a ``staticmethod`` that
-        receives only the configuration, and some thirty components override it as one. Changing
-        that signature to let the base class see the class attribute would mean touching every one
-        of those overrides for the sake of the handful that declare no costs, so the check lives
-        here, on the instance, where the flag is in scope.
-
-        Args:
-            simulation_parameters: the parameters to cost against; the component's own when omitted.
-
-        Returns:
-            CapexCostDataClass: the component's capital cost, or a zeroed instance.
-        """
-        if self.MODELS_NO_DEVICE:
-            return CapexCostDataClass.get_default_capex_cost_data_class()
-        return self.get_cost_capex(
-            config=self.config,
-            simulation_parameters=simulation_parameters or self.my_simulation_parameters,
-        )
-
-    def calc_maintenance_cost(self) -> float:
-        """Calc maintenance_cost per simulated period as share of capex of component."""
-
-        maintenance_cost_per_simulated_period_in_euro = (
-            self.capital_cost_data().maintenance_cost_per_simulated_period_in_euro
-        )
-
-        return maintenance_cost_per_simulated_period_in_euro
 
     def i_save_state(self) -> None:
         """Abstract. Gets called at the beginning of a timestep to save the state."""
@@ -1283,64 +1219,6 @@ class ComponentKinds:
         if problem is not None:
             raise ComponentKindNotDeclaredError(problem)
         return next(base for base in component_class.__mro__ if base in cls.BASES)
-
-
-@dataclass
-class OpexCostDataClass:
-    """Return element of type OpexCostDataClass in function get_cost_opex from Component."""
-
-    opex_energy_cost_in_euro: float
-    opex_maintenance_cost_in_euro: float
-    co2_footprint_in_kg: float
-    total_consumption_in_kwh: float
-    loadtype: lt.LoadTypes
-    consumption_for_space_heating_in_kwh: float = 0.0
-    consumption_for_domestic_hot_water_in_kwh: float = 0.0
-    kpi_tag: Optional[KpiTagEnumClass] = None
-
-    @classmethod
-    def get_default_opex_cost_data_class(cls) -> OpexCostDataClass:
-        """Return the Default for all Components without Opex Costs."""
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            consumption_for_space_heating_in_kwh=0,
-            consumption_for_domestic_hot_water_in_kwh=0,
-            loadtype=lt.LoadTypes.ANY,
-            kpi_tag=None,
-        )
-
-
-@dataclass
-class CapexCostDataClass:
-    """Return element of type CapexCostDataClass in function get_capex_cost from Component."""
-
-    capex_investment_cost_in_euro: float
-    device_co2_footprint_in_kg: float
-    lifetime_in_years: float
-    capex_investment_cost_for_simulated_period_in_euro: float
-    device_co2_footprint_for_simulated_period_in_kg: float
-    maintenance_costs_in_euro_per_year: float = 0.0
-    maintenance_cost_per_simulated_period_in_euro: float = 0.0
-    subsidy_as_percentage_of_investment_costs: float = 0.0
-    kpi_tag: Optional[KpiTagEnumClass] = None
-
-    @classmethod
-    def get_default_capex_cost_data_class(cls) -> CapexCostDataClass:
-        """Return the Default for all Components without Capex Costs."""
-        return CapexCostDataClass(
-            capex_investment_cost_in_euro=0,
-            device_co2_footprint_in_kg=0,
-            lifetime_in_years=1,
-            capex_investment_cost_for_simulated_period_in_euro=0,
-            device_co2_footprint_for_simulated_period_in_kg=0,
-            maintenance_costs_in_euro_per_year=0,
-            maintenance_cost_per_simulated_period_in_euro=0,
-            subsidy_as_percentage_of_investment_costs=0,
-            kpi_tag=None,
-        )
 
 
 @dataclass

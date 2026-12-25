@@ -101,9 +101,7 @@ class SimulationSetup:
                 ``SimulationParameters.cache_locations()`` reads the variable as for every run, which a
                 container sets to its ordered directory list (hisim-renovisor-translator-epc.22).
                 Either way every cache directory has to be absolute.
-            country: The dwelling's country, which selects the legacy fuel-price and emission
-                tables. For a country registered as a placeholder the numbers in them are the
-                sentinel; see the module docstring.
+            country: The dwelling's country code.
 
         Returns:
             The parameters, with the result directory created, the post-processing options set
@@ -191,11 +189,7 @@ class EconomicSetup:
     The engine prices a run against ``<country>`` data files -- ``devices_IE.json``,
     ``energy_prices_IE.json``, ``escalation_defaults_IE.json`` -- and picks the country either
     from an ``EconomicParameters`` the setup attached or, failing that, from
-    ``SimulationParameters.country``. Both are set to the same country, and they reach two
-    different stacks: the engine's own Irish data files here, and the legacy per-year tables of
-    ``hisim/components/configuration.py`` there. The second holds sentinel placeholders for
-    Ireland (``PlaceholderCountryFactors``), which is why the payload reads its operational CO2
-    from this engine and never from the legacy KPI.
+    ``SimulationParameters.country``.
     """
 
     @classmethod

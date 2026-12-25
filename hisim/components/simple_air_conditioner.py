@@ -31,13 +31,10 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, log, utils
-from hisim.component import CapexCostDataClass, OpexCostDataClass
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -598,70 +595,6 @@ class SimpleAirConditioner(cp.PhysicsComponent):
 
     # --- Cost / KPI ---
 
-    @staticmethod
-    def get_cost_capex(
-        config: SimpleAirConditionerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:
-        """Return capital expenditure (CAPEX) and CO2 footprint for the simulation duration."""
-        investment_cost = 1500.0
-        co2_footprint_in_kg = 100.0
-        lifetime_in_years = 15
-
-        # No maintenance rate is configured for this component -- its cost figures are the
-        # three hardcoded above -- so the proration receives zero and the maintenance fields
-        # keep their zero defaults.
-        prorated = prorate_to_simulated_period(
-            investment_in_euro=investment_cost,
-            co2_footprint_in_kg=co2_footprint_in_kg,
-            maintenance_in_euro_per_year=0.0,
-            lifetime_in_years=lifetime_in_years,
-            simulation_parameters=simulation_parameters,
-        )
-
-        return CapexCostDataClass(
-            capex_investment_cost_in_euro=investment_cost,
-            device_co2_footprint_in_kg=co2_footprint_in_kg,
-            lifetime_in_years=lifetime_in_years,
-            capex_investment_cost_for_simulated_period_in_euro=prorated.investment_for_simulated_period_in_euro,
-            device_co2_footprint_for_simulated_period_in_kg=prorated.co2_footprint_for_simulated_period_in_kg,
-            kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
-        )
-
-    def get_cost_opex(
-        self, all_outputs: list[cp.ComponentOutput], postprocessing_results: pd.DataFrame
-    ) -> OpexCostDataClass:
-        """Return operational expenditure (OPEX) based on electricity consumption."""
-        electricity_consumption_kwh: float = 0.0
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.field_name == self.ElectricalEnergyConsumption
-                and output.unit == Units.WATT_HOUR
-            ):
-                electricity_consumption_kwh = round(
-                    sum(postprocessing_results.iloc[:, index]) * 1e-3, 1
-                )
-                break
-
-        emissions_and_cost_factors = (
-            EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-                self.my_simulation_parameters.year,
-                self.my_simulation_parameters.country,
-            )
-        )
-
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=electricity_consumption_kwh
-            * emissions_and_cost_factors.electricity_costs_in_euro_per_kwh,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=electricity_consumption_kwh
-            * emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh,
-            total_consumption_in_kwh=electricity_consumption_kwh,
-            loadtype=LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
-        )
-
     def get_component_kpi_entries(
         self,
         all_outputs: list[cp.ComponentOutput],
@@ -973,20 +906,6 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
         stsv.set_output_value(self.operation_modulating_signal_channel, modulation)
 
     # --- Cost / KPI (controller has no direct costs) ---
-
-    @staticmethod
-    def get_cost_capex(
-        config: SimpleAirConditionerControllerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Return default CAPEX (controller has no direct investment cost)."""
-        return CapexCostDataClass.get_default_capex_cost_data_class()
-
-    def get_cost_opex(
-        self, all_outputs: list[cp.ComponentOutput], postprocessing_results: pd.DataFrame
-    ) -> OpexCostDataClass:  # pylint: disable=unused-argument
-        """Return default OPEX (controller has no direct operational cost)."""
-        return OpexCostDataClass.get_default_opex_cost_data_class()
 
     def get_component_kpi_entries(
         self,

@@ -12,7 +12,6 @@ from hisim.components.simple_air_conditioner import (
     SimpleAirConditionerControllerConfig,
 )
 from hisim.config import ComponentID
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -727,62 +726,6 @@ def _build_postprocessing_results(component, electric_energy_wh, thermal_energy_
 
 
 @pytest.mark.base
-def test_get_cost_capex_returns_expected_values() -> None:
-    """CAPEX returns the hardcoded investment cost, CO2 footprint, and lifetime."""
-    my_simulation_parameters = SimulationParameters.one_day_only(2021, 60)
-    config = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
-    capex = SimpleAirConditioner.get_cost_capex(config, my_simulation_parameters)
-
-    assert capex.capex_investment_cost_in_euro == 1500.0
-    assert capex.device_co2_footprint_in_kg == 100.0
-    assert capex.lifetime_in_years == 15
-    assert capex.kpi_tag == KpiTagEnumClass.AIR_CONDITIONER
-    # Per-period values scale by duration ratio (1 day / 365 days)
-    seconds_per_year = 365 * 24 * 60 * 60
-    duration_ratio = my_simulation_parameters.duration.total_seconds() / seconds_per_year
-    assert capex.capex_investment_cost_for_simulated_period_in_euro == pytest.approx((1500.0 / 15) * duration_ratio)
-    assert capex.device_co2_footprint_for_simulated_period_in_kg == pytest.approx((100.0 / 15) * duration_ratio)
-
-
-@pytest.mark.base
-def test_get_cost_opex_computes_electricity_consumption() -> None:
-    """OPEX computes electricity cost and CO2 from the ElectricalEnergyConsumption output."""
-    component = _make_cost_component()
-    # 500 Wh per timestep for 2 timesteps = 1000 Wh = 1.0 kWh
-    electric_energy_wh = [500.0, 500.0]
-    # -2000 Wh per timestep (cooling) for 2 timesteps
-    thermal_energy_wh = [-2000.0, -2000.0]
-    all_outputs, postprocessing_results = _build_postprocessing_results(
-        component, electric_energy_wh, thermal_energy_wh
-    )
-
-    opex = component.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
-
-    # Electricity consumption: round(sum(500 + 500) * 1e-3, 1) = 1.0 kWh
-    assert opex.total_consumption_in_kwh == pytest.approx(1.0)
-    assert opex.loadtype == lt.LoadTypes.ELECTRICITY
-    assert opex.kpi_tag == KpiTagEnumClass.AIR_CONDITIONER
-    # Electricity cost = 1.0 kWh * 0.3005 EUR/kWh (DE 2021)
-    assert opex.opex_energy_cost_in_euro == pytest.approx(1.0 * 0.3005)
-    # CO2 = 1.0 kWh * 0.41 kg/kWh (DE 2021)
-    assert opex.co2_footprint_in_kg == pytest.approx(1.0 * 0.41)
-
-
-@pytest.mark.base
-def test_get_cost_opex_zero_consumption_when_no_energy() -> None:
-    """OPEX returns zero consumption when all energy values are zero."""
-    component = _make_cost_component()
-    all_outputs, postprocessing_results = _build_postprocessing_results(
-        component, electric_energy_wh=[0.0, 0.0], thermal_energy_wh=[0.0, 0.0]
-    )
-
-    opex = component.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
-
-    assert opex.total_consumption_in_kwh == pytest.approx(0.0)
-    assert opex.opex_energy_cost_in_euro == pytest.approx(0.0)
-
-
-@pytest.mark.base
 def test_get_component_kpi_entries() -> None:
     """KPI entries include electricity consumption, cooling energy, CAPEX, and OPEX."""
     component = _make_cost_component()
@@ -806,7 +749,6 @@ def test_get_component_kpi_entries() -> None:
     # Thermal cooling energy KPI = round(sum(-2000, -2000) * 1e-3, 1) = -4.0 kWh
     assert "Thermal energy delivered - cooling" in kpi_by_name
     assert kpi_by_name["Thermal energy delivered - cooling"].value == pytest.approx(-4.0)
-
     assert set(kpi_by_name) == {"Electrical energy consumption", "Thermal energy delivered - cooling"}
 
 
@@ -828,28 +770,6 @@ def test_get_component_kpi_entries_cooling_sums_only_negative() -> None:
     kpi_by_name = {entry.name: entry for entry in kpi_entries}
     # Only the -2000 Wh value is summed: round(-2000 * 1e-3, 1) = -2.0 kWh
     assert kpi_by_name["Thermal energy delivered - cooling"].value == pytest.approx(-2.0)
-
-
-@pytest.mark.base
-def test_controller_get_cost_capex_returns_default() -> None:
-    """Controller CAPEX returns the default (zero-cost) dataclass."""
-    my_simulation_parameters = _make_simulation_parameters()
-    config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    capex = SimpleAirConditionerController.get_cost_capex(config, my_simulation_parameters)
-
-    assert capex.capex_investment_cost_in_euro == 0
-    assert capex.device_co2_footprint_in_kg == 0
-
-
-@pytest.mark.base
-def test_controller_get_cost_opex_returns_default() -> None:
-    """Controller OPEX returns the default (zero-cost) dataclass."""
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=_make_simulation_parameters(),
-        config=SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController"),
-    )
-    opex = controller.get_cost_opex(all_outputs=[], postprocessing_results=None)
-    assert opex.total_consumption_in_kwh == pytest.approx(0.0)
 
 
 @pytest.mark.base

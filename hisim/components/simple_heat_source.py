@@ -14,13 +14,12 @@ from pygfunction.media import Fluid
 
 # Import modules from HiSim
 from hisim import component as cp, loadtypes as lt
-from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, OpexCostDataClass
+from hisim.component import ComponentConnection, ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.loadtypes import Units
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -547,49 +546,6 @@ class SimpleHeatSource(cp.PhysicsComponent):
         stsv.set_output_value(self.temperature_output_channel, temperature_output_in_celsius)
         stsv.set_output_value(self.heat_from_ambient_channel, max(0.0, thermal_power_in_watt))
         stsv.set_output_value(self.heat_to_ambient_channel, max(0.0, -thermal_power_in_watt))
-
-    @staticmethod
-    def get_cost_capex(
-        config: SimpleHeatSourceConfig,
-        simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        prorated = prorate_to_simulated_period(
-            investment_in_euro=config.investment_costs_in_euro,
-            co2_footprint_in_kg=config.device_co2_footprint_in_kg,
-            maintenance_in_euro_per_year=config.maintenance_costs_in_euro_per_year,
-            lifetime_in_years=config.lifetime_in_years,
-            simulation_parameters=simulation_parameters,
-        )
-        capex_cost_data_class = CapexCostDataClass(
-            capex_investment_cost_in_euro=config.investment_costs_in_euro,
-            device_co2_footprint_in_kg=config.device_co2_footprint_in_kg,
-            lifetime_in_years=config.lifetime_in_years,
-            capex_investment_cost_for_simulated_period_in_euro=prorated.investment_for_simulated_period_in_euro,
-            device_co2_footprint_for_simulated_period_in_kg=prorated.co2_footprint_for_simulated_period_in_kg,
-            maintenance_costs_in_euro_per_year=config.maintenance_costs_in_euro_per_year,
-            maintenance_cost_per_simulated_period_in_euro=prorated.maintenance_for_simulated_period_in_euro,
-            kpi_tag=KpiTagEnumClass.GENERIC_HEAT_SOURCE
-        )
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for Heat Distribution System."""
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ANY,
-            kpi_tag=KpiTagEnumClass.GENERIC_HEAT_SOURCE
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,

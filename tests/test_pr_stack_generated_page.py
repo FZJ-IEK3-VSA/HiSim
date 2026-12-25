@@ -1,5 +1,6 @@
 """Tests of the merges ``scripts/pr_stack`` makes when both sides changed the page a program writes."""
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -70,10 +71,14 @@ def test_the_page_is_written_once_for_the_same_merge(tmp_path: Path, monkeypatch
     assert stack.merge_below(checkout) == page
 
 
-def test_the_ci_starts_on_the_page_written_anew(tmp_path: Path) -> None:
-    """The conflict wakes nobody, and the CI sees the page before anybody merges it."""
+@pytest.mark.parametrize("its_ci_succeeded", [True, False])
+def test_the_ci_starts_on_the_page_written_anew(tmp_path: Path, its_ci_succeeded: bool) -> None:
+    """GitHub calls it a conflict, but it wakes nobody, and the CI sees the page before anybody merges it."""
     stack = PageStack(tmp_path)
     ready_to_test(stack, 1, 2)
+    stack.pull_requests[2]["mergeable"] = "CONFLICTING"
+    if not its_ci_succeeded:
+        stack.pull_requests[2]["statusCheckRollup"] = []
     result = look_once(stack)
     assert (result["started"], result["merged_in"], result["workflows"]) == (2, 1, [])
     assert stack.git("show", f"{stack.head(2)}:{Checkout.GENERATED_PAGE}") == "new slate"
@@ -97,11 +102,34 @@ def test_another_file_in_conflict_is_left_to_a_person(tmp_path: Path) -> None:
         stack.merge_below(Checkout(stack.clone))
 
 
+def test_a_page_one_side_deleted_is_left_to_a_person(tmp_path: Path) -> None:
+    """Whoever deletes the page has a reason, so it does not come back unseen."""
+    stack = PageStack(tmp_path)
+    stack.git("switch", "-q", "branch-2")
+    stack.git("rm", "-q", Checkout.GENERATED_PAGE)
+    stack.git("commit", "-q", "-m", "no page")
+    stack.git("push", "-q", "origin", "HEAD")
+    with pytest.raises(RealConflict, match=f"^{Checkout.GENERATED_PAGE}$"):
+        stack.merge_below(Checkout(stack.clone))
+
+
+def test_a_program_stopped_from_outside_is_started_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Memory that ran out at one look is free at the next, so that failure is not remembered."""
+    stack = PageStack(tmp_path)
+    checkout = Checkout(stack.clone)
+    with monkeypatch.context() as short_of_memory:
+        short_of_memory.setattr(Checkout, "_run_python", staticmethod(lambda *arguments: subprocess.CompletedProcess([], -9, "", "")))
+        with pytest.raises(RealConflict, match="stopped by signal 9"):
+            stack.merge_below(checkout)
+    assert stack.merge_below(checkout) == "new slate"
+
+
 @pytest.mark.parametrize(
     ("program", "seconds", "reason"),
     [("raise ValueError('no such note')", 60.0, "cannot be written anew: ValueError: no such note"),
+     ("pass", 60.0, "cannot be written anew: the program wrote no page"),
      ("import time; time.sleep(60)", 0.5, "was not written anew within 0.5 s")],
-    ids=["it fails", "it hangs"],
+    ids=["it fails", "it writes nothing", "it hangs"],
 )
 def test_a_page_that_cannot_be_written_is_left_to_a_person(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, program: str, seconds: float, reason: str

@@ -1,9 +1,9 @@
 """The energy manager of a RenoVisor house, which runs the heat pump on surplus solar power.
 
 A house with a battery always has one: it comes with the battery. The measure
-``optimize_behaviour_for_self_consumption_of_pv`` gives one to a house without a battery that has photovoltaics. In the
-houses the translator writes, a heat pump is all the energy manager can shift, so ``not_implemented_yet.yaml`` lists the
-measure for every house without one.
+``optimize_behaviour_for_self_consumption_of_pv`` gives one to a house without a battery that has photovoltaics and a heat
+pump. In the houses the translator writes, a heat pump is all the energy manager can shift, so
+``not_implemented_yet.yaml`` lists the measure for every house without one.
 """
 
 from dataclasses import dataclass
@@ -182,8 +182,8 @@ class EnergyManagement:
             WriteRole.ENERGY_MANAGER_PRESENT, with_battery or without_battery, source=path, note=note,
             provenance=ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, cls.sources(state), f"The energy manager is chosen by the house: {note}."),
         )
-        target = state.writer.target_of(WriteRole.ENERGY_MANAGER_PRESENT)
-        if state.stated(path) == InventorySchema.NOT_PERFORMED:
+        target, stated = state.writer.target_of(WriteRole.ENERGY_MANAGER_PRESENT), state.stated(path)
+        if stated == InventorySchema.NOT_PERFORMED:
             state.report.used(path, target, value=InventorySchema.NOT_PERFORMED, note="the building has none")
-        elif isinstance(state.stated(path), Mapping) and cls.has_shifted_generator(state.raw):
-            state.report.approximated(path, cls.NOTE, target=target, value=state.stated(path))
+        elif isinstance(stated, Mapping) and cls.has_shifted_generator(state.raw):
+            state.report.approximated(path, cls.NOTE, target=target, value=stated)

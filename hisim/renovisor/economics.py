@@ -551,9 +551,9 @@ class EconomicContextResult:
             subject that was already there.
         unpriced_subjects: The subjects in the context with no price behind them, in the order
             the package added them.
-        costless_subjects: The subjects of measures that cost nothing to carry out
-            (:attr:`MeasureSubjects.COSTLESS`); they are in no cost facts of the context, and the
-            result document gives each a zero row of its own. Also the equipment another
+        costless_subjects: The subjects of measures that cost nothing to carry out, in every house
+            (:attr:`MeasureSubjects.COSTLESS`) or in this one (:meth:`declare_nothing_bought`); they are in no cost facts
+            of the context, and the result document gives each a zero row of its own. Also the equipment another
             system brings with it (:class:`EnergyManagerOwner`, the energy manager of a battery or of a heating control):
             it has cost facts, zeroed by the context's ``costless_subjects``.
         subject_notes: Subject -> the sentence its row of the result document carries as
@@ -1353,8 +1353,8 @@ class EconomicContextBuilder:
             component, facts = found
             replaced: List[ComponentType] = []
             removed = ""
-            # Part of a device's system (the battery's controller, #77): replaced when the device
-            # is, dated as the device is, and costing nothing when it is written off.
+            # Part of another system (the battery's controller, or the energy manager a heating control is): replaced when that
+            # system is, dated as it is or at mid-life where the request has no year for it, and costing nothing when written off.
             owner = TwinEquipment.owner_of(equipment, self._raw_original, controls)
             replacing_measure = equipment.measure_id if owner is None else owner.measure_id
             if replacing_measure in self._measure_ids:

@@ -9,7 +9,7 @@ import pytest
 from hisim.economics.bridge import CostlessPart
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.capabilities import Probe, ProbeSet
-from hisim.renovisor.economics import RealizedTwin
+from hisim.renovisor.economics import MainSubjects, RealizedTwin
 from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
@@ -175,6 +175,14 @@ class TestTheReport:
         assert entry["value"] == "absent" and EnergyManagement.ABSENT_NOTE in entry["rule"]
         assert "no surplus" not in entry["rule"]
 
+    @pytest.mark.parametrize(
+        "battery, reason", [(None, "the household has the measure"), (Houses.BATTERY, "the house has a battery")], ids=["no battery", "battery"]
+    )
+    def test_a_present_energy_manager_is_explained_by_what_brings_it(self, battery: Optional[Mapping[str, Any]], reason: str) -> None:
+        """The rule names the battery where the house has one, and else the measure."""
+        entry = self.write(Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP, battery=battery, own={}))
+        assert entry["value"] == "present" and reason in entry["rule"]
+
     @pytest.mark.parametrize("planned", [True, False], ids=["planned battery", "building's battery"])
     def test_a_battery_is_not_said_to_stay_when_the_package_installs_it(self, planned: bool) -> None:
         """The rule of the battery's import holds for a new battery and for one the house has."""
@@ -203,6 +211,19 @@ class TestTheCosts:
         assert (facts.size, facts.size_unit, facts.count, facts.one_off) == (1.0, Units.ANY, 1, False)
         assert system.economic_context is not None
         assert Houses.MANAGER not in system.economic_context.costless_subjects
+
+    def test_a_reader_s_quote_for_the_measure_prices_the_energy_manager(self) -> None:
+        """The rule of the measure finds the device it buys."""
+        rule = MainSubjects.rules()[EnergyManagement.MEASURE]
+        subjects = {Houses.MANAGER: ComponentType.ENERGY_MANAGEMENT_SYSTEM}
+        assert rule.resolve(EnergyManagement.MEASURE, 1, subjects, frozenset(subjects)) == (Houses.MANAGER, ())
+
+    def test_a_battery_brings_the_energy_manager_before_the_heating_control_does(self) -> None:
+        """A house with both follows the battery, whose installation year the request knows."""
+        controls = {"type_of_system": EnergyManagement.MANAGING_CONTROLS}
+        assert EnergyManagement.owner({"battery": Houses.BATTERY}, controls) is EnergyManagement.BATTERY
+        assert EnergyManagement.owner({}, controls) is EnergyManagement.CONTROLS
+        assert EnergyManagement.owner({}, None) is None
 
     def test_the_building_s_own_is_registered_and_not_bought(self) -> None:
         """A house that has it already pays only for its renewal."""

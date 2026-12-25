@@ -1391,9 +1391,9 @@ class Building:
 class Occupancy:
     """Who lives in the dwelling, and how they use it.
 
-    In the MVP none of it reaches the simulation: every household is the predefined CHR01 couple
-    (decision D-C). ``pv_self_consumption_optimised`` is what the measure
-    ``optimize_behaviour_for_self_consumption_of_pv`` says, planned or performed already.
+    The number of residents does not choose the household that is simulated, which is always the predefined CHR01 couple.
+    ``pv_self_consumption_optimised`` is what the measure ``optimize_behaviour_for_self_consumption_of_pv`` says, planned or
+    performed already.
 
     Args:
         number_of_residents: How many people live there, the inventory's ``residents_count``.

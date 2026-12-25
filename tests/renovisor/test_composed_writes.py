@@ -125,8 +125,8 @@ class TestTheWriterOnAComposedFile:
         with pytest.raises(KeyError):
             OpenFile(Composed.GAS).write(WriteRole.HEATING_BOILER_TYPE, "CONDENSING")
 
-    def test_a_house_without_a_battery_has_no_energy_manager_and_nothing_that_binds_it(self) -> None:
-        """The battery and its energy manager leave together, with every optional binding that names them; the file still expands."""
+    def test_a_file_without_battery_and_energy_manager_holds_nothing_that_binds_them(self) -> None:
+        """Each leaves with every optional binding that names it, and the file still expands."""
         opened = OpenFile(Composed.GAS)
 
         for role in (WriteRole.BATTERY_PRESENT, WriteRole.ENERGY_MANAGER_PRESENT):

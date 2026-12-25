@@ -153,13 +153,10 @@ hisim/results
 
 # simulation log
 tests/mypath/
-tests/test_system_setup_starter_results/
-tests/test_system_setup_starter_scaling_results/
 tests/hisim_simulation.log
 tests/results1
 tests/results_scaling/
 tests/component_connections.json
-tests/test_system_setups/results/
 tests/test/
 
 components_information.xlsx

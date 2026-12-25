@@ -67,14 +67,13 @@ def _isolate_cache_environment() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Legacy system_setups tests pass ``../system_setups/...`` assuming cwd is ``tests/``."""
+    """In a sandbox without a git checkout, run the tests that write next to a path relative to ``tests/`` from there."""
     name = Path(str(request.path)).name
     if not (REPO_ROOT / ".git").exists() and (
         name.startswith("test_system_setups_")
         or name in (
             "test_simple_air_conditioner_household_building_sizer.py",
             "test_ledger_completeness_runs.py",
-            "test_simulation_with_and_without_simulation_params.py",
             "test_write_guard.py",
         )
     ):

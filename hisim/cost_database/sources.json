@@ -12398,7 +12398,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls, 2026-12-22_es_air_conditioning, 2026-12-22_es_envelope, 2026-12-22_es_ventilation, 2026-12-22_es_assessments, 2026-12-22_es_facades, 2026-12-22_es_roof_coverings, 2026-12-22_es_window_shading, 2026-12-22_es_electrics_appliances_and_building_works. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls, 2026-12-22_es_air_conditioning, 2026-12-22_es_envelope, 2026-12-22_es_ventilation, 2026-12-22_es_assessments, 2026-12-22_es_facades, 2026-12-22_es_roof_coverings, 2026-12-22_es_window_shading, 2026-12-22_es_electrics_appliances_and_building_works, 2026-12-22_es_envelope_overlay. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
     },
     {
       "id": "src_owner_decision_2026_12_23",
@@ -13884,7 +13884,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"72,96\u20ac m\u00b2\" Excerpt: \"PRECIO 72,96\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"72,96\u20ac m\u00b2\" Excerpt: \"PRECIO 72,96\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_15",
@@ -13894,7 +13894,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"108,32\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"108,32\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_16",
@@ -13904,7 +13904,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"137,77\u20ac m\u00b2\" Excerpt: \"PRECIO 137,77\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"137,77\u20ac m\u00b2\" Excerpt: \"PRECIO 137,77\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_reus_seu_documentpublic_download_27208",
@@ -13914,7 +13914,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"2.052,000 57,22\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"2.052,000 57,22\""
     },
     {
       "id": "src_web_habitissimo_presupuestos_aislamiento_sate",
@@ -13924,7 +13924,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"60 \u20ac/m\u00b2 - 120 \u20ac/m\u00b2\" Excerpt: \"El precio del alquiler de andamios es de unos 20 \u20ac/ m\u00b2\" Excerpt: \"A estos precios hay que a\u00f1adir el IVA, alquiler de andamios\" Excerpt: \"EPS 72 \u20ac/ m\u00b2\" Excerpt: \"Lana de roca 90 \u20ac/ m\u00b2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"60 \u20ac/m\u00b2 - 120 \u20ac/m\u00b2\" Excerpt: \"El precio del alquiler de andamios es de unos 20 \u20ac/ m\u00b2\" Excerpt: \"A estos precios hay que a\u00f1adir el IVA, alquiler de andamios\" Excerpt: \"EPS 72 \u20ac/ m\u00b2\" Excerpt: \"Lana de roca 90 \u20ac/ m\u00b2\""
     },
     {
       "id": "src_web_amb_bitstreams_7eaf5c8b_31ee_4861_b706_d29efff09042_download",
@@ -13944,7 +13944,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"Muros y suelos en contacto con el aire exterior (US, UM) 0,80 0,70 0,56 0,49 0,41 0,37\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"Muros y suelos en contacto con el aire exterior (US, UM) 0,80 0,70 0,56 0,49 0,41 0,37\" Excerpt: \"Huecos (conjunto de marco, vidrio y, en su caso, caj\u00f3n de 3,2 2,7 2,3 2,1 1,8 1,80\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_andami",
@@ -13954,7 +13954,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_facades. Excerpt: \"PRECIO 2.389,35\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_facades, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 2.389,35\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_andami_2",
@@ -13974,7 +13974,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"41,97\u20ac m\u00b2\" Excerpt: \"PRECIO 41,97\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"41,97\u20ac m\u00b2\" Excerpt: \"PRECIO 41,97\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_18",
@@ -13984,7 +13984,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"43,58\u20ac m\u00b2\" Excerpt: \"PRECIO 43,58\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"43,58\u20ac m\u00b2\" Excerpt: \"PRECIO 43,58\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad",
@@ -13994,7 +13994,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"38,61\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"38,61\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_euskadi_contenidos_informacion_rehabilitacion_galtzaraborda",
@@ -14004,7 +14004,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_facades, 2026-12-22_es_roof_coverings. Excerpt: \"54,811 m2 Trasdosado con doble 35,72\" Excerpt: \"122,430 m2 Suministro y montaje de 79,00\" Excerpt: \"87,849 m2 Suministro e instalaci\u00f3n 140,27\" Excerpt: \"244,582 m2 Impermeabilizaci\u00f3n de 27,90\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_facades, 2026-12-22_es_roof_coverings, 2026-12-22_es_envelope_overlay. Excerpt: \"54,811 m2 Trasdosado con doble 35,72\" Excerpt: \"122,430 m2 Suministro y montaje de 79,00\" Excerpt: \"87,849 m2 Suministro e instalaci\u00f3n 140,27\" Excerpt: \"244,582 m2 Impermeabilizaci\u00f3n de 27,90\" Excerpt: \"RHDB005C 242,858 m2 Recrecido de mortero en 21,34\""
     },
     {
       "id": "src_web_habitissimo_presupuestos_trasdosados",
@@ -14014,7 +14014,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"Trasdosado con aislante t\u00e9rmico de 40 a 70 \u20ac/m\u00b2\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"Trasdosado con aislante t\u00e9rmico de 40 a 70 \u20ac/m\u00b2\""
     },
     {
       "id": "src_web_habitissimo_presupuestos_poner_trasdosado",
@@ -14024,7 +14024,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"Trasdosado con aislante t\u00e9rmico de 40 a 70 \u20ac/m\u00b2\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"Trasdosado con aislante t\u00e9rmico de 40 a 70 \u20ac/m\u00b2\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_2",
@@ -14034,7 +14034,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"23,96\u20ac m\u00b2\" Excerpt: \"PRECIO 23,96\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"23,96\u20ac m\u00b2\" Excerpt: \"PRECIO 23,96\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
@@ -14044,7 +14044,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"26,35\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"26,35\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_aislamiento_tejado",
@@ -14054,7 +14054,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"El precio de aislar un tejado por dentro es de unos 30 \u20ac/m\u00b2 aproximadamente.\" Excerpt: \"El precio de aislar un tejado por fuera parte de los 42 \u20ac/m\u00b2\" Excerpt: \"El precio de aislar un tejado por fuera parte de los 42 \u20ac/m\u00b2 y pudiendo superar los 100 \u20ac/m\u00b2.\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"El precio de aislar un tejado por dentro es de unos 30 \u20ac/m\u00b2 aproximadamente.\" Excerpt: \"El precio de aislar un tejado por fuera parte de los 42 \u20ac/m\u00b2\" Excerpt: \"El precio de aislar un tejado por fuera parte de los 42 \u20ac/m\u00b2 y pudiendo superar los 100 \u20ac/m\u00b2.\" Excerpt: \"Aislar tejado con espuma de poliuretano 12 \u20ac/m\u00b2\" Excerpt: \"tiene un coste de unos 5.200 \u20ac\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_3",
@@ -14064,7 +14064,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"PRECIO 37,16\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 37,16\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
@@ -14074,7 +14074,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"PRECIO 40,42\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 40,42\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_20",
@@ -14084,7 +14084,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"140,06\u20ac m\u00b2\" Excerpt: \"PRECIO 140,06\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"140,06\u20ac m\u00b2\" Excerpt: \"PRECIO 140,06\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_cambiar_cubierta",
@@ -14104,7 +14104,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_roof_coverings. Excerpt: \"PRECIO 17,83\u20ac m\u00b2\" Excerpt: \"17,83\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_roof_coverings, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 17,83\u20ac m\u00b2\" Excerpt: \"17,83\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_cambiar_tejado",
@@ -14124,7 +14124,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"PRECIO 26,66\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 26,66\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_4",
@@ -14134,7 +14134,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"PRECIO 31,02\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 31,02\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_rehabilitar_tejado",
@@ -14144,7 +14144,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_roof_coverings. Excerpt: \"Retejar tejado 4.200\u20ac\" Excerpt: \"50 \u20ac/m\u00b2 - 100 \u20ac/m\u00b2\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_roof_coverings, 2026-12-22_es_envelope_overlay. Excerpt: \"Retejar tejado 4.200\u20ac\" Excerpt: \"50 \u20ac/m\u00b2 - 100 \u20ac/m\u00b2\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_21",
@@ -14154,7 +14154,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"10,35\u20ac m\u00b2\" Excerpt: \"PRECIO 10,35\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"10,35\u20ac m\u00b2\" Excerpt: \"PRECIO 10,35\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_22",
@@ -14164,7 +14164,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"15,18\u20ac m\u00b2\" Excerpt: \"PRECIO 15,18\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"15,18\u20ac m\u00b2\" Excerpt: \"PRECIO 15,18\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_aislar_techo",
@@ -14174,7 +14174,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"se sit\u00faan entre 13 \u20ac y 25 \u20ac/m\u00b2\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"se sit\u00faan entre 13 \u20ac y 25 \u20ac/m\u00b2\" Excerpt: \"El precio por m\u00b2 de aislamiento de techo puede moverse entre 7 \u20ac/m\u00b2 y m\u00e1s de 40 \u20ac/m\u00b2\""
     },
     {
       "id": "src_web_habitissimo_presupuestos_aislar_buhardilla",
@@ -14184,7 +14184,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"El precio de aislar los suelos de una buhardilla parte de los 30-35 \u20ac/m\u00b2.\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"El precio de aislar los suelos de una buhardilla parte de los 30-35 \u20ac/m\u00b2.\" Excerpt: \"El precio de aislar los techos de una buhardilla va de los 15 a los 40 \u20ac/m\u00b2.\" Excerpt: \"El precio medio de aislar buhardillas es de 50\u20ac/m\u00b2.\""
     },
     {
       "id": "src_web_habitissimo_presupuestos_aislar_con_celulosa",
@@ -14194,7 +14194,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"10 \u20ac/m\u00b2 - 20 \u20ac/m\u00b2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"10 \u20ac/m\u00b2 - 20 \u20ac/m\u00b2\" Excerpt: \"El precio por m2 de aislamiento de celulosa inyectada est\u00e1 en torno a los 15-35\u20ac/m\u00b2.\" Excerpt: \"El precio de inyectar celulosa en paredes est\u00e1 en torno a los 24 \u20ac/m2.\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_5",
@@ -14204,7 +14204,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"14,08\u20ac m\u00b2\" Excerpt: \"PRECIO 14,08\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"14,08\u20ac m\u00b2\" Excerpt: \"PRECIO 14,08\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_6",
@@ -14214,7 +14214,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"12,88\u20ac m\u00b2\" Excerpt: \"PRECIO 12,88\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"12,88\u20ac m\u00b2\" Excerpt: \"PRECIO 12,88\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_23",
@@ -14224,7 +14224,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"55,77\u20ac m\u00b2\" Excerpt: \"PRECIO 55,77\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"55,77\u20ac m\u00b2\" Excerpt: \"PRECIO 55,77\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_7",
@@ -14234,7 +14234,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"PRECIO 24,89\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 24,89\u20ac m\u00b2\" Excerpt: \"24,89\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_aislar_garaje",
@@ -14244,7 +14244,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"Aislar techo de garaje 500 \u20ac\" Excerpt: \"25 \u20ac/m\u00b2 - 85 \u20ac/m\u00b2\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"Aislar techo de garaje 500 \u20ac\" Excerpt: \"25 \u20ac/m\u00b2 - 85 \u20ac/m\u00b2\" Excerpt: \"6 \u20ac/m\u00b2 si se emplea para ello espuma de poliuretano\""
     },
     {
       "id": "src_web_habitissimo_presupuestos_impermeabilizar_sotano",
@@ -14254,7 +14254,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"20 \u20ac/m\u00b2 - 30 \u20ac/m\u00b2\" Excerpt: \"El coste medio de impermeabilizar un s\u00f3tano se sit\u00faa en unos 100 \u20ac/m\u00b2\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"20 \u20ac/m\u00b2 - 30 \u20ac/m\u00b2\" Excerpt: \"El coste medio de impermeabilizar un s\u00f3tano se sit\u00faa en unos 100 \u20ac/m\u00b2\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_8",
@@ -14264,7 +14264,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"15,84\u20ac m\u00b2\" Excerpt: \"PRECIO 15,84\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"15,84\u20ac m\u00b2\" Excerpt: \"PRECIO 15,84\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_hacer_aislamiento_termico",
@@ -14274,7 +14274,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"El precio medio por m\u00b2 de aislamiento t\u00e9rmico interior\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"El precio medio por m\u00b2 de aislamiento t\u00e9rmico interior\" Excerpt: \"Aislamiento t\u00e9rmico con poliestireno extruido 1.250 \u20ac Soleras 100 m\u00b2 6 cm de espesor\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_9",
@@ -14294,7 +14294,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"el coste medio total es de 8.117 euros para esta obra\" Excerpt: \"el 70% es el coste del material y el 30% la instalaci\u00f3n\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"el coste medio total es de 8.117 euros para esta obra\" Excerpt: \"el 70% es el coste del material y el 30% la instalaci\u00f3n\""
     },
     {
       "id": "src_web_certicalia_blog_cuanto_cuesta_cambiar_las_ventanas",
@@ -14304,7 +14304,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"PVC: desde unos 250 \u20ac/m\u00b2 colocada.\" Excerpt: \"Aluminio con RPT: entorno a 350 \u20ac/m\u00b2.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"PVC: desde unos 250 \u20ac/m\u00b2 colocada.\" Excerpt: \"Aluminio con RPT: entorno a 350 \u20ac/m\u00b2.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_24",
@@ -14314,7 +14314,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"352,84\u20ac Ud\" Excerpt: \"PRECIO 352,84\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"352,84\u20ac Ud\" Excerpt: \"PRECIO 352,84\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_ventanas_pvc",
@@ -14324,7 +14324,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"Ventanas PVC oscilobatientes 370 \u20ac 1,20 x 1,20 m\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"Ventanas PVC oscilobatientes 370 \u20ac 1,20 x 1,20 m\""
     },
     {
       "id": "src_web_habitissimo_presupuestos_cambiar_ventanas",
@@ -14334,7 +14334,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"PVC 120\u00d7120 cm Entre 250 \u20ac y 450 \u20ac\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"PVC 120\u00d7120 cm Entre 250 \u20ac y 450 \u20ac\""
     },
     {
       "id": "src_web_habitissimo_presupuestos_ventanas_aluminio",
@@ -14344,7 +14344,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"Ventanas de aluminio con Rotura de Puente T\u00e9rmico 570 \u20ac\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"Ventanas de aluminio con Rotura de Puente T\u00e9rmico 570 \u20ac\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_25",
@@ -14354,7 +14354,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"PRECIO 606,76\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 606,76\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_l_carpinteria_cerrajeria_v",
@@ -14364,7 +14364,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_window_shading. Excerpt: \"PRECIO 73,39\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_window_shading, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 73,39\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_l_carpinteria_cerrajeria_v_2",
@@ -14374,7 +14374,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"877,16\u20ac Ud\" Excerpt: \"PRECIO 877,16\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"877,16\u20ac Ud\" Excerpt: \"PRECIO 877,16\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_l_carpinteria_cerrajeria_v_3",
@@ -14384,7 +14384,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope. Excerpt: \"483,28\u20ac Ud\" Excerpt: \"PRECIO 483,28\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"483,28\u20ac Ud\" Excerpt: \"PRECIO 483,28\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_cambiar_puertas_casa",
@@ -14394,7 +14394,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope. Excerpt: \"Aluminio 450 \u20ac \u2013 1.900 \u20ac PVC 200 \u20ac \u2013 900 \u20ac\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"Aluminio 450 \u20ac \u2013 1.900 \u20ac PVC 200 \u20ac \u2013 900 \u20ac\""
     },
     {
       "id": "src_web_elespanol_mujer_interiorismo_20260322_carpintero_anos_experi",
@@ -14414,7 +14414,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope. Excerpt: \"Cambiar puerta de entrada por puerta blindada 1.000 \u20ac\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_envelope, 2026-12-22_es_envelope_overlay. Excerpt: \"Cambiar puerta de entrada por puerta blindada 1.000 \u20ac\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_26",
@@ -14847,7 +14847,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_facades. Excerpt: \"35,86\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_facades, 2026-12-22_es_envelope_overlay. Excerpt: \"35,86\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_habitissimo_presupuestos_revestir_fachada_con_monocapa",
@@ -14877,7 +14877,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_facades. Excerpt: \"PRECIO 32,24\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_facades, 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 32,24\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_demoliciones_revestimiento",
@@ -15842,6 +15842,427 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_es_electrics_appliances_and_building_works"
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_37",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema ETICS \"WEBER\" de aislamiento t\u00e9rmico por el exterior de fachada existente. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZF_Cerramientos_verticales__adici/ZFF_Sistemas_ETICS_de_aislamiento_/ZFF120_Sistema_ETICS__WEBER__de_aislamient.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"77,71\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_12",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico de origen vegetal por el exterior en fachada para sistemas ETICS. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NV_Aislamientos_termicos_de_orige/NVS_Sistemas_ETICS_de_aislamiento_/NVS010_Aislamiento_termico_de_origen_veget.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"30,28\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fv",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema ETICS de aislamiento t\u00e9rmico de origen vegetal por el exterior de fachadas. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Fachadas_y_particiones/FV_Fachadas_ETICS_con_aislamiento/FVM_Revestimiento_continuo_mineral/FVM010_Sistema_ETICS_de_aislamiento_termic.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 89,73\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fv_2",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema ETICS Mapetherm CORK \"MAPEI SPAIN\" de aislamiento t\u00e9rmico de origen vegetal por el exterior de fachadas. Generador de precios de la construcci\u00f3n. CYPE Technologies S.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Fachadas_y_particiones/FV_Fachadas_ETICS_con_aislamiento/FVM_Revestimiento_continuo_mineral/FVM080_Sistema_ETICS_Mapetherm_CORK__MAPEI.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 144,77\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_13",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b3 de Aislamiento t\u00e9rmico en forjado de madera, con balas de paja. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NV_Aislamientos_termicos_de_orige/Forjados/NVD005_Aislamiento_termico_en_forjado_de_m.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"16,17\u20ac m\u00b3\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_8",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Revestimiento t\u00e9rmico y ac\u00fastico con mortero ligero de cal y granulados de corcho, sobre paramento interior. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Revestimientos_y_trasdosados/RK_Pinturas__morteros_y_revestimi/RKG_Morteros_de_cal_y_granulados_d/RKG010_Revestimiento_termico_y_acustico_co.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"46,67\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fac_5",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema ETICS Propam Term 50 \"MOLINS\" de aislamiento t\u00e9rmico por el exterior de fachadas, con mortero termoaislante. Generador de precios de la construcci\u00f3n. CYPE Technologie",
+      "url": "https://generadordeprecios.info/rehabilitacion/Fachadas_y_particiones/Fachadas_ETICS/Con_aislamiento_termico_de_mortero/FSK070_Sistema_ETICS_Propam_Term_50__MOLIN.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 104,12\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fac_6",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema ETICS Fassatherm revoco termoaislante \"FASSA BORTOLO\" de aislamiento t\u00e9rmico por el exterior de fachadas, con mortero termoaislante. Generador de precios de la constr",
+      "url": "https://generadordeprecios.info/rehabilitacion/Fachadas_y_particiones/Fachadas_ETICS/Con_aislamiento_termico_de_mortero/FSK140_Sistema_ETICS_Fassatherm_revoco_ter.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 92,90\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_9",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Revestimiento de corcho, sobre paramento exterior. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Revestimientos_y_trasdosados/RK_Pinturas__morteros_y_revestimi/Revestimiento_de_corcho/RKC010_Revestimiento_de_corcho__sobre_para.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 31,45\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_proyectar_corcho",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta el m\u00b2 de corcho proyectado?",
+      "url": "https://www.habitissimo.es/presupuestos/proyectar-corcho",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"Proyectar corcho fachada 32\u20ac/m\u00b2\" Excerpt: \"Proyectar corcho en paredes interiores 28\u20ac/m\u00b2\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_14",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico en trasdosado directo de placas pegadas con cola. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Trasdosados/NAO010_Aislamiento_termico_en_trasdosado_d.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 13,53\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_15",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico en c\u00e1maras de aire de cerramiento de doble hoja de f\u00e1brica, por inyecci\u00f3n, desde el interior, de espuma de poliuretano. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NK_Aislamientos_termicos_de_aplic/Fachadas_y_medianerias/NKF011_Aislamiento_termico_en_camaras_de_a.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"8,84\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_16",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico por el exterior de cubiertas inclinadas, sobre soporte continuo de hormig\u00f3n. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Cubiertas_inclinadas/NAN020_Aislamiento_termico_por_el_exterior.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 18,60\u20ac m\u00b2\" Excerpt: \"18,60\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_17",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico por el exterior de cubiertas inclinadas de estructura de madera, con paneles de fibras de madera. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NV_Aislamientos_termicos_de_orige/Cubiertas_inclinadas/NVN010_Aislamiento_termico_por_el_exterior.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"41,21\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico de origen vegetal por el exterior en fachada ventilada. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NV_Aislamientos_termicos_de_orige/Fachadas_ventiladas/NVQ010_Aislamiento_termico_de_origen_veget.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 20,23\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_19",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico entre los rastreles en trasdosado autoportante de placas sobre paramento de madera, con paneles de fibras de c\u00e1\u00f1amo. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NV_Aislamientos_termicos_de_orige/Trasdosados/NVO030_Aislamiento_termico_entre_los_rastr.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"11,95\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_10",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Revestimiento t\u00e9rmico y ac\u00fastico con mortero ligero de cal y perlita, sobre paramento interior. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Revestimientos_y_trasdosados/RK_Pinturas__morteros_y_revestimi/Morteros_de_cal_y_perlita/RKT010_Revestimiento_termico_y_acustico_co.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 18,34\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_11",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Revestimiento t\u00e9rmico y ac\u00fastico con mortero ligero de yeso y perlita, sobre paramento interior. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Revestimientos_y_trasdosados/RK_Pinturas__morteros_y_revestimi/Morteros_de_yeso_y_perlita/RKP010_Revestimiento_termico_y_acustico_co.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 15,41\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_12",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Revestimiento de corcho, sobre paramento interior. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Revestimientos_y_trasdosados/RK_Pinturas__morteros_y_revestimi/Revestimiento_de_corcho/RKC020_Revestimiento_de_corcho__sobre_para.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 30,73\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_38",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema \"ISOVER\" de aislamiento termoac\u00fastico en c\u00e1maras de aire de cerramiento de doble hoja de f\u00e1brica, por insuflaci\u00f3n, desde el exterior, de n\u00f3dulos de lana mineral. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZF_Cerramientos_verticales__adici/ZFE_Sistemas_de_insuflacion_de_ais/ZFE020_Sistema__ISOVER__de_aislamiento_ter.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope_overlay. Excerpt: \"18,05\u20ac m\u00b2\" Excerpt: \"PRECIO 18,05\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_39",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema \"ROCKWOOL\" de aislamiento termoac\u00fastico en c\u00e1maras de aire de cerramiento de doble hoja de f\u00e1brica, por insuflaci\u00f3n, desde el exterior, de n\u00f3dulos de lana mineral. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZF_Cerramientos_verticales__adici/ZFE_Sistemas_de_insuflacion_de_ais/ZFE030_Sistema__ROCKWOOL__de_aislamiento_t.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"19,75\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_insuflar_aislante_termico",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta insuflar aislante t\u00e9rmico?",
+      "url": "https://www.habitissimo.es/presupuestos/insuflar-aislante-termico",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope_overlay. Excerpt: \"entre 15 \u20ac - 25 \u20ac/m\u00b2\" Excerpt: \"15 \u20ac - 25 \u20ac/m\u00b2\" Excerpt: \"Aislar una fachada de unos 40 m\u00b2 insuflando lana mineral tendr\u00e1 un coste aproximado de unos 800 \u20ac.\" Excerpt: \"Insuflar perlas EPS en un doble tabique de unos 20 m\u00b2 puede tener un coste aproximado de unos 500 \u20ac.\""
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_aislar_con_lana_de_roca",
+      "citation": "habitissimo.es: Aislar con lana de roca: Precios y presupuestos",
+      "url": "https://www.habitissimo.es/presupuestos/aislar-con-lana-de-roca",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"El precio de insuflar lana de roca est\u00e1 entre 15 \u20ac/m2 y 25 \u20ac/m2\" Excerpt: \"Aislar buhardilla con lana de roca 560 \u20ac 80 m\u00b2\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_20",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico en c\u00e1maras de aire de cerramiento de doble hoja de f\u00e1brica, por insuflaci\u00f3n, desde el exterior, de n\u00f3dulos de lana mineral. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NK_Aislamientos_termicos_de_aplic/Fachadas_y_medianerias/NKF020_Aislamiento_termico_en_camaras_de_a.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"17,45\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_21",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico en c\u00e1maras de aire de cerramiento, por insuflaci\u00f3n, desde el interior, de n\u00f3dulos de guata de celulosa. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NW_Aislamientos_termicos_de_orige/Fachadas_y_medianerias/NWF013_Aislamiento_termico_en_camaras_de_a.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"21,44\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_22",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico en c\u00e1maras de aire de cerramiento, por insuflaci\u00f3n, desde el interior, de granulados de corcho. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NW_Aislamientos_termicos_de_orige/Fachadas_y_medianerias/NWF012_Aislamiento_termico_en_camaras_de_a.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"18,57\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_23",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico bajo forjado, con paneles de aglomerado de corcho expandido. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NV_Aislamientos_termicos_de_orige/Forjados/NVD010_Aislamiento_termico_bajo_forjado__c.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"17,06\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_24",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico horizontal de losa de cimentaci\u00f3n, con vidrio celular. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Cimentaciones/NAI010_Aislamiento_termico_horizontal_de_l.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"92,96\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_25",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico por el exterior de muros en contacto con el terreno, con vidrio celular. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Muros_en_contacto_con_el_terreno/NAB020_Aislamiento_termico_por_el_exterior.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope_overlay. Excerpt: \"119,75\u20ac m\u00b2\" Excerpt: \"PRECIO 119,75\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_26",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico horizontal de soleras en contacto con el terreno, con poliestireno extruido. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Soleras_en_contacto_con_el_terreno/NAK010_Aislamiento_termico_horizontal_de_s.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope_overlay. Excerpt: \"17,62\u20ac m\u00b2\" Excerpt: \"PRECIO 17,62\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_27",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico de origen vegetal por el interior de la hoja exterior, en fachada de doble hoja de f\u00e1brica cara vista. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NV_Aislamientos_termicos_de_orige/Fachadas_y_medianerias/NVF010_Aislamiento_termico_de_origen_veget.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"17,37\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_40",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema \"URSA IB\u00c9RICA AISLANTES\" de aislamiento t\u00e9rmico de solera con pavimento existente. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZH_Cerramientos_horizontales__adi/ZHS_Sistemas_de_aislamiento_por_el/ZHS020_Sistema__URSA_IBERICA_AISLANTES__de.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope_overlay. Excerpt: \"46,09\u20ac m\u00b2\" Excerpt: \"PRECIO 46,09\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_28",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico de suelos flotantes, con poliestireno extruido. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Suelos_flotantes/NAL050_Aislamiento_termico_de_suelos_flota.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 13,32\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_aislamiento_suelo",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta el aislamiento de suelos?",
+      "url": "https://www.habitissimo.es/presupuestos/aislamiento-suelo",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"10 \u20ac/m\u00b2 - 85 \u20ac/m\u00b2\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_41",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema \"ROCKWOOL\" de aislamiento t\u00e9rmico de solera con pavimento existente. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZH_Cerramientos_horizontales__adi/ZHS_Sistemas_de_aislamiento_por_el/ZHS030_Sistema__ROCKWOOL__de_aislamiento_t.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"52,01\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_29",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico de suelos flotantes, con placas de n\u00f3dulos de poliestireno. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Suelos_flotantes/NAL035_Aislamiento_termico_de_suelos_flota.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 22,92\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_30",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico por el interior de cubiertas inclinadas sobre espacio no habitable. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Cubiertas_inclinadas/NAN120_Aislamiento_termico_por_el_interior.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_envelope_overlay. Excerpt: \"14,85\u20ac m\u00b2\" Excerpt: \"PRECIO 14,85\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_31",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento termoac\u00fastico bajo suelos de madera y laminados, con lanas minerales. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/Aislamientos_termicos/Suelos_de_madera_y_laminados/NAM010_Aislamiento_termoacustico_bajo_suel.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"PRECIO 14,77\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_32",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico en forjado de entramado ligero de madera, por insuflaci\u00f3n, desde la cara inferior, de n\u00f3dulos de guata de celulosa. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NW_Aislamientos_termicos_de_orige/Forjados/NWD013_Aislamiento_termico_en_forjado_de_e.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"21,92\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_42",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Rehabilitaci\u00f3n energ\u00e9tica de cubierta inclinada sobre espacio no habitable, con aislamiento t\u00e9rmico por el interior. Sistema \"URSA IB\u00c9RICA AISLANTES\". Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZH_Cerramientos_horizontales__adi/ZHB_Sistemas_de_aislamiento_por_el/ZHB030_Rehabilitacion_energetica_de_cubier.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"15,25\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_33",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Aislamiento t\u00e9rmico en cubiertas inclinadas sobre espacio no habitable, por soplado, desde el interior, de n\u00f3dulos de lana mineral. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Aislamientos_e_impermeabilizaciones/NK_Aislamientos_termicos_de_aplic/Cubiertas_inclinadas/NKN010_Aislamiento_termico_en_cubiertas_in.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_envelope_overlay. Excerpt: \"17,10\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_es_envelope_overlay",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of envelope measures in Spain by material",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_es_envelope_overlay"
     }
   ]
 }

@@ -763,3 +763,441 @@
   reference_thickness_in_mm: null
   price_scope: installed
   provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_nl_envelope_overlay]}
+
+# Spain: 54 rows of the batch 2026-12-22_es_envelope_overlay, two AI estimates each that agree and that no person has checked.
+# The thickness is the first estimate's, for whose price it holds. Straw bales on an attic floor have no row: both estimates
+# (42 and 44 EUR/m2 at 370 and 360 mm) are too low for the amount per centimetre in insulation_price_growth.yaml, itself one
+# agent's judgement (bead hisim-insulation-amounts-per-cm-blind-5e27).
+
+- country: ES
+  measure: external_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 140, best_estimate: 190, max: 265}
+  reference_thickness_in_mm: 80
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: external_insulation
+  materials: [eps_rigid_board, xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 108, best_estimate: 152, max: 225}
+  reference_thickness_in_mm: 80
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: external_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board, hemp_semi_flexible_mats, flax_flexible_insulation_blankets, sheeps_wool_flexible_insulation_blankets, cork_rigid_board]
+  price_in_euro_per_m2: {min: 155, best_estimate: 225, max: 330}
+  reference_thickness_in_mm: 80
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: external_insulation
+  materials: [hemp_lime_blocks]
+  price_in_euro_per_m2: {min: 180, best_estimate: 265, max: 390}
+  reference_thickness_in_mm: 150
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: external_insulation
+  materials: [straw_bale]
+  price_in_euro_per_m2: {min: 150, best_estimate: 245, max: 390}
+  reference_thickness_in_mm: 370
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: external_insulation
+  materials: [lime_cork_clay_based_insulating_plaster]
+  price_in_euro_per_m2: {min: 100, best_estimate: 152, max: 235}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: internal_dry_lining_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 48, best_estimate: 73, max: 112}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: internal_dry_lining_insulation
+  materials: [eps_rigid_board, xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 47, best_estimate: 75, max: 122}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: internal_dry_lining_insulation
+  materials: [open_cell_spray_foam, closed_cell_spray_foam]
+  price_in_euro_per_m2: {min: 45, best_estimate: 70, max: 112}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: internal_dry_lining_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board]
+  price_in_euro_per_m2: {min: 65, best_estimate: 98, max: 155}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: internal_dry_lining_insulation
+  materials: [hemp_semi_flexible_mats, flax_flexible_insulation_blankets, sheeps_wool_flexible_insulation_blankets, cellulose_flexible_insulation_blankets, grass_insulation_semi_flexible_mats, textile_insulation]
+  price_in_euro_per_m2: {min: 56, best_estimate: 85, max: 135}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: internal_dry_lining_insulation
+  materials: [hemp_lime_blocks]
+  price_in_euro_per_m2: {min: 100, best_estimate: 150, max: 235}
+  reference_thickness_in_mm: 100
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: internal_thermal_plaster_insulation
+  materials: [lime_cork_clay_based_insulating_plaster]
+  price_in_euro_per_m2: {min: 55, best_estimate: 86, max: 140}
+  reference_thickness_in_mm: 45
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: cavity_wall_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 18, best_estimate: 28, max: 44}
+  reference_thickness_in_mm: 50
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: cavity_wall_insulation
+  materials: [eps_beads]
+  price_in_euro_per_m2: {min: 17, best_estimate: 27, max: 42}
+  reference_thickness_in_mm: 50
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: cavity_wall_insulation
+  materials: [hemp_lime_blown_in_insulation, cellulose_blown_in_insulation, straw_blown_in_insulation, textile_insulation, wood_fiber_blow_in]
+  price_in_euro_per_m2: {min: 17, best_estimate: 28, max: 45}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_ceiling_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 24, best_estimate: 38, max: 66}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_ceiling_insulation
+  materials: [eps_rigid_board, xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 21, best_estimate: 35, max: 60}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_ceiling_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board]
+  price_in_euro_per_m2: {min: 40, best_estimate: 62, max: 98}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_ceiling_insulation
+  materials: [cellular_glass_boards]
+  price_in_euro_per_m2: {min: 85, best_estimate: 125, max: 185}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_internal_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 53, best_estimate: 82, max: 130}
+  reference_thickness_in_mm: 50
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_internal_insulation
+  materials: [xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 52, best_estimate: 82, max: 130}
+  reference_thickness_in_mm: 50
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_internal_insulation
+  materials: [open_cell_spray_foam, closed_cell_spray_foam]
+  price_in_euro_per_m2: {min: 48, best_estimate: 76, max: 122}
+  reference_thickness_in_mm: 50
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_internal_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board, hemp_semi_flexible_mats, cork_rigid_board]
+  price_in_euro_per_m2: {min: 68, best_estimate: 102, max: 160}
+  reference_thickness_in_mm: 50
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_external_insulation
+  materials: [xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 108, best_estimate: 168, max: 265}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: basement_external_insulation
+  materials: [cellular_glass_boards]
+  price_in_euro_per_m2: {min: 200, best_estimate: 295, max: 420}
+  reference_thickness_in_mm: 70
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: solid_ground_floor_insulation
+  materials: [xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 48, best_estimate: 72, max: 112}
+  reference_thickness_in_mm: 50
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: solid_ground_floor_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board]
+  price_in_euro_per_m2: {min: 56, best_estimate: 86, max: 132}
+  reference_thickness_in_mm: 60
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: solid_ground_floor_insulation
+  materials: [cellular_glass_boards]
+  price_in_euro_per_m2: {min: 120, best_estimate: 175, max: 255}
+  reference_thickness_in_mm: 50
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: solid_ground_floor_insulation
+  materials: [cement_based_insulating_screed_perlite, cement_based_insulating_screed_eps, cement_based_insulating_screed_vermiculite]
+  price_in_euro_per_m2: {min: 32, best_estimate: 52, max: 85}
+  reference_thickness_in_mm: 80
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: suspended_ground_floor_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 28, best_estimate: 48, max: 82}
+  reference_thickness_in_mm: 100
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: suspended_ground_floor_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board]
+  price_in_euro_per_m2: {min: 42, best_estimate: 68, max: 110}
+  reference_thickness_in_mm: 100
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: room_in_roof_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 55, best_estimate: 94, max: 148}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: room_in_roof_insulation
+  materials: [eps_rigid_board, xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 70, best_estimate: 114, max: 172}
+  reference_thickness_in_mm: 100
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: room_in_roof_insulation
+  materials: [open_cell_spray_foam, closed_cell_spray_foam]
+  price_in_euro_per_m2: {min: 52, best_estimate: 88, max: 135}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: room_in_roof_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board]
+  price_in_euro_per_m2: {min: 80, best_estimate: 126, max: 188}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: room_in_roof_insulation
+  materials: [hemp_semi_flexible_mats, flax_flexible_insulation_blankets, sheeps_wool_flexible_insulation_blankets, cellulose_flexible_insulation_blankets, grass_insulation_semi_flexible_mats, textile_insulation]
+  price_in_euro_per_m2: {min: 66, best_estimate: 106, max: 160}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: room_in_roof_insulation
+  materials: [hemp_lime_blocks]
+  price_in_euro_per_m2: {min: 110, best_estimate: 168, max: 255}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: warm_roof_insulation
+  materials: [eps_rigid_board, pir_rigid_board]
+  price_in_euro_per_m2: {min: 118, best_estimate: 184, max: 280}
+  reference_thickness_in_mm: 80
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: warm_roof_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board, cork_rigid_board]
+  price_in_euro_per_m2: {min: 145, best_estimate: 222, max: 335}
+  reference_thickness_in_mm: 100
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: warm_roof_insulation
+  materials: [cellular_glass_boards]
+  price_in_euro_per_m2: {min: 180, best_estimate: 268, max: 390}
+  reference_thickness_in_mm: 100
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: rafter_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 55, best_estimate: 90, max: 148}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: rafter_insulation
+  materials: [pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 70, best_estimate: 110, max: 172}
+  reference_thickness_in_mm: 100
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: rafter_insulation
+  materials: [open_cell_spray_foam, closed_cell_spray_foam]
+  price_in_euro_per_m2: {min: 52, best_estimate: 84, max: 135}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: rafter_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board, cork_rigid_board]
+  price_in_euro_per_m2: {min: 80, best_estimate: 122, max: 188}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: rafter_insulation
+  materials: [hemp_semi_flexible_mats, flax_flexible_insulation_blankets, sheeps_wool_flexible_insulation_blankets, cellulose_flexible_insulation_blankets, grass_insulation_semi_flexible_mats, textile_insulation]
+  price_in_euro_per_m2: {min: 66, best_estimate: 102, max: 160}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: rolled_out_attic_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 14, best_estimate: 26, max: 44}
+  reference_thickness_in_mm: 150
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: top_floor_ceiling_insulation
+  materials: [stone_wool, glass_wool]
+  price_in_euro_per_m2: {min: 16, best_estimate: 28, max: 48}
+  reference_thickness_in_mm: 140
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: top_floor_ceiling_insulation
+  materials: [eps_rigid_board, xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  price_in_euro_per_m2: {min: 27, best_estimate: 45, max: 74}
+  reference_thickness_in_mm: 100
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: top_floor_ceiling_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board, cork_rigid_board]
+  price_in_euro_per_m2: {min: 38, best_estimate: 60, max: 95}
+  reference_thickness_in_mm: 120
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: top_floor_ceiling_insulation
+  materials: [hemp_semi_flexible_mats, flax_flexible_insulation_blankets, sheeps_wool_flexible_insulation_blankets, cellulose_flexible_insulation_blankets, grass_insulation_semi_flexible_mats, textile_insulation]
+  price_in_euro_per_m2: {min: 30, best_estimate: 49, max: 80}
+  reference_thickness_in_mm: 140
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: top_floor_ceiling_insulation
+  materials: [cellulose_blown_in_insulation, straw_blown_in_insulation, wood_fiber_blow_in]
+  price_in_euro_per_m2: {min: 16, best_estimate: 27, max: 44}
+  reference_thickness_in_mm: 160
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+# The price of new windows with double glazing; a request for triple glazing takes it too, whose job costs about 510 EUR (devices_ES.json).
+- country: ES
+  measure: windows
+  materials: null
+  price_in_euro_per_m2: {min: 270, best_estimate: 415, max: 700}
+  reference_thickness_in_mm: null
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}
+
+- country: ES
+  measure: external_doors
+  materials: null
+  price_in_euro_per_m2: {min: 400, best_estimate: 790, max: 1700}
+  reference_thickness_in_mm: null
+  price_scope: installed
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_22_es_envelope_overlay]}

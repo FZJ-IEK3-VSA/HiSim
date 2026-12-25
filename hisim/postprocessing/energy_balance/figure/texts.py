@@ -217,10 +217,26 @@ class FigureTexts:
             return LabelSpec(f"link:{connector_link}", block, (Candidates.anchored(point, ha, va, size),), (), width, False, "")
         points = FigureTexts.with_stubs(parameters, params, route, drawn)
         candidates = [c for c in Candidates.link(points, width, size, context.constants.label_gap) if not FigureTexts.inside(c, route)]
+        flow = next(f for f in context.graph.node(params.source_flow.split("|", 1)[0]).flows if f.flow_id == params.source_flow)
+        name = FigureTexts.flow_name(context, flow, source)
+        wrapped_name = Candidates.wrapped(name, FigureTexts.WRAP_CHARACTERS)
+        if wrapped_name != name:
+            name_count = len(name.split("\n"))
+            wrapped_lines = (*wrapped_name.split("\n"), *block.lines[name_count:])
+            wrapped_block = TextBlock(wrapped_lines, block.font_pt, block.bold_lines, block.color)
+            wrapped_size = context.measure.size(wrapped_block)
+            for cand in Candidates.link(points, width, wrapped_size, context.constants.label_gap):
+                if not FigureTexts.inside(cand, route):
+                    candidates.append(Candidate(cand.box, cand.align, wrapped_lines))
         # A connector beside the tree connection into the same child (a second input from the same source) gets room
         # by a longer tree connection; any other connector's label has no growth move.
         target = parameters.diagram(params.target_flow.split("|", 1)[0])
-        grows = f"path:{target.prior_flow}" if target.prior == params.source_flow.split("|", 1)[0] and target.prior_flow else ""
+        source_diagram = parameters.diagram(params.source_flow.split("|", 1)[0])
+        grows = f"path:{target.prior_flow}" if target.prior == source_diagram.component and target.prior_flow else ""
+        if not grows and source_diagram.prior is not None and source_diagram.prior_flow is not None:
+            prior_flow = parameters.diagram(source_diagram.prior).flow(source_diagram.prior_flow)
+            if prior_flow.orientation != 0:
+                grows = f"path:{source_diagram.prior_flow}"
         outer = FigureTexts.outer_sibling(parameters, params)
         if outer is not None:
             # Two seconds into one child nest: the wider is routed first and runs outside, so the narrower one's label

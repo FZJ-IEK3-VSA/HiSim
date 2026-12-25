@@ -1,0 +1,151 @@
+"""Synthetic Sankey test systems for the three RenoVisor waste-heat and undeclared-HDS houses (ea92)."""
+
+from __future__ import annotations
+
+from typing import Callable, List, Mapping, Tuple
+
+from hisim.postprocessing.energy_balance.figure import SankeyInputs
+
+Edge = Tuple[str, str, float, str, str, str]
+InputsBuilder = Callable[[Mapping[str, str], List[Edge]], SankeyInputs]
+
+
+def worked_example_dhw_waste_heat(build: InputsBuilder) -> SankeyInputs:
+    """Return the RenoVisor worked example (HP + PV + buffer + HDS + DHW tank) with waste heat to rooms (ea92 #1)."""
+    kinds = {
+        "sun": "boundary", "grid import": "boundary", "grid export": "boundary", "ambient heat source": "boundary",
+        "outdoors": "boundary", "taps": "boundary", "body heat": "boundary",
+        "PV": "component", "PV · Loss": "loss", "Meter": "meter", "HeatPump": "component", "HeatPump · Loss": "loss",
+        "Buffer": "component", "Buffer · Loss": "loss", "Buffer · stored": "storage", "HDS": "component",
+        "DHWStorage": "component", "DHWStorage · Loss": "loss", "DHWStorage · stored": "storage",
+        "Building": "component", "Building · Opaque": "loss", "Building · Vent": "loss", "Building · Solar": "boundary",
+        "Household": "component", "Household · Rest": "loss",
+    }
+    edges: List[Edge] = [
+        ("sun", "PV", 350.0, "solar", "boundary", "PV.Sun"),
+        ("PV", "PV · Loss", 284.3, "solar", "loss", "PV.Loss"),
+        ("PV · Loss", "outdoors", 284.3, "solar", "loss", "PV.Loss"),
+        ("PV", "Meter", 61.2, "electricity", "metered", "PV.ElectricityOutput"),
+        ("PV", "Building", 4.5, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromPV"),
+        ("grid import", "Meter", 240.0, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+        ("Meter", "grid export", 3.3, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
+        ("Meter", "HeatPump", 217.0, "electricity", "metered", "HeatPump.ElectricalInputPowerSH"),
+        ("Meter", "HeatPump", 22.4, "electricity", "metered", "HeatPump.ElectricalInputPowerDHW"),
+        ("ambient heat source", "HeatPump", 564.5, "ambient_heat", "boundary", "HeatPump.Ambient"),
+        ("HeatPump", "Buffer", 742.2, "space_heating_heat", "transfer", "Buffer.loop"),
+        ("Buffer", "HeatPump", 2.3, "cooling", "transfer", "HeatPump.defrost"),
+        ("HeatPump", "DHWStorage", 63.9, "domestic_hot_water_heat", "transfer", "DHWStorage.loop"),
+        ("Buffer", "HDS", 718.3, "space_heating_heat", "transfer", "HDS.loop"),
+        ("Buffer", "Building", 22.0, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromBuffer"),
+        ("Buffer", "Buffer · stored", 0.4, "space_heating_heat", "storage", "Buffer.Stored"),
+        ("HDS", "Building", 718.3, "space_heating_heat", "transfer", "Building.HeatReceivedInWatt"),
+        ("DHWStorage", "taps", 60.0, "domestic_hot_water_heat", "boundary", "DHWStorage.Taps"),
+        ("DHWStorage", "Building", 2.0, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromDHWStorage"),
+        ("DHWStorage", "DHWStorage · Loss", 1.9, "domestic_hot_water_heat", "loss", "DHWStorage.StandbyLoss"),
+        ("Meter", "Household", 58.5, "electricity", "metered", "Household.ElectricalPowerConsumption"),
+        ("body heat", "Household", 32.4, "room_heat", "boundary", "Household.BodyHeat"),
+        ("Household", "Building", 32.4, "room_heat", "transfer", "Building.HeatingByResidents"),
+        ("Household", "Building", 53.4, "room_heat", "transfer", "Building.HeatingByDevices"),
+        ("Household", "Household · Rest", 5.1, "electricity", "loss", "Household.Rest"),
+        ("Building · Solar", "Building", 40.0, "solar", "boundary", "Building.SolarGain"),
+        ("Building", "Building · Opaque", 672.6, "room_heat", "loss", "Building.Opaque"),
+        ("Building", "Building · Vent", 200.0, "room_heat", "loss", "Building.Vent"),
+    ]
+    return build(kinds, edges)
+
+
+def electric_heating_pv_solar_battery_waste_heat(build: InputsBuilder) -> SankeyInputs:
+    """Return electric heating + PV + solar collector + battery with PV/DHW/battery waste heat to rooms (ea92 #2)."""
+    kinds = {
+        "sun": "boundary", "grid import": "boundary", "grid export": "boundary",
+        "outdoors": "boundary", "taps": "boundary", "body heat": "boundary",
+        "PV": "component", "PV · Loss": "loss", "Meter": "meter", "ElectricHeating": "component",
+        "DHWStorage": "component", "DHWStorage · Loss": "loss", "SolarCollector": "component", "SolarCollector · Loss": "loss",
+        "Building": "component", "Building · Opaque": "loss", "Building · Vent": "loss", "Building · Solar": "boundary",
+        "Household": "component", "Household · Rest": "loss",
+        "Battery": "component", "Battery · stored": "storage", "Battery · Loss": "loss",
+    }
+    edges: List[Edge] = [
+        ("sun", "PV", 500.0, "solar", "boundary", "PV.Sun"),
+        ("PV", "PV · Loss", 390.6, "solar", "loss", "PV.Loss"),
+        ("PV · Loss", "outdoors", 390.6, "solar", "loss", "PV.Loss"),
+        ("PV", "Meter", 102.0, "electricity", "metered", "PV.ElectricityOutput"),
+        ("PV", "Building", 7.4, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromPV"),
+        ("grid import", "Meter", 1150.0, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+        ("Meter", "grid export", 12.0, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
+        ("Meter", "ElectricHeating", 1115.7, "electricity", "metered", "ElectricHeating.ElectricOutputShPower"),
+        ("Meter", "ElectricHeating", 60.0, "electricity", "metered", "ElectricHeating.ElectricOutputDhwPower"),
+        ("Meter", "SolarCollector", 1.5, "electricity", "metered", "SolarCollector.PumpElectricity"),
+        ("sun", "SolarCollector", 30.0, "solar", "boundary", "SolarCollector.Sun"),
+        ("SolarCollector", "SolarCollector · Loss", 20.5, "solar", "loss", "SolarCollector.Loss"),
+        ("SolarCollector", "DHWStorage", 11.0, "domestic_hot_water_heat", "transfer", "SolarCollector.HeatOut"),
+        ("ElectricHeating", "Building", 1115.7, "space_heating_heat", "transfer", "Building.HeatReceivedInWatt"),
+        ("ElectricHeating", "DHWStorage", 60.0, "domestic_hot_water_heat", "transfer", "DHWStorage.loop"),
+        ("DHWStorage", "taps", 62.0, "domestic_hot_water_heat", "boundary", "DHWStorage.Taps"),
+        ("DHWStorage", "DHWStorage · Loss", 4.4, "domestic_hot_water_heat", "loss", "DHWStorage.StandbyLoss"),
+        ("DHWStorage", "Building", 4.6, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromDHWStorage"),
+        ("Meter", "Household", 58.5, "electricity", "metered", "Household.ElectricalPowerConsumption"),
+        ("body heat", "Household", 32.4, "room_heat", "boundary", "Household.BodyHeat"),
+        ("Household", "Building", 32.4, "room_heat", "transfer", "Building.HeatingByResidents"),
+        ("Household", "Building", 53.4, "room_heat", "transfer", "Building.HeatingByDevices"),
+        ("Household", "Household · Rest", 5.1, "electricity", "loss", "Household.Rest"),
+        ("Meter", "Battery", 38.6, "electricity", "metered", "Battery.ChargingPower"),
+        ("Battery", "Meter", 35.9, "electricity", "metered", "Battery.DischargingPower"),
+        ("Battery", "Building", 1.1, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromBattery"),
+        ("Battery", "Battery · Loss", 1.0, "electricity", "loss", "Battery.InverterLossInWatt"),
+        ("Battery", "Battery · stored", 0.6, "electricity", "storage", "Battery.Stored"),
+        ("Building · Solar", "Building", 40.0, "solar", "boundary", "Building.SolarGain"),
+        ("Building", "Building · Opaque", 954.6, "room_heat", "loss", "Building.Opaque"),
+        ("Building", "Building · Vent", 300.0, "room_heat", "loss", "Building.Vent"),
+    ]
+    return build(kinds, edges)
+
+
+def district_heating_pv_solar_battery_undeclared_hds(build: InputsBuilder) -> SankeyInputs:
+    """Return district heating + PV + solar collector + battery with an undeclared HDS rest (ea92 #3)."""
+    kinds = {
+        "sun": "boundary", "grid import": "boundary", "grid export": "boundary",
+        "outdoors": "boundary", "taps": "boundary", "body heat": "boundary", "dh supply": "boundary",
+        "DHMeter": "meter", "DHSubstation": "component", "HDS": "undeclared",
+        "PV": "component", "PV · Loss": "loss", "Meter": "meter",
+        "DHWStorage": "component", "DHWStorage · Loss": "loss", "SolarCollector": "component", "SolarCollector · Loss": "loss",
+        "Building": "component", "Building · Opaque": "loss", "Building · Vent": "loss", "Building · Solar": "boundary",
+        "Household": "component", "Household · Rest": "loss",
+        "Battery": "component", "Battery · stored": "storage", "Battery · Loss": "loss",
+    }
+    edges: List[Edge] = [
+        ("dh supply", "DHMeter", 1183.2, "district_heat", "meter_boundary", "DHMeter.Supply"),
+        ("DHMeter", "DHSubstation", 1115.2, "district_heat", "metered", "DHSubstation.ThermalOutputShEnergy"),
+        ("DHMeter", "DHSubstation", 68.0, "district_heat", "metered", "DHSubstation.ThermalOutputDhwEnergy"),
+        ("DHSubstation", "HDS", 1115.2, "space_heating_heat", "transfer", "HDS.loop"),
+        ("HDS", "Building", 1111.7, "space_heating_heat", "transfer", "Building.HeatReceivedInWatt"),
+        ("DHSubstation", "DHWStorage", 68.0, "domestic_hot_water_heat", "transfer", "DHWStorage.loop"),
+        ("sun", "SolarCollector", 30.0, "solar", "boundary", "SolarCollector.Sun"),
+        ("SolarCollector", "SolarCollector · Loss", 20.5, "solar", "loss", "SolarCollector.Loss"),
+        ("SolarCollector", "DHWStorage", 11.0, "domestic_hot_water_heat", "transfer", "SolarCollector.HeatOut"),
+        ("Meter", "SolarCollector", 1.5, "electricity", "metered", "SolarCollector.PumpElectricity"),
+        ("DHWStorage", "taps", 70.0, "domestic_hot_water_heat", "boundary", "DHWStorage.Taps"),
+        ("DHWStorage", "DHWStorage · Loss", 4.4, "domestic_hot_water_heat", "loss", "DHWStorage.StandbyLoss"),
+        ("DHWStorage", "Building", 4.6, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromDHWStorage"),
+        ("sun", "PV", 500.0, "solar", "boundary", "PV.Sun"),
+        ("PV", "PV · Loss", 390.6, "solar", "loss", "PV.Loss"),
+        ("PV · Loss", "outdoors", 390.6, "solar", "loss", "PV.Loss"),
+        ("PV", "Meter", 102.0, "electricity", "metered", "PV.ElectricityOutput"),
+        ("PV", "Building", 7.4, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromPV"),
+        ("grid import", "Meter", 20.0, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+        ("Meter", "grid export", 59.3, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
+        ("Meter", "Household", 58.5, "electricity", "metered", "Household.ElectricalPowerConsumption"),
+        ("body heat", "Household", 32.4, "room_heat", "boundary", "Household.BodyHeat"),
+        ("Household", "Building", 32.4, "room_heat", "transfer", "Building.HeatingByResidents"),
+        ("Household", "Building", 53.4, "room_heat", "transfer", "Building.HeatingByDevices"),
+        ("Household", "Household · Rest", 5.1, "electricity", "loss", "Household.Rest"),
+        ("Meter", "Battery", 38.6, "electricity", "metered", "Battery.ChargingPower"),
+        ("Battery", "Meter", 35.9, "electricity", "metered", "Battery.DischargingPower"),
+        ("Battery", "Building", 1.1, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromBattery"),
+        ("Battery", "Battery · Loss", 1.0, "electricity", "loss", "Battery.InverterLossInWatt"),
+        ("Battery", "Battery · stored", 0.6, "electricity", "storage", "Battery.Stored"),
+        ("Building · Solar", "Building", 40.0, "solar", "boundary", "Building.SolarGain"),
+        ("Building", "Building · Opaque", 950.6, "room_heat", "loss", "Building.Opaque"),
+        ("Building", "Building · Vent", 300.0, "room_heat", "loss", "Building.Vent"),
+    ]
+    return build(kinds, edges)

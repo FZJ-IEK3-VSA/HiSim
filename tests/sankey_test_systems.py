@@ -18,6 +18,7 @@ import yaml
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs, ViewLink, ViewNode
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
+from tests import sankey_waste_heat_systems
 
 #: One edge of a view: source, target, kWh, carrier, edge kind, port label.
 Edge = Tuple[str, str, float, Optional[str], str, str]
@@ -624,6 +625,21 @@ class SankeySystems:
             ("AirConditioner", "AirConditioner · Rejected", 240.0, "ambient_heat", "loss", "AirConditioner.HeatRejected"),
         ]
         return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
+    def worked_example_dhw_waste_heat() -> SankeyInputs:
+        """Return the RenoVisor worked example (HP + PV + buffer + HDS + DHW tank) with waste heat to rooms (ea92 #1)."""
+        return sankey_waste_heat_systems.worked_example_dhw_waste_heat(SankeySystems.inputs)
+
+    @staticmethod
+    def electric_heating_pv_solar_battery_waste_heat() -> SankeyInputs:
+        """Return electric heating + PV + solar collector + battery with PV/DHW/battery waste heat to rooms (ea92 #2)."""
+        return sankey_waste_heat_systems.electric_heating_pv_solar_battery_waste_heat(SankeySystems.inputs)
+
+    @staticmethod
+    def district_heating_pv_solar_battery_undeclared_hds() -> SankeyInputs:
+        """Return district heating + PV + solar collector + battery with an undeclared HDS rest (ea92 #3)."""
+        return sankey_waste_heat_systems.district_heating_pv_solar_battery_undeclared_hds(SankeySystems.inputs)
 
     @staticmethod
     def nothing_to_draw() -> SankeyInputs:

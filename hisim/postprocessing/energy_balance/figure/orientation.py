@@ -72,6 +72,9 @@ class Orientation:
     LINK_OUT_SIDES: ClassVar[Mapping[Tuple[Role, Optional[str]], str]] = {
         (Role.GENERATOR, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value): "head",
         (Role.PV, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "S",
+        (Role.BUFFER, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "N",
+        (Role.HOT_WATER_TANK, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "S",
+        (Role.ELECTRIC_STORAGE, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "E",
     }
 
     @staticmethod
@@ -220,11 +223,11 @@ class Orientation:
         if role is Role.ELECTRICITY_METER:
             special = Orientation.meter_rule(graph, flow)
         elif role is Role.HOT_WATER_TANK:
-            special = Orientation.tank_rule(graph, flow)
+            special = Orientation.tank_rule(graph, flow) or Orientation.context_rule(role, flow, loss_rank, graph)
         elif Orientation.is_further_consumer(graph, flow):
             special = "S"
         else:
-            special = Orientation.context_rule(role, flow, loss_rank)
+            special = Orientation.context_rule(role, flow, loss_rank, graph)
         if special is not None:
             return special
         row = Orientation.TABLE[role]
@@ -237,13 +240,14 @@ class Orientation:
         return row.boundary_out if flow.kind is FlowKind.BOUNDARY else row.loss_out
 
     @staticmethod
-    def context_rule(role: Role, flow: Flow, loss_rank: int) -> Optional[str]:
+    def context_rule(role: Role, flow: Flow, loss_rank: int, graph: Optional[DrawnGraph] = None) -> Optional[str]:
         """Return the side of a flow whose side depends on more than its kind, else None.
 
         A generator sends space heating along the chain (head) and other heat north; a building's sun comes from the
-        north and its space heating into its tail, its losses go head, north, south by rank; a battery's largest
-        loss goes east, the others to its head. A PV system's inverter heat to the rooms goes south: at the head it
-        would be enclosed between the PV system and the meter in front of it.
+        north and its space heating into its tail, its room-heat inputs from nodes on or above the chain (hot-water
+        tank, buffer) enter from the north, its losses go head, north, south by rank; a battery's largest loss goes
+        east, the others to its head. A PV system's inverter heat to the rooms goes south: at the head it would be
+        enclosed between the PV system and the meter in front of it.
         """
         carrier = lt.EnergyBalanceCarrier
         if flow.kind is FlowKind.LINK and not flow.is_input:
@@ -255,6 +259,14 @@ class Orientation:
                 return "N"
             if flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
                 return "tail"
+            if (
+                graph is not None
+                and flow.is_input
+                and flow.kind is FlowKind.LINK
+                and flow.carrier == carrier.ROOM_HEAT.value
+                and graph.roles.get(flow.other_end) in (Role.HOT_WATER_TANK, Role.BUFFER)
+            ):
+                return "N"
         if role is Role.ELECTRIC_STORAGE and flow.kind is FlowKind.LOSS:
             return "E" if loss_rank == 0 else "head"
         return None

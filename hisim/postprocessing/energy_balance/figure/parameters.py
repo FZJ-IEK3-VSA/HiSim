@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.figure.geometry import Direction, Side
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, Flow, FlowKind, Role, Tree, TreeEdge
 from hisim.postprocessing.energy_balance.figure.orientation import Orientation
@@ -432,6 +433,15 @@ class ParameterBuilder:
             axes[node.name] = diagram.axis
             diagrams.append(diagram)
         seconds = Orientation.parallel_seconds(graph)
+        def connector_key(link: Any) -> Tuple[int, float, int]:
+            # Route primary carrier links (and household room-heat links) before minor device waste-heat links from PV
+            # or storage so a tiny waste-heat band cannot cage a meter's pump-electricity port on a further tree.
+            is_device_waste = (
+                link.carrier == lt.EnergyBalanceCarrier.ROOM_HEAT.value
+                and graph.roles.get(link.source) in (Role.PV, Role.ELECTRIC_STORAGE)
+            )
+            return (1 if is_device_waste else 0, -link.value_kwh, link.link_id)
+
         connectors = [
             ConnectorParams(
                 link.link_id,
@@ -440,7 +450,7 @@ class ParameterBuilder:
                 ParameterBuilder.flow_of(graph, link.target, link.link_id),
                 parallel=link.link_id in seconds,
             )
-            for link in sorted(graph.links, key=lambda link: (-link.value_kwh, link.link_id))
+            for link in sorted(graph.links, key=connector_key)
             if link.link_id not in tree_links
         ]
         return Parameters(kwh_per_unit, min_band, diagrams, connectors)
@@ -622,6 +632,28 @@ class ParameterBuilder:
         )
 
     @staticmethod
+    def upstream_chain_index(graph: DrawnGraph, node_name: str) -> int:
+        """Return the chain index of ``node_name`` or its nearest chain ancestor (-1 for a source upstream of chain[0])."""
+        chain_pos = {name: idx for idx, name in enumerate(graph.chain)}
+        if node_name in chain_pos:
+            return chain_pos[node_name]
+        parent_of: Dict[str, Tuple[str, bool]] = {}
+        for tree in graph.trees:
+            for edge in tree.edges:
+                parent_of[edge.placed] = (edge.anchor, edge.upstream)
+        cur = node_name
+        seen = {cur}
+        while cur in parent_of:
+            anc, upstream = parent_of[cur]
+            if anc in chain_pos:
+                return chain_pos[anc] - 1 if upstream else chain_pos[anc]
+            if anc in seen:
+                break
+            seen.add(anc)
+            cur = anc
+        return -1
+
+    @staticmethod
     def lateral_input_rank(graph: DrawnGraph, flow: Flow) -> float:
         """Return the place of a cross-link input on a lateral side, in kWh: the smallest sits nearest the trunk.
 
@@ -645,6 +677,8 @@ class ParameterBuilder:
         when the largest enters farthest from the trunk (the household's two heat flows into the building). The inputs
         from the node's own children go in the order of the children (``lateral_input_rank``); equal ones by the name of the
         other end, so the charge and the discharge of two equal batteries keep the same order.
+        For a building's north inputs from distinct upstream nodes, farther-upstream sources sit nearer the trunk so
+        outer arches never cross inner ones (PV outermost, then hot-water tank, then buffer).
         A cross-link at the head of a node that hangs below its parent goes below every other output there, away from
         the parent's row, so the connector starts free instead of enclosed (the electricity of a CHP under the hydrogen
         meter, beside its heat). At a node above the row, a hot-water tank, it stays on top.
@@ -654,6 +688,7 @@ class ParameterBuilder:
         antiparallel = Orientation.antiparallel_seconds(graph)
         tree_links = {edge.link_id for tree in graph.trees for edge in tree.edges}
         hangs_below = any(params.flow_id == connect and params.orientation == 1 for params in flows)
+        is_building = graph.roles.get(node.name) is Role.BUILDING
 
         def key(params: FlowParams) -> Tuple[int, int, float, str]:
             flow = by_id[params.flow_id]
@@ -670,6 +705,14 @@ class ParameterBuilder:
                 # source's other bands on that side and enters its target from the side its connector comes from.
                 return 4, int(leaves_head), -flow.magnitude_kwh if leaves_head else 0.0, params.flow_id
             if flow.kind is FlowKind.LINK:
+                if is_building and flow.is_input and params.orientation == 1:
+                    return 1, ParameterBuilder.upstream_chain_index(graph, flow.other_end), flow.magnitude_kwh, f"{flow.other_end}|{params.flow_id}"
+                if is_building and flow.is_input and params.orientation == -1:
+                    chain_tree = {graph.trees[0].root, *(e.placed for e in graph.trees[0].edges)} if graph.trees else set()
+                    if flow.other_end not in chain_tree:
+                        south_rank = {Role.PV: 0, Role.ELECTRIC_STORAGE: 1, Role.VEHICLE_STORAGE: 2, Role.HOUSEHOLD: 3}
+                        rank = south_rank.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(south_rank))
+                        return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow), f"{flow.other_end}|{params.flow_id}"
                 rank = ParameterBuilder.SLOT_RANK.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(ParameterBuilder.SLOT_RANK))
                 is_lateral_input = flow.is_input and params.orientation != 0
                 return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow) if is_lateral_input else -flow.magnitude_kwh, f"{flow.other_end}|{params.flow_id}"

@@ -143,6 +143,16 @@ class TestWhichChecksRun:
         """A new rule can find faults in files the branch does not change; a broken one stops the linter."""
         assert {name for name in _names(tmp_path, file) if name.startswith(("semgrep", "pylint", "prospector"))} == expected
 
+    @pytest.mark.parametrize(
+        "file, runs",
+        [("hisim/components/heat_pump.py", True), ("energy_systems/assemblies/heating/boiler.assembly.yaml", True), ("roadmap/plan.md", False)],
+    )
+    def test_the_assemblies_are_tested_when_a_device_or_a_file_of_theirs_changes(self, tmp_path: Path, file: str, runs: bool) -> None:
+        """An older branch without assemblies is not asked for their tests."""
+        assert "assemblies" not in _names(tmp_path, file)
+        (tmp_path / "tests" / "assemblies").mkdir(parents=True)
+        assert ("assemblies" in _names(tmp_path, file)) is runs
+
     @pytest.mark.parametrize("file, runs", [("tests/test_new.py", True), ("scripts/new.py", False), ("hisim/economics/prices.yaml", False)])
     def test_the_tests_of_the_whole_repository_run_for_code_they_read(self, tmp_path: Path, file: str, runs: bool) -> None:
         """They read ``hisim/`` and ``tests/``, no scripts and no data."""
@@ -313,7 +323,7 @@ class TestTheProgramsThatRun:
     def test_the_commands_of_a_change_of_the_model(self, repository: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
         """A linter without files, or without the option that lets it fail, would pass everything."""
         repository.commit({"hisim/changed.py": "X = 1\n", "scripts/pr_stack/new.py": "Y = 1\n", "tests/unchanged.py": "",
-                           "tests/test_module_graph.py": ""}, "all")
+                           "tests/test_module_graph.py": "", "tests/assemblies/helpers.py": ""}, "all")
         started: List[str] = []
 
         def note(_checks: Checks, arguments: Sequence[str], _packages: object = None) -> List[str]:
@@ -332,7 +342,9 @@ class TestTheProgramsThatRun:
             "mypy -p hisim --config-file mypy.ini",
             "mypy -p scripts.pr_stack",
             "prospector hisim/changed.py",
-            "pylint --jobs 0 --rcfile pylintrc-critical-only hisim/changed.py scripts/pr_stack/new.py tests/test_module_graph.py tests/unchanged.py",
+            "pylint --jobs 0 --rcfile pylintrc-critical-only hisim/changed.py scripts/pr_stack/new.py "
+            "tests/assemblies/helpers.py tests/test_module_graph.py tests/unchanged.py",
+            "pytest -q -p no:cacheprovider tests/assemblies -k test_member_contract and s000",
             "pytest -q -p no:cacheprovider tests/test_module_graph.py",
             "scripts/check_config_attrs.py",
             "scripts/check_criteria.py",

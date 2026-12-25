@@ -13,8 +13,9 @@ curtailed. The electrolyzer turns the electricity it draws into hydrogen, publis
 the rest. The electricity meter reads what the transformer delivers and what the electrolyzer draws and exports the
 difference to the grid; the hydrogen meter reads the hydrogen and passes it out of the system. The CSV series is exempt
 (Sankey PR 5d), so nothing in the run is undeclared and the meters' findings are enforced (owner decision Q-H). The CHPs of ``dynamic_components``
-never run, because its energy manager does not read the occupancy's consumption and so never asks them for power (bead
-hisim-dynamic-components-chp-idle-v8mt); their ports close at zero.
+run when the energy manager sees a household deficit: the manager reads the occupancy's ``ElectricalPowerConsumption``
+(bead hisim-dynamic-components-chp-idle-v8mt), dispatches power to both CHPs, and each CHP's electricity and hydrogen
+still pass their meters.
 
 The second January week of 2021 at 900 s of each setup, run once per module: the run finishing proves every declared
 balance closes; the tests read its report.
@@ -135,7 +136,7 @@ def test_the_transformer_delivers_up_to_its_rating_and_the_electrolyzer_makes_hy
 def test_the_chps_electricity_and_hydrogen_pass_their_meters_and_no_port_is_unmetered(setup_results: Tuple[str, Path]) -> None:
     """The electricity meter reads the CHPs' electricity, the hydrogen meter their mass flows, and both agree.
 
-    The CHPs are idle in the week, so both meters agree at zero; the hydrogen meter's conversion of a mass flow is
+    The CHPs run in the week, and both meters agree with their reads; the hydrogen meter's conversion of a mass flow is
     tested on its own in ``tests/test_gas_meter.py``. Catches a CHP port taking the "hydrogen supply" boundary past
     the meter, a meter that reads a port of another carrier, and an unmetered port left in the setup.
     """

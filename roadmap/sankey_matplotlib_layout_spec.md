@@ -481,8 +481,8 @@ compass directions of the page.
 
 | Role | Axis | Tree connection in at | Links in | Terminal in (boundary) | Links out | Boundary out | Losses | Storage change |
 |---|---|---|---|---|---|---|---|---|
-| `ELECTRICITY_METER` | E | tail (W), from the source upstream (`PV`, a transformer) when there is one; else no tree connection and grid import takes the tail | storage discharge: S; other production (a CHP, a fuel cell): S | grid import: N (tail when nothing is upstream) | to the chain's next node (`GENERATOR`, `CONVERTER`, `HOUSEHOLD` on the chain): head (E), a second flow to the same node S, farthest from the trunk (rule 7); to `HOUSEHOLD`, `ELECTRIC_STORAGE`, `VEHICLE_STORAGE`: S; to `SOLAR_COLLECTOR` (pump) and `COOLER`: N (both sit above or after the chain; from the south the band would U-turn) | grid export: N when the meter is the chain root, else head (E) | – | – |
-| `FUEL_METER` | E | – (root): the supply boundary flow takes the tail (W) | – | tail (W) | to its generator: head (E), a second flow to the same generator S, farthest from the trunk (rule 7) | – | – | – |
+| `ELECTRICITY_METER` | E | tail (W), from the largest source upstream (`PV`, a transformer) when there is one, a further source N (rule 10); else no tree connection and grid import takes the tail | storage discharge: S; other production (a CHP, a fuel cell): S | grid import: N (tail when nothing is upstream) | to the chain's next node (`GENERATOR`, `CONVERTER`, `HOUSEHOLD` on the chain): head (E), a second flow to the same node S, farthest from the trunk (rule 7); to `HOUSEHOLD`, `ELECTRIC_STORAGE`, `VEHICLE_STORAGE`: S; to `SOLAR_COLLECTOR` (pump) and `COOLER`: N (both sit above or after the chain; from the south the band would U-turn) | grid export: N when the meter is the chain root, else head (E) | – | – |
+| `FUEL_METER` | E | – (root): the supply boundary flow takes the tail (W) | – | tail (W) | to its generator: head (E), to a further consumer S (rule 11), a second flow to the same generator S, farthest from the trunk (rule 7) | – | – | – |
 | `PV` | E | – (root): the cut takes the tail (W), flat | – | tail (W) | to the meter: head (E) | – | (cut) | – |
 | `GENERATOR` | E | tail (W); a second input from the same source: S, farthest from the trunk (rule 7) | – | `AMBIENT_HEAT`, `SOLAR`: S | `SPACE_HEATING_HEAT` to the chain's next node: head (E); `DOMESTIC_HOT_WATER_HEAT`: N | – | S | S |
 | `BUFFER`, `DISTRIBUTION` | E | tail (W) | a second heat source (collector): S | – | chain successor: head (E) | – | N; residual: S | S |
@@ -546,6 +546,27 @@ Context rules, applied after the table:
    (E); a `HOT_WATER_TANK` hangs above its generator; `HOUSEHOLD`, `ELECTRIC_STORAGE` and `VEHICLE_STORAGE` hang
    below the meter in the slot rank of rule 4; a `VEHICLE` hangs below its storage; a `COOLER` continues the
    building (E); a `CONVERTER`'s children continue it for the largest and hang below for the others.
+10. **Only one band holds the tail of an electricity meter.** When the meter hangs from another node (a CHP on the
+   chain), that node's band does; else the largest source upstream of it does (`Orientation.tail_source`). Every
+   other source (a `PV`, any node without a link input) sits above the meter, keeps its eastward axis and feeds it from
+   the north; its own losses then go north, so none points into the meter. The grid import comes from the north too.
+   Example: of three PV systems with 50, 30 and 20 kWh the first stands in front of the meter, the others above it.
+11. **One consumer of a `FUEL_METER` continues the row**: the chain's next node, else the one that takes the most fuel.
+   Every other consumer hangs below the meter and is fed from the north (`Orientation.is_further_consumer`). Example:
+   a hydrogen meter feeds two CHPs; at the head beside the first, the fuel of the second would cross the first one's
+   loss.
+12. **The tail of a child is long enough to pass its parent's other head outputs** when the child has inputs from
+   below (`ParameterBuilder.reach_beside`). Example: a CHP's unlinked heat ends beyond the point where the meter's
+   south side would start; the batteries' bands enter behind it.
+13. **Batteries at one meter lie inside each other.** The one charged more hangs nearest the trunk and shallower, and
+   its discharge enters nearest the trunk, whatever its size (`ParameterBuilder.lateral_input_rank`): an exception to
+   the value order of rule 4, by which the discharges would cross when the inner battery gives back more.
+14. **A connector that leaves at the head of a node below its parent goes below the other outputs of that head**, away
+   from the parent's row: an exception to the order "links before terminal flows" below. Example: the electricity of a
+   CHP that hangs below the hydrogen meter leaves below its unlinked heat. A node above the row (a hot-water tank)
+   keeps the connector on top; below, its heat to the building would run around the whole figure.
+15. **A PV system's inverter heat to the rooms leaves to the south**, not at the head: there it would be enclosed between
+   the PV system and the meter in front of it and find no route (`Orientation.context_rule`).
 
 **Sides into orientations and list order.** A side becomes the library's orientation through the frame: for a
 sub-diagram with axis `a`, a flow on the tail or head has orientation 0; a flow on the page side `up(a)` has
@@ -738,7 +759,7 @@ Every cross-link is drawn as the prototype's connector (its `draw_sankey.py`, ca
    branch so closely that none of its label's candidates is free (the gas + solar pump line round the gas supply's
    arrow tip, third try). A connector that finds no route around the labels is routed around patches and
    connectors only and marked *blind*; the repair then slides a tree to open a corridor (§6.6 step 4) instead of
-   pushing the label off the figure. `dynamic_components` is clean since the second try.
+   pushing the label off the figure.
 
 ### 6.8 Labels and the note block
 
@@ -917,7 +938,9 @@ feature.
 | systems without PV (`simple_air_conditioner_household_building_sizer`) | the meter is a root with its grid import at the tail (W); the role table's "from the source upstream when there is one" falls through |
 | cooling-only systems | the chain runs meter → household → building; the cooler is the building's continuation child; the ambient sink is its head. In a January week the cooler has no flow and drops out (empty flows) |
 | a cooling flow of a heat pump into a buffer (hisim-energy-sankeys-9uoo.17) | a negative loop heat turns the edge round: it is drawn as a `COOLING` input of the generator from the buffer, side S; untested until that bead lands |
-| systems without a building (`electrolyzer_with_renewables`, `dynamic_components`) | the fallback chain of §6.2 from the largest meter; every node a `CONVERTER` or a meter; acceptance requires 0 faults, not a reviewed picture. The first try laid `electrolyzer_with_renewables` out cleanly (meter → electrolyzer → hydrogen meter, the wind transformer upstream of the meter); `dynamic_components` kept 3 label overlaps in the first try and is clean since labels are routing obstacles (§6.7 rule 7) |
+| systems without a building (`electrolyzer_with_renewables`, `dynamic_components`) | the fallback chain of §6.2 from the largest meter; every node a `CONVERTER` or a meter; acceptance requires 0 faults, not a reviewed picture. The first try laid `electrolyzer_with_renewables` out cleanly (meter → electrolyzer → hydrogen meter, the wind transformer upstream of the meter); `dynamic_components`, two CHPs, a PV system and two batteries at one meter, needs the rules 10 to 14 of §6.4 since its CHPs run |
+| several PV systems at one meter | the largest in front of the meter, the others above it (§6.4 rule 10) |
+| two batteries at one meter of very unequal size (one charged about a hundred times more than the other) | not solved: faults remain; no energy-system file has them |
 | a storage without a discharge link in the run's period | it is not an `ELECTRIC_STORAGE` by §6.2 and falls to `CONVERTER`; the picture is still correct, the role only steers placement |
 | systems with nothing declared (`simple_system_setup_one`, `_two`: verdict `nothing_declared`) | no figure; `export_sankeys` logs that there is nothing to draw; not a fault |
 | several buildings, multi-family or district systems | out of scope for v1: the chain is the largest building's, the other buildings hang as children of their parents by the generic rules; no acceptance test; the pin file is the escape hatch. A rule set for siblings on one row is a later bead |

@@ -151,6 +151,7 @@ class Rig:
         "Input_Battery1_MinimumChargingPowerInWatt_8",
         "Input_Battery2_MaximumChargingPowerInWatt_9",
         "Input_Battery2_MinimumChargingPowerInWatt_10",
+        "Input_Household_ElectricalPowerConsumption_11",
         "ElectricityTarget1",
         "ElectricityTarget2",
         "ElectricityTarget3",
@@ -160,7 +161,7 @@ class Rig:
     #: The setups the participant canary drives, and the legacy dispatch port each of them grows
     #: for a controlled load it steers. The canary above cannot vouch for these: ``dynamic_components``
     #: steers batteries and fuel cells, whose dispatch another component reads, and it has no
-    #: occupancy, heat pump, resistive heater or solar-thermal collector at all — so the six
+    #: occupancy dispatch target, heat pump, resistive heater or solar-thermal collector at all — so the six
     #: participant rows of the table went unbuilt by any test and stale for the whole fleet at once
     #: when F-1 changed how they are named. These two sizers grow all six between them: the
     #: heat-pump-plus-solar-thermal house has the occupancy, both heat pump draws and the collector
@@ -546,7 +547,7 @@ def check_participant_targets(stem: str, tmp_path: Path) -> None:
     comparison sees it, and it sees it as a whole column.
 
     That is why the ``dynamic_components`` canary above missed the failure F-1 caused here. Its
-    four targets are all of the first kind, and it has none of these four participants; when F-1
+    four targets are all of the first kind, and it has none of these four target ports; when F-1
     stopped the manager publishing a target port per participant class from its constructor — which
     had made both paths spell these ports identically, because both got them from the same
     constructor — nothing in the table said what the two paths now call them instead, and all

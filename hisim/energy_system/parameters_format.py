@@ -351,9 +351,8 @@ class ParameterFileWriter:
 
         A string is quoted and every other value is written as it prints. Quoting matters because
         YAML's untyped scalars are resolved by their spelling: a ``country`` of ``"2022"`` written
-        bare comes back as the integer 2022 and a ``country`` of ``"none"`` as ``None``, and the
-        normalisation comparison that decides whether a recording may share a parameter file would
-        then never match the file it just wrote. The quoting is JSON's, which is a subset of YAML's
+        bare comes back as the integer 2022 and a ``country`` of ``"none"`` as ``None``, so the file
+        would not read back as the parameters it was written from. The quoting is JSON's, which is a subset of YAML's
         double-quoted style, so a value containing a quote or a backslash survives too.
 
         Args:

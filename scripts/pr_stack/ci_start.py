@@ -504,7 +504,7 @@ class CiStarter:
 
         One of the next in line is brought up to the one below it. When that changes a file it changes itself, its CI runs
         again although it succeeded: ``follow`` would have to test it after the merge otherwise. When it does not, only the
-        Pants workflows run, if they have not. One of the next in line is also tested when it changes only data, texts or
+        Pants workflows run, if they have not or if both changed a BUILD file. One of the next in line is also tested when it changes only data, texts or
         tests.
 
         Args:
@@ -530,6 +530,8 @@ class CiStarter:
             merge = self._merge_what_is_missing(listed, below, missing, keeps_ci=reason is not None)
         except RealConflict as conflict:
             return Decision(listed, f"{CiRule.CONFLICT}{listed.base_ref} in {conflict}")
+        if merge and merge.pants_again:
+            missing = tuple(PANTS_WORKFLOWS)
         lower = below.number if below and merge else None
         needs_the_whole_ci = reason is None or (merge is not None and not merge.skips_ci)
         if reason is not None and not needs_the_whole_ci and not missing:  # what the merge brings in was tested below, so it needs no push

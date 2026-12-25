@@ -34,6 +34,8 @@ class Update:
     #: Those among them that the pull request changes itself.
     changed_on_both_sides: Tuple[str, ...]
     skips_ci: bool
+    #: Whether the Pants workflows run again although the rest of the CI does not: both sides changed a BUILD file.
+    pants_again: bool = False
 
     @property
     def tests_changed_on_both_sides(self) -> Tuple[str, ...]:
@@ -137,7 +139,8 @@ class Checkout:
 
         The commit skips the CI when there is a result to keep and ``main`` brings in no change to a file the pull
         request changes itself. Files only one side changed were tested on that side. Example: ``main`` also got a new
-        test file; the pull request changes a component, and its CI result stays valid.
+        test file; the pull request changes a component, and its CI result stays valid. When both changed a BUILD file and
+        nothing else the CI tests, only the Pants workflows run again, since nothing else reads those files.
 
         Args:
             main: The commit of ``main`` the merge created.
@@ -152,9 +155,21 @@ class Checkout:
         # main's content as a commit on top of the merged pull request: git then finds the common base, or several, by itself.
         main_on_merged = self.read("commit-tree", f"{main}^{{tree}}", "-p", merged_head, "-m", "main after the merge")
         tree, brought_in, both = self._merge(main_on_merged, next_head)
-        skips_ci = keeps_ci and not self.changes_the_program(both)
-        message = CarriedChecks.message(merged_number, skips_ci)
-        return Update(self.read("commit-tree", tree, "-p", next_head, "-p", main, "-m", message), brought_in, both, skips_ci)
+        skips_ci, pants_again = self._what_stays_tested(both, keeps_ci)
+        message = CarriedChecks.message(merged_number, CarriedChecks.ending(skips_ci, pants_again))
+        return Update(self.read("commit-tree", tree, "-p", next_head, "-p", main, "-m", message), brought_in, both, skips_ci, pants_again)
+
+    @classmethod
+    def _what_stays_tested(cls, both: Sequence[str], keeps_ci: bool) -> Tuple[bool, bool]:
+        """Return whether a merge keeps the CI result, and whether the Pants workflows have to run again all the same.
+
+        Args:
+            both: The files both sides of the merge changed.
+            keeps_ci: Whether there is a CI result to keep.
+        """
+        others = [file for file in both if file.rsplit("/", 1)[-1] != "BUILD"]
+        skips_ci = keeps_ci and not cls.changes_the_program(others)
+        return skips_ci, skips_ci and len(others) < len(both)
 
     @staticmethod
     def changes_the_program(files: Sequence[str]) -> bool:
@@ -183,9 +198,9 @@ class Checkout:
         if self.contains(head, below_head):
             return None
         tree, brought_in, both = self._merge(below_head, head)
-        skips_ci = keeps_ci and not self.changes_the_program(both)
-        message = CarriedChecks.message_of_below(below_number, skips_ci)
-        return Update(self.read("commit-tree", tree, "-p", head, "-p", below_head, "-m", message), brought_in, both, skips_ci)
+        skips_ci, pants_again = self._what_stays_tested(both, keeps_ci)
+        message = CarriedChecks.message_of_below(below_number, CarriedChecks.ending(skips_ci, pants_again))
+        return Update(self.read("commit-tree", tree, "-p", head, "-p", below_head, "-m", message), brought_in, both, skips_ci, pants_again)
 
     def changed_by_main_too(self, head: str) -> Tuple[str, ...]:
         """Return the files a pull request to ``main`` and ``main`` itself changed since they parted, if the CI tests any of them.
@@ -212,9 +227,9 @@ class Checkout:
             RealConflict: If both changed the same lines; the message lists the files.
         """
         tree, brought_in, both = self._merge(self.MAIN, head)
-        skips_ci = keeps_ci and not self.changes_the_program(both)
-        message = CarriedChecks.message_of_main(skips_ci)
-        return Update(self.read("commit-tree", tree, "-p", head, "-p", self.MAIN, "-m", message), brought_in, both, skips_ci)
+        skips_ci, pants_again = self._what_stays_tested(both, keeps_ci)
+        message = CarriedChecks.message_of_main(CarriedChecks.ending(skips_ci, pants_again))
+        return Update(self.read("commit-tree", tree, "-p", head, "-p", self.MAIN, "-m", message), brought_in, both, skips_ci, pants_again)
 
     def on_a_commit_with_ci(self, head: str) -> Optional[Update]:
         """Return an empty commit on top of one that tells GitHub to start no CI, or ``None`` if the last one does not say so."""

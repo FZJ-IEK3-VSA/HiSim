@@ -78,6 +78,48 @@ def test_files_main_changed_as_well_are_tested_together(stack: Stack) -> None:
     assert stack.label_changes == ["POST 1/labels"], "ready: it holds main now, and its CI succeeded; the push alone started it"
 
 
+def _change_a_build_file_on(stack: Stack, *branches: str) -> None:
+    """Give every branch the same ``tests/BUILD`` and then change another line of it on each named one."""
+    (stack.clone / "tests").mkdir()
+    stack.commit("main", 8, "tests", file="tests/BUILD")
+    for number in stack.pull_requests:
+        stack.git("switch", "-q", f"branch-{number}")
+        stack.git("merge", "-q", "--no-edit", "main")
+        stack.git("push", "-q", "origin", f"branch-{number}")
+    for line, branch in enumerate(branches):
+        stack.commit(branch, 3 * line, f"changed on {branch}", file="tests/BUILD")
+
+
+def test_a_build_file_main_changed_as_well_starts_only_pants(stack: Stack) -> None:
+    """Only Pants reads it. The rest of the CI takes three quarters of an hour and would say the same again."""
+    _change_a_build_file_on(stack, "branch-1", "main")
+    ready_to_test(stack, 1)
+
+    result = look_once(stack)
+
+    assert (result["started"], sorted(result["workflows"])) == (1, sorted(PANTS_WORKFLOWS.values()))
+    assert stack.git("log", "-1", "--format=%s", stack.head(1)) == "Merge main into the pull request, Pants has to run again [skip ci]"
+
+
+def test_a_build_file_beside_a_source_file_starts_the_whole_ci(stack: Stack) -> None:
+    """The CI has to see the source file both sides changed."""
+    _change_a_build_file_on(stack, "branch-1", "main")
+    stack.commit("main", 4, "from elsewhere")
+    ready_to_test(stack, 1)
+    assert not look_once(stack)["workflows"]
+    assert stack.git("log", "-1", "--format=%s", stack.head(1)) == "Merge main into the pull request"
+
+
+def test_after_the_merge_of_the_one_below_a_build_file_takes_the_label_off(stack: Stack) -> None:
+    """The Pants workflows have yet to succeed on both together, so the next one is not ready to merge."""
+    _change_a_build_file_on(stack, "branch-2", "main")
+    stack.pull_requests[2]["labels"] = [{"name": "reviewed: opus"}, {"name": "ready to merge"}]
+    stack.merge(1)
+    report = stack.follow()
+    assert report["done"] == "main merged in, the CI result before it counts, but the Pants workflows run again"
+    assert any("ready" in change for change in stack.label_changes)
+
+
 def test_other_files_from_main_bring_no_commit(stack: Stack) -> None:
     """Each merge into ``main`` would otherwise start the CI of every pull request that targets it."""
     stack.commit("main", 4, "from elsewhere", file="other")

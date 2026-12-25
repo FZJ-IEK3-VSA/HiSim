@@ -118,7 +118,8 @@ class Follower:
                 update = self.checkout.update(main, merged.head_sha, following.head_sha, merged.number, ci_result_counts(following))
             except RealConflict as conflict:
                 return {**report, "conflict": str(conflict)}
-            report["done"] = f"main merged in, {'the CI result before it counts' if update.skips_ci else 'CI runs'}"
+            keeps = "the CI result before it counts" + (", but the Pants workflows run again" if update.pants_again else "")
+            report["done"] = f"main merged in, {keeps if update.skips_ci else 'CI runs'}"
             report["files_main_brings_in"] = len(update.brought_in)
             report["changed_on_both_sides"] = list(update.changed_on_both_sides)
             if self.runs_tests and update.tests_changed_on_both_sides:
@@ -127,7 +128,7 @@ class Follower:
                     return {**report, "done": "nothing was pushed", "commit": update.commit, "failed_tests": outcome}
                 report["tests_changed_on_both_sides"] = outcome
         if not self.dry_run:
-            if update and not update.skips_ci and ReadyRule.LABEL in following.labels:  # before the push: its CI has yet to succeed
+            if update and (update.pants_again or not update.skips_ci) and ReadyRule.LABEL in following.labels:  # before the push: its CI has yet to succeed
                 self.client.remove_label(following.number, ReadyRule.LABEL)
             if following.base_ref != ReadyRule.MAIN:  # first, so that the push starts the CI of a pull request to main
                 self.client.target_main(following.number)

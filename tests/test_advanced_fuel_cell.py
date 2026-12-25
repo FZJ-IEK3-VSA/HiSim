@@ -237,6 +237,24 @@ def test_chp_tracks_an_electrical_offer_across_the_modulating_band(target: float
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("target", [400.0, 500.0, 700.0, 1200.0])
+def test_a_running_chp_follows_a_changed_request(target: float) -> None:
+    """Catches a lowest-power limit that differs between the step the machine starts in and the steps it runs in."""
+    setup = build_chp_system(operating_mode="both")
+    setup.stsv.values[setup.control_signal.global_index] = 0.0
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
+    setup.stsv.values[setup.electricity_target.global_index] = 900.0
+    setup.chp.i_simulate(100, setup.stsv, False)
+    setup.chp.i_save_state()
+
+    setup.stsv.values[setup.electricity_target.global_index] = target
+    setup.chp.i_simulate(101, setup.stsv, False)
+
+    assert setup.stsv.values[setup.chp.el_power_channel.global_index] == pytest.approx(target, abs=1e-6)
+    assert setup.stsv.values[setup.chp.number_of_cycles_channel.global_index] == 1
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(
     ("minimum_time_in_seconds", "timestep", "seconds_per_timestep", "expected"),
     [

@@ -153,7 +153,7 @@ class TestTheWriterOnAComposedFile:
         assert {role: config.get(field) for role, (field, _) in written.items()} == {role: value for role, (_, value) in written.items()}
 
     def test_every_parameter_a_role_writes_is_read_back(self) -> None:
-        """A role added to the table needs a place in :class:`ReadBack`, and a rating the translator reads is read at that place."""
+        """A parameter added to the table needs a place in :class:`ReadBack`, and a rating the translator reads is read at that place."""
         assert {role for _, _, written in ReadBack.PLACES for role in written} == {*ComposedRoleTable.IMPORT_PARAMS, WriteRole.HEATING_INSTALLATION_YEAR}
         for file_name, component, written in ReadBack.PLACES:
             for role in ReadBack.RATINGS & set(written):

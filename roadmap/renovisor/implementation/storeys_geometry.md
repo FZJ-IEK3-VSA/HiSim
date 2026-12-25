@@ -266,8 +266,10 @@ coded attached); with an explicit `attached_neighbours` the stated value wins ov
 
 ## 14. Draft: one module for all dimensions of a house (2026-12-24, for discussion)
 
-Status: a proposal for the owner and Nicolai Gölz, nothing is built. §1 to §13 stay valid; this section widens them from the
-five element areas to every dimension HiSim works out. Decided so far are only the two points marked "(owner, 2026-12-24)".
+Status: a proposal for the owner and Nicolai Gölz, nothing is built. The decisions of §1 to §13 stay valid; this section widens
+them from the five element areas to every dimension HiSim works out. The field names of §5 are out of date: the contract has
+`building_config.general.attic` and `.basement` by now, with `none`, `unconditioned` and `conditioned`. "Heated in part" counts as
+`conditioned` there, so `partly_heated` has no value of its own. Decided so far are only the two points marked "(owner, 2026-12-24)".
 
 ### 14.1 Why
 
@@ -283,10 +285,11 @@ The dimensions of one house are worked out in several places, each with rules of
 
 Two results that do not fit together:
 
-- **Outer walls that cannot enclose their house.** For 4 of 35 detached house types (IE, NL, DE, AT, ES, each at the size of its
-  TABULA row) the length is shorter than a circle around the ground floor. A heated attic counts as 0.7 storeys, though it has
+- **Outer walls that cannot enclose their house.** For 4 of 35 house types the length is shorter than a circle around the ground floor. A heated attic counts as 0.7 storeys, though it has
   hardly any outer wall. Scaling adds to it: walls and floor grow by the same factor, while the outline of a real house grows
-  with the square root of its floor. With every house at 140 m² there are 6.
+  with the square root of its floor. With every house at 140 m² there are 8. The 35 types are the generic rows (`.Gen`) of
+  free-standing single-family houses before any refurbishment in IE, NL, DE, AT and ES (Mediterranean), each at the size of
+  its row unless said otherwise.
 - **One roof with two slopes.** The wall and roof planes of #1405 take 45° for every pitched roof (D5 of
   `roadmap/opaque_solar_and_sky_radiation_spec.md`). The roof costs take the stated slope, else 30°.
 
@@ -333,10 +336,15 @@ it describes a typical house: none of the 42 Irish rows has a cellar, 21 of the 
 The same holds for the attic, the shape of the roof and the kind of ground floor (`FITS` in `hisim/renovisor/request.py`). It needs a frontend that
 sends nothing where the user has not answered, never the row's value.
 
+This differs from the contract. `homeinventory.yaml` says of the attic that an absent value "lets the typology's attic stand in", and
+of the basement that it is treated alike. The first row of the table changes nothing about that. For the other two the contract's
+sentence has to change, so the contract owner has to agree. The areas would still come from the TABULA row.
+
 ### 14.4 Order of the work
 
-1. The present stack of pull requests is merged. #1356 conflicts with it in 27 files, 12 of them Python setups that #1703 and #1747 delete.
-2. #1356, #1404 and #1405, which change no simulation result.
+1. The present stack of pull requests is merged. #1356 conflicts with it in 25 files (24 December), 12 of them Python setups that #1703 and #1747 delete.
+2. #1356, #1404 and #1405. For a house they still accept, no simulation result changes. #1356 refuses 3 Austrian TABULA rows and counts at
+   least one apartment in a house below 92.1 m² that states none; #1405 refuses 21 French, Hungarian and Serbian rows.
 3. The module takes over today's rules unchanged (hisim-envelope-geometry-4vho.10). No result moves.
 4. The rules are decided one by one, each with its effect on the results. §4 (hisim-envelope-geometry-4vho.3) is one of them.
 5. #1438 (sun on walls and roof, heat radiated to the sky) comes last, since it changes nearly every house. Its example house needs
@@ -347,7 +355,7 @@ The refusal in §14.3 needs none of this and can come first (hisim-envelope-geom
 ### 14.5 Open questions
 
 - **Q1. Does §4 apply to every house or only where geometry is stated?** D3 decided the second. Then the 4 types keep walls that are too
-  short until somebody states the storeys. The first is one rule for all, but moves the heating demand of Irish houses by −20 to
+  short until somebody states the storeys, the attic or the basement (§1). The first is one rule for all, but moves the heating demand of Irish houses by −20 to
   +18 % (§8). Recommendation: decide in step 4, when the effect on the costs is measured too.
 - **Q2. Which slope has a roof nobody described?** 45° or 30°. Recommendation: one value for simulation, costs and solar panels, with a source
   per country.

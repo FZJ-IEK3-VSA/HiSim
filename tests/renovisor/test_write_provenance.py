@@ -6,6 +6,7 @@ from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 
+from hisim.renovisor import write_provenance
 from hisim.renovisor.emitters import DesignDay
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import MappingReport
@@ -70,6 +71,7 @@ class TestWriteProvenance:
         assert expected_fields <= set(writes_by_field)
         valid_origins = {member.value for member in WriteOrigin}
         for row in payload[MappingReport.WRITES_FIELD]:
+            assert set(row) == {"field", "value", "origin", "sources", "rule"}
             assert row["origin"] in valid_origins
             assert isinstance(row["sources"], dict)
             assert isinstance(row["rule"], str) and row["rule"].strip()
@@ -406,6 +408,109 @@ class TestValuesThatDecideNothing:
 
         assert written is not None and written.origin is WriteOrigin.REQUEST_DEFAULT
         assert reason in written.rule
+
+    @pytest.mark.parametrize("house", ["surface_heating", None])
+    def test_a_planned_warm_air_heating_does_not_decide_the_emitters(self, house: Optional[str]) -> None:
+        """Warm-air heating has no model, so the house's floor heating stays, or the default where the house states nothing.
+
+        Catches a rule that calls the floor heating written into the file a translation of the planned warm air.
+        """
+        document = _baseline({f"{self.MEASURES}.heat_distribution_system": None if house is None else {"type_of_system": house}})
+        document["package"]["measures"] = [{"id": "heat_distribution_system", "options": {"type_of_system": "warm_air_heating"}}]
+        written = _translate(document).report.write_entry("HeatDistributionController.config.heating_system")
+
+        assert written is not None and written.value == ("RADIATOR" if house is None else "FLOORHEATING")
+        assert written.origin is (WriteOrigin.REQUEST_DEFAULT if house is None else WriteOrigin.REQUEST_CONVERTED)
+        assert written.sources["package.measures[id=heat_distribution_system].options.type_of_system"] == "warm_air_heating"
+        assert "HiSim has no model of the planned 'warm_air_heating'" in written.rule and "Mapped" not in written.rule
+
+
+class TestThePlanOverTheHouse:
+    """Where the plan and the house both state something, the rule names the one that decided."""
+
+    MEASURES: ClassVar[str] = "already_performed_measures"
+
+    def test_a_planned_set_point_overrides_the_houses(self) -> None:
+        """The house's 21 degrees stay in its line; 18 are written, from the plan."""
+        path = InventoryPaths.occurrence_option("temperature_setpoints", "heating_setpoint_in_celsius")
+        document = _baseline({f"{self.MEASURES}.temperature_setpoints": {"heating_setpoint_in_celsius": 21}})
+        document["package"]["measures"] = [{"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 18}}]
+        report = _translate(document).report
+        line, written = report.line(path), report.write_entry("RoomThermostat.config.set_heating_temperature_in_celsius")
+
+        assert line is not None and line.value == 21
+        assert written is not None and (written.value, written.origin) == (18, WriteOrigin.REQUEST_DIRECT)
+        assert written.sources == {path: 21, "package.measures[id=temperature_setpoints].options.heating_setpoint_in_celsius": 18}
+        assert "planned temperature_setpoints measure, overriding the building inventory" in written.rule
+
+    @pytest.mark.parametrize("house_output", [{}, {"power_w35_in_watt": 9000}, {"power_w55_in_watt": 8000}])
+    def test_a_planned_heat_pump_output_overrides_what_the_house_states(self, house_output: Dict[str, int]) -> None:
+        """The planned 11 kW are copied; the old heat pump's output, at whichever temperature, is named as overridden."""
+        stated = {InventoryPaths.occurrence_option("heating_system", option): power for option, power in house_output.items()}
+        power = write_provenance.heat_pump_output(
+            stated.get, "power_w55_in_watt", ("power_w35_in_watt", "power_w55_in_watt"), {"power_w55_in_watt": 11000},
+            rating_flow_in_celsius=55.0, competing_count=1,
+        )
+
+        assert power.origin is WriteOrigin.REQUEST_DIRECT
+        assert ("overriding the building inventory" in power.rule) == bool(house_output)
+
+    @pytest.mark.parametrize("house, planned, whose", [
+        ("conventional_gas_heating", {"type_of_system": "conventional_lpg_heating"}, "planned"),
+        ("conventional_lpg_heating", None, "building inventory"),
+    ])
+    def test_the_lpg_tank_names_whose_generator_burns_the_gas(self, house: str, planned: Optional[Dict[str, str]], whose: str) -> None:
+        """A gas boiler replaced by one for LPG and a house that burns LPG already get the same tank for different reasons."""
+        path = InventoryPaths.occurrence_option("heating_system", "type_of_system")
+        supply = write_provenance.lpg_supply({path: house, InventoryPaths.COUNTRY: "IE"}.get, path, planned)
+
+        assert supply.origin is WriteOrigin.REQUEST_CONVERTED
+        assert f"the generator of the {whose} heating_system" in supply.rule
+
+    @pytest.mark.parametrize("house, planned, reason", [
+        ({}, False, "the building inventory states an insulated tank."),
+        ("none", True, "the planned hot_water_tank_and_pipe_insulation insulates the tank, overriding the building inventory."),
+        (None, True, "the planned hot_water_tank_and_pipe_insulation insulates the tank."),
+    ])
+    def test_the_tanks_insulation_names_who_states_it(self, house: Any, planned: bool, reason: str) -> None:
+        """An insulated tank is the house's own or the plan's, which wins over a house that states none."""
+        name = "hot_water_tank_and_pipe_insulation"
+        key = InventoryPaths.occurrence(name)
+        stated = {key: house, f"{InventoryPaths.PACKAGE}.measures": [{"id": name}] if planned else []}
+        written = write_provenance.tank_insulation(stated.get, key, planned)
+
+        assert written.rule.endswith(f"because {reason}")
+        assert written.sources == {key: house, **({f"package.measures[id={name}].options": {}} if planned else {})}
+
+
+class TestTheInsulatedFacade:
+    """The U-value of an insulated facade names what fills the gaps of the request."""
+
+    FACADE: ClassVar[str] = "building_config.envelope_details.facade"
+    FIELD: ClassVar[str] = "Building.config.facade_u_value_in_watt_per_m2_per_kelvin"
+
+    def test_an_unstated_u_value_and_thickness_name_the_archetype_and_the_country(self) -> None:
+        """The archetype gives the U-value before the measure, and the country's grant can ask for a thicker layer."""
+        document = _baseline({f"{self.FACADE}.u_value_in_watt_per_m2_per_kelvin": None})
+        document["package"]["measures"] = [{"id": "external_insulation", "options": {"material": "wood_fiber_rigid_board"}}]
+        written = _translate(document).report.write_entry(self.FIELD)
+
+        assert written is not None and " mm by default at " in written.rule
+        assert (written.sources[InventoryPaths.COUNTRY], written.sources[InventoryPaths.CONSTRUCTION_YEAR]) == ("IE", 1975)
+        assert {InventoryPaths.TABULA_BUILDING_TYPE, InventoryPaths.RETROFIT_STATUS} <= set(written.sources)
+
+    def test_a_cavity_fill_names_the_width_of_the_cavity(self) -> None:
+        """Half of a 60 mm cavity is a layer of 30 mm, so the width is a source of the U-value; the archetype and the country are none."""
+        document = _baseline({f"{self.FACADE}.cavity_width_in_mm": 60})
+        document["package"]["measures"] = [{"id": "cavity_wall_insulation", "options": {"material": "glass_wool", "fill_extent_in_percent": 50}}]
+        written = _translate(document).report.write_entry(self.FIELD)
+
+        assert written is not None and "cavity_wall_insulation: 30 mm at " in written.rule
+        assert written.sources == {
+            f"home_inventory.{self.FACADE}.u_value_in_watt_per_m2_per_kelvin": 1.78,
+            f"home_inventory.{self.FACADE}.cavity_width_in_mm": 60,
+            "package.measures[id=cavity_wall_insulation].options": {"material": "glass_wool", "fill_extent_in_percent": 50},
+        }
 
 
 class TestTheCollector:

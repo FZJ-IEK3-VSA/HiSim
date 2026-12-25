@@ -171,8 +171,8 @@ class SystemNames:
 
     Centralising the names removes repeated string literals across the translator, economics
     context builder, emitter reach check, result builder, and package measure registry. A component of the house itself
-    has a plain name (``"Building"``), one inside an assembly the address of its import and member
-    (``"heating-Boiler"``, ``"battery-battery-Battery"``).
+    has a plain name (``"Building"``), one inside an assembly the address of its import, the import's instance where it has
+    instances, and its member (``"heating-Boiler"``, ``"battery-battery-Battery"``).
 
     Args:
         building: Component name of the building.
@@ -392,10 +392,10 @@ class ComposedRoleTable:
         return self._names
 
     def field_target(self, role: WriteRole, *, generator_class: Optional[str] = None) -> FieldTarget:
-        """Return the field that holds the value of a rating of the heat generator in the expanded system.
+        """Return the field that holds the value of a heating rating in the expanded system.
 
-        The ratings are the rated power, the buffer's volume and the backup rod's power, which the report compares with
-        what a plan states. Example: the boiler's power is written to ``imports.heating.parameters.power_in_watt`` and read at
+        The ratings are the generator's rated power, a heat pump's power and backup rod, and the buffer's volume, which the
+        report compares with what a plan states. Example: the boiler's power is written to ``imports.heating.parameters.power_in_watt`` and read at
         ``heating-Boiler.config.maximal_thermal_power_in_watt``.
 
         Args:
@@ -520,7 +520,7 @@ class RoleWriter:
         return assembly.model.components[member].entry.class_path.rsplit(".", 1)[-1]
 
     def field_target(self, role: WriteRole) -> FieldTarget:
-        """Return the field that holds the value of a rating of the heat generator in the expanded system."""
+        """Return the field that holds the value of a heating rating in the expanded system."""
         generator_class = self.generator_class_name() if role is WriteRole.HEATING_RATED_POWER else None
         return self._table.field_target(role, generator_class=generator_class)
 

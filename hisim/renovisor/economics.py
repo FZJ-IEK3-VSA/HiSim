@@ -1206,7 +1206,7 @@ class EconomicContextBuilder:
     )
 
     def _device_assets(self, result: Optional[EconomicContextResult] = None) -> List[ExistingAsset]:
-        """One register entry per inventory device the request carries.
+        """One register entry per inventory device the request carries, and for the photovoltaic system one per array.
 
         A block the request does not carry is a device the building does not have, so it produces
         no entry at all — which is what makes the difference between "there is no battery" and "a

@@ -1963,7 +1963,7 @@ class TestTheEconomicsOnlyLeaves:
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note == (
             "HiSim prices this measure from its cost database; a request's cost block is used only for "
-            "insulation, windows, doors, air sealing and solar panels so far."
+            "insulation, windows, doors, air sealing, facade surfaces, roof coverings, window shading and thermal covers, and solar panels so far."
         )
 
 

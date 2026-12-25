@@ -1288,7 +1288,7 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   district heating without one; electric without a water circuit), each inline in a composed file, and each composed
   file is gated against its twin. The eight gated composed files are the translator's base files, one per generator
   family, and the assembly names are the library's, with the boiler families split per boiler type (§10.1, D21's
-  amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waits
+  amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waited
   for (D33). *(Built.)*
 - **D18 — Installation year and quote:** reserved import-level fields next to `assembly:`, read by the economics through
   the import record and never by a component; not a parameter every assembly redeclares, not outside the file.
@@ -1572,7 +1572,7 @@ and cannot name the per-array subjects D38 needs.
 | 8 | hisim-building-device-heat-selector-b168 | the site Building's four heat ports become one selector (D39, D19) | built |
 | 9 | hisim-renovisor-translator-epc.2 | the battery's PV fact optional; a file without a `pv` import builds (D36) | built |
 | 10a | hisim-translator-role-writer-a142 | the pure role-based writer refactor and single names object, byte-identical outputs | built |
-| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | built |
+| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | built, deleted with row 14 |
 | 10c | hisim-translator-write-provenance-p130 | per-field write provenance (`origin`, `sources`, `rule`) and `mapping_report.fields[].value` fix (renovisorissues #130 wish 1) | built |
 | 11 | hisim-translator-assembly-switch-b7b2 | the switch (D33, D34, D36, D40; D15, D17) | built |
 | 12 | hisim-retire-grouped-twins-d5e1 | the grouped twins retired, every reader moved to the flat twins or the composed files (D37) | built |

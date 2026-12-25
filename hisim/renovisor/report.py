@@ -64,8 +64,9 @@ class FieldLine:
             a derived line or an input missing from the contract keeps v1's spelling, the only name it has.
         status: What the translator did with it.
         target: The HiSim component and field it landed on, when it landed on one.
-        value: The value as sent in the request for ``used``, ``approximated`` and
-            ``not_implemented_yet`` lines, and the default value simulated for ``defaulted`` lines.
+        value: The value as sent in the request. Where nothing was sent, the value simulated instead, which a
+            ``defaulted`` line always carries and an ``approximated`` one can. Example: a battery of unstated
+            capacity is ``approximated`` with the 8.1 kWh the translator sized.
         note: The sentence a person reads; for a ``not_implemented_yet`` line it is the
             whitelist entry's note, verbatim and nothing else.
         missing_from_contract: Whether the line is an input the contract does not carry (§5), whose
@@ -135,7 +136,7 @@ class MappingReport:
     MEASURES_FIELD: ClassVar[str] = "measures"
 
     #: The key of the write-provenance table, one entry per written config field, constructor
-    #: argument, or variant selection, sorted by target field name.
+    #: argument or import, sorted by target field name.
     WRITES_FIELD: ClassVar[str] = "writes"
 
     #: The statuses of a measure line the translation acts on. A measure whose line reads

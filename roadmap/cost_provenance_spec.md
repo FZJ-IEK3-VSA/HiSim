@@ -132,8 +132,12 @@ Making the fields nullable was rejected: every run that replaces a device would 
 
 **D9 — Envelope price estimates live in a HiSim-side overlay keyed by country, measure id and optionally material
 id, with full provenance, used only when the request carries no cost block for the measure; CI fails when the
-vendored `materials.yaml` covers an overlay row; every overlay row is also offered to the materials team in a
-renovisorissues issue** (owner, 2026-12-20; was Q3). `hisim/renovisor/contract/materials.yaml` is the materials
+vendored `materials.yaml` covers an overlay row** (owner, 2026-12-20; was Q3). *Changed 2026-12-22:* the first
+version also had every overlay row offered to the materials team in a renovisorissues issue, and a row without its
+issue failed loading. The owner dropped that: "the materials team might take some of our prices into their database,
+but we'll use the estimates to fill in everything missing so that we can calculate things now. and i'll need an
+overview of things they might need to correct." So a row is committed as soon as its estimates agree, no issue is
+posted, and the owner passes the team the doubtful entries of `materials.yaml` himself. `hisim/renovisor/contract/materials.yaml` is the materials
 team's file: generated from their spreadsheet, vendored and pinned by hash, so HiSim cannot edit it. Its
 `measure_costs` section holds 17 rows of euro per m2 for Ireland, keyed by measure and partly by material, covering
 10 of the 18 measure ids, with no source field; other countries have none `[survey]`. A measure without a cost block
@@ -662,7 +666,6 @@ and material ids:
   price_in_euro_per_m2: {min: …, best_estimate: …, max: …}
   price_scope: installed
   provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_...]}
-  offered_in: "renovisorissues #<n>"  # the issue that offers the row to the materials team
 ```
 
 - **Rows.** One row per material group: `materials` is a list, as in `materials.yaml`, so materials of one price
@@ -681,8 +684,8 @@ and material ids:
   for its country and measure that prices one of its materials (a team row without a material prices every material,
   and so does an overlay row with `materials: null`, which stands only where the team prices nothing), and a test under `tests/renovisor/` loads the shipped file. The contract refresh
   that brings the team's price therefore deletes the row.
-- **Offer.** A row without `offered_in` fails loading; the issues are tracked by bead
-  hisim-envelope-overlay-offer-materials-team-j8l3 (`external`).
+- **No offer** (owner, 2026-12-22, D9). A row names no issue. What the team might need to correct in `materials.yaml`
+  is tracked by bead hisim-envelope-overlay-offer-materials-team-j8l3 (`external`).
 - **The existing envelope rows** of `devices_<C>.json` keep supplying service life, maintenance rate and embodied
   CO2 of an envelope subject, as today, rated like every other row.
 
@@ -799,7 +802,7 @@ Epic hisim-cost-provenance-k3r5 (P2, `economics`, under hisim-economics-engine-c
 | hisim-cost-de-2026-index-derived-3oj5 (P2) | Step 5, D10: German 2026 placeholders replaced by index-derived rows | – |
 | hisim-cost-removal-boiler-oil-tank-6q9x (P2) | Step 5, D8: removal costs of boilers and oil tanks | – |
 | hisim-envelope-cost-overlay-k5sy (P2) | D9: the envelope overlay, its use in the translator, the retirement test, the first rows, and the amendment of the September decisions in `roadmap/renovisor/challenges.md` | – |
-| hisim-envelope-overlay-offer-materials-team-j8l3 (P3, `external`) | D9: each overlay row offered to the materials team | – |
+| hisim-envelope-overlay-offer-materials-team-j8l3 (P3, `external`) | D9: the materials team checks the doubtful entries of `materials.yaml` | – |
 | hisim-cost-ie-lt-radiator-row-nddy (P3) | Step 5: the Irish low-temperature radiator row | – |
 | hisim-wec7 (P2, existing) | Step 5: the Netherlands | – |
 | hisim-cost-at-missing-classes-e9vw (P3) | Step 5: Austria's 18 missing asset classes | – |

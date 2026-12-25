@@ -48,7 +48,6 @@ class Rows:
             "price_in_euro_per_m2": {"min": 40, "best_estimate": 55, "max": 80},
             "price_scope": "installed",
             "provenance": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-            "offered_in": "renovisorissues #150",
         }
         row.update(overrides)
         return row
@@ -128,13 +127,13 @@ class TestTheRowChecks:
     """`EnvelopeCostOverlay.row_of`: one refusing case per rule."""
 
     def test_a_valid_row_is_read(self) -> None:
-        """The row's band, rating, sources and issue are read as stated."""
+        """The row's band, rating and sources are read as stated."""
         row = Rows.row()
         assert (row.country, row.measure_id, row.material_ids) == (Country.NL, "basement_ceiling_insulation", ("wood_fiber_rigid_board",))
         assert row.price_in_euro_per_m2 == UncertainValue(best_estimate=55.0, minimum=40.0, maximum=80.0)
         statement = row.statement
         assert (statement.evidence_class, statement.authorship.author, statement.band_basis) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.AI, BandBasis.JUDGEMENT)
-        assert (row.statement.source_ids, row.offered_in) == (("src_ai_estimates",), "renovisorissues #150")
+        assert row.statement.source_ids == ("src_ai_estimates",)
 
     @pytest.mark.parametrize(
         "overrides, message",
@@ -174,8 +173,6 @@ class TestTheRowChecks:
             ({"price_in_euro_per_m2": {"min": 40, "best_estimate": 55, "max": 10**400}}, "max is no finite number"),
             ({"price_in_euro_per_m2": {"min": "40", "best_estimate": 55, "max": 80}}, "min is no finite number"),
             ({"price_in_euro_per_m2": {"min": 40, "best_estimate": float("nan"), "max": 80}}, "best_estimate is no finite number"),
-            ({"offered_in": "issue 150"}, "offered_in must name the issue"),
-            ({"offered_in": None}, "offered_in must name the issue"),
         ],
     )
     def test_an_invalid_row_is_refused(self, overrides: Dict[str, Any], message: str) -> None:
@@ -188,7 +185,7 @@ class TestTheRowChecks:
         """A misspelt key would leave its value unread."""
         raw: Any = Rows.raw()
         if change == "missing":
-            del raw["offered_in"]
+            del raw["price_scope"]
         elif change == "extra":
             raw["material"] = None
         elif change == "number_as_key":

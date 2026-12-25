@@ -16,7 +16,6 @@
 #     price_scope: installed            # material, small parts and labour; the only scope accepted
 #     provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_estimates]}
 #                                       # source ids of hisim/cost_database/sources.json; no derivation yet
-#     offered_in: "renovisorissues #150"  # the issue that offers the row to the materials team
 #
 # A row naming the measure's material wins over the row for any material. Two rows of one country
 # and measure may not share a material, and only one may price any material.

@@ -228,6 +228,10 @@ class EstimateBatch:
     DIRECTORY_NAME: ClassVar[str] = "estimates"
     #: The keys of a batch file.
     KEYS: ClassVar[FrozenSet[str]] = frozenset({"batch", "date", "model", "brief", "estimates"})
+    #: How the parameters of RenoVisor's envelope cost overlay begin, e.g.
+    #: ``envelope_cost_overlay.IE.basement_ceiling_insulation[stone_wool,glass_wool]``. The overlay lies outside the
+    #: cost database, so `tests/renovisor/test_envelope_cost_overlay.py` holds its rows to their batch.
+    OVERLAY_PARAMETER_PREFIX: ClassVar[str] = "envelope_cost_overlay."
     #: A batch name: an ISO date, an underscore and a lowercase name of letters, digits and underscores.
     NAME_PATTERN: ClassVar["re.Pattern[str]"] = SourceRegistry.ESTIMATE_BATCH_NAME_PATTERN
 

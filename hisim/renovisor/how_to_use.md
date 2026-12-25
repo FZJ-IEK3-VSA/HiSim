@@ -669,9 +669,8 @@ An envelope measure (an insulation measure, `windows` or `external_doors`) is pr
 element from the measure's `cost` block when the request carries one. Without a block, the translator looks in
 HiSim's envelope cost overlay, `hisim/renovisor/envelope_cost_overlay.yaml`: a row of the request's country and the measure naming the layer's material, else the row for any material (`materials:
 null`). A row is one measure in one country for a group of materials of one price (`materials: [...]`, as in
-`materials.yaml`), with an installed price band in EUR/m2, a provenance block whose sources resolve against
-`hisim/cost_database/sources.json`, and the renovisorissues issue that offers it to the materials team
-(`offered_in`). The investment priced from a row is recorded in `cost_provenance.json` as a `DATABASE_ENTRY` with
+`materials.yaml`), with an installed price band in EUR/m2 and a provenance block whose sources resolve against
+`hisim/cost_database/sources.json`. The investment priced from a row is recorded in `cost_provenance.json` as a `DATABASE_ENTRY` with
 `data_file` `envelope_cost_overlay.yaml#<country>.<measure>[<materials>|any]` and the row's class, author, band
 basis and price scope, and its `by_subject` row states `investment_origin` `cost_database`. The materials team's data wins: a request's block is used whenever it is there, and a row that the vendored
 `materials.yaml` `measure_costs` covers fails the load (a team row and an overlay row of one country and

@@ -12,7 +12,9 @@ import pytest
 
 from scripts.pr_stack.__main__ import main
 from scripts.pr_stack.checks import CI_WORKFLOWS, classify_pr, parse_pr_snapshot
-from scripts.pr_stack.follow import Checkout, Follower, FollowClient, WrongStack
+from scripts.pr_stack.checkout import Checkout
+from scripts.pr_stack.ci_start import CiRule
+from scripts.pr_stack.follow import Follower, FollowClient, WrongStack
 from scripts.pr_stack.next_up import ReadyRule
 
 pytestmark = pytest.mark.base
@@ -182,7 +184,7 @@ def test_after_a_squash_the_next_one_shows_only_its_own_change(stack: Stack) -> 
 
     report = stack.follow()
 
-    assert report["done"] == "main merged in, CI skipped because it had succeeded" and report["files_main_brings_in"] == 0
+    assert report["done"] == "main merged in, the CI result before it counts" and report["files_main_brings_in"] == 0
     assert stack.git("rev-list", "--parents", "-n", "1", stack.head(2)).split()[1:] == [before, stack.merge_commits[1]]
     assert stack.git("log", "-1", "--format=%s", stack.head(2)) == "Merge main after #1 [skip ci]"
     assert stack.git("diff", "--unified=0", "main", stack.head(2)).splitlines()[-2:] == ["-line 8", "+changed by 2"]
@@ -229,7 +231,7 @@ def test_another_file_from_main_needs_no_new_ci(stack: Stack) -> None:
 
     report = stack.follow()
 
-    assert report["done"] == "main merged in, CI skipped because it had succeeded" and report["files_main_brings_in"] == 1
+    assert report["done"] == "main merged in, the CI result before it counts" and report["files_main_brings_in"] == 1
     assert "from elsewhere" in stack.git("show", f"{stack.head(2)}:other")
 
 
@@ -362,6 +364,137 @@ def test_the_ci_of_the_next_one_starts_during_the_wait(stack: Stack, monkeypatch
         follower.until_all_are_merged([1, 2, 3], 0.0)
     assert "POST 3/labels" in stack.label_changes
     assert (len(pauses), looks) == (3, ["labels", "CI"])
+
+
+def _ready_to_test(stack: Stack, *numbers: int) -> None:
+    """Give pull requests the label of a review, without which no CI starts, and the one that asks for the CI."""
+    for number in numbers:
+        stack.pull_requests[number]["labels"] = [{"name": "reviewed: opus"}, {"name": "run-ci"}]
+
+
+def _starts(stack: Stack) -> Dict[str, Any]:
+    """Let the command look once whether a CI run can start."""
+    return stack.follower().ci_starter.start_next()
+
+
+def test_the_next_one_is_tested_before_the_merge_and_not_after_it(stack: Stack) -> None:
+    """The one below got a commit that touches the same file. The CI runs on both together, and the merge changes no file."""
+    stack.commit("branch-1", 4, "late fix")
+    _ready_to_test(stack, 1, 2)
+    before, below = stack.head(2), stack.head(1)
+
+    result = _starts(stack)
+
+    assert (result["started"], result["merged_in"]) == (2, 1)
+    tested = stack.head(2)
+    assert stack.git("rev-list", "--parents", "-n", "1", tested).split()[1:] == [before, below]
+    assert stack.git("show", f"{tested}:text").splitlines()[4:] == ["late fix", *Stack.LINES[5:8], "changed by 2"]
+    assert not stack.label_changes, "the push itself starts the CI"
+
+    stack.pull_requests[2]["statusCheckRollup"] = _checks()
+    assert _starts(stack)["started"] is None
+    stack.merge(1)
+    report = stack.follow()
+    assert (report["done"], report["files_main_brings_in"]) == ("main merged in, the CI result before it counts", 0)
+
+
+def test_a_ci_that_still_runs_at_the_merge_goes_on(stack: Stack) -> None:
+    """The push says ``[skip ci]``, so no new run cancels it."""
+    stack.pull_requests[2]["statusCheckRollup"] = [{**check, "status": "IN_PROGRESS", "conclusion": ""} for check in _checks()]
+    stack.merge()
+    assert stack.follow()["done"] == "main merged in, the CI result before it counts"
+    assert stack.git("log", "-1", "--format=%s", stack.head(2)).endswith("[skip ci]")
+
+
+def test_the_label_comes_after_the_push_when_it_is_missing(stack: Stack) -> None:
+    """A stacked pull request without the label gets no CI from a push."""
+    stack.commit("branch-1", 4, "late fix")
+    _ready_to_test(stack, 1, 2)
+    stack.pull_requests[2]["labels"] = [{"name": "reviewed: opus"}]
+    stack.heads_before[2], stack.late_answers = stack.head(2), 3
+    assert _starts(stack)["started"] == 2
+    assert stack.label_changes == ["POST 2/labels"]
+    assert not stack.late_answers, "the label came before GitHub showed the pushed commit"
+
+
+def test_a_success_stands_when_the_one_below_changed_other_files(stack: Stack) -> None:
+    """Files only one of them changed were tested there, before the merge as well as after it."""
+    stack.commit("branch-1", 4, "late", file="other")
+    _ready_to_test(stack, 1, 2)
+    before = stack.head(2)
+    assert _starts(stack)["held"][CiRule.SUCCEEDED] == [1, 2]
+    assert stack.head(2) == before
+
+
+def test_a_new_commit_below_is_noticed_during_the_wait(stack: Stack) -> None:
+    """The command remembers that #2 needs no run, but only as long as #1 stays as it is."""
+    _ready_to_test(stack, 1, 2)
+    starter = stack.follower().ci_starter
+    assert starter.start_next()["started"] is None
+    stack.commit("branch-1", 4, "late fix")
+    assert starter.start_next()["started"] == 2
+
+
+def test_a_success_stands_until_the_one_below_is_settled(stack: Stack) -> None:
+    """While that one is not reviewed or its CI failed, it will change once more."""
+    stack.commit("branch-1", 4, "late fix")
+    _ready_to_test(stack, 2)
+    before = stack.head(2)
+    assert _starts(stack)["started"] is None
+    _ready_to_test(stack, 1)
+    stack.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
+    assert _starts(stack)["started"] is None
+    assert stack.head(2) == before
+    stack.pull_requests[1]["statusCheckRollup"] = _checks()
+    assert _starts(stack)["started"] == 2
+
+
+def test_only_the_next_in_line_is_tested_again(stack: Stack) -> None:
+    """#3 also lacks a commit of #2, but its result counts until #2 targets ``main``."""
+    stack.commit("branch-2", 4, "late fix")
+    _ready_to_test(stack, 1, 2, 3)
+    before = stack.head(3)
+    assert _starts(stack)["started"] is None
+    assert stack.head(3) == before
+
+
+def test_a_conflict_with_the_one_below_is_left_to_a_person(stack: Stack) -> None:
+    """Nothing is pushed, and the reason names the file."""
+    stack.commit("branch-1", 8, "late fix of the line pull request 2 changes")
+    _ready_to_test(stack, 1, 2)
+    before = stack.head(2)
+    assert _starts(stack)["held"]["conflicts with branch-1 in text"] == [2]
+    assert stack.head(2) == before
+
+
+def test_the_reasons_are_printed_once_until_they_change(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
+    """A silent command looks like a broken one, and one that repeats itself is not read."""
+    follower = stack.follower()
+    follower.start_next_ci()
+    assert json.loads(capsys.readouterr().out)["ci"]["held"] == {"no review": [1, 2, 3]}
+    follower.start_next_ci()
+    assert not capsys.readouterr().out
+    _ready_to_test(stack, 1)
+    follower.start_next_ci()
+    assert json.loads(capsys.readouterr().out)["ci"]["held"] == {CiRule.SUCCEEDED: [1], "no review": [2, 3]}
+
+
+def test_merges_are_followed_without_the_right_to_see_the_runners(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only an administrator may ask that question. It is asked once."""
+    asked: List[str] = []
+
+    def answer(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Refuse the question about the runners."""
+        asked.append(cmd[-1])
+        return subprocess.CompletedProcess(list(cmd), 1, "", "gh: Resource not accessible (HTTP 403)")
+
+    follower = stack.follower()
+    monkeypatch.setattr(follower.client, "_run", answer)
+    follower.start_next_ci()
+    follower.start_next_ci()
+    assert len(asked) == 1 and "HTTP 403" in json.loads(capsys.readouterr().out)["no_ci_starts"]
 
 
 def test_a_merge_commit_needs_no_update(stack: Stack) -> None:

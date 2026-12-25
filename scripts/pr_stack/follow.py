@@ -5,8 +5,9 @@ the original commits. Git sees them twice and reports conflicts that are none. `
 pull request with the merged one's last commit as the common base, so that only what the pull request itself changed is
 applied. Nothing is rebased, so the pull requests above keep their base and their CI results.
 
-Before the push it runs the test files both sides changed. While it waits for the next merge, it starts the CI of the pull
-requests above when runners have nothing to do (:mod:`scripts.pr_stack.ci_start`).
+Before the push it runs the test files both sides changed. While it waits for the next merge, it merges the waiting pull
+request into the next one and runs the CI there when runners have nothing to do (:mod:`scripts.pr_stack.ci_start`). After the
+merge the next one then holds the same files as before, so it needs no other CI run.
 """
 
 from __future__ import annotations
@@ -14,166 +15,22 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
-import os
-import re
-import subprocess
-import sys
-import tempfile
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from scripts.pr_stack.carried import CarriedChecks
+from scripts.pr_stack.checkout import Checkout, RealConflict, Update
 from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, workflows_without_success
 from scripts.pr_stack.ci_start import CiClient, CiRule, CiStarter
 from scripts.pr_stack.next_up import ReadyRule, next_pull_requests
-
-
-class RealConflict(Exception):
-    """The next pull request and ``main`` changed the same lines; a person has to decide."""
 
 
 class WrongStack(Exception):
     """The list of pull requests is not a stack that was merged into ``main`` step by step; going on would mix them up."""
 
 
-@dataclass(frozen=True)
-class Update:
-    """The commit that brings a pull request up to ``main``."""
-
-    commit: str
-    #: The files that differ from the pull request's last commit: what main holds beyond the merged pull request.
-    brought_in: Tuple[str, ...]
-    #: Those among them that the pull request changes itself.
-    changed_on_both_sides: Tuple[str, ...]
-    skips_ci: bool
-
-    @property
-    def tests_changed_on_both_sides(self) -> Tuple[str, ...]:
-        """The test files neither side has run in their merged form."""
-        return tuple(file for file in self.changed_on_both_sides if re.fullmatch(r"tests/(.*/)?test_[^/]+\.py", file))
-
-
-class Checkout:
-    """The git commands ``follow`` needs. They read and write commits only and never touch the files checked out."""
-
-    #: A fetch of the repository's large files takes minutes; a stalled connection never ends by itself.
-    SECONDS_PER_COMMAND = 900.0
-    #: For all files together. A few take a minute or two; what takes longer is left to the CI.
-    SECONDS_FOR_TESTS = 300.0
-    LINES_OF_A_FAILURE = 15
-    PASSED = "passed"
-    #: The exit code of pytest when no test of the files carries the marker ``base``.
-    NO_TESTS = 5
-
-    def __init__(self, root: Path) -> None:
-        """Hold the folder of any clone of the repository."""
-        self.root = root
-
-    def git(self, *args: str, allowed: Sequence[int] = (0,)) -> subprocess.CompletedProcess[str]:
-        """Run one git command.
-
-        Raises:
-            RuntimeError: If it ends with an exit code that is not allowed, or not in time.
-        """
-        command = ["git", "-C", str(self.root), *args]
-        try:
-            done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=self.SECONDS_PER_COMMAND)
-        except subprocess.TimeoutExpired as stalled:
-            raise RuntimeError(f"git {' '.join(args)} did not end within {self.SECONDS_PER_COMMAND:g} s") from stalled
-        if done.returncode not in allowed:
-            raise RuntimeError(f"git {' '.join(args)} ended with {done.returncode}:\n{done.stderr.strip()}")
-        return done
-
-    def read(self, *args: str) -> str:
-        """Run one git command and return what it prints."""
-        return self.git(*args).stdout.strip()
-
-    def contains(self, commit: str, ancestor: str) -> bool:
-        """Return whether a commit's history contains another commit."""
-        return self.git("merge-base", "--is-ancestor", ancestor, commit, allowed=(0, 1)).returncode == 0
-
-    def update(self, main: str, merged_head: str, next_head: str, merged_number: int, was_green: bool) -> Update:
-        """Merge ``main`` into the next pull request, applying only what that pull request changed.
-
-        The commit skips the CI when the CI had succeeded before and ``main`` brings in no change to a file the pull
-        request changes itself. Files only one side changed were tested on that side. Example: ``main`` also got a new
-        test file; the pull request changes a component, and its CI result stays valid.
-
-        Args:
-            main: The commit of ``main`` the merge created.
-            merged_head: The last commit of the merged pull request.
-            next_head: The last commit of the next pull request.
-            merged_number: The number of the merged pull request, for the commit message.
-            was_green: Whether the CI succeeded on the next pull request.
-
-        Raises:
-            RealConflict: If both changed the same lines; the message lists the files.
-        """
-        base = self.read("merge-base", merged_head, next_head)
-        # main's content as a commit on top of the merged pull request: git then finds the common base, or several, by itself.
-        main_on_merged = self.read("commit-tree", f"{main}^{{tree}}", "-p", merged_head, "-m", "main after the merge")
-        merged = self.git("merge-tree", "--write-tree", "--name-only", "--no-messages", main_on_merged, next_head, allowed=(0, 1))
-        tree, *conflicting = merged.stdout.split("\n")
-        if merged.returncode:
-            raise RealConflict(", ".join(sorted(set(filter(None, conflicting)))))
-        brought_in = self._changed_files(next_head, tree)
-        both = tuple(sorted(set(brought_in) & set(self._changed_files(base, next_head))))
-        skips_ci = was_green and not both
-        message = CarriedChecks.message(merged_number) if skips_ci else f"{CarriedChecks.MERGE_OF_MAIN}{merged_number}"
-        return Update(self.read("commit-tree", tree, "-p", next_head, "-p", main, "-m", message), brought_in, both, skips_ci)
-
-    def test(self, commit: str, files: Sequence[str]) -> Tuple[bool, str]:
-        """Run the ``base`` tests of some files as they are in a commit, in a checkout of its own that is removed again.
-
-        Example: ``main`` got a test that reads a file, and the pull request deletes that file and changes the same test
-        module. Git merges both without a conflict, and only the test shows the fault.
-
-        Args:
-            commit: The commit to test.
-            files: Test files; one the commit deleted is passed over.
-
-        Returns:
-            Whether nothing speaks against a push, and what happened: ``passed``, that it took too long, or the end of
-            the output of the failed tests.
-        """
-        with tempfile.TemporaryDirectory(prefix="pr_stack_") as folder:
-            tree = Path(folder) / "tree"
-            self.git("worktree", "add", "--quiet", "--detach", str(tree), commit)
-            try:
-                present = [file for file in files if (tree / file).exists()]
-                if not present:
-                    return True, self.PASSED
-                # Without the key no test asks the paid profile service.
-                environment = {**os.environ, "PYTHONPATH": str(tree), "RENOVISOR_LPG_KEY": ""}
-                command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "base", *present]
-                done = subprocess.run(
-                    command, cwd=tree, env=environment, capture_output=True, text=True, check=False, timeout=self.SECONDS_FOR_TESTS
-                )
-            except subprocess.TimeoutExpired:
-                return True, f"not finished after {self.SECONDS_FOR_TESTS:g} s, left to the CI"
-            finally:
-                self.git("worktree", "remove", "--force", str(tree))
-        if done.returncode in (0, self.NO_TESTS):
-            return True, self.PASSED
-        return False, "\n".join((done.stdout + done.stderr).strip().splitlines()[-self.LINES_OF_A_FAILURE:])
-
-    def commits_between(self, lower: str, upper: str) -> List[str]:
-        """Return the commits of a pull request that neither the one below it nor ``main`` as fetched last contains."""
-        return self.read("rev-list", upper, f"^{lower}", f"^origin/{ReadyRule.MAIN}").split()
-
-    def _changed_files(self, old: str, new: str) -> Tuple[str, ...]:
-        """Return the files that differ between two commits or trees; a renamed file counts under both names."""
-        return tuple(filter(None, self.read("diff", "--name-only", "--no-renames", "-z", old, new).split("\0")))
-
-
 class FollowClient(CiClient):
-    """The access to GitHub, with the commit a merge created, the change of a pull request's base and the wait for a push."""
-
-    #: GitHub shows a pushed commit on the pull request after a few seconds.
-    ATTEMPTS_TO_SEE_A_PUSH = 20
-    SECONDS_BETWEEN_LOOKS = 3.0
+    """The access to GitHub, with the commit a merge created and the change of a pull request's base."""
 
     def merge_commit(self, pr_number: int) -> str:
         """Return the commit of ``main`` that merged a pull request."""
@@ -191,22 +48,12 @@ class FollowClient(CiClient):
         """Let a pull request target ``main``."""
         self._run_checked(["gh", "api", "-X", "PATCH", f"repos/{self.repo}/pulls/{pr_number}", "-f", f"base={ReadyRule.MAIN}"])
 
-    def shows(self, pr_number: int, commit: str) -> bool:
-        """Wait until a pull request ends at a pushed commit; return whether it does in the end.
-
-        Until then GitHub still answers with the commit before and its successful checks.
-        """
-        for attempt in range(self.ATTEMPTS_TO_SEE_A_PUSH):
-            if attempt:
-                time.sleep(self.SECONDS_BETWEEN_LOOKS)
-            if self.fetch_pr(pr_number).head_sha == commit:
-                return True
-        return False
-
 
 class Follower:
     """Goes up a stack and prepares each pull request whose predecessor was merged."""
 
+    #: GitHub shows the runners only to an administrator of the repository.
+    NO_ADMINISTRATOR = "HTTP 403"
     #: So often in a row a step may fail while GitHub answers.
     MAXIMAL_FAILURES = 10
     #: While GitHub does not answer, the pause between two looks doubles up to this.
@@ -224,12 +71,19 @@ class Follower:
         self.checkout = checkout
         self.dry_run = dry_run
         self.runs_tests = runs_tests
-        self.ci_starter = CiStarter(client, maximal_branches, dry_run)
+        self.ci_starter = CiStarter(client, checkout, maximal_branches, dry_run)
+        self.starts_ci = True
+        #: The pull requests passed over at the last look, by reason; printed when they change.
+        self._held: Dict[str, List[int]] = {}
 
     @staticmethod
-    def ci_succeeded(pull_request: PullRequestSnapshot) -> bool:
-        """Return whether every workflow a merge needs succeeded on the pull request."""
-        return classify_pr(pull_request).phase == "GREEN" and not workflows_without_success(pull_request)
+    def keeps_ci(pull_request: PullRequestSnapshot) -> bool:
+        """Return whether every workflow a merge needs succeeded on the pull request, or its CI is still running.
+
+        A push that skips the CI lets a running one go on. Its result counts for the pushed commit as well.
+        """
+        phase = classify_pr(pull_request).phase
+        return phase == "RUNNING" or (phase == "GREEN" and not workflows_without_success(pull_request))
 
     def prepare(self, merged: PullRequestSnapshot, following: PullRequestSnapshot) -> dict[str, Any]:
         """Bring the next pull request up to ``main`` and let it target ``main``.
@@ -265,10 +119,10 @@ class Follower:
             report["done"] = "nothing to update, it was not a squash merge"
         else:
             try:
-                update = self.checkout.update(main, merged.head_sha, following.head_sha, merged.number, self.ci_succeeded(following))
+                update = self.checkout.update(main, merged.head_sha, following.head_sha, merged.number, self.keeps_ci(following))
             except RealConflict as conflict:
                 return {**report, "conflict": str(conflict)}
-            report["done"] = f"main merged in, CI {'skipped because it had succeeded' if update.skips_ci else 'runs'}"
+            report["done"] = f"main merged in, {'the CI result before it counts' if update.skips_ci else 'CI runs'}"
             report["files_main_brings_in"] = len(update.brought_in)
             report["changed_on_both_sides"] = list(update.changed_on_both_sides)
             if self.runs_tests and update.tests_changed_on_both_sides:
@@ -282,8 +136,7 @@ class Follower:
             if following.base_ref != ReadyRule.MAIN:  # first, so that the push starts the CI of a pull request to main
                 self.client.target_main(following.number)
             if update:
-                branch = f"refs/heads/{following.head_ref}"  # the lease: only if it still ends where it was read
-                self.checkout.git("push", "--quiet", f"--force-with-lease={branch}:{following.head_sha}", "origin", f"{update.commit}:{branch}")
+                self.checkout.push(update.commit, following.head_ref, expected=following.head_sha)
                 report["pushed"] = update.commit
         return report
 
@@ -329,17 +182,32 @@ class Follower:
         return 0, settled
 
     def start_next_ci(self) -> None:
-        """Start the CI of the next pull request if there is room, and print it when one was started."""
-        result = self.ci_starter.start_next()
-        if result["started"] is not None:
+        """Start the CI of the next pull request if there is room, and print what was started.
+
+        When there is room and nothing to start, the reasons are printed, once until they change. Without the right to see
+        the runners no CI is started, and the merges are still followed.
+        """
+        if not self.starts_ci:
+            return
+        try:
+            result = self.ci_starter.start_next()
+        except RuntimeError as failure:
+            if self.NO_ADMINISTRATOR not in str(failure):
+                raise
+            self.starts_ci = False
+            print(json.dumps({"no_ci_starts": str(failure)}), flush=True)
+            return
+        if result["started"] is not None or (not result["no_room"] and result["held"] != self._held):
             print(json.dumps({"ci": result}), flush=True)
+        if not result["no_room"]:
+            self._held = result["held"]
 
     def until_all_are_merged(self, numbers: Sequence[int], seconds_between_looks: float) -> int:
         """Carry out one step after each merge until every pull request of the list was merged.
 
         Between two merges the label ``ready to merge`` is kept true, and the CI of the pull requests above starts when
-        there is room. An outage of the network or of GitHub is waited for, however long it takes. A step that fails although GitHub answers is repeated; when it fails ``MAXIMAL_FAILURES``
-        times in a row, the command ends.
+        there is room. An outage of the network or of GitHub is waited for, however long it takes. A step that fails
+        although GitHub answers is repeated; when it fails ``MAXIMAL_FAILURES`` times in a row, the command ends.
 
         Returns:
             The exit code: 0 when all were merged, 1 at a conflict or a failed test.

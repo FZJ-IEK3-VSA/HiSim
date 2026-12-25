@@ -667,7 +667,7 @@
 
 - measure: air_conditioners.heating_rating_points
   note: HiSim simulates no heating with an air conditioner; the price is per kW of cooling.
-  tracked: hisim-renovisor-translator-epc.5
+  tracked: hisim-air-conditioner-heats-rooms-q4w8
 
 # ventilation_system, diy_sealing_of_air_leaks: priced and not simulated.
 - measure: ventilation_system.condition

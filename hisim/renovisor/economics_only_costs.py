@@ -906,9 +906,9 @@ class EconomicsOnlyCosts:
         """Return the register entry of the part the house has, which a new part replaces, or None.
 
         The entry is of the class and the size the inventory states; what it leaves unstated is taken from the new part,
-        with an approximated line. Example: a 2.5 kW split unit of the house is registered with 2.5 kW when a 7 kW one
-        replaces it. A counterpart whose class has no cost row stays out: the engine could not price its removal, and
-        *remarks* says so.
+        with an approximated line; only an air conditioner without a cooling point has the size it is simulated with.
+        Example: a 2.5 kW split unit of the house is registered with 2.5 kW when a 7 kW one replaces it. A
+        counterpart whose class has no cost row stays out: the engine could not price its removal, and *remarks* says so.
 
         Args:
             house: The house's own occurrence.

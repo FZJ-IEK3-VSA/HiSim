@@ -309,8 +309,8 @@ class MeasureContext:
 
         A measure that records no target fails the build unless the list carries it at measure
         level (:func:`_resolve`), so that a forgotten target cannot drop a measure silently. Some
-        occurrences change no target by design: a ``temperature_setpoints`` entry without a heating
-        setpoint keeps the setpoint by the catalogue's own rule, and a hot-water type the house
+        occurrences change no target by design: a ``temperature_setpoints`` entry without a
+        setpoint keeps those in place by the catalogue's own rule, and a hot-water type the house
         block has no supply value for has its option line narrowed by the list. Their functions
         call this instead of naming a target they did not write; the option lines say why.
         """

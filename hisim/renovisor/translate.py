@@ -1457,6 +1457,7 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
                 "the heat pump is rated at its emitters' design-day supply, which needs the emitters",
             )
         rating_flow = design_day.rating_flow_temperature_in_celsius()
+        target = state.writer.target_of(WriteRole.HEATING_FLOW_TEMPERATURE)
         state.writer.write(
             WriteRole.HEATING_FLOW_TEMPERATURE,
             rating_flow,

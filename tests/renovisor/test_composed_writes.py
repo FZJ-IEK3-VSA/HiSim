@@ -142,7 +142,9 @@ class TestTheWriterOnAComposedFile:
             OpenFile(Composed.GAS).editor.set_import_parameter("pv", "azimuth_in_degree", 90.0, instance_key="pv_sytem")
 
     @pytest.mark.parametrize("house, component, written", ReadBack.PLACES)
-    def test_a_parameter_reaches_the_component_that_uses_it(self, house: Tuple[HeatGenerator, bool, bool], component: str, written: Dict[WriteRole, Tuple[str, Any]]) -> None:
+    def test_a_parameter_reaches_the_component_that_uses_it(
+        self, house: Tuple[HeatGenerator, bool, bool], component: str, written: Dict[WriteRole, Tuple[str, Any]]
+    ) -> None:
         """Each parameter written into an import stands in the field of the component that reads it, once the assemblies are expanded."""
         opened = OpenFile(*house)
 

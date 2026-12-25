@@ -151,7 +151,7 @@ class TestTheShippedRows:
 
     @classmethod
     def thicknesses_in_mm(cls, text: str) -> List[float]:
-        """The thicknesses a text names, of a range its middle alone: ``150 to 175 mm`` gives 162.5, ``foam of 8 cm`` gives 80."""
+        """The thicknesses a text names, a range by its middle: ``150 to 175 mm`` gives 162.5, ``foam of 8 cm`` gives 80."""
         found: List[float] = []
         for low, high, unit in cls.THICKNESS.findall(text):
             ends = [float(end) * (10.0 if unit == "cm" else 1.0) for end in (low, high) if end]
@@ -159,7 +159,7 @@ class TestTheShippedRows:
         return found
 
     def test_a_reference_thickness_is_one_its_estimate_names(self) -> None:
-        """A mistyped thickness, or the end of a range for its middle, moves every price of its row.
+        """A mistyped thickness, or one end of the range a price holds for, moves every price of its row.
 
         The Dutch rows, whose fixed parts depend on it, are held in `test_insulation_price.py`.
         """
@@ -355,7 +355,7 @@ class TestThePrice:
         assert price is not None and price.band_in_euro_per_m2.best_estimate == pytest.approx(61.45, abs=0.01)
         assert price.thickness_note == (
             "the price holds for 100 mm (assumed, because the price names no thickness: the measure's usual one), at 120 mm it is 61.4 instead of "
-            "60.0 EUR/m2, by HiSim's amount per centimetre (from Dutch prices at several thicknesses)"
+            "60.0 EUR/m2, by the share of the job that HiSim's amount per centimetre makes up (from Dutch prices at several thicknesses)"
         )
         assert price.thickness_note in price.override_source("140 m2")
 

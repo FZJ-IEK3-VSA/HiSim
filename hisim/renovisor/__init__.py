@@ -128,7 +128,7 @@ the translator's own build rather than a user's request.
 #: An insulation layer whose thickness the request leaves open is as thick as the country's grant needs, where that is more than the usual one.
 #: A new door in Ireland whose U-value the request leaves open is as good as the country's grant needs: 1.4 instead of 1.8 W/(m2K) with two panes.
 #: The economics count an insulation layer's own embodied CO2, as result.json does, instead of its cost class's.
-#: Insulation above the rafters books no yearly upkeep where the package lays a new covering on it, which books its own.
+#: Insulation above the rafters books no yearly upkeep where the covering on it, new or kept, books its own.
 #: The mapping report gains ``writes``, one entry per value written into the energy-system file with the request paths it came
 #: from and how, and ``fields[].value`` is the value as sent, or the default taken, no longer the written one.
 #: ``7.0.0`` the translator starts from the base files composed of assemblies (``*.composed.energy_system.yaml``).
@@ -149,8 +149,9 @@ the translator's own build rather than a user's request.
 #: of a house without a solar thermal collector has the target ``imports.solar`` and a shorter note, and the command-line option
 #: ``--base-files`` is gone.
 #: ``7.4.0`` a solar thermal collector is simulated beside every heat generator, no longer only beside a gas boiler and an
-#: air-source heat pump. The energy manager also shifts the heat pump of a house with a collector into the photovoltaic
+#: air-source heat pump. With a battery, the energy manager also shifts the heat pump of a house with a collector into the photovoltaic
 #: surplus, as it does without one, so such a house buys less electricity.
+#: The mapping report names ``imports.solar`` as the target of a planned collector, as it does for a house without one.
 #: ``7.5.0`` an air conditioner is simulated: it cools the house outside the heating season to the cooling set point, which
 #: ``temperature_setpoints`` now sets too, and the house's windows stay shut. An evaporative cooler is priced and not
 #: simulated, as before. The unit is priced by the capacity of its cooling point nearest 35 °C instead of its largest one, and

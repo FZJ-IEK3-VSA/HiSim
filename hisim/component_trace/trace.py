@@ -34,8 +34,6 @@ carry its own state and compares the outputs only. Replaying a trace on the comp
 component depends on something the snapshot does not hold (an attribute whose name starts with ``_``, a container the
 snapshot leaves out, a value outside the component), so the simulator's save/restore premise may not hold for it; or
 the target does not call the component as the run did, for example one that feeds an input the run left unconnected.
-A ``Building`` cannot be replayed after its run at all: the simulator clears the simulation repository the building
-reads in its step.
 
 **Diff** (:func:`first_divergence`, ``python -m hisim.component_trace diff-traces A B``) finds the first call where two
 traces of the same component disagree, for example two runs before and after a change to the component.

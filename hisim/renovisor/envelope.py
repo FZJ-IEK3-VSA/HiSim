@@ -27,6 +27,8 @@ line, wrapped here after the colon::
 
 from typing import Any, ClassVar, Dict, Iterable, Optional, Sequence, Tuple
 
+from hisim.economics.staged_kept_layers import KeptLayers
+
 
 class UValueComposer:
     """Composes one element's U-value from its existing value and every layer added to it.
@@ -96,9 +98,10 @@ class LayerAttributes:
     PLACEMENT: ClassVar[str] = "placement"
 
     #: The name of the layer's thermal resistance.
-    RESISTANCE: ClassVar[str] = "layer_resistance_in_m2_kelvin_per_watt"
+    RESISTANCE: ClassVar[str] = KeptLayers.RESISTANCE_ATTRIBUTE
 
-    #: Decimals the resistance is published with, so that 122.5 mm at 0.035 W/(m K) is 3.5 and not a hair below.
+    #: Decimals the resistance and the element's U-value are published with, so that 122.5 mm at 0.035 W/(m K) is 3.5 and
+    #: not a hair below, and a layer as thick as a grant needs reaches 0.2 W/(m2K) and not a hair above.
     DECIMALS: ClassVar[int] = 6
 
     @classmethod

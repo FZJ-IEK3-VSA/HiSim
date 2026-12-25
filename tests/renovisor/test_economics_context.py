@@ -1026,15 +1026,12 @@ class TestTheTechnicalAttributes:
         attributes = _built(_mockup()).context.technical_attributes_by_subject
         assert attributes["external_insulation"]["placement"] == "external_wall_external"
 
-    def test_an_envelope_subject_carries_its_achieved_u_value(self) -> None:
-        """Unchanged by step 11: the U-value the run simulates with, not an assumed one."""
-        attributes = _built(
-            _mockup(),
-            _building(facade_area_in_m2=173.0, facade_u_value_in_watt_per_m2_per_kelvin=0.19),
-        ).context.technical_attributes_by_subject
-        assert attributes["external_insulation"][
-            EconomicContextBuilder.U_VALUE_ATTRIBUTE
-        ] == pytest.approx(0.19)
+    @pytest.mark.parametrize(("simulated", "published"), [(0.19, 0.19), (0.20000000000000004, 0.2)])
+    def test_an_envelope_subject_carries_its_achieved_u_value(self, simulated: float, published: float) -> None:
+        """The U-value the run simulates with; a hair above a grant's demand, as 180 mm at 0.041 W/(m K) make it, reaches the demand."""
+        building = _building(facade_area_in_m2=173.0, facade_u_value_in_watt_per_m2_per_kelvin=simulated)
+        attributes = _built(_mockup(), building).context.technical_attributes_by_subject
+        assert attributes["external_insulation"][EconomicContextBuilder.U_VALUE_ATTRIBUTE] == published
 
     def test_a_house_without_pv_publishes_no_peak_power(self) -> None:
         """No array states no kilowatt-peak: a condition on array size stays undetermined rather than denied on a zero."""

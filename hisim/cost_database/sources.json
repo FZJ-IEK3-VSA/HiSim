@@ -9567,7 +9567,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_de_solar_battery_and_stores, 2026-12-22_de_heat_distribution_and_meters. Excerpt: \"Heizk\u00f6rper, Fu\u00dfbodenheizung 30 Jahre\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat. Excerpt: \"W\u00e4rmeerzeuger ca. 20 Jahre\" Excerpt: \"Warmwasserspeicher 20 - 25 Jahre\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_de_solar_battery_and_stores, 2026-12-22_de_heat_distribution_and_meters. Excerpt: \"Heizk\u00f6rper, Fu\u00dfbodenheizung 30 Jahre\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"W\u00e4rmeerzeuger ca. 20 Jahre\" Excerpt: \"Warmwasserspeicher 20 - 25 Jahre\" Excerpt: \"Thermostatventile 10 Jahre\" Excerpt: \"Regelger\u00e4te 12 Jahre\""
     },
     {
       "id": "src_web_oekobaudat_oekobau_dat_resource_processes_9b6db56a_bf13_4f56_2",
@@ -12168,7 +12168,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_energy_prices. Excerpt: \"0,064292\" Excerpt: \"0,81 \u20ac/mes\" Excerpt: \"6,979247\" Excerpt: \"23,324952 1,59% 4,379461 10,27%\" Excerpt: \"TU: 6,979247 \u20ac/CUPS\" Excerpt: \"8,11 0,00% 4,119908 14,03%\" Excerpt: \"1,10 \u20ac/mes\" Excerpt: \"(+23,7% incremento con respecto al valor de abril de 2026)\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"0,064292\" Excerpt: \"0,81 \u20ac/mes\" Excerpt: \"6,979247\" Excerpt: \"23,324952 1,59% 4,379461 10,27%\" Excerpt: \"TU: 6,979247 \u20ac/CUPS\" Excerpt: \"8,11 0,00% 4,119908 14,03%\" Excerpt: \"1,10 \u20ac/mes\" Excerpt: \"(+23,7% incremento con respecto al valor de abril de 2026)\" Excerpt: \"en 1,10 euros/mes (13,22 euros/a\u00f1o)\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_ree_es_datos_generacion_no_renovables_detalle_emisiones_co2",
@@ -12398,7 +12398,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
     },
     {
       "id": "src_owner_decision_2026_12_23",
@@ -12418,7 +12418,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat. Excerpt: \"Nutzung - 1 kWh Endenergie aus Hackschnitzeln (entspr. GEG) ; generic dataset ; 2023 ; 3.6 ; MJ ; ; ; ; ; A1-A3 ; 0.004746491 ; 0.004746491 ; 0 a81cb40d-1453-4670-a247-6a368ac63556\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 134 ; A1-A3 ; 465.400121309582 ; 0.181161391320162 ; 464.481962775298 7906ec20-1c90-4bf6-b666-72b13b31588f\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW | per 1 pcs. | A1-A3 | GWPtotal 465.4\" Excerpt: \"Aluminium Profil ; generic dataset ; 2023 ; 1 ; kg ; ; 2700 ; ; ; A1-A3 ; 10.8969271752892 ; -0.0157650231196454 ; 10.9105426295942 143a4df2-563e-4ef9-b75b-90e1cf9f7ef9\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 9.34 ; A1-A3 ; 132.134972941895 ; 0.150027842053754 ; 131.859035835352 4e3dc3b5-fdba-4f8a-9ee9-c3a1adc23d6e\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 132.1\" Excerpt: \"Kabelkanal PVC hart | per 1 kg | A1-A3 | GWPtotal 2.12\" Excerpt: \"Gas-Brennwertger\u00e4t < 20 kW (Wandger\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 43 ; A1-A3 ; 202.405917609578 ; 0.590710297117601 ; 201.622667553588 e3eca408-0e59-4bec-aecb-0af7bb5454bc\" Excerpt: \"Gas-Brennwertger\u00e4t < 20 kW (Wandger\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 202.4\" Excerpt: \"\u00d6l-Brennwertger\u00e4t < 20 kW (Standger\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 162 ; A1-A3 ; 746.065353909435 ; 2.19097471251288 ; 743.164054330624 e3f55ed3-88bc-4892-8b6a-e336b8aa9754\" Excerpt: \"Schornstein Edelstahl (Einwandig) ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 4.13370732033148 ; 0.00204616983774434 ; 4.12763869510708 b0ba5886-a611-4eb1-8b8e-3423d81d7140\" Excerpt: \"\u00d6l-Brennwertger\u00e4t < 20 kW (Standger\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 746.0\" Excerpt: \"Pelletkessel < 20 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 335 ; A1-A3 ; 1017.61102563226 ; 0.790369324674483 ; 1016.17508468406 872517c5-aeaf-4322-b19a-1d9fa9a33f6b\" Excerpt: \"Stahlprofil verzinkt (Hochofenroute, geringer Schrottanteil) ; generic dataset ; 2023 ; 1 ; kg ; ; 7850 ; ; ; A1-A3 ; 2.92189441330103 ; 0.00196600914226594 ; 2.91876968890529 f6861618-5a92-4c3a-94ba-9f7329b29662\" Excerpt: \"Pelletkessel < 20 kW | per 1 pcs. | A1-A3 | GWPtotal 1017.6\" Excerpt: \"Hackschnitzelkessel < 20 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 631 ; A1-A3 ; 1485.70774358497 ; 0.921278563424723 ; 1483.92284263137 3b3ceacf-bf1d-403d-9f28-4394aeabf4ae\" Excerpt: \"Hackschnitzelkessel < 20 kW | per 1 pcs. | A1-A3 | GWPtotal 1485.7\" Excerpt: \"\u00dcbergabestation Fernw\u00e4rme ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 3.93144462875025 ; 0.00158186843362528 ; 3.92632745021307 df5cbb1e-3b07-421b-b7fd-27aa2c38d8b8\" Excerpt: \"\u00dcbergabestation Fernw\u00e4rme | per 1 kg | A1-A3 | GWPtotal 3.93\" Excerpt: \"Heizk\u00f6rper ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 4.4445529087898 ; 0.00014373266252081 ; 4.44310053531878 b33e1c3f-9ad8-4b5f-8359-11f80ea7f1c0\" Excerpt: \"Kabel 3-adrig ; generic dataset ; 2024 ; 1 ; m ; ; ; ; ; A1-A3 ; 0.462212448662311 ; 0.00131289114286937 ; 0.45974095658891 918941ea-34b2-46d2-9606-65c9fe76dc91\" Excerpt: \"Edelstahlblech | per 1 kg | A1-A3 | GWPtotal 3.65\" Excerpt: \"Kabel 5-adrig | per 1 m | A1-A3 | GWPtotal 0.673\" Excerpt: \"Pufferspeicher (Stahl) ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 3.01939953344522 ; 0.00593109978759101 ; 3.01195516827831 1aa165a1-32ca-461a-a006-3736d3c9c8e2\" Excerpt: \"Pufferspeicher (Stahl) | per 1 kg | A1-A3 | GWPtotal 3.01\" Excerpt: \"Pufferspeicher (Edelstahl) | per 1 kg | A1-A3 | GWPtotal 4.00\" Excerpt: \"Pufferspeicher (Edelstahl) ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 4.00863132839378 ; 0.00669885185203796 ; 3.99844067633308 e226132d-846b-4e46-8693-dfb238d35897\" Excerpt: \"Solaranlage Flachkollektor ; generic dataset ; 2023 ; 1 ; qm ; 18.27 ; ; ; ; A1-A3 ; 95.560234219512 ; -0.109630076638239 ; 95.6079572457376 cdbcfcd4-6072-41ed-8f29-28aa603b9546\" Excerpt: \"Solaranlage Flachkollektor | per 1 qm | A1-A3 | GWPtotal 95.5\" Excerpt: \"EPDM Schaum (Rohrisolierung) ; generic dataset ; 2023 ; 1 ; m3 ; ; 55 ; ; ; A1-A3 ; 251.696498135739 ; 3.46562899318926 ; 248.17850640651 81dcdea4-4be6-48db-bf89-60f4379492c8\" Excerpt: \"Mineralwolle (Innenausbau-D\u00e4mmung) ; generic dataset ; 2023 ; 1 ; m3 ; ; 26.25 ; ; ; A1-A3 ; 38.5361315560179 ; 0.300259810048522 ; 38.2146982725225 ac779922-219f-4730-9aef-a7da84d334c1\" Excerpt: \"Mineralwolle-D\u00e4mmstoff im niedrigen Rohdichtebereich | per 1 m3 | A1-A3 | GWPtotal 34.4\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Nutzung - 1 kWh Endenergie aus Hackschnitzeln (entspr. GEG) ; generic dataset ; 2023 ; 3.6 ; MJ ; ; ; ; ; A1-A3 ; 0.004746491 ; 0.004746491 ; 0 a81cb40d-1453-4670-a247-6a368ac63556\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 134 ; A1-A3 ; 465.400121309582 ; 0.181161391320162 ; 464.481962775298 7906ec20-1c90-4bf6-b666-72b13b31588f\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW | per 1 pcs. | A1-A3 | GWPtotal 465.4\" Excerpt: \"Aluminium Profil ; generic dataset ; 2023 ; 1 ; kg ; ; 2700 ; ; ; A1-A3 ; 10.8969271752892 ; -0.0157650231196454 ; 10.9105426295942 143a4df2-563e-4ef9-b75b-90e1cf9f7ef9\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 9.34 ; A1-A3 ; 132.134972941895 ; 0.150027842053754 ; 131.859035835352 4e3dc3b5-fdba-4f8a-9ee9-c3a1adc23d6e\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 132.1\" Excerpt: \"Kabelkanal PVC hart | per 1 kg | A1-A3 | GWPtotal 2.12\" Excerpt: \"Gas-Brennwertger\u00e4t < 20 kW (Wandger\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 43 ; A1-A3 ; 202.405917609578 ; 0.590710297117601 ; 201.622667553588 e3eca408-0e59-4bec-aecb-0af7bb5454bc\" Excerpt: \"Gas-Brennwertger\u00e4t < 20 kW (Wandger\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 202.4\" Excerpt: \"\u00d6l-Brennwertger\u00e4t < 20 kW (Standger\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 162 ; A1-A3 ; 746.065353909435 ; 2.19097471251288 ; 743.164054330624 e3f55ed3-88bc-4892-8b6a-e336b8aa9754\" Excerpt: \"Schornstein Edelstahl (Einwandig) ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 4.13370732033148 ; 0.00204616983774434 ; 4.12763869510708 b0ba5886-a611-4eb1-8b8e-3423d81d7140\" Excerpt: \"\u00d6l-Brennwertger\u00e4t < 20 kW (Standger\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 746.0\" Excerpt: \"Pelletkessel < 20 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 335 ; A1-A3 ; 1017.61102563226 ; 0.790369324674483 ; 1016.17508468406 872517c5-aeaf-4322-b19a-1d9fa9a33f6b\" Excerpt: \"Stahlprofil verzinkt (Hochofenroute, geringer Schrottanteil) ; generic dataset ; 2023 ; 1 ; kg ; ; 7850 ; ; ; A1-A3 ; 2.92189441330103 ; 0.00196600914226594 ; 2.91876968890529 f6861618-5a92-4c3a-94ba-9f7329b29662\" Excerpt: \"Pelletkessel < 20 kW | per 1 pcs. | A1-A3 | GWPtotal 1017.6\" Excerpt: \"Hackschnitzelkessel < 20 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 631 ; A1-A3 ; 1485.70774358497 ; 0.921278563424723 ; 1483.92284263137 3b3ceacf-bf1d-403d-9f28-4394aeabf4ae\" Excerpt: \"Hackschnitzelkessel < 20 kW | per 1 pcs. | A1-A3 | GWPtotal 1485.7\" Excerpt: \"\u00dcbergabestation Fernw\u00e4rme ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 3.93144462875025 ; 0.00158186843362528 ; 3.92632745021307 df5cbb1e-3b07-421b-b7fd-27aa2c38d8b8\" Excerpt: \"\u00dcbergabestation Fernw\u00e4rme | per 1 kg | A1-A3 | GWPtotal 3.93\" Excerpt: \"Heizk\u00f6rper ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 4.4445529087898 ; 0.00014373266252081 ; 4.44310053531878 b33e1c3f-9ad8-4b5f-8359-11f80ea7f1c0\" Excerpt: \"Kabel 3-adrig ; generic dataset ; 2024 ; 1 ; m ; ; ; ; ; A1-A3 ; 0.462212448662311 ; 0.00131289114286937 ; 0.45974095658891 918941ea-34b2-46d2-9606-65c9fe76dc91\" Excerpt: \"Edelstahlblech | per 1 kg | A1-A3 | GWPtotal 3.65\" Excerpt: \"Kabel 5-adrig | per 1 m | A1-A3 | GWPtotal 0.673\" Excerpt: \"Pufferspeicher (Stahl) ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 3.01939953344522 ; 0.00593109978759101 ; 3.01195516827831 1aa165a1-32ca-461a-a006-3736d3c9c8e2\" Excerpt: \"Pufferspeicher (Stahl) | per 1 kg | A1-A3 | GWPtotal 3.01\" Excerpt: \"Pufferspeicher (Edelstahl) | per 1 kg | A1-A3 | GWPtotal 4.00\" Excerpt: \"Pufferspeicher (Edelstahl) ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 4.00863132839378 ; 0.00669885185203796 ; 3.99844067633308 e226132d-846b-4e46-8693-dfb238d35897\" Excerpt: \"Solaranlage Flachkollektor ; generic dataset ; 2023 ; 1 ; qm ; 18.27 ; ; ; ; A1-A3 ; 95.560234219512 ; -0.109630076638239 ; 95.6079572457376 cdbcfcd4-6072-41ed-8f29-28aa603b9546\" Excerpt: \"Solaranlage Flachkollektor | per 1 qm | A1-A3 | GWPtotal 95.5\" Excerpt: \"EPDM Schaum (Rohrisolierung) ; generic dataset ; 2023 ; 1 ; m3 ; ; 55 ; ; ; A1-A3 ; 251.696498135739 ; 3.46562899318926 ; 248.17850640651 81dcdea4-4be6-48db-bf89-60f4379492c8\" Excerpt: \"Mineralwolle (Innenausbau-D\u00e4mmung) ; generic dataset ; 2023 ; 1 ; m3 ; ; 26.25 ; ; ; A1-A3 ; 38.5361315560179 ; 0.300259810048522 ; 38.2146982725225 ac779922-219f-4730-9aef-a7da84d334c1\" Excerpt: \"Mineralwolle-D\u00e4mmstoff im niedrigen Rohdichtebereich | per 1 m3 | A1-A3 | GWPtotal 34.4\" Excerpt: \"Fu\u00dfbodenheizung PEX (100 mm Abstand) ; generic dataset ; 2023 ; 1 ; qm ; 1.9 ; ; ; ; A1-A3 ; 6.77822353741455 ; 0.0456814909882311 ; 6.73078093729789 58ea368c-24fa-4cf3-9f08-f140a2be6a72\" Excerpt: \"Calciumsulfatestrich ; generic dataset ; 2023 ; 1 ; kg ; ; 1500 ; ; ; A1-A3 ; 0.109670433721198 ; 0.000277016775917145 ; 0.109314512521309 af98c17b-b748-4d08-b5d5-9ff028ae7f25\" Excerpt: \"Fu\u00dfbodenheizung PEX (100 mm Abstand) | per 1 qm | A1-A3 | GWPtotal 6.77\" Excerpt: \"Estrichm\u00f6rtel-Calciumsulfatestrich | per 1 kg | A1-A3 | GWPtotal 0.117\" Excerpt: \"Heizk\u00f6rper aus Stahl | per 1 kg | A1-A3 | GWPtotal 2.66\" Excerpt: \"Heizk\u00f6rper | per 1 kg | A1-A3 | GWPtotal 4.44\" Excerpt: \"Kupferbleche ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 5.05984929783852 ; -0.0275907446061094 ; 5.06570308307738 a665af6b-a140-47a9-bb0d-c5c2b70f8c28\" Excerpt: \"Kupferbleche | per 1 kg | A1-A3 | GWPtotal 5.05\" Excerpt: \"Aluminium profiles | per 1 kg | A1-A3 | GWPtotal 6.49\" Excerpt: \"Kabel 4-adrig | per 1 m | A1-A3 | GWPtotal 0.586\" Excerpt: \"Polyethylen-Schaum ; generic dataset ; 2023 ; 1 ; kg ; ; 30 ; ; ; A1-A3 ; 3.30422740984359 ; 0.0217617981139194 ; 3.28178935882342 5383d573-9730-4786-9fe5-15d5fab0ec5c\""
     },
     {
       "id": "src_web_eseficiencia_media_2024_10_10_presentacion_censo_2024_javier",
@@ -12479,7 +12479,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_first_rows. Excerpt: \"150 m\u00b2 10 - 12 kW 12.000 \u20ac - 18.000 \u20ac\" Excerpt: \"200 m\u00b2 14 - 16 kW 17.000 \u20ac - 22.000 \u20ac\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_first_rows, 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"150 m\u00b2 10 - 12 kW 12.000 \u20ac - 18.000 \u20ac\" Excerpt: \"200 m\u00b2 14 - 16 kW 17.000 \u20ac - 22.000 \u20ac\" Excerpt: \"Suelo radiante 40 \u20ac - 70 \u20ac/m\u00b2 de obra\" Excerpt: \"Radiadores de baja temperatura 350 \u20ac - 500 \u20ac/unidad\""
     },
     {
       "id": "src_web_selectra_es_aerotermia_precio",
@@ -12489,7 +12489,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_es_first_rows, 2026-12-22_es_stores_and_solar_heat. Excerpt: \"Dep\u00f3sito de ACS (150 - 300 L) 800 \u20ac - 2.000 \u20ac\" Excerpt: \"Mano de obra e instalaci\u00f3n 2.000 \u20ac - 5.000 \u20ac\" Excerpt: \"te ahorras el dep\u00f3sito de ACS (1.500 \u20ac - 2.000 \u20ac menos)\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_first_rows, 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Dep\u00f3sito de ACS (150 - 300 L) 800 \u20ac - 2.000 \u20ac\" Excerpt: \"Mano de obra e instalaci\u00f3n 2.000 \u20ac - 5.000 \u20ac\" Excerpt: \"te ahorras el dep\u00f3sito de ACS (1.500 \u20ac - 2.000 \u20ac menos)\" Excerpt: \"Radiador de baja temperatura 350 \u20ac - 500 \u20ac/unidad\" Excerpt: \"6 radiadores de baja temperatura supone unos 2.700 \u20ac en emisores\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci",
@@ -12760,7 +12760,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Condens 1200 W 20/24 20 kW 24 kW 1.600\u20ac\" Excerpt: \"Old boiler removed and replaced with a Junkers Bosch Condens 1200 W 20/24 kW. Fixed quote: \u20ac1,600 incl. VAT.\" Excerpt: \"1.600\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_heat_generators, 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Condens 1200 W 20/24 20 kW 24 kW 1.600\u20ac\" Excerpt: \"Old boiler removed and replaced with a Junkers Bosch Condens 1200 W 20/24 kW. Fixed quote: \u20ac1,600 incl. VAT.\" Excerpt: \"1.600\u20ac\" Excerpt: \"for only \u20ac100 more we install the Bosch OR 100 RF thermostat\" Excerpt: \"for 242\u20ac more\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_jagalcaide_en_producto_boiler_saunier_duval_thema_condens_25",
@@ -13191,7 +13191,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_stores_and_solar_heat. Excerpt: \"un fontanero puede cobrar, de media, entre 25 \u20ac y 35 \u20ac/hora\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"un fontanero puede cobrar, de media, entre 25 \u20ac y 35 \u20ac/hora\""
     },
     {
       "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_10",
@@ -13223,6 +13223,297 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_es_stores_and_solar_heat"
+    },
+    {
+      "id": "src_web_selectra_es_aerotermia_suelo_radiante",
+      "citation": "climate.selectra.com: Aerotermia con suelo radiante: precio 2026 y por qu\u00e9 es la mejor combinaci\u00f3n",
+      "url": "https://climate.selectra.com/es/aerotermia/suelo-radiante",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"40 \u20ac - 70 \u20ac/m\u00b2 60 \u20ac - 90 \u20ac/m\u00b2\""
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_instalar_suelo_radiante",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta poner suelo radiante? Precios por m\u00b2",
+      "url": "https://www.habitissimo.es/presupuestos/instalar-suelo-radiante",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"oscila entre los 50 \u20ac/m\u00b2 y 80 \u20ac/m\u00b2\" Excerpt: \"Barcelona Desde 60 \u20ac/m2\""
+    },
+    {
+      "id": "src_web_ocu_vivienda_y_energia_aerotermia_consejos_suelo_radiante",
+      "citation": "ocu.org: Suelo radiante | OCU",
+      "url": "https://www.ocu.org/vivienda-y-energia/aerotermia/consejos/suelo-radiante",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Instalaci\u00f3n del suelo radiante: unos 80 \u20ac/m2 aproximadamente.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_20",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema de calefacci\u00f3n y refrigeraci\u00f3n por suelo radiante de baja altura, con capa de mortero. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICE_Emisores_por_agua_para_calefac/ICE130_Sistema_de_calefaccion_y_refrigerac.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"118,84\u20ac m\u00b2\" Excerpt: \"PRECIO 118,84\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_21",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de m\u00b2 de Sistema de calefacci\u00f3n y refrigeraci\u00f3n por suelo radiante de baja altura, en seco. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICE_Emisores_por_agua_para_calefac/ICE135_Sistema_de_calefaccion_y_refrigerac.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"173,43\u20ac m\u00b2\" Excerpt: \"PRECIO 173,43\u20ac m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_22",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Colector para calefacci\u00f3n y refrigeraci\u00f3n por suelo radiante. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICE_Emisores_por_agua_para_calefac/ICE100_Colector_para_calefaccion_y_refrige.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"PRECIO 1.043,39\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_cambiar_radiadores",
+      "citation": "habitissimo.es: \u00bfCu\u00e1l es el precio de cambiar los radiadores? - habitissimo",
+      "url": "https://www.habitissimo.es/presupuestos/cambiar-radiadores",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"El precio de cambiar radiadores antiguos por nuevos es de aproximadamente 400 \u20ac.\" Excerpt: \"Cambiar radiador antiguo por otro nuevo 200 \u20ac\" Excerpt: \"Cambiar llave de radiador 40 \u20ac\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_23",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Radiador. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICE_Emisores_por_agua_para_calefac/Radiador.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"136,91\u20ac Ud\" Excerpt: \"PRECIO 136,91\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_24",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de V\u00e1lvula para radiador. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Sistemas_de_conduccion_de_agua/Valvula_para_radiador.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"61,02\u20ac Ud\" Excerpt: \"PRECIO 61,02\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_demoliciones_instalaciones_2",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Desmontaje de radiador o panel mural. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Demoliciones/Instalaciones/DIC_Calefaccion__climatizacion_y_A/Desmontaje_de_radiador_o_panel_mural.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"39,73\u20ac Ud\" Excerpt: \"PRECIO 39,73\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_instalar_radiadores",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta instalar radiadores? Precio Mano de Obra",
+      "url": "https://www.habitissimo.es/presupuestos/instalar-radiadores",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"900 \u20ac - 3.100 \u20ac\""
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_cambiar_valvula_termostatica_radiad",
+      "citation": "habitissimo.es: Precio cambiar v\u00e1lvula termost\u00e1tica del radiador",
+      "url": "https://www.habitissimo.es/presupuestos/cambiar-valvula-termostatica-radiador",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Cambiar la v\u00e1lvula termost\u00e1tica del radiador 99 \u20ac\""
+    },
+    {
+      "id": "src_web_selectra_es_aerotermia_radiadores",
+      "citation": "climate.selectra.com: Aerotermia con radiadores: precio 2026 y qu\u00e9 sistema elegir",
+      "url": "https://climate.selectra.com/es/aerotermia/radiadores",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Cuestan 350 \u20ac - 500 \u20ac por unidad instalada y aprovechan la red de tuber\u00edas de la antigua caldera\" Excerpt: \"6 radiadores de baja temperatura supone unos 2.700 \u20ac\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_25",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Radiador para calefacci\u00f3n a baja temperatura. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICE_Emisores_por_agua_para_calefac/ICE042_Radiador_para_calefaccion_a_baja_te.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"574,44\u20ac Ud\" Excerpt: \"PRECIO 574,44\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_26",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de V\u00e1lvula de equilibrado. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Sistemas_de_conduccion_de_agua/Valvula_de_equilibrado.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"68,25\u20ac Ud\" Excerpt: \"PRECIO 68,25\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_jagalcaide_en_air_conditioning_installation_cost_barcelona",
+      "citation": "jagalcaide.com: Air Conditioning Installation Cost 2026: from \u20ac1,160",
+      "url": "https://www.jagalcaide.com/en/air-conditioning-installation-cost-barcelona/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"the average hourly rate of an authorised installer is between \u20ac35 and \u20ac50\""
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_cambiar_contador_de_gas",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta cambiar un contador de gas antiguo?",
+      "url": "https://www.habitissimo.es/presupuestos/cambiar-contador-de-gas",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Cambiar un contador en alquiler es un servicio gratuito\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_domoticas_e",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Sistema dom\u00f3tico abierto KNX. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/Domoticas_e_inmoticas/Sistema_KNX/Sistema_domotico_abierto_KNX.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"12.796,37\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_wwwhatsnew_2026_05_19_termostato_inteligente_2026_tado_nest",
+      "citation": "wwwhatsnew.com: C\u00f3mo elegir un termostato inteligente en 2026: Tado, Nest, Honeywell o v\u00e1lvulas Aqara \u2014 WWWhat's new",
+      "url": "https://wwwhatsnew.com/2026/05/19/termostato-inteligente-2026-tado-nest-honeywell-aqara-matter-guia/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"ofrece el V3+ Smart Thermostat por 199 euros\" Excerpt: \"Honeywell Home Lyric T6 ronda los 169 euros\""
+    },
+    {
+      "id": "src_web_loxone_dede_miniserver_html",
+      "citation": "shop.loxone.com: LOXONE Miniserver",
+      "url": "https://shop.loxone.com/dede/miniserver.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"\u20ac655.61\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_domotica",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta domotizar una casa?",
+      "url": "https://www.habitissimo.es/presupuestos/domotica",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Instalar sistema dom\u00f3tico en casa 2.500 \u20ac 120 m\u00b2\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_27",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Equipo de regulaci\u00f3n y control de zona. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICE_Emisores_por_agua_para_calefac/Equipo_de_regulacion_y_control_de_zona.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"544,75\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_28",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Termostato para sistema de calefacci\u00f3n por techo, pared o suelo radiantes. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICM_Emisores_electricos_para_calef/ICM058_Termostato_para_sistema_de_calefacc.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"PRECIO 108,71\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_electricas_m",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Termostato de ambiente, empotrado, antivand\u00e1lico. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/Electricas/Mecanismos/IEM142_Termostato_de_ambiente__empotrado__.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"PRECIO 283,79\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_wwwhatsnew_2026_05_29_termostato_inteligente_2026_tado_x_eco",
+      "citation": "wwwhatsnew.com: C\u00f3mo elegir un termostato inteligente en 2026: Tado, Nest, Honeywell o v\u00e1lvulas Aqara \u2014 WWWhat's new",
+      "url": "https://wwwhatsnew.com/2026/05/29/termostato-inteligente-2026-tado-x-ecobee-smart-premium-netatmo-modulate-y-nest-learning-4a-generacion-comparados/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Honeywell Home Lyric T6 a 169 euros\" Excerpt: \"249 euros\""
+    },
+    {
+      "id": "src_web_tarifaluzhora_noticias_termostato_inteligente_2026_ahorro_ca",
+      "citation": "tarifaluzhora.es: Termostato inteligente para la calefacci\u00f3n: cu\u00e1nto ahorra de verdad y en qu\u00e9 casas no compensa comprarlo",
+      "url": "https://tarifaluzhora.es/noticias/termostato-inteligente-2026-ahorro-calefaccion",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"Un termostato inteligente de los m\u00e1s conocidos cuesta desde unos 180 \u20ac sin instalaci\u00f3n.\""
+    },
+    {
+      "id": "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que_2",
+      "citation": "sede.agenciatributaria.gob.es: : \u00bfQu\u00e9 tipo se aplica a las obras en viviendas? - Obras de construcci\u00f3n o rehabilitaci\u00f3n",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/iva/iva-operaciones-inmobiliarias/que-tipo-se-aplica-obras-viviendas/obras-construccion-rehabilitacion.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"tributar\u00e1n en todo caso al tipo general del 21%\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_compradiccion_electrodomesticos_y_hogar_radiadores_que_calie",
+      "citation": "compradiccion.com: Radiadores que calientan la pared en vez de la habitaci\u00f3n: Leroy Merlin tiene la soluci\u00f3n para aprovechar mejor el calor por menos de 6 euros",
+      "url": "https://www.compradiccion.com/electrodomesticos-y-hogar/radiadores-que-calientan-pared-vez-habitacion-leroy-merlin-tiene-solucion-para-aprovechar-mejor-calor-6-euros/amp",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_distribution_and_controls. Excerpt: \"PVP en Leroy Merlin \u2014 5,99 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_es_heat_distribution_and_controls",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of floor heating, radiators, heating controls and energy management in Spain",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.leroymerlin.es/productos/rollo-reflectante-nomareflex-5x0-5-m-16098943.html.",
+      "estimate_batch": "2026-12-22_es_heat_distribution_and_controls"
     }
   ]
 }

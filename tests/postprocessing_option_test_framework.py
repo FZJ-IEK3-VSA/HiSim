@@ -336,7 +336,6 @@ def _clone_ppdt(
         mode=case.ppdt.mode,
         setup_function=case.ppdt.setup_function,
         module_filename=case.ppdt.module_filename,
-        module_config=case.ppdt.module_config,
         execution_time_in_s=case.ppdt.execution_time_in_s,
         scenario_name=case.ppdt.scenario_name,
         description=case.ppdt.description,

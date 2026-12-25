@@ -8,7 +8,6 @@ Generated documentation
    core_concepts
    getting_started
    limitations
-   modules/building_sizer_utils
    modules/components
    modules/inputs
    modules/postprocessing

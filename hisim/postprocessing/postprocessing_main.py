@@ -1493,7 +1493,7 @@ class PostProcessor:
         "Conditioned floor area" KPI, which only a ``Building`` component produces. A building
         object whose KPI collection carries no such entry, or carries it without a value, has no
         computed Building in the run, and is skipped with one log line instead of writing a file
-        the sizer cannot use.
+        the sizer cannot use. What each value means is in ``system_docs/results_and_interfaces.md``, section 4.
         """
 
         finder = KpiFinder(ppdt.kpi_collection_dict)
@@ -1640,55 +1640,32 @@ class PostProcessor:
                     kpi_name="Temperature deviation of building indoor air temperature being above set temperature 25.0 Celsius",
                 )
 
-                # initialize json interface to pass kpi's to building_sizer
-                kpi_config_class = _load_attribute(
-                    "hisim.building_sizer_utils.interface_configs.kpi_config",
-                    "KPIConfig",
-                )
-                kpi_config = kpi_config_class(
-                    self_sufficiency_rate_electricity_in_percent=self_sufficiency_rate_electricity_in_percent,
-                    self_sufficiency_rate_all_energy_in_percent=self_sufficiency_rate_all_energy_in_percent,
-                    annualized_total_costs_in_euro_per_m2=annualized_total_costs_in_euro / conditioned_floor_area_in_m2,
-                    total_upfront_net_investment_costs_in_euro=total_upfront_net_investment_costs_in_euro,
-                    annualized_total_co2_emissions_in_kg_per_m2=annualized_total_co2_emissions_in_kg
-                    / conditioned_floor_area_in_m2,
-                    annualized_co2_emissions_for_devices_in_kg_per_m2=annualized_co2_emissions_from_devices_in_kg
-                    / conditioned_floor_area_in_m2,
-                    annualized_energy_co2_emissions_in_kg_per_m2=annualized_energy_co2_emissions_in_kg
-                    / conditioned_floor_area_in_m2,
-                    annualized_electricity_co2_emissions_in_kg_per_m2=annualized_electricity_co2_emissions_in_kg
-                    / conditioned_floor_area_in_m2,
-                    annualized_gas_co2_emissions_in_kg_per_m2=annualized_gas_co2_emissions_in_kg
-                    / conditioned_floor_area_in_m2,
-                    annualized_heat_co2_emissions_in_kg_per_m2=annualized_heating_fuels_co2_emissions_in_kg
-                    / conditioned_floor_area_in_m2,
-                    annualized_energy_costs_in_euro_per_m2=total_annualized_energy_costs_in_euro
-                    / conditioned_floor_area_in_m2,
-                    annualized_electricity_costs_in_euro_per_m2=annualzed_energy_costs_electricity_in_euro
-                    / conditioned_floor_area_in_m2,
-                    annualized_gas_costs_in_euro_per_m2=annualized_energy_costs_gas_in_euro
-                    / conditioned_floor_area_in_m2,
-                    annualized_heat_costs_in_euro_per_m2=annualized_energy_costs_heating_fuels_in_euro
-                    / conditioned_floor_area_in_m2,
-                    annualized_maintenance_costs_in_euro_per_m2=annualized_maintenance_costs_in_euro
-                    / conditioned_floor_area_in_m2,
-                    annualized_investment_costs_in_euro_per_m2=annualized_investment_costs_in_euro
-                    / conditioned_floor_area_in_m2,
-                    annualized_net_investment_costs_in_euro_per_m2=annualized_net_investment_costs_in_euro
-                    / conditioned_floor_area_in_m2,
-                    annualized_purchased_energy_consumption_in_kwh_per_m2=annualized_purchased_energy_consumption_in_kwh
-                    / conditioned_floor_area_in_m2,
-                    annualized_electricity_to_grid_in_kwh_per_m2=annualized_electricity_to_grid_in_kwh
-                    / conditioned_floor_area_in_m2,
-                    annualized_electricity_from_grid_in_kwh_per_m2=annualized_electricity_from_grid_in_kwh
-                    / conditioned_floor_area_in_m2,
-                    minimum_indoor_temperature_in_celsius=minimum_indoor_temperature_in_celsius,
-                    maximum_indoor_temperature_in_celsius=maximum_indoor_temperature_in_celsius,
-                    deviation_from_max_indoor_temperature_in_celsius_hour=deviation_from_maximum_indoor_temperature_in_celsius_hour,
-                    deviation_from_min_indoor_temperature_in_celsius_hour=deviation_from_minimum_indoor_temperature_in_celsius_hour,
-                )
-
-                kpi_dict = kpi_config.to_dict()  # type: ignore
+                kpi_dict = {
+                    "self_sufficiency_rate_electricity_in_percent": self_sufficiency_rate_electricity_in_percent,
+                    "self_sufficiency_rate_all_energy_in_percent": self_sufficiency_rate_all_energy_in_percent,
+                    "total_upfront_net_investment_costs_in_euro": total_upfront_net_investment_costs_in_euro,
+                    "annualized_total_costs_in_euro_per_m2": annualized_total_costs_in_euro / conditioned_floor_area_in_m2,
+                    "annualized_energy_costs_in_euro_per_m2": total_annualized_energy_costs_in_euro / conditioned_floor_area_in_m2,
+                    "annualized_electricity_costs_in_euro_per_m2": annualzed_energy_costs_electricity_in_euro / conditioned_floor_area_in_m2,
+                    "annualized_gas_costs_in_euro_per_m2": annualized_energy_costs_gas_in_euro / conditioned_floor_area_in_m2,
+                    "annualized_heat_costs_in_euro_per_m2": annualized_energy_costs_heating_fuels_in_euro / conditioned_floor_area_in_m2,
+                    "annualized_maintenance_costs_in_euro_per_m2": annualized_maintenance_costs_in_euro / conditioned_floor_area_in_m2,
+                    "annualized_investment_costs_in_euro_per_m2": annualized_investment_costs_in_euro / conditioned_floor_area_in_m2,
+                    "annualized_net_investment_costs_in_euro_per_m2": annualized_net_investment_costs_in_euro / conditioned_floor_area_in_m2,
+                    "annualized_total_co2_emissions_in_kg_per_m2": annualized_total_co2_emissions_in_kg / conditioned_floor_area_in_m2,
+                    "annualized_co2_emissions_for_devices_in_kg_per_m2": annualized_co2_emissions_from_devices_in_kg / conditioned_floor_area_in_m2,
+                    "annualized_energy_co2_emissions_in_kg_per_m2": annualized_energy_co2_emissions_in_kg / conditioned_floor_area_in_m2,
+                    "annualized_electricity_co2_emissions_in_kg_per_m2": annualized_electricity_co2_emissions_in_kg / conditioned_floor_area_in_m2,
+                    "annualized_gas_co2_emissions_in_kg_per_m2": annualized_gas_co2_emissions_in_kg / conditioned_floor_area_in_m2,
+                    "annualized_heat_co2_emissions_in_kg_per_m2": annualized_heating_fuels_co2_emissions_in_kg / conditioned_floor_area_in_m2,
+                    "annualized_purchased_energy_consumption_in_kwh_per_m2": annualized_purchased_energy_consumption_in_kwh / conditioned_floor_area_in_m2,
+                    "annualized_electricity_to_grid_in_kwh_per_m2": annualized_electricity_to_grid_in_kwh / conditioned_floor_area_in_m2,
+                    "annualized_electricity_from_grid_in_kwh_per_m2": annualized_electricity_from_grid_in_kwh / conditioned_floor_area_in_m2,
+                    "minimum_indoor_temperature_in_celsius": minimum_indoor_temperature_in_celsius,
+                    "maximum_indoor_temperature_in_celsius": maximum_indoor_temperature_in_celsius,
+                    "deviation_from_min_indoor_temperature_in_celsius_hour": deviation_from_minimum_indoor_temperature_in_celsius_hour,
+                    "deviation_from_max_indoor_temperature_in_celsius_hour": deviation_from_maximum_indoor_temperature_in_celsius_hour,
+                }
 
                 pathname = os.path.join(
                     ppdt.simulation_parameters.result_directory, f"{building_object}_kpi_config_for_building_sizer.json"

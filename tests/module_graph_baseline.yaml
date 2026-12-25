@@ -310,7 +310,6 @@ type_checking_imports:
 - {importer: "hisim.setup_rules.wiring", imported: "hisim.energy_system.wiring", name: "WiredSystem", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 string_imports:
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "<dynamic>", name: "*", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.building_sizer_utils.interface_configs.kpi_config", name: "*", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.economics.bridge", name: "*", count: 2, bead: "hisim-seam-economics-input-5d07"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.economics.catalog_entries", name: "*", count: 1, bead: "hisim-seam-economics-input-5d07"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.chart_singleday", name: "*", count: 2, bead: "hisim-seam-run-record-8c2e"}

@@ -119,7 +119,7 @@ def test_the_post_processing_refuses_results_without_a_kind(tmp_path: Path) -> N
     parameters.result_directory = str(tmp_path)
     ppdt = PostProcessingDataTransfer(
         results=pd.DataFrame(), all_outputs=[], simulation_parameters=parameters, wrapped_components=[], mode=1, setup_function="setup_function",
-        module_filename="undeclared", module_config=None, execution_time_in_s=0.0, results_monthly=None, results_hourly=None,
+        module_filename="undeclared", execution_time_in_s=0.0, results_monthly=None, results_hourly=None,
         results_cumulative=None, results_daily=None,
     )
 

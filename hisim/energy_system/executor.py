@@ -583,7 +583,6 @@ class EnergySystemExecutor:
             module_directory=self.source_directory,
             module_filename=self.source_filename,
             setup_function=model.name,
-            my_module_config=None,
             my_simulation_parameters=self.simulation_parameters,
             prepared_series=self.prepared_series,
         )

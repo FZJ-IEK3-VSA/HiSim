@@ -36,7 +36,7 @@ TOTAL_COSTS_IN_EURO = 2400.0
 COST_AND_ENERGY_KPIS: Dict[str, float] = {
     "Total costs for simulated period": TOTAL_COSTS_IN_EURO,
     "Investment costs for equipment per simulated period": 1000.0,
-    "Investment costs for equipment per simulated period minus subsidies": 900.0,
+    "Investment costs for equipment per simulated period minus subsidies": 910.0,
     "Investment costs upfront for equipment period minus subsidies": 8000.0,
     "Energy grid costs for simulated period": 700.0,
     "Costs of grid electricity for simulated period": 400.0,
@@ -132,7 +132,6 @@ def _data_transfer(result_directory: Path, kpi_collection: Dict[str, Any]) -> Po
         mode=1,
         setup_function="setup_function",
         module_filename="test_building_sizer_kpi_writer",
-        module_config=None,
         execution_time_in_s=0.0,
         results_monthly=None,
         results_hourly=None,
@@ -166,22 +165,40 @@ def test_a_run_without_a_building_writes_no_sizer_json_and_says_so(
 
 @pytest.mark.base
 @pytest.mark.usefixtures("log_into_tmp_path")
-def test_a_run_with_a_building_still_writes_the_sizer_json(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
-    """The guard must not skip a building object whose Building did compute its KPIs."""
+def test_a_run_with_a_building_writes_all_values_of_the_sizer_json(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    """Catches a value under the wrong name, a missing division by the floor area and a skipped building."""
     ppdt = _data_transfer(tmp_path, _kpi_collection(with_building=True))
 
     PostProcessor().write_kpis_to_json_for_building_sizer(ppdt, [BUILDING_OBJECT])
 
     written = list(tmp_path.glob("*_kpi_config_for_building_sizer.json"))
     assert [path.name for path in written] == [f"{BUILDING_OBJECT}_kpi_config_for_building_sizer.json"]
-    kpi_config = json.loads(written[0].read_text(encoding="utf-8"))
-    assert kpi_config["annualized_total_costs_in_euro_per_m2"] == TOTAL_COSTS_IN_EURO / CONDITIONED_FLOOR_AREA_IN_M2
-    assert kpi_config["minimum_indoor_temperature_in_celsius"] == BUILDING_KPIS[
-        "Minimum building indoor air temperature reached"
-    ]
-    assert kpi_config["annualized_electricity_to_grid_in_kwh_per_m2"] == (
-        METER_KPIS["Total energy to grid"] / CONDITIONED_FLOOR_AREA_IN_M2
-    )
+    assert json.loads(written[0].read_text(encoding="utf-8")) == {
+        "self_sufficiency_rate_electricity_in_percent": 45.0,
+        "self_sufficiency_rate_all_energy_in_percent": 35.0,
+        "total_upfront_net_investment_costs_in_euro": 8000.0,
+        "annualized_total_costs_in_euro_per_m2": 2400.0 / 120.0,
+        "annualized_energy_costs_in_euro_per_m2": 700.0 / 120.0,
+        "annualized_electricity_costs_in_euro_per_m2": 400.0 / 120.0,
+        "annualized_gas_costs_in_euro_per_m2": 200.0 / 120.0,
+        "annualized_heat_costs_in_euro_per_m2": 100.0 / 120.0,
+        "annualized_maintenance_costs_in_euro_per_m2": 60.0 / 120.0,
+        "annualized_investment_costs_in_euro_per_m2": 1000.0 / 120.0,
+        "annualized_net_investment_costs_in_euro_per_m2": 910.0 / 120.0,
+        "annualized_total_co2_emissions_in_kg_per_m2": 1200.0 / 120.0,
+        "annualized_co2_emissions_for_devices_in_kg_per_m2": 300.0 / 120.0,
+        "annualized_energy_co2_emissions_in_kg_per_m2": (500.0 + 250.0 + 150.0) / 120.0,
+        "annualized_electricity_co2_emissions_in_kg_per_m2": 500.0 / 120.0,
+        "annualized_gas_co2_emissions_in_kg_per_m2": 250.0 / 120.0,
+        "annualized_heat_co2_emissions_in_kg_per_m2": 150.0 / 120.0,
+        "annualized_purchased_energy_consumption_in_kwh_per_m2": 9000.0 / 120.0,
+        "annualized_electricity_to_grid_in_kwh_per_m2": 2000.0 / 120.0,
+        "annualized_electricity_from_grid_in_kwh_per_m2": 5000.0 / 120.0,
+        "minimum_indoor_temperature_in_celsius": 18.5,
+        "maximum_indoor_temperature_in_celsius": 26.5,
+        "deviation_from_min_indoor_temperature_in_celsius_hour": 12.0,
+        "deviation_from_max_indoor_temperature_in_celsius_hour": 3.0,
+    }
     assert "Skipping the building-sizer KPI JSON" not in capsys.readouterr().out
 
 

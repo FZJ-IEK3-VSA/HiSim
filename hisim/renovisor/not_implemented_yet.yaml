@@ -498,22 +498,23 @@
 # --- photovoltaic_system, battery_system, solar_thermal_system
 
 # Every face record gives one array its power and its orientation, on the building and in a plan
-# (pv_arrays.PvInstallation). A record of the building also gives its year; a plan's year only tells
-# whether the record is the building's. The other fields have no target.
+# (pv_arrays.PvInstallation). A record of the building also gives its year. The fields listed here have
+# no other target. They are compared between the two records of one face: where one differs, the plan
+# buys new modules.
 - measure: photovoltaic_system.faces.used_area_in_percent
-  note: Not read; the record's power_in_watt sizes the array, not its share of the face.
+  note: Not simulated; the record's power_in_watt sizes the array, not its share of the face. The building's record and the plan's are compared by it, to decide whether the array is kept, extended or bought anew.
   deliberate: The stated peak power is what the simulation needs; the share only checks it against the face's area, which the backend's contract validation does.
 
 - measure: photovoltaic_system.faces.remaining_performance_in_percent
-  note: Not read; the array is simulated at its full rated performance.
+  note: Not simulated; the array works at its full rated performance. The building's record and the plan's are compared by it, to decide whether the array is kept or bought anew.
   tracked: hisim-route-e-physics-options-2f38
 
 - measure: photovoltaic_system.faces.condition
-  note: The condition is not read; the cost engine renews equipment on its lifetime.
+  note: Not simulated, and the cost engine renews equipment on its lifetime. The building's record and the plan's are compared by it, to decide whether the array is kept or bought anew.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: photovoltaic_system.faces.installation_year
-  note: No HiSim parameter for the age of new modules.
+  note: No HiSim parameter for the age of new modules. The building's record and the plan's are compared by it, to decide whether the array is kept or bought anew.
   tracked: hisim-9mma
 
 # A battery's state_of_health_in_percent scales its usable capacity, and a collector record's share

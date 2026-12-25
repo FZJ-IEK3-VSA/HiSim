@@ -1,0 +1,55 @@
+# The part of a house with electric heaters: no water circuit, so the Building reads the heat of the one ElectricHeating
+# through its `heating` port. hydronic_buffer.site.yaml says how the file is used.
+
+schema_version: 5
+name: renovisor_site_direct_electric
+setup_kind: residential
+description: House heated by electric heaters, without a water heating circuit.
+
+components:
+  Building:
+    order: 1
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    config:
+      number_of_apartments: 1.0
+      enable_opening_windows: true
+    inputs:
+      - Weather
+      - RoomThermostat
+      - {$port: heating}
+      - Household
+      - HeatingCurveController
+    ports:
+      heating: {partner: ElectricHeating}                   # the heater's space-heating heat; no water circuit
+    observes: [{flow: HEAT_TO_BUILDING}]                 # heat devices release into the heated zone, by EnergyPort
+  RoomThermostat:
+    order: 2
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+    inputs:
+      - {$port: temperature_modifier}
+    ports:
+      temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}   # BuildingTemperatureModifierInKelvin
+    optional-bind: {temperature_modifier: control}
+  Household:
+    order: 3
+    class: hisim.components.lpg_household.LpgHousehold
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_COMPUTED_PROFILE
+  Weather:
+    order: 4
+    class: hisim.components.weather.Weather
+    config:
+      location: Aachen
+      source_path: ${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
+      data_source: DWD_TRY
+      heating_reference_temperature_in_celsius: -7.0
+  HeatingCurveController:
+    order: 5
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
+    inputs:
+      - Weather
+      - RoomThermostat

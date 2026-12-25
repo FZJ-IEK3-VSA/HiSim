@@ -10,7 +10,7 @@ import pytest
 
 from scripts.pr_stack import __main__ as command_line
 from scripts.pr_stack import findings
-from scripts.pr_stack.findings import Incomplete, Judgement, LensRow, Report, ReviewFolder, Step, Value, Verdict, lens_summary, rows_of_round
+from scripts.pr_stack.findings import Incomplete, Judgement, LensRow, Report, ReportWatch, ReviewFolder, Step, Value, Verdict, lens_summary, rows_of_round
 
 pytestmark = pytest.mark.base
 
@@ -205,6 +205,38 @@ def test_findings_waits_for_a_report_nobody_has_judged(
     assert waited == [9.0, 9.0]
     assert json.loads(capsys.readouterr().out)[0]["findings"] == 2
     assert not removed
+
+
+def test_a_report_is_named_once_per_round(reviews: ReviewFolder, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a report that is named at every look, one that is never named, and a second round that stays silent."""
+    fetched: List[int] = []
+    is_over = {7: False, 9: False}
+
+    def fetch(_reviews: ReviewFolder, number: int) -> bool:
+        """Remember the question and say whether the round is over."""
+        fetched.append(number)
+        return is_over[number]
+
+    monkeypatch.setattr(ReviewFolder, "fetch", fetch)
+    for number in (7, 9):
+        reviews.report_file(number).write_text(REPORT, encoding="utf-8")
+    reviews.verdict_file(7, HEAD).unlink()
+    watch = ReportWatch(reviews)
+
+    def named(**labels: str) -> List[int]:
+        """Return which of #7, #8 and #9 are named at a look, with one label each."""
+        numbers = {"seven": 7, "eight": 8, "nine": 9}
+        pull_requests = [SimpleNamespace(number=numbers[name], labels=[label], head_sha=HEAD + "0" * 28) for name, label in labels.items()]
+        return [state["pr"] for state in watch.new_reports(pull_requests)]  # type: ignore[arg-type]
+
+    at_the_panel = {"seven": "review: panel", "eight": "reviewed: opus", "nine": "review: panel"}
+    assert named(**at_the_panel) == []
+    is_over[7] = True
+    assert named(**at_the_panel) == [7]
+    fetched.clear()
+    assert named(**at_the_panel) == [] and fetched == [9], "a report that was named is not fetched again"
+    assert named(seven="reviewed: panel") == []
+    assert named(**at_the_panel) == [7], "the panel looked a second time"
 
 
 def test_the_wait_outlasts_an_outage(

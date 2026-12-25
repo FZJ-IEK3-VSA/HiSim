@@ -125,10 +125,10 @@ directory binds to with its first line. The schema is generated from the same de
 preset, a constructor or a field.
 
 A component that lives in a folder is named by its package path `hisim.components.<folder>.<Class>`,
-the shortest path whose package `__init__` exports the class; the record of a run writes that spelling, so
-reorganising the folder's submodules does not change its files. The reader also accepts the
-defining-module spelling `hisim.components.<folder>.<module>.<Class>` that older files may carry,
-resolving it to the same class.
+the shortest path whose package `__init__` exports the class, so reorganising the folder's submodules
+does not change the files. The reader also accepts the defining-module spelling
+`hisim.components.<folder>.<module>.<Class>` that older files may carry, resolving it to the same class.
+The record of a run keeps the spelling of the file it ran.
 
 ### Stating a size instead of letting the system size it
 
@@ -213,8 +213,8 @@ each array generates exactly what it generates alone and that everything downstr
 
 ## What a flat house file states and what it leaves out
 
-A flat file such as `basic_household.energy_system.yaml` names every component of the house itself. It is edited by hand.
-It leaves out what a preset already says:
+A flat file such as `automatic_default_connections.energy_system.yaml` names every component of the house itself. It is
+edited by hand. It leaves out what a preset already says:
 
 ```yaml
   PVSystem:
@@ -235,11 +235,11 @@ power is refused, because a string inverter is the generic one. For microinverte
 `installation_location: OUTDOORS`, or their loss is booked in the technical room.
 
 A preset may have a rule of its own. The minimal power of the pellet boiler is a twelfth of its maximum, while the class
-default is zero. Leave the line out to keep the preset's rule; a line `AUTO` would put the class rule in its place.
+rule is a fifth. Leave the line out to keep the preset's rule; a line `AUTO` would put the class rule in its place.
 
 Every run writes the numbers it used beside its results, in `realized.energy_system.yaml`: every field with its value, the
-rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints the same
-without a run.
+rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints
+without a run which component provides each fact and which ones read it, but no field values and no rules.
 
 ## Groups and variants
 
@@ -477,7 +477,7 @@ real one cannot show (§9.3).
 cylinder's solar coil),
 `dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
-`supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
+`supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
 wallbox) and `cooling/air_conditioner` (a split unit and its controller). 
 **The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.

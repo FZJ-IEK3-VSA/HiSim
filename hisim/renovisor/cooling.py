@@ -232,7 +232,7 @@ class AirConditioning:
         planned = state.planned_options(cls.MEASURE)
         options = state.stated(InventoryPaths.occurrence(cls.MEASURE)) if planned is None else planned
         type_origin = WriteOrigin.REQUEST_DEFAULT if (options or {}).get(CoolingUnit.TYPE) is None else WriteOrigin.REQUEST_CONVERTED
-        package = {f"package.measures[{cls.MEASURE}]": dict(planned or {})}
+        package = {f"package.measures[id={cls.MEASURE}].options": dict(planned or {})}
         sources: Dict[str, Any] = {source: state.stated(source)} if planned is None else package
         type_sources: Dict[str, Any] = {type_source: state.stated(type_source)} if planned is None else package
         state.writer.write(

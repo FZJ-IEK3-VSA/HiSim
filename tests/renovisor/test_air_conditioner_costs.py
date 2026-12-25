@@ -11,6 +11,7 @@ from hisim.renovisor.air_conditioner_costs import AirConditionerCosts
 from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
+from hisim.renovisor.report import ReportStatus
 from hisim.renovisor.simulated_purchases import PurchasePlace, PurchasePlaces, SimulatedPurchases
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.whitelist import TranslatorError
@@ -58,6 +59,7 @@ class TestThePriceIsThatOfTheSimulatedUnit:
             (None, ("split", 7.0), (Houses.SPLIT, 7.0), None),
             (None, ("multi_split", 7.0), (Houses.MULTI_SPLIT, 7.0), None),
             (None, ("vrf", 7.0), (Houses.VRF, 7.0), None),
+            (None, ("vrf", None), (Houses.VRF, 2.0), None),
             (None, ("evaporative_cooling", 4.0), (Houses.COOLER, 4.0), None),
             (("split", 5.0), ("split", 7.0), (Houses.SPLIT, 7.0), (Houses.SPLIT, 5.0)),
             (("split", 5.0), ("vrf", 7.0), (Houses.VRF, 7.0), (Houses.SPLIT, 5.0)),
@@ -103,11 +105,29 @@ class TestThePriceIsThatOfTheSimulatedUnit:
         assert system.report.to_json()["subjects"]["existing_air_conditioners"] is None
         assert EconomicsOnlyCosts.EXISTING_PART_NOTE in system.report.to_json()["subject_notes"]["existing_air_conditioners"]
 
+    def test_a_house_without_a_unit_buys_and_keeps_none(self) -> None:
+        """Neither a purchase nor a register entry nor a subject."""
+        system = Houses.translated(None, None)
+
+        assert Units.purchases(system) == {} and Houses.registered(system) == []
+        assert not [subject for subject in system.report.to_json()["subjects"] if "air_conditioners" in subject]
+
+    @pytest.mark.parametrize("new", [None, ("vrf", 7.0)], ids=["kept", "replaced"])
+    def test_the_assumed_size_of_an_old_unit_is_an_approximated_line(self, new: Optional[Tuple[str, float]]) -> None:
+        """The register entry has the size of the simulated unit, and the report says that nobody stated it."""
+        system = Houses.translated(Houses.unit("split", None), None if new is None else Houses.unit(*new))
+        line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points")
+
+        assert line is not None and line.status in (ReportStatus.APPROXIMATED, ReportStatus.DEFAULTED) and line.note
+        assert Houses.registered(system)[0][2] == 2.0
+
     def test_the_component_says_what_it_is(self) -> None:
         """The type stands in the energy system, so the price needs no second look at the request."""
         for kind, expected in (("vrf", "VRF"), (None, "SPLIT")):
             system = Houses.translated(None, Houses.unit(kind, 7.0))
             assert system.model.imports["cooling"].parameters["air_conditioner_type"] == expected
+            write = next(entry for entry in system.report.to_json()["writes"] if entry["field"] == "imports.cooling.parameters.air_conditioner_type")
+            assert write["origin"] == ("request_default" if kind is None else "request_converted")
 
     def test_an_old_unit_gets_no_entry_when_its_successor_has_no_price(self) -> None:
         """An evaporative cooler without a cooling point is unpriced, so nothing could be compared with the old unit."""
@@ -119,7 +139,7 @@ class TestThePriceIsThatOfTheSimulatedUnit:
         assert report["replaces_subjects"]["air_conditioners"] == ["existing_air_conditioners"]
 
     def test_the_year_of_an_old_unit_is_the_stated_one_or_half_its_life(self) -> None:
-        """A VRF unit lives 16 years and a split unit 15, so an undated unit without a type is dated as the split unit it is."""
+        """An undated unit is taken to be at half its life, and the entry says that nobody stated the year."""
         years = {}
         for name, old in (("stated", Houses.unit("split", 5.0, installation_year=2012)), ("unstated", Houses.unit(None, 5.0))):
             context = Houses.translated(old, Houses.unit("vrf", 7.0)).economic_context
@@ -160,6 +180,7 @@ class TestTheTypeOfAUnit:
     def test_the_type_is_the_stated_one_or_split(self, stated: Optional[str], expected: str) -> None:
         """Null and a missing key are the same."""
         assert CoolingUnit.type_of({"type_of_system": stated}) is AirConditionerType[expected]
+        assert CoolingUnit.type_of({}) is AirConditionerType.SPLIT
 
     def test_an_evaporative_cooler_is_no_type_of_a_simulated_unit(self) -> None:
         """It would otherwise be simulated as something it is not."""
@@ -235,6 +256,12 @@ class TestEveryMeasureIsPricedOnce:
         """The message names the measure and where it is priced."""
         with pytest.raises(TranslatorError, match="'air_conditioners' is priced as a component of the simulated house and as the request"):
             self.check(PurchasePlace.REQUEST, PurchasePlace.COMPONENT)
+
+    def test_the_translator_asks(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """With no place noted, the translation of a planned unit is refused."""
+        monkeypatch.setattr(PurchasePlaces, "add", lambda *_: None)
+        with pytest.raises(TranslatorError, match="acts on air_conditioners"):
+            Houses.translated(None, Houses.unit("split", 5.0))
 
     @pytest.mark.parametrize("subject", [None, "air_conditioners"])
     def test_no_place_is_refused(self, subject: Optional[str]) -> None:

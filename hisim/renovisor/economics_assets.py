@@ -360,9 +360,9 @@ class TwinEquipment:
     def costless_parts(cls, twin: Any, house: Mapping[str, Any], controls: Optional[Mapping[str, Any]]) -> Dict[str, CostlessPart]:
         """Return the equipment of a twin that another system brings with it, each with why it costs nothing.
 
-        The energy manager of a battery is one, whether the house keeps the battery or the package installs it. The engine
-        sets its costs to zero and renews it on the life of the system it is part of, so it has no due years of its own. The
-        battery itself is priced as bought: only its controller is costless.
+        The energy manager is one where a battery or a heating control brings it, whether the house keeps that system or the
+        package installs it. The engine sets its costs to zero and renews it on the life of the system it is part of, so it has
+        no due years of its own. A battery itself is priced as bought: only its controller is costless.
 
         Args:
             twin: The realized twin of the calculation, or None in a test without twins, which has no such part.

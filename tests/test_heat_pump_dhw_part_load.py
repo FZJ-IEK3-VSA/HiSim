@@ -16,6 +16,7 @@ import pytest
 
 from hisim import hydronics
 from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
+from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.part_load import PartLoadRule
@@ -354,3 +355,71 @@ def test_a_space_heating_step_reports_no_hot_water_ratio() -> None:
     )
     assert outputs[MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioDhw] == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW] == 0.0
+
+
+@pytest.mark.parametrize(
+    "source_type, t_src, t_start, t_end, lift_k, cap_c",
+    [
+        (HeatSourceType.AIR, 2.0, 40.0, 52.0, 5.0, 60.0),  # uncapped normal lift
+        (HeatSourceType.AIR, 2.0, 40.0, 58.0, 5.0, 60.0),  # crosses outlet cap at 55 °C
+        (HeatSourceType.AIR, 25.0, 28.0, 58.0, 5.0, 60.0),  # crosses minimal-lift clamp AND outlet cap
+        (HeatSourceType.BRINE, 0.0, 45.0, 68.0, 5.0, 70.0),  # EMS-raised brine charge
+        (HeatSourceType.AIR, 7.0, 50.0, 50.0, 5.0, 60.0),  # degenerate zero-span step
+    ],
+)
+def test_harmonic_mean_cop_matches_fine_numerical_quadrature_across_all_regimes(
+    source_type: HeatSourceType, t_src: float, t_start: float, t_end: float, lift_k: float, cap_c: float
+) -> None:
+    """Closed-form harmonic-mean COP matches 10,000-point midpoint quadrature across lift-clamp and cap regimes."""
+    analytic = CarnotEfficiencyCop.harmonic_mean_cop_over_temperature_range(
+        source_type,
+        source_temperature_in_celsius=t_src,
+        start_return_temperature_in_celsius=t_start,
+        end_return_temperature_in_celsius=t_end,
+        lift_in_kelvin=lift_k,
+        maximal_outlet_temperature_in_celsius=cap_c,
+    )
+    if abs(t_end - t_start) <= 1e-9:
+        expected = CarnotEfficiencyCop.cop(source_type, t_src, min(t_start + lift_k, cap_c))
+    else:
+        n_pts = 10_000
+        step = (t_end - t_start) / n_pts
+        inv_cop_sum = 0.0
+        for idx in range(n_pts):
+            t_mid = t_start + (idx + 0.5) * step
+            outlet_c = min(t_mid + lift_k, cap_c)
+            inv_cop_sum += 1.0 / CarnotEfficiencyCop.cop(source_type, t_src, outlet_c)
+        expected = n_pts / inv_cop_sum
+    assert analytic == pytest.approx(expected, rel=1e-8)
+
+
+def test_above_600_s_hot_water_step_uses_temperature_averaged_cop_when_tank_rises() -> None:
+    """Above 600 s a rising DHW tank integrates COP over ``[T_start, T_end]``; at 60 s it stays at ``T_bar``."""
+    inputs = {
+        **HotWaterStep.HOT_WATER,
+        MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 54.0,
+        MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius: 60.0,
+        MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius: 60.0,
+        MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioDhw: 0.5,
+        MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 40.0,
+        MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 58.0,
+    }
+    coarse_rising = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=3600), inputs)
+    coarse_flat = SingleStep.step(
+        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=3600),
+        {**inputs, MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 54.0, MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 54.0},
+    )
+    fine_rising = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=60), inputs)
+    fine_flat = SingleStep.step(
+        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=60),
+        {**inputs, MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 54.0, MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 54.0},
+    )
+    # 60 s ignores the trajectory range completely (bit-identical to T_bar).
+    assert fine_rising[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] == fine_flat[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW]
+    # 3600 s delivers identical thermal power but draws materially less electricity than evaluating at the hot T_bar.
+    assert coarse_rising[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW] == pytest.approx(
+        coarse_flat[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW], rel=1e-12
+    )
+    comp_rising = coarse_rising[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] - coarse_rising[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
+    comp_flat = coarse_flat[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] - coarse_flat[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
+    assert comp_rising < 0.94 * comp_flat

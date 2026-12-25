@@ -414,6 +414,8 @@ static:
       - [MoreAdvancedHeatPumpHPLibControllerDHW, RequestedPartLoadRatioDhw, RequestedPartLoadRatioDhw]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, TemperatureInputSecondaryDHW]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, ReturningMassFlowDHW]
+      - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, DHWStorageTemperatureAtStartOfStepInCelsius]
+      - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, DHWStorageTemperatureAtEndOfStepInCelsius]
   MoreAdvancedHeatPumpHPLibControllerDHW:
     standard:
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]

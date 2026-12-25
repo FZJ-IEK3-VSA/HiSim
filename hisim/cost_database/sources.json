@@ -1390,7 +1390,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Concrete tiles: \u20ac45-70/m\u00b2\" Excerpt: \"Scaffold: \u20ac800.\" Excerpt: \"Clay tiles: \u20ac70-110/m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Concrete tiles: \u20ac45-70/m\u00b2\" Excerpt: \"Scaffold: \u20ac800.\" Excerpt: \"Clay tiles: \u20ac70-110/m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay."
     },
     {
       "id": "src_web_bestbuilders_guides_costs_metal_roof_cost",
@@ -1853,7 +1853,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"Semi-D / End Terrace \u20ac3,000 \u20ac700\" Excerpt: \"Mid Terrace \u20ac2,374 \u20ac700\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_generators, 2026-12-22_ie_solar_and_battery. Excerpt: \"Semi-D / End Terrace \u20ac23,219 \u20ac6,000\" Excerpt: \"Mid Terrace \u20ac14,000 \u20ac3,500\" Excerpt: \"Semi-D / End Terrace \u20ac9,843 \u20ac3,500\" Excerpt: \"Semi-D / End Terrace \u20ac23,219 \u20ac6,000 Semi-D / End Terrace \u20ac9,843 \u20ac3,500\" Excerpt: \"Apartment \u20ac5,736 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac2,101 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac1,585 \u20ac1,300 Semi-D / End Terrace \u20ac2,101 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac7,110 \u20ac3,000\" Excerpt: \"Semi-D / End Terrace \u20ac16,741 \u20ac12,500\" Excerpt: \"Semi-D / End Terrace \u20ac9,500 \u20ac1,800\""
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"Semi-D / End Terrace \u20ac3,000 \u20ac700\" Excerpt: \"Mid Terrace \u20ac2,374 \u20ac700\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_generators, 2026-12-22_ie_solar_and_battery, 2026-12-21_ie_envelope_overlay. Excerpt: \"Semi-D / End Terrace \u20ac23,219 \u20ac6,000\" Excerpt: \"Mid Terrace \u20ac14,000 \u20ac3,500\" Excerpt: \"Semi-D / End Terrace \u20ac9,843 \u20ac3,500\" Excerpt: \"Semi-D / End Terrace \u20ac23,219 \u20ac6,000 Semi-D / End Terrace \u20ac9,843 \u20ac3,500\" Excerpt: \"Apartment \u20ac5,736 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac2,101 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac1,585 \u20ac1,300 Semi-D / End Terrace \u20ac2,101 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac7,110 \u20ac3,000\" Excerpt: \"Semi-D / End Terrace \u20ac16,741 \u20ac12,500\" Excerpt: \"Semi-D / End Terrace \u20ac9,500 \u20ac1,800\""
     },
     {
       "id": "src_web_selectra_energy_guides_energy_saving_compare_smart_thermosta",
@@ -2389,7 +2389,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Gesamt Altbau 60\u2013150 \u20ac pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Erdarbeiten (nur Altbau) 250\u2013750 \u20ac pro laufendem Meter\" Excerpt: \"Bauwerksabdichtung 30\u201350 \u20ac pro m\u00b2\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Gesamt Altbau 60\u2013150 \u20ac pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Erdarbeiten (nur Altbau) 250\u2013750 \u20ac pro laufendem Meter\" Excerpt: \"Bauwerksabdichtung 30\u201350 \u20ac pro m\u00b2\" Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay."
     },
     {
       "id": "src_web_slimster_isolatie_isolatiematerialen_xps_isolatie",
@@ -2620,7 +2620,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"70 und 140 EUR pro m\u00b2\" Excerpt: \"Die Kosten f\u00fcr eine Innend\u00e4mmung der Au\u00dfenw\u00e4nde liegen durchschnittlich zwischen 80 und 180 EUR pro m\u00b2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"70 und 140 EUR pro m\u00b2\" Excerpt: \"Die Kosten f\u00fcr eine Innend\u00e4mmung der Au\u00dfenw\u00e4nde liegen durchschnittlich zwischen 80 und 180 EUR pro m\u00b2\" Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Sie belaufen sich in den meisten F\u00e4llen auf insgesamt 100 bis 200 EUR pro m\u00b2.\""
     },
     {
       "id": "src_web_42watt_magazin_dachdaemmung",
@@ -2670,7 +2670,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"20\u201335 \u20ac/m\u00b2 nicht begehbar\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"20\u201335 \u20ac/m\u00b2 nicht begehbar\" Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"20\u201335 \u20ac/m\u00b2 nicht begehbar, 40\u201380 \u20ac/m\u00b2 begehbar, 25\u201350 \u20ac/m\u00b2 Einblasd\u00e4mmung\" Excerpt: \"Begehbar, Platten mit Belag EPS, PUR, Mineralwolle 40\u201380 \u20ac\""
     },
     {
       "id": "src_web_schwaebisch_hall_kosten_bauen_sanieren_kosten_sanieren_renov",
@@ -2700,7 +2700,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"etwa 20 bis 50 Euro pro Quadratmeter, mit zus\u00e4tzlicher Unterkonstruktion rund 40 bis 100 Euro\" Excerpt: \"Die Innend\u00e4mmung der Kellerw\u00e4nde liegt bei etwa 40 bis 80\" Excerpt: \"40-80 \u20ac\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"etwa 20 bis 50 Euro pro Quadratmeter, mit zus\u00e4tzlicher Unterkonstruktion rund 40 bis 100 Euro\" Excerpt: \"Die Innend\u00e4mmung der Kellerw\u00e4nde liegt bei etwa 40 bis 80\" Excerpt: \"40-80 \u20ac\" Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Die Innend\u00e4mmung der Kellerw\u00e4nde liegt bei etwa 40 bis 80 Euro je Quadratmeter.\""
     },
     {
       "id": "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
@@ -2710,7 +2710,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Gesamtkosten mit Fachbetrieb: 40 bis 100 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-22_ie_envelope."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Gesamtkosten mit Fachbetrieb: 40 bis 100 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-21_ie_envelope_overlay. Excerpt: \"Kosten: 15 bis 35 Euro pro Quadratmeter\" Excerpt: \"Mineralwolle (Glas-/Steinwolle): Nicht brennbar und schalld\u00e4mmend.\" Excerpt: \"Kosten: 15 bis 35 Euro pro Quadratmeter.\" Excerpt: \"EPS-Platten (expandiertes Polystyrol) kosten zwischen 10 und 20 Euro pro Quadratmeter\" Excerpt: \"Kosten: 30 bis 50 Euro pro Quadratmeter.\" Excerpt: \"Holzfaserplatten, Kork oder Schaumglas bieten nachhaltige Optionen, sind aber in der Regel teurer (30 bis 60 Euro pro Quadratmeter)\""
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_perimeterdaemmung",
@@ -2720,7 +2720,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Die Kosten f\u00fcr eine Perimeterd\u00e4mmung liegen zwischen 55 und 90 Euro je Quadratmeter.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Die Kosten f\u00fcr eine Perimeterd\u00e4mmung liegen zwischen 55 und 90 Euro je Quadratmeter.\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"zwischen 55 und 90 Euro je Quadratmeter. Hinzu kommen die Erdarbeiten.\""
     },
     {
       "id": "src_web_hausjournal_kellerabdichtung_aussen_kosten",
@@ -2730,7 +2730,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_assessments, 2026-12-22_at_insulation, 2026-12-22_at_assessments. Excerpt: \"zwischen 500 und 1.000 EUR je lfd. Meter Hausumfang\" Excerpt: \"Sachverst\u00e4ndigen-Begutachtung: 200 \u2013 500 EUR\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_assessments, 2026-12-22_at_insulation, 2026-12-22_at_assessments. Excerpt: \"zwischen 500 und 1.000 EUR je lfd. Meter Hausumfang\" Excerpt: \"Sachverst\u00e4ndigen-Begutachtung: 200 \u2013 500 EUR\" Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Die Kosten f\u00fcr eine Kellerabdichtung von au\u00dfen samt D\u00e4mmung liegen bei g\u00fcnstiger Bodenbeschaffenheit durchschnittlich zwischen 500 und 1.000 EUR je lfd. Meter Hausumfang\""
     },
     {
       "id": "src_web_bauprofessor_schaumglasplatten",
@@ -4637,7 +4637,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"with new plasterboard and skim, costs \u00a380 to \u00a3140/m\u00b2\" Excerpt: \"insulating a room in the roof at rafter level, with new plasterboard and skim, costs \u00a380 to \u00a3140/m\u00b2\" Excerpt: \"Fitting insulation or draught stripping in a home is zero-rated for VAT until 31 March 2027\" Excerpt: \"Adding insulation boards when the roof is re-covered adds about \u00a330 to \u00a360/m\u00b2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-21_ie_envelope_overlay. Excerpt: \"with new plasterboard and skim, costs \u00a380 to \u00a3140/m\u00b2\" Excerpt: \"insulating a room in the roof at rafter level, with new plasterboard and skim, costs \u00a380 to \u00a3140/m\u00b2\" Excerpt: \"Fitting insulation or draught stripping in a home is zero-rated for VAT until 31 March 2027\" Excerpt: \"Adding insulation boards when the roof is re-covered adds about \u00a330 to \u00a360/m\u00b2\" Excerpt: \"\u00a380 to \u00a3140/m\u00b2\" Excerpt: \"PIR between and under rafters, vapour control layer, new plasterboard and skim.\" Excerpt: \"Insulation between the rafters alone costs about \u00a320 to \u00a350/m\u00b2\" Excerpt: \"\u00a320 to \u00a350/m\u00b2\" Excerpt: \"Mineral wool batts \u00a38 to \u00a315/m\u00b2\" Excerpt: \"PIR boards (Celotex/Kingspan) \u00a315 to \u00a330/m\u00b2\""
     },
     {
       "id": "src_web_pbl_downloads_pbl_2025_tno_bepaling_isolatiekosten_woningen",
@@ -4677,7 +4677,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Eine Aufsparrend\u00e4mmung kostet 2026 zwischen 150 und 350 \u20ac pro Quadratmeter, inklusive Neueindeckung\" Excerpt: \"zwischen 150 und 350 \u20ac pro Quadratmeter, inklusive Neueindeckung\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-21_ie_envelope_overlay. Excerpt: \"Eine Aufsparrend\u00e4mmung kostet 2026 zwischen 150 und 350 \u20ac pro Quadratmeter, inklusive Neueindeckung\" Excerpt: \"zwischen 150 und 350 \u20ac pro Quadratmeter, inklusive Neueindeckung\" Excerpt: \"Eine Aufsparrend\u00e4mmung kostet 2026 zwischen 150 und 350 \u20ac pro Quadratmeter, inklusive Neueindeckung.\" Excerpt: \"Holzfaser, druckfest WLS 040\u2013045 (\u03bb ca. 0,040\u20130,052 W/(mK)) ca. 170\u2013200 mm ca. 25\u201345 \u20ac\""
     },
     {
       "id": "src_web_schwaebisch_hall_kosten_und_kredit_kosten_sanieren_renoviere",
@@ -4727,7 +4727,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"the average cost for suspended floor insulation is \u00a3105 per m\u00b2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-21_ie_envelope_overlay. Excerpt: \"the average cost for suspended floor insulation is \u00a3105 per m\u00b2\" Excerpt: \"Solid floor insulation \u2013 floating floor Per m<sup>2</sup> \u00a360 \u00a380 \u00a370\" Excerpt: \"Suspended timber floor insulation Per m<sup>2</sup> \u00a395 \u00a3115 \u00a3105\""
     },
     {
       "id": "src_web_energysavingtrust_advice_floor_insulation",
@@ -4747,7 +4747,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"A suspended timber floor costs \u00a320 to \u00a340/m\u00b2 to insulate from below\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-21_ie_envelope_overlay. Excerpt: \"A suspended timber floor costs \u00a320 to \u00a340/m\u00b2 to insulate from below\" Excerpt: \"\u00a345 to \u00a3100/m\u00b2\" Excerpt: \"Mineral wool or PIR boards pushed between joists from a crawl space or cellar.\""
     },
     {
       "id": "src_web_irishtimes_special_reports_2026_04_23_windows_to_the_soul_an",
@@ -5645,6 +5645,417 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://fliphtml5.com/wmirx/agyt/3/.",
       "estimate_batch": "2026-12-22_ie_solar_and_battery"
+    },
+    {
+      "id": "src_web_webflow_5fce4439e14754bc5f813851_603a362fe5a505431ea3d6a2_in",
+      "citation": "uploads-ssl.webflow.com: 603a362fe5a505431ea3d6a2_Insulating%20Plaster%20Datasheet.pdf",
+      "url": "https://uploads-ssl.webflow.com/5fce4439e14754bc5f813851/603a362fe5a505431ea3d6a2_Insulating%20Plaster%20Datasheet.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"1.38m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_myjobquote_questions_insulating_lime_plaster",
+      "citation": "myjobquote.co.uk: Insulating lime plaster - MyJobQuote",
+      "url": "https://myjobquote.co.uk/questions/insulating-lime-plaster",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"it works out around \u00a345.00 per bag\" Excerpt: \"\u00a322 per bag\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_theecoexperts_insulation_internal_wall_insulation_costs",
+      "citation": "theecoexperts.co.uk: Internal wall insulation costs | The Eco Experts",
+      "url": "https://www.theecoexperts.co.uk/insulation/internal-wall-insulation-costs",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"The cost of internal wall insulation is around \u00a360\u2013\u00a3100 per square metre\""
+    },
+    {
+      "id": "src_web_lime_ecocork_insulating_plaster_html",
+      "citation": "lime.org.uk: Ty-Mawr Lime - Sustainable Building Materials for Healthier Homes",
+      "url": "https://lime.org.uk/ecocork-insulating-plaster.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Insulating Lightweight Render - 14kg bag (66 per pallet) \u00a317.22\" Excerpt: \"Thermal conductivity of 0.10 W/m.K\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ewistore_shop_external_wall_insulation_insulating_cork_rende",
+      "citation": "ewistore.co.uk: Insulating Cork Render (EWI-745) | EWI Store",
+      "url": "https://ewistore.co.uk/shop/external-wall-insulation/insulating-cork-render-ewi-745/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"\u00a352.14 Incl. VAT (regular price)\" Excerpt: \"Approx. 2.6 kg/m\u00b2 per cm\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_myjobquote_questions_how_much_does_cork_render_cost",
+      "citation": "myjobquote.co.uk: How much does cork render cost? - MyJobQuote",
+      "url": "https://www.myjobquote.co.uk/questions/how-much-does-cork-render-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"It costs between \u00a360 to \u00a3100 per square meter\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hausjournal_lehmputz_preise",
+      "citation": "hausjournal.net: Lehmputz - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://www.hausjournal.net/lehmputz-preise",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"zwischen 35 und 75 EUR pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_meister_job_was_kosten_kellerdecke_daemmen",
+      "citation": "meister-job.de: Kellerdecke d\u00e4mmen: Kosten Preise & Material im Vergleich",
+      "url": "https://meister-job.de/was-kosten-kellerdecke-daemmen/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"In der Praxis liegen die Komplettpreise f\u00fcr Material und Arbeitsleistung meist zwischen 40 und 100 Euro pro Quadratmeter.\" Excerpt: \"Fachbetrieb (Platten) 40 \u20ac \u2013 100 \u20ac\" Excerpt: \"Gesamtkosten (brutto) 8.800 \u20ac 110,00 \u20ac\""
+    },
+    {
+      "id": "src_web_42watt_magazin_kellerdeckendaemmung",
+      "citation": "42watt.de: Kellerdeckend\u00e4mmung 2026: Kosten, D\u00e4mmstoffe, F\u00f6rderung, Einsparung",
+      "url": "https://42watt.de/magazin/kellerdeckendaemmung",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Unterkonstruktion mit D\u00e4mmung 35\u201360 \u20ac/m\u00b2 40\u2013100 \u20ac/m\u00b2\""
+    },
+    {
+      "id": "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+      "citation": "co2online.de: \u00d6kologische D\u00e4mmstoffe: Preisvergleich, Vor- & Nachteile | co2online",
+      "url": "https://www.co2online.de/modernisieren-und-bauen/daemmung/oekologische-daemmstoffe/",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Holzwolleplatten kosten 63 Euro pro Quadratmeter.\" Excerpt: \"als Matten oder Platten 21-22 Euro je Quadratmeter\" Excerpt: \"zwischen 60 und 80 Euro pro Quadratmeter kosten\" Excerpt: \"Schaumglas kann aber zum Beispiel auch zwischen 60 und 80 Euro pro Quadratmeter kosten\" Excerpt: \"Schafwoll-D\u00e4mmung kostet 30 Euro pro Quadratmeter.\" Excerpt: \"Hanf-D\u00e4mmstoffe kosten je nach Art und Dicke zwischen zehn und 30 Euro pro Quadratmeter.\" Excerpt: \"Holzfaser-D\u00e4mmstoffe kosten als Einblasd\u00e4mmung 20 Euro je Quadratmeter\" Excerpt: \"Kork-D\u00e4mmplatten kosten 28 Euro pro Quadratmeter.\" Excerpt: \"Stroh-D\u00e4mmstoffe kosten zwischen 24 Euro (Einblasd\u00e4mmung) und 26 Euro pro Quadratmeter (als Ballen).\" Excerpt: \"zwischen 24 Euro (Einblasd\u00e4mmung) und 26 Euro pro Quadratmeter (als Ballen)\""
+    },
+    {
+      "id": "src_web_co2online_modernisieren_und_bauen_daemmung_konventionelle_da",
+      "citation": "co2online.de: D\u00e4mmstoffe im Vergleich: Mineralwolle, Styropor & Co. | co2online",
+      "url": "https://www.co2online.de/modernisieren-und-bauen/daemmung/konventionelle-daemmstoffe/",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"kosten die Platten zwischen 50 und weit \u00fcber 100 Euro pro Quadratmeter\" Excerpt: \"Glaswolle: 8 Euro pro Quadratmeter\" Excerpt: \"Steinwolle: 11 Euro pro Quadratmeter\""
+    },
+    {
+      "id": "src_web_energie_experten_bauen_und_sanieren_daemmung_daemmplatten",
+      "citation": "energie-experten.org: D\u00e4mmplatten: Alle Typen, Einbau & Kosten",
+      "url": "https://www.energie-experten.org/bauen-und-sanieren/daemmung/daemmplatten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Schaumglas 35 bis 50 \u20ac pro m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_trade2base_blog_internal_wall_insulation_costs_uk",
+      "citation": "trade2base.com: Internal Wall Insulation Costs UK \u2014 What to Charge to Insulate Solid Walls in 2026",
+      "url": "https://www.trade2base.com/blog/internal-wall-insulation-costs-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Stud framework, insulation, boarding and skim: \u00a370\u2013\u00a3120/m2\" Excerpt: \"Supplied and fitted (board, fixing, skim): \u00a350\u2013\u00a390/m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_energie_fachberater_daemmung_daemmung_keller_daemmung_keller",
+      "citation": "energie-fachberater.de: Kosten f\u00fcr die D\u00e4mmung der Kellerw\u00e4nde - ENERGIE-FACHBERATER",
+      "url": "https://www.energie-fachberater.de/daemmung/daemmung-keller/daemmung-kellerwand/kosten-fuer-die-daemmung-der-kellerwaende.php",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Die Kosten f\u00fcr eine Innend\u00e4mmung der Kellerw\u00e4nde liegen bei 50 bis 90 Euro pro Quadratmeter.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_mybuilder_insulation_price_guides_spray_foam_insulation_cost",
+      "citation": "mybuilder.com: How Much Does Spray Foam Insulation Cost - MyBuilder",
+      "url": "https://www.mybuilder.com/insulation/price-guides/spray-foam-insulation-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Wall insulation \u00a325\u2013\u00a340 per m\u00b2\""
+    },
+    {
+      "id": "src_web_mybuilder_pricing_guides_insulation_costs_roof_insulation_co",
+      "citation": "mybuilder.com: How Much Does Roof Insulation Cost in 2026? - MyBuilder",
+      "url": "https://www.mybuilder.com/pricing-guides/insulation-costs/roof-insulation-costs",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Spray Foam (Closed Cell) \u00a370\""
+    },
+    {
+      "id": "src_web_blogspot",
+      "citation": "insulation-costs-ireland.blogspot.com: Insulation Costs in Ireland",
+      "url": "https://insulation-costs-ireland.blogspot.com",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Internal Wall Insulation \u20ac20 - \u20ac28 per m2\" Excerpt: \"Spray Foam \u20ac24 - \u20ac28\" Excerpt: \"Attic with Vent Card \u20ac25 - \u20ac33 per m2\" Excerpt: \"Sheeps Wool \u20ac22 - \u20ac30\" Excerpt: \"Hemp \u20ac11 - \u20ac14\""
+    },
+    {
+      "id": "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat",
+      "citation": "Roof Insulation Cost 2026: Loft, Rafter & Flat Roof Prices | BookaBuilderUK.com",
+      "url": "https://www.bookabuilderuk.com/blog/roof-insulation-cost-2026-loft-flat",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Spray foam insulation \u00a350 to \u00a390\" Excerpt: \"Rigid board between rafters \u00a340 to \u00a380\" Excerpt: \"Sheep wool or natural fibres, breathable and easier to handle, \u00a320 to \u00a330 per m\u00b2\""
+    },
+    {
+      "id": "src_web_baustoffshop_infothek_kellerwand_daemmen",
+      "citation": "baustoffshop.de: Kellerwand d\u00e4mmen: au\u00dfen oder innen, Kosten",
+      "url": "https://www.baustoffshop.de/infothek/kellerwand-daemmen/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"ab ca. 40 bis 100 \u20ac/m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_backtoearth_wood_fibre_insulation",
+      "citation": "backtoearth.co.uk: Wood Fibre Insulation Boards & Systems for Roofs & Walls",
+      "url": "https://www.backtoearth.co.uk/wood-fibre-insulation",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"wall insulation specifications costing from \u00a341.17/m2 + VAT and roof specifications from \u00a353.11/m2 + VAT\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_enter_blog_perimeterdaemmung_kosten",
+      "citation": "enter.de: \ud83c\udfe0 Perimeterd\u00e4mmung: Kosten, Aufbau & F\u00f6rderung | Enter",
+      "url": "https://www.enter.de/blog/perimeterdaemmung-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Erdarbeiten (nur Altbau) 250\u2013750 \u20ac pro laufendem Meter\" Excerpt: \"Gesamt Altbau 60\u2013150 \u20ac pro m\u00b2\" Excerpt: \"Bauwerksabdichtung 30\u201350 \u20ac pro m\u00b2\" Excerpt: \"Schaumglas: 1.500\u20135.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bestbuilders_guides_costs_average_cost_of_basement_tanking_p",
+      "citation": "bestbuilders.co.uk: Average Cost of Basement Tanking per m\u00b2 (UK)",
+      "url": "https://www.bestbuilders.co.uk/guides/costs/average-cost-of-basement-tanking-per-m2-2026-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"External tanking (Type A, dig-out) \u00a3150\u2013\u00a3400\""
+    },
+    {
+      "id": "src_web_app_knowledge_costs_floor_insulation_pricing_guide",
+      "citation": "squote.app: Suspended Floor Insulation Costs UK Per M\u00b2 | squote",
+      "url": "https://squote.app/knowledge/costs/floor-insulation-pricing-guide",
+      "publication_year": 2021,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Suspended timber, lift from above Lift boards, fit insulation, refit \u00a360\u2013\u00a3120\" Excerpt: \"Suspended timber, sheep wool / natural Wool/hemp/cellulose, breather membrane \u00a355\u2013\u00a3100\""
+    },
+    {
+      "id": "src_web_insulationmerchant_en_ie_products_new_size_100mm_steico_spec",
+      "citation": "insulationmerchant.com: STEICO Special Dry - Sheathing & Render Woodfibre Board",
+      "url": "https://insulationmerchant.com/en-ie/products/new-size-100mm-steico-special-dry-600mm-x-2230mm-1-268m-per-board",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"\u00a341.70 per m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ee_experten_wissen_aktuelles_dachdaemmung_von_innen_methoden",
+      "citation": "ee-experten.com: Dachd\u00e4mmung von innen: Methoden, Kosten und F\u00f6rderung \u2013 Tipps vom Experten",
+      "url": "https://www.ee-experten.com/wissen/aktuelles/dachdaemmung-von-innen-methoden-kosten-und-foerderung-tipps-vom-experten.html",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Innenverkleidung (Gipskarton): ca. 20 bis 30 Euro pro Quadratmeter\" Excerpt: \"Zwischensparrend\u00e4mmung: ca. 60 bis 120 Euro pro Quadratmeter\""
+    },
+    {
+      "id": "src_web_service_government_uploads_system_uploads_attachment_data_fi",
+      "citation": "assets.publishing.service.gov.uk: BEIS_Update_of_Domestic_Cost_Assumptions_031017.pdf",
+      "url": "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/656866/BEIS_Update_of_Domestic_Cost_Assumptions_031017.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Room in roof or floor \u00a31000 + \u00a360/m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda",
+      "citation": "co2online.de: Zwischensparrend\u00e4mmung: Aufbau, Dicke & Kosten | co2online",
+      "url": "https://www.co2online.de/modernisieren-und-bauen/daemmung/zwischensparrendaemmung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"belaufen sich auf ca. 70 bis 120 \u20ac pro Quadratmeter\" Excerpt: \"Die Kosten f\u00fcr eine Zwischensparrend\u00e4mmung belaufen sich auf ca. 70 bis 120 \u20ac pro Quadratmeter.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_padmagazine_home_decor_what_is_the_estimated_cost_of_attic_i",
+      "citation": "padmagazine.co.uk: What is the Estimated Cost of Attic Insulation for a Typical Detached House in Ireland? - PAD Magazine",
+      "url": "https://www.padmagazine.co.uk/home-decor/what-is-the-estimated-cost-of-attic-insulation-for-a-typical-detached-house-in-ireland",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Spray Foam: While the most expensive, spray foam insulation provides superior insulation and air sealing. It ranges from \u20ac40 to \u20ac70 per square meter.\" Excerpt: \"Total Cost: \u20ac30 \u2013 \u20ac60 per square meter\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_greenox_group_aufsparrendaemmung",
+      "citation": "greenox-group.de: Aufsparrend\u00e4mmung: Kosten, Aufbau & F\u00f6rderung 2026",
+      "url": "https://www.greenox-group.de/aufsparrendaemmung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Holzfaser 0,038\u20130,045 ca. 270\u2013290 mm 35\u201360 \u20ac\" Excerpt: \"Eine Aufsparrend\u00e4mmung kostet komplett mit Neueindeckung rund 150 bis 250 \u20ac pro Quadratmeter\" Excerpt: \"EPS (Polystyrol) 0,032 ca. 220 mm 15\u201325 \u20ac\""
+    },
+    {
+      "id": "src_web_womersleys_shop_natural_insulation_hempcrete_blocks",
+      "citation": "womersleys.co.uk: Hempcrete Blocks",
+      "url": "https://www.womersleys.co.uk/shop/natural_insulation/hempcrete-blocks",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"1 Pallet 500 x 200 x 80mm \u00a3345.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oneanddoneprep_hemp_building_blocks_price",
+      "citation": "oneanddoneprep.com: Hemp Building Blocks Price 2026 \u2013 One and Done Prep",
+      "url": "https://oneanddoneprep.com/hemp-building-blocks-price/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Total Installed Wall $20 per sq ft $28 per sq ft $40 per sq ft\""
+    },
+    {
+      "id": "src_web_womersleys_shop_construction_pointing_mortar_hempcrete_block",
+      "citation": "womersleys.co.uk: Hempcrete Blocks",
+      "url": "https://www.womersleys.co.uk/shop/construction_pointing_Mortar/hempcrete-blocks",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"1 Pallet 500 x 200 x 120mm \u00a3345.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_co2online_modernisieren_und_bauen_daemmung_aufsparrendaemmun",
+      "citation": "co2online.de: Aufsparrend\u00e4mmung: Aufbau & Kosten im \u00dcberblick | co2online",
+      "url": "https://www.co2online.de/modernisieren-und-bauen/daemmung/aufsparrendaemmung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Eine Aufsparrend\u00e4mmung kostet ca. 130 bis 200 Euro pro Quadratmeter.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hausjournal_daemmstoffe_preise",
+      "citation": "hausjournal.net: D\u00e4mmstoffe - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://hausjournal.net/daemmstoffe-preise",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"insgesamt Kosten von 63,35 EUR pro m\u00b2 Dachfl\u00e4che\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_diy_departments_recticel_instafit_polyurethane_100mm_insulat",
+      "citation": "diy.ie: Recticel Instafit Polyurethane Insulation board (L)2.4m (W)1.2m (T)100mm",
+      "url": "https://www.diy.ie/departments/recticel-instafit-polyurethane-100mm-insulation-board-l-2-4m-w-1-2m/5411545016664_BQ.prd",
+      "publication_year": 2012,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"\u20ac25.35 per m\u00b2\""
+    },
+    {
+      "id": "src_web_pages_blog_insulation_before_renovating_dublin",
+      "citation": "br-building-services.pages.dev: Upgrade Insulation Before Renovating | Guide",
+      "url": "https://br-building-services.pages.dev/blog/insulation-before-renovating-dublin",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Typical cost: \u20ac15-\u20ac35 per m\u00b2 (depending on material and access).\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_loft_insulation_cost",
+      "citation": "checkatrade.com: Loft Insulation Costs 2026 | UK Price Guide | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/loft-insulation-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Quilt insulation (270mm) (Semi-detached house) Ea \u00a3825\""
+    },
+    {
+      "id": "src_web_co2online_modernisieren_und_bauen_daemmung_daemmung_der_ober",
+      "citation": "co2online.de: Oberste Geschossdecke d\u00e4mmen: Kosten & F\u00f6rderung | co2online",
+      "url": "https://www.co2online.de/modernisieren-und-bauen/daemmung/daemmung-der-obersten-geschossdecke/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"40 bis 80 Euro\" Excerpt: \"20 bis 35 Euro\" Excerpt: \"Eine begehbare D\u00e4mmung kann mit 40 bis 80 Euro pro Quadratmeter etwa doppelt so viel kosten wie eine nicht begehbare D\u00e4mmschicht.\" Excerpt: \"Einblasd\u00e4mmung bei Holzdecke\" Excerpt: \"25 bis 50 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_gruenes_einblasdaemmung_kosten",
+      "citation": "gruenes.haus: Einblasd\u00e4mmung: Kosten, Wirtschaftlichkeit, F\u00f6rderung (2026)",
+      "url": "https://gruenes.haus/einblasdaemmung-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Nicht-begehbar 1.000 - 1.500\u20ac 15 - 25\u20ac pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_gruenes_strohdaemmung",
+      "citation": "gruenes.haus: Strohd\u00e4mmung: Einsatzbereiche, Eigenschaften & Kosten (2025)",
+      "url": "https://gruenes.haus/strohdaemmung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_envelope_overlay. Excerpt: \"Die Arbeitskosten f\u00fcr die Montage betragen gut 30 bis 60 \u20ac/m\u00b2.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_envelope_overlay",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of envelope measures in Ireland that the materials team has not priced",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch. Before making the first estimate, the first estimator had seen the Irish envelope prices of the materials team and the placeholder rows of July 2026; the second was told to read no other file on the machine. For most rows no Irish price was found, and they rest on German and British price guides; the attic floor rows for mineral wool follow SEAI's median costs. Pounds were converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19. Pages seen only as search results, never opened: https://www.ecologicalbuildingsystems.com/product/diathonite-evolution, https://www.womersleys.co.uk/shop/natural_insulation/hempcrete-blocks, https://www.farmersjournal.ie/straw-prices-remain-low-165105.",
+      "estimate_batch": "2026-12-21_ie_envelope_overlay"
     }
   ]
 }

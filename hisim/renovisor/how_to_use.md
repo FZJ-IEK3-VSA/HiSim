@@ -676,7 +676,7 @@ basis and price scope, and its `by_subject` row states `investment_origin` `cost
 `materials.yaml` `measure_costs` covers fails the load (a team row and an overlay row of one country and
 measure clash when they share a material, and a row without materials prices every material), so the contract refresh that brings the team's price deletes the row. Rows are refused when
 they overlap, name a material the measure does not take, state a scope other than `installed`, a derivation or an
-unknown source. The file holds no rows yet; without a block and a row the measure stays unpriced.
+unknown source. Without a block and a row the measure stays unpriced.
 
 The do-nothing reference renews the building's fabric (renovisorissues #59, schema version 7):
 every envelope element with an area that no measure replaces is a cost subject `envelope_<element>`

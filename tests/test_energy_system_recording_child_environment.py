@@ -1,7 +1,7 @@
 """Tests for recording-child bytecode caching, CLI lazy imports, and parser help defaults.
 
-A fleet or grouped recording spawns one child interpreter per setup/probe, so child start-up is
-repeated dozens of times. These tests pin:
+A fleet recording spawns one child interpreter per setup, so child start-up is repeated dozens of
+times. These tests pin:
 1. ``ChildRecorder.environment`` reuses a per-user bytecode cache outside the checkout (even when
    ``PYTHONDONTWRITEBYTECODE=1`` is inherited from the test container), respects an explicit
    operator ``PYTHONPYCACHEPREFIX``, treats a blank ``PYTHONPYCACHEPREFIX`` as unset, and refuses

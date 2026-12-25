@@ -211,8 +211,6 @@ class RecordingSession:
         module_path: Path,
         out_dir: Path,
         library: Optional[ParameterFileLibrary] = None,
-        *,
-        module_config: Optional[Path] = None,
     ) -> None:
         """Prepares one recording.
 
@@ -227,14 +225,11 @@ class RecordingSession:
                 One library shared across a fleet-wide run is what lets two setups needing the
                 same new parameters share a single file; the default library searches both the
                 repository's own directory and the output directory.
-            module_config: A module-configuration file handed to the setup; without one the recording
-                states the setup's own class defaults.
         """
         self.module_path = Path(module_path).resolve()
         self.out_dir = Path(out_dir)
         self.stem = self.module_path.stem
         self.library = library if library is not None else self.default_library(self.module_path, self.out_dir)
-        self.module_config = Path(module_config) if module_config is not None else None
 
     @classmethod
     def default_library(cls, near: Path, out_dir: Path) -> ParameterFileLibrary:
@@ -333,8 +328,7 @@ class RecordingSession:
         from hisim.hisim_main import get_description_from_py, initialize_from_python  # noqa: PLC0415
 
         setup_name = self.relative(self.module_path)
-        configuration = str(self.module_config) if self.module_config is not None else None
-        simulator = initialize_from_python(str(self.module_path), parameters, configuration)
+        simulator = initialize_from_python(str(self.module_path), parameters)
         # The build rules of a run judge the system before it is recorded: a system a run would refuse is never
         # written down as a twin.
         registry = SetupRuleRegistry.collect()
@@ -687,7 +681,6 @@ def record_setup(
     out_dir: Path,
     *,
     library: Optional[ParameterFileLibrary] = None,
-    module_config: Optional[Path] = None,
 ) -> RecordingResult:
     """Records one Python setup as an energy-system file and proves the file builds.
 
@@ -707,8 +700,6 @@ def record_setup(
         library: The parameter files this recording may reference; the default searches the
             repository's own directory and the output directory. A caller recording several setups
             passes one library to all of them so that they can share a newly written file.
-        module_config: A module-configuration file handed to the setup; ``None`` records the
-            setup's own class defaults, which is what an ordinary recording does.
 
     Returns:
         The recording, carrying the file, its text and the observation it was built from.
@@ -716,10 +707,4 @@ def record_setup(
     Raises:
         EnergySystemRecordingError: For any of the ``EF-Rx`` conditions.
     """
-    session = RecordingSession(
-        Path(module_path),
-        Path(out_dir),
-        library,
-        module_config=module_config,
-    )
-    return session.record(parameters)
+    return RecordingSession(Path(module_path), Path(out_dir), library).record(parameters)

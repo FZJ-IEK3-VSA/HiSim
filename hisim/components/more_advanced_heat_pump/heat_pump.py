@@ -301,7 +301,9 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: The highest supply temperature the compressor gives the space-heating circuit, in °C. For a flow temperature
     #: above it the backup heating rod adds the lift up to its rated power, and what neither delivers is not delivered.
     #: The default 75 °C is the upper end of the 70 to 75 °C that datasheets of residential propane (R290) air/water
-    #: units state; units with other refrigerants reach about 55 to 65 °C and need a lower value here. It is
+    #: units state; units with other refrigerants reach about 55 to 65 °C and need a lower value here. With a lower
+    #: value the rod gives nearly all the heat of the hours above it, more than in a real house: the compressor heats
+    #: the mixed buffer and not the radiators' colder return, so a buffer at the limit leaves it nothing to lift. It is
     #: independent of the hot-water limit (:attr:`maximal_dhw_supply_temperature_in_celsius`). Values up to 26 °C,
     #: the highest plausible room set point, and above 90 °C are refused.
     maximal_space_heating_supply_temperature_in_celsius: float = field(

@@ -74,7 +74,6 @@ def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[No
         or name in (
             "test_simple_air_conditioner_household_building_sizer.py",
             "test_ledger_completeness_runs.py",
-            "test_simulation_with_and_without_simulation_params.py",
             "test_write_guard.py",
         )
     ):

@@ -555,14 +555,8 @@ class EnergySystemExecutor:
         order decides the order of the global output list and therefore the column order of a result frame,
         so it is preserved exactly.
 
-        The run metadata a Python setup has to assemble by hand — the scenario name, the
-        description and the kind of setup — the file already carries: its ``name`` becomes the scenario name that
-        post-processing writes into the pyam "scenario" column, and its ``description`` the
-        run's description, which documents the file and, since ``scenario.json`` retired with
-        its writer (F-9), reaches no artifact. Before this, a declarative run left both
-        empty: only the Python path set them, the twelve building-sizer setups writing the
-        scenario name and :mod:`hisim.hisim_main` the description. Its ``setup_kind`` is declared
-        on the simulator, as a Python setup declares its kind.
+        The file carries the metadata of the run: its ``name`` becomes the scenario name, which post-processing writes into
+        the pyam "scenario" column, its ``description`` the description of the run, and its ``setup_kind`` the simulator's.
 
         A grouped file describes more than one system, so its name alone does not identify the
         run: the same file run twice with a different ``variants.<v>.selected`` would otherwise

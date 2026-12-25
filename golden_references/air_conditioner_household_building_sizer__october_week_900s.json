@@ -104,6 +104,21 @@
     "unit": "kWh",
     "value": 0.0
   },
+  "BUI1.Air Conditioner.Thermal energy delivered - heating (AirConditioner)": {
+    "building": "BUI1",
+    "name": "Thermal energy delivered - heating",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "AirConditioner",
+      "name": "AirConditioner",
+      "path": []
+    },
+    "tag": "Air Conditioner",
+    "unit": "kWh",
+    "value": 0.0
+  },
   "BUI1.Air Conditioner.Total CO2 Footprint (CAPEX for simulated period + OPEX) (AirConditioner)": {
     "building": "BUI1",
     "name": "Total CO2 Footprint (CAPEX for simulated period + OPEX)",

@@ -109,10 +109,6 @@ EXPECTED_NOT_IMPLEMENTED = {
 }
 
 
-
-
-
-
 def _missing_options(measure_id: str, options: Dict[str, Any]) -> Set[str]:
     """Return the options the validation names ``measure.option.missing`` for a package of one measure stating *options*."""
     request = ProbeSet.anchor()
@@ -145,7 +141,6 @@ def _published(document: CapabilityDocument) -> List[str]:
     ]
 
 
-
 def _bound_of(path: str) -> Dict[str, Any]:
     """Return the bound one request path publishes, in the document's keywords: HiSim's table, else the schema leaf's.
 
@@ -162,7 +157,6 @@ def _bound_of(path: str) -> Dict[str, Any]:
     return {keyword: leaf[keyword] for keyword in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") if keyword in leaf}
 
 
-
 def _refused_values(document: CapabilityDocument) -> Dict[str, List[Any]]:
     """Return, per field, the values whose field probe the request validation refused."""
     refused: Dict[str, List[Any]] = {}
@@ -170,7 +164,6 @@ def _refused_values(document: CapabilityDocument) -> Dict[str, List[Any]]:
         if result.probe.kind is ProbeKind.FIELD and result.refused:
             refused.setdefault(str(result.probe.subject), []).append(value_key(result.probe.value))
     return refused
-
 
 
 class TestNumericOptionsProbes:
@@ -203,7 +196,6 @@ class TestNumericOptionsProbes:
 
         for qualified in ("temperature_setpoints.cooling_setpoint_in_celsius", "window_shading.area_in_m2"):
             assert not {"minimum", "maximum"} & set(option(qualified)), qualified
-
 
 
 class TestNumericFieldsProbes:
@@ -317,7 +309,6 @@ class TestNumericFieldsProbes:
         assert Bounds.of_path(InventoryPaths.CONDITIONED_FLOOR_AREA) == Bound(20, 1000, origin="renovisorissues #75")
         assert (conditioned["minimum"], conditioned["maximum"]) == (20, 1000)
         assert "exclusiveMinimum" not in conditioned and "exclusiveMaximum" not in conditioned
-
 
 
 class TestTheVersionSixDocumentProbes:
@@ -452,7 +443,6 @@ class TestTheVersionSixDocumentProbes:
         assert len(nullable) == 9
 
 
-
 class TestAnUnsupportedValueIsRefusedInEveryRequestProbes:
     """``unsupported`` is a value the validation refuses whatever else a request states (owner decision 2026-12-05)."""
 
@@ -476,7 +466,6 @@ class TestAnUnsupportedValueIsRefusedInEveryRequestProbes:
         [listed] = [item for item in fields[path]["values"] if item["value"] == value]
 
         assert listed["status"] != "unsupported" and "problem_code" not in listed
-
 
 
 @pytest.mark.renovisor_probes

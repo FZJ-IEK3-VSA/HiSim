@@ -104,8 +104,6 @@ EXPECTED_NOT_IMPLEMENTED = {
 }
 
 
-
-
 class TestTheListIsHonestInBothDirectionsProbes:
     """T-NIY, which runs on every pull request."""
 
@@ -144,7 +142,6 @@ class TestTheListIsHonestInBothDirectionsProbes:
         assert "selects nothing" in natural["note"]
         assert listed["status"] == ReportStatus.NOT_IMPLEMENTED_YET.value
         assert listed["note"] not in natural["note"]
-
 
 
 class TestTheDocumentProbes:
@@ -611,7 +608,6 @@ class TestTheDocumentProbes:
         assert len(backup) == 2 * 14
 
 
-
 class TestTheRunnerProbes:
     """Every probe goes through validate, apply and translate, and nothing else."""
 
@@ -641,7 +637,6 @@ class TestTheRunnerProbes:
 
         assert "electric_storage_heater" in generators
         assert "exhaust_air_heat_pump_water_heater" in hot_water
-
 
 
 class TestANoteFollowsTheStatusItExplainsProbes:
@@ -698,7 +693,6 @@ class TestANoteFollowsTheStatusItExplainsProbes:
         assert "note" not in option
         hybrid = next(value for value in option["values"] if value["value"] == "hybrid_heat_pump")
         assert "modelled as air_source_heat_pump" in hybrid["note"]
-
 
 
 class TestTheResultsSectionProbes:
@@ -764,7 +758,6 @@ class TestTheResultsSectionProbes:
     def test_the_section_is_what_the_shared_schema_declares(self, document: CapabilityDocument) -> None:
         """``results`` is validated with the rest of the document against the shared schema."""
         document.validate()
-
 
 
 @pytest.mark.renovisor_probes

@@ -9,6 +9,7 @@ per test file, while keeping the individual base unit-test modules (``test_capab
 import pytest
 
 from hisim.renovisor.capabilities import CapabilityDocument
+from tests.renovisor import probe_document_cases, probe_map_and_verify_cases, probe_numeric_and_condition_cases
 from tests.renovisor.probe_document_cases import (
     TestANoteFollowsTheStatusItExplainsProbes,
     TestTheDocumentProbes,
@@ -64,3 +65,11 @@ def fixture_document(capability_document: CapabilityDocument) -> CapabilityDocum
 def fixture_page(translation_map_page: str) -> str:
     """The session's translation-map render (``conftest.py``); every map test shares the same render."""
     return translation_map_page
+
+
+@pytest.mark.base
+def test_every_class_of_the_helper_modules_is_collected_here() -> None:
+    """Catches a new test class that this module does not import: pytest does not look into the helper modules, so it would never run."""
+    modules = (probe_document_cases, probe_map_and_verify_cases, probe_numeric_and_condition_cases)
+    defined = {name for module in modules for name, value in vars(module).items() if name.startswith("Test") and getattr(value, "__module__", "") == module.__name__}
+    assert defined == set(__all__)

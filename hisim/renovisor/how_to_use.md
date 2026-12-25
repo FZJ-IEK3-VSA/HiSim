@@ -731,8 +731,9 @@ insulation, since it needs a scaffold of its own. The subject's note says so. Th
 insulation without a price, where HiSim has no price of its own for the finish, and beside insulation the request or the
 reader's quote prices, since such a price does not say whether it holds a finish.
 
-Yearly upkeep is booked once too. Insulation above the rafters books that of the tiles, the lead and the gutters. Where the
-package also lays a new `roof_covering`, only the covering's is booked, and the insulation's note says so.
+Yearly upkeep is booked once too. The upkeep of the tiles, the lead and the gutters is that of the roof covering, a new
+`roof_covering` or the one the house keeps (`existing_roof_covering`). Insulation above the rafters books it only where no
+covering does, because HiSim has no price for it. The insulation's note says so.
 
 A plan that replaces an oil boiler by a generator that burns no oil and no HVO also pays once for taking the tank away: a
 cost subject `heating_system.oil_tank_removal` of the class `OIL_TANK_REMOVAL`. Its price is the mean of Austrian invoices,

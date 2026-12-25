@@ -105,16 +105,16 @@ def _hds_facts(config: Any) -> Optional[ComponentCostFacts]:
     )
 
 
-def _air_conditioner_facts(config: Any) -> ComponentCostFacts:
-    """Return the cost facts of a `SimpleAirConditioner`, whose asset class is that of its kind, in kW of nominal cooling power."""
+def _air_conditioner_facts(air_conditioner_type: lt.AirConditionerType, nominal_cooling_power_in_watt: float) -> ComponentCostFacts:
+    """Return the cost facts of an air conditioner, whose asset class is that of its kind, in kW of nominal cooling power."""
     asset_class_by_type = {
         lt.AirConditionerType.SPLIT: ComponentType.AIR_CONDITIONER_SPLIT,
         lt.AirConditionerType.MULTI_SPLIT: ComponentType.AIR_CONDITIONER_MULTI_SPLIT,
         lt.AirConditionerType.VRF: ComponentType.AIR_CONDITIONER_VRF,
     }
     return ComponentCostFacts(
-        asset_class=asset_class_by_type[config.air_conditioner_type],
-        size=config.nominal_cooling_power_w / 1000.0,
+        asset_class=asset_class_by_type[air_conditioner_type],
+        size=nominal_cooling_power_in_watt / 1000.0,
         size_unit=Units.KILOWATT,
         kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
     )
@@ -147,7 +147,8 @@ class FactsExtractors:
             size_unit=Units.KWH,
             kpi_tag=KpiTagEnumClass.BATTERY,
         ),
-        "SimpleAirConditioner": _air_conditioner_facts,
+        "AirConditioner": lambda config: _air_conditioner_facts(config.air_conditioner_type, config.nominal_cooling_power_in_watt),
+        "SimpleAirConditioner": lambda config: _air_conditioner_facts(config.air_conditioner_type, config.nominal_cooling_power_w),
         "PVSystem": lambda config: ComponentCostFacts(
             asset_class=ComponentType.PV,
             size=config.power_in_watt * 1e-3,

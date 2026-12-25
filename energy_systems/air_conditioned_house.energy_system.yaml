@@ -51,41 +51,15 @@ components:
       - Weather
   AirConditioner:
     class: hisim.components.air_conditioner.AirConditioner
-    config:
-      manufacturer: Daikin
-      model_name: FTXZ35N/RXZ35N
-      scale_factor: 0.910909129696
-      t_out_cooling_ref:
-        - 23
-        - 30
-        - 35
-      t_out_heating_ref:
-        - -8
-        - 7
-        - 15
-      eer_ref:
-        - 6.996
-        - 6.042
-        - 5.3
-      cop_ref:
-        - 4.25
-        - 5.0
-        - 5.25
-      cooling_capacity_ref:
-        - 4200
-        - 3780
-        - 3500
-      heating_capacity_ref:
-        - 3200
-        - 5000
-        - 6150
-      investment_costs_in_euro: 4080.0
-      lifetime_in_years: 12
-      co2_emissions_kg_co2_eq: 165.84
-      maintenance_costs_in_euro_per_year: 204.0
+    constructor:
+      for_device:
+        manufacturer: Daikin
+        model_name: FTXZ35N/RXZ35N
+        scale_factor: 0.9242180759702
     inputs:
       - AirConditionerControllerConfig
       - Weather
+      - Building
   Building:
     class: hisim.components.building.Building
     preset: german_single_family_home
@@ -98,12 +72,7 @@ components:
       - Household
       - HeatingCurveController
       - PVSystem
-      - input: HeatReceivedInWatt
-        from: AirConditioner.HeatDeliveredInWatt
-      - input: HeatRemovedByCoolingInWatt
-        from: AirConditioner.HeatDrawnForCoolingInWatt
-      - input: ThermalPowerDelivered
-        from: AirConditioner.ThermalPowerDelivered
+      - AirConditioner
   AirConditionerControllerConfig:
     class: hisim.components.air_conditioner.AirConditionerController
     preset: standard
@@ -111,6 +80,7 @@ components:
       - RoomThermostat
       - HeatingCurveController
       - Building
+      - AirConditioner
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard

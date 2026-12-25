@@ -18,12 +18,7 @@ import pytest
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
-from hisim.components.air_conditioner import (
-    AirConditionerController,
-    AirConditionerControllerConfig,
-    AirConditionerControllerMode,
-    AirConditionerControllerState,
-)
+from hisim.components.air_conditioner import AirConditionerController
 from hisim.components.building import Building, BuildingConfig, BuildingInformation
 from hisim.config import ComponentID
 from hisim.preparation.step import PreparedResult
@@ -329,55 +324,21 @@ def test_a_partly_open_step_ends_at_the_closing_temperature_and_books_its_heat(r
 
 
 @pytest.mark.base
-def test_a_thermostat_reading_the_air_sees_no_reason_to_heat_in_an_airing_step(redirected_solar_gain_cache) -> None:
-    """With the heating set point at the 22 °C closing temperature, a real air-conditioner controller asks for no heat."""
+def test_an_air_conditioner_sees_no_reason_to_heat_in_an_airing_step(redirected_solar_gain_cache) -> None:
+    """In the season, heated to the 22 °C closing temperature, the room is aired to 23 °C, where the unit stays off in a long step."""
     del redirected_solar_gain_cache
-    outputs = AiredBuilding(AiredBuilding.config(), 26.0, 26.0).simulate_pass()
-    published_air_in_celsius = outputs[Building.TemperatureIndoorAir]
-    closing_temperature_in_celsius = 22.0
+    aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0)
+    aired.set_input("heating_season_channel", 1.0)
+    aired.set_input("effective_set_heating_temperature_channel", 22.0)
+    outputs = aired.simulate_pass()
     assert outputs[Building.OpenWindow] == 1.0
-    assert published_air_in_celsius == pytest.approx(closing_temperature_in_celsius, abs=1e-12)
-
-    simulation_parameters = OneDaySnapshot.simulation_parameters()
-    controller = AirConditionerController(
-        simulation_parameters,
-        AirConditionerControllerConfig.preset_standard("AirConditionerController"),
-    )
-    controller_inputs: Dict[str, float] = {
-        controller.indoor_air_temperature_channel.field_name: published_air_in_celsius,
-        controller.effective_set_heating_temperature_channel.field_name: closing_temperature_in_celsius,
-        controller.effective_set_cooling_temperature_channel.field_name: SyntheticDayProfiles.SET_COOLING_TEMPERATURE_IN_CELSIUS,
-    }
-    source_outputs: List[cp.ComponentOutput] = []
-    for channel in (
-        controller.indoor_air_temperature_channel,
-        controller.effective_set_heating_temperature_channel,
-        controller.effective_set_cooling_temperature_channel,
-    ):
-        source_output = cp.ComponentOutput(
-            OneDaySnapshot.SYNTHETIC_SOURCE_NAME,
-            channel.field_name,
-            channel.loadtype,
-            channel.unit,
-            component_id=ComponentID(name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME),
-        )
-        channel.source_output = source_output
-        source_outputs.append(source_output)
-    fft.add_global_index_of_components([*source_outputs, controller])
-    stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs, controller]))
-    for source_output, value in zip(source_outputs, controller_inputs.values()):
-        stsv.values[source_output.global_index] = value
-    controller.state = AirConditionerControllerState(
-        AirConditionerControllerMode.OFF,
-        activation_time_step=0,
-        deactivation_time_step=-controller.minimum_resting_time_in_timesteps,
-        power_fraction=0.0,
-        indoor_air_temperature_deg_c=published_air_in_celsius,
-    )
-    controller.i_save_state()
-    controller.i_restore_state()
-    controller.i_simulate(AiredBuilding.TIMESTEP, stsv, False)
-    assert stsv.values[controller.operation_modulating_signal_channel.global_index] == 0.0
+    assert outputs[Building.TemperatureIndoorAir] == pytest.approx(23.0, abs=1e-12)
+    assert AirConditionerController.part_load_signal_and_ratio(
+        excess_without_unit_in_kelvin=22.0 - outputs[Building.TemperatureIndoorAir],
+        full_power_effect_in_kelvin=2.0,
+        minimum_power_share=0.4,
+        hysteresis_in_kelvin=1.0,
+    ) == (0.0, 0.0)
 
 
 @pytest.mark.base

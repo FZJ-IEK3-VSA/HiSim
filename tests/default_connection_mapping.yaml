@@ -74,10 +74,16 @@ static:
   AirConditioner:
     samsung_ac120:
       - [Weather, TemperatureOutside, TemperatureOutside]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
+      - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
   AirConditionerController:
     standard:
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [Building, TemperatureIndoorAirWithoutAirConditionerInCelsius, TemperatureIndoorAirWithoutAirConditionerInCelsius]
+      - [Building, IndoorAirResponseToHeatInKelvinPerWatt, IndoorAirResponseToHeatInKelvinPerWatt]
+      - [AirConditioner, GreatestCoolingPowerInWatt, GreatestCoolingPowerInWatt]
+      - [AirConditioner, GreatestHeatingPowerInWatt, GreatestHeatingPowerInWatt]
+      - [AirConditioner, MinimumPowerShare, MinimumPowerShare]
       - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
       - [RoomThermostat, EffectiveSetCoolingTemperatureInCelsius, EffectiveSetCoolingTemperatureInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]

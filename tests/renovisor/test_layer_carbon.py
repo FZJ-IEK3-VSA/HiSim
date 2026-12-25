@@ -1,18 +1,23 @@
 """The economics book an insulation layer's own embodied CO2, the figure result.json states."""
 
 import copy
-from typing import Any, Optional
+from typing import Any, ClassVar, Dict, Mapping, Optional
 
 import pytest
 
+from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.provenance import ParameterOrigin
+from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayer, EnvelopeLayers, LayerCarbon
-from hisim.renovisor.request import Material
+from hisim.renovisor.request import CatalogueTable, Material, MaterialTable, Measure
 from hisim.renovisor.vocabulary import ThermalElement
 
+from tests.renovisor import test_economics_only_costs as only_costs  # its Test class by name here would run its tests twice
 from tests.renovisor.test_economics_context import _building, _built, _mockup
+from tests.renovisor.test_economics_only_costs import House, RowsFor, built, request_with
 
 pytestmark = pytest.mark.base
 
@@ -121,3 +126,130 @@ class TestTheBuiltContext:
         facts, result = self.facade("flax_flexible_insulation_blankets")
         assert facts.embodied_co2_override_in_kg is None
         assert LayerCarbon.NO_FOOTPRINT_NOTE.format(asp_id="flax_flexible_insulation_blankets") in result.subject_notes["external_insulation"]
+
+
+class TestTheFoundationInsulation:
+    """The insulated strip along the outer walls, which is priced and not simulated: 59.34 m2 of the mockup's Irish house."""
+
+    MEASURE: ClassVar[str] = "external_foundation_insulation"
+    EXISTING: ClassVar[str] = "existing_external_foundation_insulation"
+    XPS_100_MM: ClassVar[Dict[str, Any]] = {"material": "xps_rigid_board", "thickness_in_mm": 100}
+    #: 25.6837 kg/m2 at 11.6667 cm are 25.6837 x 10 / 11.6667 = 22.0146 kg/m2 at 10 cm, and 22.0146 x 59.34 m2 = 1306.3 kg.
+    XPS_100_MM_IN_KG: ClassVar[float] = 1306.3
+    #: The Irish row's 13 kg/m2 x 59.34 m2.
+    CLASS_FIGURE_IN_KG: ClassVar[float] = 771.4
+
+    @staticmethod
+    def booked_in_kg(facts: ComponentCostFacts) -> float:
+        """Return the embodied CO2 the engine books for the facts, from the shipped Irish data."""
+        return float(only_costs.TestTheEngine().resolve("strip", facts).embodied_co2_kg)
+
+    @classmethod
+    def planned(cls, options: Mapping[str, Any], **changes: Any) -> Any:
+        """Return the planned strip's cost facts and its note."""
+        facts, _assets, result = built(request_with({"id": cls.MEASURE, "options": options}, **changes))
+        return facts[cls.MEASURE], result.subject_notes.get(cls.MEASURE)
+
+    @pytest.mark.parametrize(
+        "options, mass_in_kg",
+        [
+            (XPS_100_MM, XPS_100_MM_IN_KG),
+            # Twice as thick, twice the mass.
+            ({"material": "xps_rigid_board", "thickness_in_mm": 200}, 2612.6),
+            # 7.64 kg/m2 at 8 cm are 9.55 kg/m2 at 10 cm: less than the class's figure.
+            ({"material": "pir_rigid_board", "thickness_in_mm": 100}, 566.7),
+        ],
+    )
+    def test_a_stated_material_and_thickness_book_that_layer(self, options: Dict[str, Any], mass_in_kg: float) -> None:
+        """The figure is the material's at the thickness over the strip, and the note says it is the material alone."""
+        facts, note = self.planned(options)
+
+        assert facts.size == pytest.approx(59.34, abs=0.01)
+        assert self.booked_in_kg(facts) == pytest.approx(mass_in_kg, abs=0.2)
+        assert note == LayerCarbon.MATERIAL_ONLY_NOTE
+
+    @pytest.mark.parametrize("options", [{}, {"material": "xps_rigid_board"}, {"thickness_in_mm": 100}])
+    def test_without_both_the_class_s_figure_stays(self, options: Dict[str, Any]) -> None:
+        """Nothing says what is installed, so neither the figure nor the note changes, also beside a strip of the house that states both."""
+        for house in ({}, {"stage_zero": {self.MEASURE: self.XPS_100_MM}}):
+            facts, note = self.planned(options, **house)
+
+            assert facts.embodied_co2_override_in_kg is None and LayerCarbon.FIELD not in facts.stated_provenance
+            assert self.booked_in_kg(facts) == pytest.approx(self.CLASS_FIGURE_IN_KG, abs=0.2)
+            assert note is None
+
+    def test_the_price_does_not_change(self) -> None:
+        """The row's 100, 200 and 380 EUR/m2 hold for every material and thickness, and stay a price of the cost database."""
+        with_layer, without = self.planned(self.XPS_100_MM)[0], self.planned({})[0]
+
+        assert with_layer.investment_cost_override_in_euro is None
+        assert only_costs.TestTheEngine().resolve("strip", with_layer).device_cost == only_costs.TestTheEngine().resolve("strip", without).device_cost
+
+    def test_the_record_names_the_material_and_the_thickness(self) -> None:
+        """The ledger states the computation and its numbers, and the facts name a source for their one override."""
+        facts, _note = self.planned(self.XPS_100_MM)
+        record = facts.override_record(self.MEASURE, LayerCarbon.FIELD, 1.0)
+
+        assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
+        assert "xps_rigid_board's co2_footprint_a1_a3_c3_c4_kg_m2 x 10 cm installed" in str(record.source_text)
+        assert record.detail == "25.6837 kg/m2 x 10 cm / 11.6667 cm x 59.3 m2 = 1306.3 kg"
+        assert facts.override_source == record.source_text
+
+    def test_a_price_of_the_request_keeps_its_own_source(self) -> None:
+        """A band prices the strip, the layer states its CO2, and neither speaks of the other."""
+        facts, _assets, _result = built(request_with({"id": self.MEASURE, "options": self.XPS_100_MM, "cost": House.BAND}))
+        strip = facts[self.MEASURE]
+
+        assert self.booked_in_kg(strip) == pytest.approx(self.XPS_100_MM_IN_KG, abs=0.2)
+        assert str(strip.override_source).startswith("the request's measures[external_foundation_insulation].cost block")
+        assert "EUR" not in str(strip.override_record(self.MEASURE, LayerCarbon.FIELD, 1.0).detail)
+
+    @pytest.mark.parametrize("cost, unpriced", [({}, True), ({"cost": House.BAND}, False)])
+    def test_without_a_row_of_the_class_it_books_exactly_zero(self, cost: Dict[str, Any], unpriced: bool) -> None:
+        """The note calls the CO2 of a class without a row unknown, so no figure stands beside it, priced by a band or not."""
+        facts, _assets, result = built(request_with({"id": self.MEASURE, "options": self.XPS_100_MM, **cost}), RowsFor())
+        strip = facts[self.MEASURE]
+
+        assert (strip.price_is_unknown, strip.embodied_co2_override_in_kg) == (unpriced, 0.0)
+        assert LayerCarbon.FIELD not in strip.stated_provenance
+        assert LayerCarbon.MATERIAL_ONLY_NOTE not in result.subject_notes[self.MEASURE]
+
+    def test_a_material_without_a_footprint_keeps_the_class_s_figure_and_says_so(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The contract names no such material for the strip today; flax stands in for one it may name later."""
+        flax = "flax_flexible_insulation_blankets"
+        monkeypatch.setattr(MaterialTable, "ids_for", lambda measure_id: (flax, "eps_rigid_board"))
+        facts, note = self.planned({"material": flax, "thickness_in_mm": 100})
+
+        assert self.booked_in_kg(facts) == pytest.approx(self.CLASS_FIGURE_IN_KG, abs=0.2)
+        assert note == LayerCarbon.NO_FOOTPRINT_NOTE.format(asp_id=flax)
+
+    def test_the_strip_the_house_has_is_renewed_with_its_own_layer(self) -> None:
+        """No measure renews it: its renewal books the inventory's XPS, or the class's figure when the inventory leaves the thickness open."""
+        for stated, mass_in_kg, says_so in ((self.XPS_100_MM, self.XPS_100_MM_IN_KG, True), ({"material": "xps_rigid_board"}, self.CLASS_FIGURE_IN_KG, False)):
+            facts, _assets, result = built(request_with(stage_zero={self.MEASURE: stated}))
+
+            assert self.booked_in_kg(facts[self.EXISTING]) == pytest.approx(mass_in_kg, abs=0.2)
+            assert (LayerCarbon.MATERIAL_ONLY_NOTE in result.subject_notes[self.EXISTING]) is says_so
+
+    def test_a_new_strip_books_its_own_layer_and_not_the_old_one_s(self) -> None:
+        """A plan of 100 mm XPS that replaces 100 mm of PIR books the XPS."""
+        facts, _note = self.planned(self.XPS_100_MM, stage_zero={self.MEASURE: {"material": "pir_rigid_board", "thickness_in_mm": 100}})
+
+        assert self.booked_in_kg(facts) == pytest.approx(self.XPS_100_MM_IN_KG, abs=0.2)
+
+    def test_a_part_that_is_no_layer_has_none(self) -> None:
+        """The rule hangs on the part, not on the options: a render of the same options keeps its class's figure."""
+        occurrence = Measure.of_occurrence(self.MEASURE, self.XPS_100_MM, stage_zero=False)
+        [strip], render = EconomicsOnlyCosts.COSTS[self.MEASURE].parts, EconomicsOnlyCosts.COSTS["facade_surface"].parts[0]
+
+        assert strip.choice.default is ComponentType.GROUND_EXTERNAL_INSULATION
+        assert EconomicsOnlyCosts.layer_carbon(occurrence, strip, 10.0).mass_in_kg == pytest.approx(220.15, abs=0.01)
+        assert EconomicsOnlyCosts.layer_carbon(occurrence, render, 10.0) == LayerCarbon(None, {})
+
+    def test_every_layer_states_a_material_and_a_thickness_and_is_sized_in_m2(self) -> None:
+        """A part marked as a layer whose measure lacks one of the options would keep its class's figure for ever."""
+        for measure_id, cost in EconomicsOnlyCosts.COSTS.items():
+            for part in cost.parts:
+                if part.is_insulation_layer:
+                    assert part.size in EconomicsOnlyCosts.AREA_BASES
+                    assert all(CatalogueTable.option(measure_id, name) for name in (EconomicsOnlyCosts.MATERIAL_OPTION, EconomicsOnlyCosts.THICKNESS_OPTION))

@@ -574,7 +574,8 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   §7.7 proposes and marks TO BE REVIEWED, which their line says. The building's own layers stay listed with the
   other existing ones. `external_foundation_insulation` is priced but not simulated: EN ISO 13370 treats edge
   insulation as a correction along the floor's perimeter that needs the insulation's depth or width and the
-  perimeter, which neither the request nor the `Building` has.
+  perimeter, which neither the request nor the `Building` has. Its `material` and `thickness_in_mm` stay
+  `not_implemented_yet`: only its embodied CO2 in the economics reads them, when both are stated.
 - **An insulation layer without a `thickness_in_mm`** is as thick as the country's grant needs, and at least the usual
   thickness: in Ireland the U-value SEAI asks for (outer wall 0.27, rafters 0.20, attic floor 0.16, floor 0.36 or 0.15
   beside new floor heating), in the Netherlands the R-value 3.5 of the new layer (the ISDE pays nothing for the two
@@ -752,9 +753,11 @@ thickness over the area (`layers.LayerCarbon`). The economics book it for the me
 alone, without render, plasterboard or fixings, and both documents say so: the measure's `note` and the figure's
 `source`. For three materials (flax and cellulose blankets, blown hemp-lime) `materials.yaml` states no footprint per
 square metre (`co2_footprint_a1_a3_c3_c4_kg_m2`); for them the economics keep the cost class's figure, the subject's
-`note` says so, and `result.json` states none. `external_foundation_insulation` is no simulated layer: the economics
-count its cost class's figure per square metre, whatever its material and thickness, and `result.json` does not count
-it. The economics leave a layer without a price out of every total, its CO2 too, while `result.json` counts it. A
+`note` says so, and `result.json` states none. `external_foundation_insulation` is no simulated layer, so
+`result.json` does not count it. The economics count it like every other layer when the occurrence states both its
+`material` and its `thickness_in_mm`, and else with its cost class's figure per square metre: 100 mm of XPS over 59.3
+m2 are 1,306 kg, the Irish class's 13 kg/m2 are 771 kg. The same holds for the strip the house already has, when it is
+renewed. The economics leave a layer without a price out of every total, its CO2 too, while `result.json` counts it. A
 finish that is a measure of its own counts its own CO2 in full.
 
 A finish beside insulation is paid once. HiSim's own price for the insulation of an outer wall holds new render and the

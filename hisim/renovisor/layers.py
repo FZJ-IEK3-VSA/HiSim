@@ -18,18 +18,22 @@ read do the areas come from the request alone. An element whose area is zero lea
 *unresolved* rather than assumed. An unresolved layer makes the field that needs it absent, with
 the reason named, because half a building's insulation is not a smaller answer to "how much
 carbon did this cost", it is a wrong one.
+
+The two basement measures cover more than the floor element their layer is simulated on, and the request states no
+size of the basement. :class:`BasementInsulationArea` assumes one, for the cost and for the embodied carbon alike.
 """
 
 import copy
 import dataclasses
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 import math
 import threading
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.renovisor.apply import AddedLayer
+from hisim.renovisor.cost_origins import RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import House, Material
 from hisim.renovisor.vocabulary import ThermalElement
@@ -284,6 +288,63 @@ def positive_number(value: Any) -> Optional[float]:
     return None
 
 
+@dataclass(frozen=True)
+class BasementInsulationArea:
+    """The area a basement insulation measure covers, assumed from the house's outer walls and its ground floor.
+
+    The simulation puts the layer on the floor element, since HiSim's building has no basement walls. The work covers the
+    walls too, so a price per square metre needs their area, and the request has no field for it. The assumption is a
+    basement under the whole ground floor whose outer walls stand below those of the house and are :attr:`WALL_HEIGHT_IN_M`
+    high. A wall to a neighbouring house does not count, because the neighbour's basement lies behind it. Insulation on the
+    inside covers walls and floor, insulation on the outside the walls only: so the cost estimates define them.
+
+    Example: a detached house of 100 m2 with 40 m of outer walls has 88 m2 of basement wall, so the inside measure covers
+    188 m2 and the outside one 88 m2. A mid-terrace house of 60 m2 with 12 m has 26.4 m2 of wall.
+
+    Args:
+        area_in_m2: The assumed area.
+        note: How it was assumed, for the mapping report and the subject's note.
+    """
+
+    #: The assumed height of a basement's walls, in metres.
+    WALL_HEIGHT_IN_M: ClassVar[float] = 2.2
+    #: The measures sized this way -> whether they cover the basement's floor beside its walls.
+    COVERS_THE_FLOOR: ClassVar[Dict[str, bool]] = {"basement_internal_insulation": True, "basement_external_insulation": False}
+
+    area_in_m2: float
+    note: str
+
+    @classmethod
+    def of(cls, measure_id: str, ground_floor_area_in_m2: float, outer_walls_in_m: float) -> "BasementInsulationArea":
+        """Return the assumed area of one of the measures in :attr:`COVERS_THE_FLOOR`.
+
+        Args:
+            measure_id: The catalogue measure.
+            ground_floor_area_in_m2: The floor element's area as the Building simulates it: the request's own when stated.
+            outer_walls_in_m: The length of the outer walls (:meth:`SimulatedEnvelope.exposed_edge_length_in_m`).
+
+        Returns:
+            The area with its note.
+        """
+        covers_the_floor = cls.COVERS_THE_FLOOR[measure_id]
+        walls_in_m2 = outer_walls_in_m * cls.WALL_HEIGHT_IN_M
+        area_in_m2 = walls_in_m2 + (ground_floor_area_in_m2 if covers_the_floor else 0.0)
+        covered = f"walls and floor ({ground_floor_area_in_m2:.1f} m2)" if covers_the_floor else "the walls only"
+        return cls(area_in_m2, (
+            f"the area is assumed, because the request states no size of the basement: walls {cls.WALL_HEIGHT_IN_M:g} m high below the house's "
+            f"{outer_walls_in_m:.1f} m of outer walls have {walls_in_m2:.1f} m2, and the measure covers {covered}, {area_in_m2:.1f} m2"
+        ))
+
+    @staticmethod
+    def report_path(measure_id: str) -> str:
+        """Return the mapping report's path for the assumed area; it is no field of the request, so it gets one of its own."""
+        return f"house.building.basement.{measure_id}_area_in_m2"
+
+    def statement(self) -> StatedProvenance:
+        """Return where the area came from, as the ledger records it: the translator's computation, with the note as its detail."""
+        return replace(RequestCostOrigins.translator_computation("the insulated area of the basement"), detail=self.note)
+
+
 class ElementAreas:
     """The area of each envelope element, resolved from the run and from the request.
 
@@ -297,6 +358,9 @@ class ElementAreas:
         statements: Where each of those numbers came from: REQUEST naming the request field for an area the request
             states (`InventoryPaths.element_field`), SIMULATION_OUTPUT for the Building's scaled TABULA area; the
             detail of each is the phrase naming the file and field it was read from.
+        outer_walls_in_m: Returns the length of the outer walls along the ground
+            (:meth:`SimulatedEnvelope.exposed_edge_length_in_m`), which sizes the basement measures and is worked out only
+            for them; None without a Building archetype.
     """
 
     #: The suffix a ``BuildingConfig`` envelope area field carries.
@@ -308,10 +372,14 @@ class ElementAreas:
     #: The request block holding the same five areas.
     REQUEST_BLOCK: ClassVar[str] = "house.building"
 
-    def __init__(self, areas: Mapping[ThermalElement, float], statements: Mapping[ThermalElement, StatedProvenance]) -> None:
-        """Store the resolved areas and the statement of where each came from."""
+    def __init__(
+        self, areas: Mapping[ThermalElement, float], statements: Mapping[ThermalElement, StatedProvenance],
+        outer_walls_in_m: Optional[Callable[[], float]] = None,
+    ) -> None:
+        """Store the resolved areas, the statement of where each came from and the length of the outer walls."""
         self._areas = dict(areas)
         self._statements = dict(statements)
+        self.outer_walls_in_m = outer_walls_in_m
 
     @classmethod
     def config_field(cls, element: ThermalElement) -> str:
@@ -367,7 +435,10 @@ class ElementAreas:
             if from_request is not None:
                 areas[element] = float(from_request)
                 statements[element] = cls.request_area(element, f"the request: {cls.request_path(element)}")
-        return cls(areas=areas, statements=statements)
+        return cls(
+            areas=areas, statements=statements,
+            outer_walls_in_m=None if code is None else lambda: envelope.exposed_edge_length_in_m(house.building.number_of_storeys),
+        )
 
     @staticmethod
     def request_area(element: ThermalElement, detail: str) -> StatedProvenance:
@@ -409,8 +480,8 @@ class EnvelopeLayer:
         element: The thermal element the layer sits on.
         material: The material's properties as the request carried them.
         thickness_in_mm: How thick the layer is, as the measure resolved it.
-        area_in_m2: The element's area as the Building simulates it (:class:`ElementAreas`), or
-            ``None`` when it has none.
+        area_in_m2: The element's area as the Building simulates it (:class:`ElementAreas`), for a basement
+            measure the assumed one (:class:`BasementInsulationArea`), or ``None`` when it has none.
         area_source: Where that area came from, as a phrase for the payload's ``source``.
         measure_id: The catalogue measure that added the layer.
         area_statement: Where that area came from, as the origin its ledger record states (`ElementAreas`), or
@@ -524,25 +595,35 @@ class EnvelopeLayers:
                 for every measure that added a layer; the footprint record points at the measure's material field.
 
         Returns:
-            One :class:`EnvelopeLayer` per addition, each carrying the area of its element.
+            One :class:`EnvelopeLayer` per addition, each carrying the area it covers: its element's, or a basement
+            measure's assumed one, which is unknown without the length of the outer walls.
         """
-        return cls(
-            [
+        layers = []
+        for addition in additions:
+            area_in_m2, area_source, area_statement = (
+                areas.area_of(addition.element), areas.source_of(addition.element), areas.statement_of(addition.element)
+            )
+            if addition.measure_id in BasementInsulationArea.COVERS_THE_FLOOR:
+                if area_in_m2 is None or areas.outer_walls_in_m is None:
+                    area_in_m2, area_source, area_statement = None, "no outer walls to assume the basement's from", None
+                else:
+                    basement = BasementInsulationArea.of(addition.measure_id, area_in_m2, areas.outer_walls_in_m())
+                    area_in_m2, area_source, area_statement = basement.area_in_m2, basement.note, basement.statement()
+            layers.append(
                 EnvelopeLayer(
                     element=addition.element,
                     material=addition.material,
                     thickness_in_mm=addition.thickness_in_mm,
-                    area_in_m2=areas.area_of(addition.element),
-                    area_source=areas.source_of(addition.element),
+                    area_in_m2=area_in_m2,
+                    area_source=area_source,
                     measure_id=addition.measure_id,
-                    area_statement=areas.statement_of(addition.element),
+                    area_statement=area_statement,
                     material_pointer=InventoryPaths.pointer(
                         EnvelopeLayer.MATERIAL_PATH.format(measure_path=measure_paths[addition.measure_id])
                     ),
                 )
-                for addition in additions
-            ]
-        )
+            )
+        return cls(layers)
 
     def all(self) -> Tuple[EnvelopeLayer, ...]:
         """Return every layer, in the order the measures added them."""

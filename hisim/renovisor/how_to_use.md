@@ -536,6 +536,13 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   other existing ones. `external_foundation_insulation` is priced but not simulated: EN ISO 13370 treats edge
   insulation as a correction along the floor's perimeter that needs the insulation's depth or width and the
   perimeter, which neither the request nor the `Building` has.
+- **Basement walls**: `basement_internal_insulation` and `basement_external_insulation` are simulated as a layer on
+  the floor, since HiSim's building has no basement walls. Their cost and embodied CO2 count an assumed area, because
+  the request states no size of the basement: walls 2.2 m high below the house's outer walls, whose length is the one
+  that also sizes the foundation insulation (facade, windows and doors divided by storeys and room height). A wall to a
+  neighbouring house does not count. Insulation on the inside covers walls and floor, on the outside the walls only. For a
+  detached house of 100 m2 with 40 m of outer walls that is 188 and 88 m2. The mapping
+  report states the area under `house.building.basement.<measure>_area_in_m2`, as `approximated`.
 - **Options whose value is a list of records** (the `faces` of `photovoltaic_system` and
   `solar_thermal_system`, the rating points of `air_conditioners`) are accepted, record by record: the faces
   size the PV and the collector (above), the air conditioner is listed as a whole until the twins have its group.

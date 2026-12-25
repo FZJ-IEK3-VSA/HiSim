@@ -667,8 +667,7 @@ class EconomicContextBuilder:
 
     #: The per-measure price block the frontend writes out of the contract's material table
     #: (calculation-request.md §3.4, ``package.measures[i].cost``). It prices the measures of
-    #: :attr:`PRICED_FROM_REQUEST`, in euro per square metre; the array's
-    #: band in euro per kWp is not read yet.
+    #: :attr:`PRICED_FROM_REQUEST`, in euro per square metre, the solar arrays' in euro per kWp.
     COST_KEY: ClassVar[str] = "cost"
 
     #: Its two price fields and the provenance string beside them, which the ledger records as the band's source.

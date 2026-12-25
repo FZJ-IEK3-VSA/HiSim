@@ -306,6 +306,17 @@ class TestTheTranslatedHouse:
         line = stated_null.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
         assert line is not None and (line.status, line.value, line.note) == (ReportStatus.DEFAULTED, "split", AirConditioning.DEFAULT_TYPE_NOTE)
 
+    @pytest.mark.parametrize("kind", [{}, {"type_of_system": None}], ids=["left out", "null"])
+    def test_an_unstated_type_of_the_simulated_unit_is_reported_with_the_unit(self, kind: Mapping[str, Any]) -> None:
+        """Without a plan the house's own unit is the simulated one, so the line names its place in the energy system."""
+        document = Units.house({**kind, "cooling_rating_points": [Units.point(35, 3.0, 3500)]})
+        system = translate(document)
+
+        system.report.assert_complete(document)
+        line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
+        assert line is not None and (line.status, line.value, line.note) == (ReportStatus.DEFAULTED, "split", AirConditioning.DEFAULT_TYPE_NOTE)
+        assert "imports.cooling" in str(line.target)
+
     @pytest.mark.parametrize(
         "old_unit",
         [
@@ -363,6 +374,21 @@ class TestTheTranslatedHouse:
         system = translate(Units.planned({"type_of_system": "split", "cooling_rating_points": points}, Units.house(None)))
         status, note = Units.option_line(system, "cooling_rating_points")
         assert status is ReportStatus.APPROXIMATED and "3500 W" in str(note)
+
+    @pytest.mark.parametrize(
+        "planned, expected_in_celsius",
+        [
+            ({"heating_setpoint_in_celsius": 22, "cooling_setpoint_in_celsius": 24}, (22.0, 24.0)),
+            ({"cooling_setpoint_in_celsius": 24}, (20.0, 24.0)), ({"heating_setpoint_in_celsius": 22}, (22.0, 26.0)),
+        ],
+        ids=["both", "cooling only", "heating only"],
+    )
+    def test_planned_set_points_reach_the_thermostat(self, planned: Mapping[str, Any], expected_in_celsius: Tuple[float, float]) -> None:
+        """In a house heated to 20 °C and cooled to 26 °C a plan changes the set points it states and keeps the others."""
+        document = Units.house({}, {Units.SET_POINTS: {"heating_setpoint_in_celsius": 20, "cooling_setpoint_in_celsius": 26}})
+        document["package"]["measures"].append({"id": "temperature_setpoints", "options": dict(planned)})
+        thermostat = config_of(translate(document), "RoomThermostat")
+        assert (thermostat["set_heating_temperature_in_celsius"], thermostat["set_cooling_temperature_in_celsius"]) == expected_in_celsius
 
     def test_both_set_points_reach_the_thermostat(self) -> None:
         """Set points that overlap are accepted: the house is heated to 24 °C in winter and cooled to 23 °C in summer."""

@@ -1,4 +1,5 @@
 python_sources(
+    sources=["*.py", "!tariff_provider.py"],
     overrides={
         "configuration.py": {"dependencies": ["hisim/inputs:costs_and_emissions"]},
         "generic_fuel_cell.py": {"dependencies": ["hisim/inputs:root_data"]},
@@ -9,6 +10,11 @@ python_sources(
         },
     }
 )
+
+# By itself, because it reads the prices of the economics engine and no energy system uses it. In all_components it would make
+# every test that reads the energy systems depend on all prices. A test that imports it gets it from that import; one that walks
+# through all components names this target.
+python_sources(name="tariff_provider", sources=["tariff_provider.py"])
 
 target(
     name="all_components",

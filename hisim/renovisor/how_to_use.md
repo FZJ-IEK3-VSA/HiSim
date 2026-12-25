@@ -347,7 +347,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   the request ended at exit 3. A package that brings a water circuit instead (a heat pump, a boiler,
   district heating) keeps the measure `used` and priced. The building's own emitters beside direct
   electric heating are no request problem: a stated type, and emitters stated as `{}`, are
-  `not_implemented_yet` ("not used because direct electric heating has no water circuit").
+  `not_implemented_yet` ("not used because direct electric heating, which HiSim also uses for a storage heater, has no
+  water circuit").
 - **The emitters' design point follows the generator they were built for** (D11, D12,
   `EmitterDesignPoint`): radiators are 70/55 °C designed for a boiler or district heating and
   55/45 °C for a heat pump; low-temperature radiators are 55/45 °C and 45/35 °C; floor heating is
@@ -556,7 +557,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
 - **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same insulation
   layers of different thermal resistance (thickness divided by conductivity), the staged calculation stops and names
   it, since nobody pays for the difference. That happens when the floor is insulated first and underfloor heating
-  follows, for which SEAI asks more of the floor: then state `thickness_in_mm` in both.
+  follows, for which SEAI asks more of the floor. In a house with underfloor heating it also happens when
+  `warm_air_heating` follows, since HiSim then renews the emitters the house has: 100 mm of PIR below the floor become
+  130 mm, for example. State `thickness_in_mm` in both stages then.
 - **Basement walls**: `basement_internal_insulation` and `basement_external_insulation` are simulated as a layer on
   the floor, since HiSim's building has no basement walls. Their cost and embodied CO2 count an assumed area, because
   the request states no size of the basement: walls 2.2 m high below the house's outer walls, whose length is the one

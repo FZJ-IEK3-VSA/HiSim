@@ -236,5 +236,5 @@ class WeatherSite:
             ),
             path=InventoryPaths.COUNTRY,
             value=country,
-            note=f"one weather station per country; {cls.DATASET}",
+            note=f"this country has one weather station; {cls.DATASET}",
         )

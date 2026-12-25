@@ -917,6 +917,12 @@ together as the twins' `electricity_management` variant is selected today. The e
 `metered_directly` shape of five of them were expanded and compared with the twins on 197871651: each equals its
 twin's option under the gate's rename map, apart from the gates' known buffer-before-cylinder swap.
 
+*Amended (2026-12-25; D17's amendment).* The translator no longer starts from the composed files. It puts each house
+together itself (`hisim/renovisor/composer.py`): one of three site templates in `hisim/renovisor/sites/`, for the three
+shapes above (`hydronic_buffer`, `hydronic_direct`, `direct_electric`), plus the imports of the house's heat generator,
+which `GeneratorBlueprints` lists. `BaseFiles` is deleted. The composed files stay as the houses of the golden
+references.
+
 ### 10.2 Coverage
 
 Instead of ~70 recorded branches: (1) each assembly in isolation (§9.3); (2) contract tests (§3.3); (3) a combination
@@ -1290,6 +1296,8 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   family, and the assembly names are the library's, with the boiler families split per boiler type (§10.1, D21's
   amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waits
   for (D33). *(Built.)*
+  *Amendment (2026-12-25):* three site templates and one row per heat generator in the translator's composer replace the
+  composed files as the start of a translation (§10.1).
 - **D18 — Installation year and quote:** reserved import-level fields next to `assembly:`, read by the economics through
   the import record and never by a component; not a parameter every assembly redeclares, not outside the file.
   *Amendment (owner, 2026-12-11):* the reserved import field `installation_year` is the one source of the year. The

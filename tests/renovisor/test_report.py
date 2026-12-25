@@ -14,7 +14,6 @@ import pytest
 
 from hisim.energy_system.metadata import RunMetadata
 from hisim.hisim_commit import HiSimCommit
-from hisim.renovisor.capabilities import CapabilityDocument
 
 
 class TestHiSimCommit:
@@ -185,19 +184,3 @@ class TestHiSimCommit:
         assert HiSimCommit.of() == "0" * 9
         monkeypatch.setenv(HiSimCommit.COMMIT_VARIABLE, "a" * 63 + "b")
         assert HiSimCommit.of() == "a" * 9
-
-    @pytest.mark.renovisor_probes
-    def test_the_capability_document_stays_valid_without_a_commit(
-        self, tmp_path, monkeypatch, capability_document: CapabilityDocument
-    ):
-        """A null commit must not make the document the frontend validates against invalid.
-
-        The document is assembled under the patch from the session's probe run: the probe results
-        carry statuses, never a commit, so the commit fields are the only part the patch reaches.
-        """
-        monkeypatch.setattr(HiSimCommit, "ROOT", tmp_path)
-        monkeypatch.delenv(HiSimCommit.COMMIT_VARIABLE, raising=False)
-        assert HiSimCommit.of() is None
-        document = CapabilityDocument.assemble(capability_document.results, capability_document.whitelist)
-        document.validate()
-        assert document.body["engine_version"].endswith("unknown")

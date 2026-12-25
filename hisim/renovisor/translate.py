@@ -1388,8 +1388,8 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
         return
     if heating.flow_temperature_in_celsius is None:
         state.report.approximated(
-            path,
-            "a measure of the package replaced the generator or the emitters this value described; a new heat "
+            path, value=state.stated(path),
+            note="a measure of the package replaced the generator or the emitters this value described; a new heat "
             "pump is rated at its emitters' design-day supply, and no other generator has a flow-temperature field",
         )
         return
@@ -1597,20 +1597,19 @@ class _StandingRating:
 
 
 def _standing_ratings(state: _TranslationState) -> None:
-    """Report the building's ratings stated as null or replaced by a planned generator, with the value the run uses.
+    """Report the building's ratings stated as null or replaced by a planned generator, and say what the run uses instead.
 
-    Such a line has no value of the request's to name, so it names the twin's: the size the
-    generator's sizing law gives in this run, the output a rating beside it pinned, the SCOP the
+    What the run uses is the twin's: the size the generator's sizing law gives in this run, the output a rating beside it pinned, the SCOP the
     fit has, read from the twin realized as the run builds it (:class:`~hisim.renovisor.economics.RealizedTwin`,
     so it runs after every stage that writes the twin). A null is ``defaulted`` with that value, or
     with ``none`` where the generator has no such quantity, as a key stated as null is; every default
     names the value HiSim used. A null beside a plan that replaces the generator is decided as a null
     first: nobody stated a value the plan could replace, so it is ``defaulted`` with the new
-    generator's value. A stated rating a planned generator replaced is ``approximated``: its line
-    says what the new generator runs with instead, and that the measure's own value of the option is
-    not read where the new generator does not take it. Example: the building's ``power_w35_in_watt:
-    9000`` on a heat pump that a planned heat pump with ``power_w55_in_watt: 11000`` replaces stands at
-    11000 W, "the measure's power_w55_in_watt".
+    generator's value. A stated rating a planned generator replaced is ``approximated``: its line keeps
+    the value sent, and its note says what the new generator runs with instead, and that the measure's own
+    value of the option is not read where the new generator does not take it. Example: the building's
+    ``power_w35_in_watt: 9000`` on a heat pump that a planned heat pump with ``power_w55_in_watt: 11000``
+    replaces keeps the value 9000, and the note names 11000 W, "the measure's power_w55_in_watt".
     """
     replaced = _writes(state, "heating.type_of_system")
     pending = {
@@ -1823,14 +1822,14 @@ def _hot_water(state: _TranslationState) -> None:
     else:
         entry = state.whitelist.match(Unmapped.measure(f"hot_water_system.type_of_system={word}", word), state.raw)
         if entry is not None:
-            state.report.not_implemented_yet(path, entry.note, value=word)
+            state.report.not_implemented_yet(path, entry.note, value=state.stated(path) or word)
         else:
             note = (
                 SelectsNothing.HOT_WATER_COMBI
                 if word == "from_space_heating_combi"
                 else SelectsNothing.hot_water_supply(hot_water.supply.value if hot_water and hot_water.supply else None)
             )
-            state.report.approximated(path, note, target=target, value=word)
+            state.report.approximated(path, note, target=target, value=state.stated(path) or word)
     if hot_water is not None:
         _hot_water_storage(state, hot_water)
     _tank_insulation(state, hot_water)
@@ -1844,7 +1843,7 @@ def _hot_water_storage(state: _TranslationState, hot_water: Any) -> None:
     state.writer.write(
         WriteRole.DHW_STORAGE_VOLUME, hot_water.volume_heating_water_storage_in_liter, source=path,
         note="the stated storage volume pins the field HiSim would otherwise size",
-        provenance=write_provenance.dhw_storage_volume(state.stated, path, state.planned_options("hot_water_system")),
+        provenance=write_provenance.dhw_storage_volume(state.stated, path),
     )
     sent_volume = state.stated(path) if state.stated(path) is not None else hot_water.volume_heating_water_storage_in_liter
     state.report.used(path, state.writer.target_of(WriteRole.DHW_STORAGE_VOLUME), value=sent_volume)
@@ -2128,8 +2127,8 @@ def _battery(state: _TranslationState) -> None:
     capacity_path = InventoryPaths.occurrence_option("battery_system", "capacity_in_kwh")
     capacity_target = state.writer.target_of(WriteRole.BATTERY_CAPACITY)
     if battery.custom_battery_capacity_generic_in_kilowatt_hour is not None:
-        capacity = battery.custom_battery_capacity_generic_in_kilowatt_hour
-        rule = None if state.present(capacity_path) or (planned_bat is not None and "capacity_in_kwh" in planned_bat) else (
+        sent_capacity = state.stated(capacity_path) if planned_bat is None else planned_bat.get("capacity_in_kwh")
+        capacity, rule = battery.custom_battery_capacity_generic_in_kilowatt_hour, None if sent_capacity is not None else (
             f"absent from the request; read back from the stated power at {BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh"
         )
     else:

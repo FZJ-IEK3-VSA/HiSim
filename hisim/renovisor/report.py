@@ -17,6 +17,7 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "base_file": "household_gas_building_sizer.grouped.energy_system.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
       "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
+      "writes": [{"field", "value", "origin", "sources": {"<request path>": "<value as sent>"}, "rule"}],
       "measures": [{"id", "status", "options": [{"name", "status", "note?"}], "targets"}],
       "subjects": {"<cost subject>": "<measure id or null>"},
       "unpriced_subjects": ["<cost subject>"],
@@ -63,8 +64,9 @@ class FieldLine:
             a derived line or an input missing from the contract keeps v1's spelling, the only name it has.
         status: What the translator did with it.
         target: The HiSim component and field it landed on, when it landed on one.
-        value: The value as sent in the request for ``used``, ``approximated`` and
-            ``not_implemented_yet`` lines, and the default value simulated for ``defaulted`` lines.
+        value: The value as sent in the request. Where nothing was sent, the value simulated instead, which a
+            ``defaulted`` line always carries and an ``approximated`` one can. Example: a battery of unstated
+            capacity is ``approximated`` with the 8.1 kWh the translator sized.
         note: The sentence a person reads; for a ``not_implemented_yet`` line it is the
             whitelist entry's note, verbatim and nothing else.
         missing_from_contract: Whether the line is an input the contract does not carry (§5), whose
@@ -184,7 +186,7 @@ class MappingReport:
             path: The leaf's dotted path.
             status: What the translator did with it.
             target: The HiSim component and field it reached, when it reached one.
-            value: The value written, which a default always names.
+            value: The value as sent in the request, or the default simulated, which a ``defaulted`` line always names.
             note: The sentence a person reads.
 
         Raises:

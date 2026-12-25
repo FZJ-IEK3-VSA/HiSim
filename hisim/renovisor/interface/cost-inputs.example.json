@@ -343,7 +343,7 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_energy_escalation"
         ],
         "source_text": null,
         "detail": null,
@@ -842,6 +842,18 @@
       }
     ],
     "input_sources": [
+      {
+        "id": "src_ai_2026_12_22_ie_energy_escalation",
+        "kind": "EXPERT_ESTIMATE",
+        "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): price escalation rates of household energy carriers in Ireland",
+        "url": null,
+        "publication_year": 2026,
+        "retrieved": "2026-12-22",
+        "author": "ai",
+        "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+        "excerpts": [],
+        "field_data": null
+      },
       {
         "id": "src_ai_2026_12_22_ie_energy_prices",
         "kind": "EXPERT_ESTIMATE",

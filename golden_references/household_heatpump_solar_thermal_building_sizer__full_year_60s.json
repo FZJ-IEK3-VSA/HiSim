@@ -830,7 +830,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 22384.4
+    "value": 22384.431732358702
   },
   "BUI1.General.Purchased energy consumption for simulated period": {
     "building": "BUI1",
@@ -854,7 +854,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 330.48393309116346
+    "value": 330.4844961599974
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -870,7 +870,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 330.48393309116346
+    "value": 330.4844961599974
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -878,7 +878,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 21.155436130632495
+    "value": 21.155774249244715
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -894,7 +894,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 23.819082430896405
+    "value": 23.819190425605914
   },
   "BUI1.General.Self-consumption rate of electricity": {
     "building": "BUI1",
@@ -902,7 +902,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 22.43156656366607
+    "value": 22.431534764488635
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -910,7 +910,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 78.8445638693675
+    "value": 78.84422575075529
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -918,7 +918,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 74.13272343356596
+    "value": 74.1327446473749
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -926,7 +926,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 6773.218834158967
+    "value": 6773.2168959362425
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -934,7 +934,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 22384.4
+    "value": 22384.431732358702
   },
   "BUI1.General.Total energy self-suffiency rate": {
     "building": "BUI1",

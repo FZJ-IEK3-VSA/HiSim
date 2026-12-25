@@ -494,10 +494,10 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "min_operation_time": {
+                  "min_operation_time_in_seconds": {
                     "type": "number"
                   },
-                  "min_idle_time": {
+                  "min_idle_time_in_seconds": {
                     "type": "number"
                   },
                   "gas_type": {

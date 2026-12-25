@@ -217,6 +217,9 @@ class DeclaredPortRenamings:
             # The two CHPs of the same example.
             "Input_CHP1_ElectricityOutput_5": "ElectricityOutputFromCHP1",
             "Input_CHP2_ElectricityOutput_6": "ElectricityOutputFromCHP2",
+            # The example's household demand is uncontrolled (monitored only, weight 999), so that
+            # setup connects it after its nine other manager inputs.
+            "Input_Household_ElectricalPowerConsumption_11": "ElectricalPowerConsumptionFromHousehold",
             # The hplib heat pump's two controlled draws and its two PV-mode loads, measured only: at
             # four to seven in the heat-pump plus solar-thermal sizer, which adds the heat pump before
             # its controllers; at six to nine in the heat-pump sizer, where the space-heating

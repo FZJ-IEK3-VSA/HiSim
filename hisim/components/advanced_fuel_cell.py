@@ -55,10 +55,10 @@ class CHPConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.advanced_fuel_cell.CHP"
 
     component_id: ComponentID
-    #: Minimum time the machine stays on once it has started, in timesteps.
-    min_operation_time: float = 60
-    #: Minimum time the machine stays off once it has stopped, in timesteps.
-    min_idle_time: float = 15
+    #: Minimum time the machine stays on once it has started, in s.
+    min_operation_time_in_seconds: float = 3600.0
+    #: Minimum time the machine stays off once it has stopped, in s.
+    min_idle_time_in_seconds: float = 900.0
     #: The fuel burnt, either "Hydrogen" or "Methan"; it decides the load type of the fuel ports.
     gas_type: str = "Hydrogen"
     #: What the machine follows: "heat", "electricity" or "both".
@@ -212,8 +212,8 @@ class CHP(PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        self.min_operation_time: float = self.chp_config.min_operation_time
-        self.min_idle_time: float = self.chp_config.min_idle_time
+        self.min_operation_time_in_seconds: float = self.chp_config.min_operation_time_in_seconds
+        self.min_idle_time_in_seconds: float = self.chp_config.min_idle_time_in_seconds
         self.gas_type: str = self.chp_config.gas_type  # Gas Type can be "Hydrogen" or "Methan"
         self.operating_mode: str = self.chp_config.operating_mode  # operating_mode=["both","heat","electricity"]
 
@@ -420,6 +420,24 @@ class CHP(PhysicsComponent):
         """Doubelchecks."""
         pass
 
+    @staticmethod
+    def has_lasted(minimum_time_in_seconds: float, *, start_timestep: int, timestep: int, seconds_per_timestep: int) -> bool:
+        """Return whether the machine has kept its state for at least a minimum time.
+
+        For example, a machine that started in step 10 has run for 3600 s from step 70 on at 60 s steps, and from
+        step 14 on at 900 s steps.
+
+        Args:
+            minimum_time_in_seconds: The time the machine must stay on, or off, in s.
+            start_timestep: The step in which it was switched on, or off.
+            timestep: The step being simulated.
+            seconds_per_timestep: The step length, in s.
+
+        Returns:
+            True once the minimum time has passed.
+        """
+        return (timestep - start_timestep) * seconds_per_timestep >= minimum_time_in_seconds
+
     def simulate_chp(
         self, control_signal: float, stsv: SingleTimeStepValues, timestep: int
     ) -> tuple[float, float, float, float]:
@@ -430,10 +448,15 @@ class CHP(PhysicsComponent):
         # CHP is on
         if self.state.activation != 0:
             self.number_of_cycles = self.state.cycle_number
-            # Checks if the minimum running time has been reached
+            minimum_operation_time_has_passed = self.has_lasted(
+                self.min_operation_time_in_seconds,
+                start_timestep=self.state.start_timestep,
+                timestep=timestep,
+                seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+            )
 
             # Minimium running time has been reached and the CHP wants to shut off -->so it shuts off
-            if timestep >= self.state.start_timestep + self.min_operation_time and control_signal == 0.0:
+            if minimum_operation_time_has_passed and control_signal == 0.0:
                 # all Outputs zero
                 mass_out_temp: float = 0
                 mass_out: float = 0
@@ -458,7 +481,7 @@ class CHP(PhysicsComponent):
                 return el_power, th_power, eff_el_real, eff_th_real
 
             # Minimium running time has not been reached and the CHP wants to shut off -->so it won't shut off
-            if timestep < self.state.start_timestep + self.min_operation_time and control_signal == 0:
+            if not minimum_operation_time_has_passed and control_signal == 0:
                 # CHP doesn't want to run but has to, therefore is going to run in minimum power
 
                 maximum_power_th: float = self.p_th_min
@@ -492,13 +515,12 @@ class CHP(PhysicsComponent):
 
                 # Calculate Eff_el
                 d_eff_el = self.eff_el_max - self.eff_el_min
+                maximum_power_el = control_signal * self.p_el_max
+                eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
-                if control_signal * self.p_el_max < self.p_el_min:
+                if maximum_power_el * eff_el_real < self.p_el_min * self.eff_el_min:
                     maximum_power_el = self.p_el_min
                     eff_el_real = self.eff_el_min
-                else:
-                    maximum_power_el = control_signal * self.p_el_max
-                    eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
                 th_power = maximum_power_th * eff_th_real
                 el_power = maximum_power_el * eff_el_real
@@ -528,7 +550,12 @@ class CHP(PhysicsComponent):
 
         # CHP is Off
         # CHP wants to start and waited long enough since last start--> so it starts
-        if control_signal != 0 and (timestep >= self.state.start_timestep + self.min_idle_time):
+        if control_signal != 0 and self.has_lasted(
+            self.min_idle_time_in_seconds,
+            start_timestep=self.state.start_timestep,
+            timestep=timestep,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+        ):
             self.number_of_cycles = self.number_of_cycles + 1
             number_of_cycles = self.number_of_cycles
 
@@ -544,13 +571,12 @@ class CHP(PhysicsComponent):
 
             # Calculate Eff_el
             d_eff_el = self.eff_el_max - self.eff_el_min
+            maximum_power_el = control_signal * self.p_el_max
+            eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
-            if control_signal * self.p_el_max < self.p_el_min:
+            if maximum_power_el * eff_el_real < self.p_el_min * self.eff_el_min:
                 maximum_power_el = self.p_el_min
                 eff_el_real = self.eff_el_min
-            else:
-                maximum_power_el = control_signal * self.p_el_max
-                eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
             th_power = maximum_power_th * eff_th_real
             el_power = maximum_power_el * eff_el_real
@@ -590,14 +616,17 @@ class CHP(PhysicsComponent):
         return el_power, th_power, eff_el_real, eff_th_real
 
     def calculate_control_signal(self, stsv: SingleTimeStepValues) -> float:  # pylint: disable=R0911
-        """Calculate control signal.
+        """Return the control signal at which the machine makes the electricity it is asked for.
 
-        Hoists the per-timestep invariants (input lookup, ``p_el_max``, the
-        efficiency span, the discriminant and its square root, and the shared
-        denominator) into locals so the hot path -- called every timestep in
-        ``"electricity"`` and ``"both"`` operating modes -- evaluates each of
-        them exactly once instead of up to five times. The arithmetic is
-        unchanged; only evaluation order and caching differ.
+        Below 30 W it is 0, below the lowest power a fixed signal that gives the lowest power, above the highest power 1.
+        Between them it solves ``p_el_max * x * (eff_el_min + (eff_el_max - eff_el_min) * x) = target`` for the signal
+        ``x``. For example, the hydrogen preset asked for 450 W returns 0.5.
+
+        Args:
+            stsv: The values of the step, for the electricity the machine is asked for.
+
+        Returns:
+            The control signal, 0 to 1.
         """
         target = stsv.get_input_value(self.electricity_target_channel)
         if target < 30:
@@ -612,8 +641,8 @@ class CHP(PhysicsComponent):
         discriminant = (p_el_max * self.eff_el_min) ** 2 + 4 * (target * p_el_max * d_eff)
         sqrt_disc = math.sqrt(discriminant)
         denom = 2 * p_el_max * d_eff
-        x_1 = (-p_el_max - sqrt_disc) / denom
-        x_2 = (-p_el_max + sqrt_disc) / denom
+        x_1 = (-p_el_max * self.eff_el_min - sqrt_disc) / denom
+        x_2 = (-p_el_max * self.eff_el_min + sqrt_disc) / denom
         if 0 < x_1 < 1:
             if 0 < x_2 < 1:
                 if x_1 < x_2:
@@ -929,8 +958,8 @@ class CHP(PhysicsComponent):
             lines.append(config_string)
         lines.append(f"Component Name: {self.component_name}")
         lines.append("Name: CHP")
-        lines.append(f"Min Operation Time [Sec]: {self.min_operation_time}")
-        lines.append(f"Min Idle Time [Sec]: {self.min_idle_time}")
+        lines.append(f"Min Operation Time [Sec]: {self.min_operation_time_in_seconds}")
+        lines.append(f"Min Idle Time [Sec]: {self.min_idle_time_in_seconds}")
         lines.append(f"Gas Type: {self.gas_type}")
         lines.append(f"Operating Mode: {self.operating_mode}")
         lines.append(f"P_el_max [P]: {self.p_el_max}")

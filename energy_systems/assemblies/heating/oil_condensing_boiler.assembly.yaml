@@ -14,7 +14,7 @@
 # (§5.1), whose meter observes both fuel outputs. The defaults reproduce the oil building sizer's boiler with the
 # condensing type (D9): a parameter at its preset's value, AUTO or none writes no config line (G9).
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: heating/oil_condensing_boiler
 description: Condensing oil boiler with a modulating controller and a parallel space-heating buffer, for space heating and DHW.

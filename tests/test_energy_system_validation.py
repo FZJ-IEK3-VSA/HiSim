@@ -38,7 +38,7 @@ class Systems:
     #: A minimal, valid pair of components: a source with nothing to say and a consumer
     #: that takes its defaults. Every rule test starts from this and breaks one thing.
     SKELETON: ClassVar[str] = """
-schema_version: 5
+schema_version: 6
 name: rule under test
 setup_kind: demo
 components:
@@ -208,7 +208,7 @@ def test_an_entry_with_no_preset_no_constructor_and_no_config_is_refused() -> No
     make; the author has to name a preset, a constructor or a complete config block.
     """
     text = """
-schema_version: 5
+schema_version: 6
 name: x
 setup_kind: demo
 components:
@@ -229,7 +229,7 @@ def test_a_nested_group_is_refused() -> None:
     which the format deliberately avoids.
     """
     text = """
-schema_version: 5
+schema_version: 6
 name: x
 setup_kind: demo
 components: {}
@@ -258,7 +258,7 @@ def test_a_component_listed_in_two_groups_is_refused() -> None:
     message names both groups.
     """
     text = """
-schema_version: 5
+schema_version: 6
 name: x
 setup_kind: demo
 components: {}
@@ -332,7 +332,7 @@ def test_mixing_an_explicit_wire_and_a_feed_from_one_source_is_refused() -> None
     directly and once through the aggregator, silently double-counting it.
     """
     text = """
-schema_version: 5
+schema_version: 6
 name: x
 setup_kind: demo
 components:
@@ -363,7 +363,7 @@ def test_two_wires_into_one_input_are_refused() -> None:
     the meaning of the file depend on where a line was inserted.
     """
     text = """
-schema_version: 5
+schema_version: 6
 name: x
 setup_kind: demo
 components:
@@ -396,7 +396,7 @@ def test_the_same_feed_written_twice_is_refused() -> None:
     which produces a plausible-looking but wrong result rather than a failure.
     """
     text = """
-schema_version: 5
+schema_version: 6
 name: x
 setup_kind: demo
 components:

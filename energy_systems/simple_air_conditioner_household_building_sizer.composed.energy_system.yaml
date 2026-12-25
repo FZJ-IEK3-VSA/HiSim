@@ -6,7 +6,7 @@
 # bound port's items land. `order:` is the evaluation order within a time step.
 # It has no heating, no hot water, no PV system and no battery.
 
-schema_version: 5
+schema_version: 6
 name: simple_air_conditioner_household_building_sizer
 setup_kind: residential
 description: Simple air-conditioner household building-sizer system setup.

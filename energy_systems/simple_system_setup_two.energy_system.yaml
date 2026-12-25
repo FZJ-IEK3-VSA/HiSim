@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../hisim/energy_system_v3.schema.json
-schema_version: 5
+schema_version: 6
 name: simple_system_setup_two
 setup_kind: demo
 description: Simple System Setup Module.

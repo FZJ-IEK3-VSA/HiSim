@@ -19,6 +19,7 @@ A configuration starts from a named preset. Set the fields that differ and pass 
 
 .. code-block:: python
 
+    from hisim import loadtypes as lt
     from hisim.components.generic_pv_system import PVSystem, PVSystemConfig
 
     pv_config = PVSystemConfig.preset_rooftop("PVSystem")

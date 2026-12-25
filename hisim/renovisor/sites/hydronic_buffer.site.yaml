@@ -6,7 +6,7 @@
 # `order:` counts the site's own components only; the composer numbers components and imports together.
 # `{$port: <port>}` in the inputs marks where the bound port's items land.
 
-schema_version: 5
+schema_version: 6
 name: renovisor_site_hydronic_buffer
 setup_kind: residential
 description: House with a water heating circuit and a buffer storage.

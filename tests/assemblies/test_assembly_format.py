@@ -30,7 +30,7 @@ ORDERED_OCCUPANCY = Mocks.OCCUPANCY.replace("}", ", order: 1}")
 
 #: A minimal assembly every refusal test changes in one place.
 MINIMAL = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/minimal
 components:
@@ -57,13 +57,13 @@ def test_a_file_round_trips_with_its_imports_verbs_ports_and_placeholders() -> N
 
 
 @pytest.mark.assemblies
-@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize("version", [3, 4, 5])
 def test_an_assembly_file_of_an_older_version_is_refused_with_the_reason(version: int) -> None:
     """Catches an assembly written before the renames being read, or refused without saying why."""
     with pytest.raises(EnergySystemFormatError, match="EF-01") as refusal:
-        read_assembly(MINIMAL.replace("schema_version: 5", f"schema_version: {version}"))
+        read_assembly(MINIMAL.replace("schema_version: 6", f"schema_version: {version}"))
     message = str(refusal.value)
-    assert f"declares schema_version {version}" in message and "reads schema_version 5" in message
+    assert f"declares schema_version {version}" in message and "reads schema_version 6" in message
     assert "renamed" in message and "written anew" in message
 
 
@@ -72,7 +72,7 @@ def test_an_assembly_file_of_an_older_version_is_refused_with_the_reason(version
 def test_a_verb_in_a_file_without_imports_is_judged_and_not_dropped(imports_block: str) -> None:
     """Catches a file without imports skipping the expansion, so that a verb naming no port is dropped without a word."""
     entry = Mocks.WEATHER.replace("}", ", bind: {a: b}}")
-    model = read_system(f"schema_version: 5\nname: x\nsetup_kind: demo\ncomponents:\n  {entry}\n{imports_block}")[0]
+    model = read_system(f"schema_version: 6\nname: x\nsetup_kind: demo\ncomponents:\n  {entry}\n{imports_block}")[0]
     assert model.needs_expansion()
     with pytest.raises(EnergySystemError, match="EF-7"):
         expand_imports(model)
@@ -96,7 +96,7 @@ def test_a_verb_on_a_component_of_a_group_is_refused() -> None:
     """Catches the keys of a top-level entry being read on a group's entry, which the expansion never looks at."""
     entry = Mocks.WEATHER.replace("}", ", bind: {a: b}}")
     with pytest.raises(EnergySystemFormatError, match="EF-18"):
-        read_system(f"schema_version: 5\nname: x\nsetup_kind: demo\ngroups:\n  g:\n    enabled: true\n    components:\n      {entry}\n")
+        read_system(f"schema_version: 6\nname: x\nsetup_kind: demo\ngroups:\n  g:\n    enabled: true\n    components:\n      {entry}\n")
 
 
 @pytest.mark.assemblies
@@ -360,7 +360,7 @@ def test_every_port_kind_is_read_with_the_fields_it_lowers_by(tmp_path: Path) ->
     library.add(
         "test/kinds",
         f"""\
-        schema_version: 5
+        schema_version: 6
         kind: assembly
         name: test/kinds
         components:

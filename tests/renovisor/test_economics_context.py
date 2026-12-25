@@ -66,7 +66,7 @@ from hisim.renovisor.economics import (
 )
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
-from hisim.renovisor.request import House, Material, Request, RequestError, SemanticChecks
+from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.translate import BaseFiles, Targets, Translator
@@ -92,6 +92,11 @@ def _mockup() -> Dict[str, Any]:
 #: the unusable-row workaround substituted band 06 here.
 MOCKUP_BUILDING_CODE = "IE.N.SFH.05.Gen.ReEx.001.001"
 MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS = -3.0
+
+
+#: What 120 mm of EPS on a facade cost over the usual 100 mm the request's price is taken to hold for: 2 cm more at
+#: 2.0 to 3.6 EUR/m2 each on a whole job of 185.9 EUR/m2 and ten such centimetres (``insulation_price_growth.yaml``).
+FACADE_FACTOR_MINIMUM, FACADE_FACTOR_MAXIMUM = 1.0 + 2 * 2.0 / (185.9 + 20.0), 1.0 + 2 * 3.6 / (185.9 + 36.0)
 
 
 def _building(**overrides: Any) -> Dict[str, Any]:
@@ -361,7 +366,7 @@ class TestTheEnvelopeCostSubjects:
         assert facts["external_insulation"].investment_cost_override_in_euro.best_estimate == 0.0
 
     def test_the_request_cost_block_prices_the_envelope_subject(self) -> None:
-        """The mockup's facade band times the facade's area is the subject's investment."""
+        """The mockup's facade band, moved to its 120 mm, times the facade's area is the subject's investment."""
         document = _mockup()
         band = next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]
         built = _builder(document).build()
@@ -369,10 +374,9 @@ class TestTheEnvelopeCostSubjects:
         assert "external_insulation" not in built.unpriced_subjects
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
         investment = facts["external_insulation"].investment_cost_override_in_euro
-        assert investment is not None
-        assert investment.best_estimate > 0.0
-        assert investment.minimum == pytest.approx(band["min_in_euro_per_m2"] * 173.0)
-        assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * 173.0)
+        assert investment is not None and investment.best_estimate > 0.0
+        assert investment.minimum == pytest.approx(band["min_in_euro_per_m2"] * FACADE_FACTOR_MINIMUM * 173.0)
+        assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * FACADE_FACTOR_MAXIMUM * 173.0)
 
     def test_only_area_sized_measures_are_priced_from_the_request(self) -> None:
         """The envelope measures and the two economics-only ones priced per m2; any other block is reported unread."""
@@ -471,8 +475,9 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         building = _building_areas(translated)
 
         for measure_id, area, band in (
-            ("external_insulation", building.facade_area_in_m2, (50.0, 70.0)),
-            ("solid_ground_floor_insulation", building.floor_area_in_m2, (30.0, 50.0)),
+            # 120 mm of XPS, 2 cm over the usual 100 mm, at 1.5 to 3.0 EUR/m2 each, on fixed parts of 192.5 and 95.6 EUR/m2
+            ("external_insulation", building.facade_area_in_m2, (50.0 * (1 + 2 * 1.5 / 207.5), 70.0 * (1 + 2 * 3.0 / 222.5))),
+            ("solid_ground_floor_insulation", building.floor_area_in_m2, (30.0 * (1 + 2 * 1.5 / 110.6), 50.0 * (1 + 2 * 3.0 / 125.6))),
         ):
             assert measure_id not in translated.report.unpriced_subjects()
             assert area > 0.0
@@ -489,9 +494,9 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         facade = facts["external_insulation"]
 
         assert facade.size == 140.0
-        assert facade.investment_cost_override_in_euro.minimum == pytest.approx(50.0 * 140.0)
-        assert "home_inventory.building_config.envelope_details.facade.area_in_m2" in facade.override_source
-        assert "as the request states it" in facade.override_source
+        assert facade.investment_cost_override_in_euro.minimum == pytest.approx(50.0 * FACADE_FACTOR_MINIMUM * 140.0)
+        for text in ("home_inventory.building_config.envelope_details.facade.area_in_m2", "as the request states it"):
+            assert text in facade.override_source
 
     def test_a_measure_without_a_band_stays_unpriced_with_its_area_unstated(self) -> None:
         """No price is still no price: the area does not invent one (#60's path, unchanged)."""
@@ -509,7 +514,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         """hisim-2pw8: result.json's layers resolve their areas with the same rule, so the figure exists.
 
         The realized ``Building`` config is what ``realized.energy_system.yaml`` records: every field,
-        the unstated areas ``None``.
+        the unstated areas ``None``. Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
         """
         document = _without_element_areas(_mockup())
         translated = _translated(document)
@@ -527,9 +532,8 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         assert areas.area_of(ThermalElement.FACADE) == pytest.approx(building.facade_area_in_m2)
         assert areas.area_of(ThermalElement.FLOOR) == pytest.approx(building.floor_area_in_m2)
         assert "TABULA row" in areas.source_of(ThermalElement.FACADE)
-        footprint = Material.of(document["package"]["measures"][2]["options"]["material"]).co2_footprint_a1_a3_c3_c4_kg_m2
         assert layers.total_embodied_co2_in_kg() == pytest.approx(
-            footprint * (building.facade_area_in_m2 + building.floor_area_in_m2)
+            25.6837 * 12.0 / 11.666667 * (building.facade_area_in_m2 + building.floor_area_in_m2)
         )
 
     def test_a_zero_area_element_leaves_its_layer_without_an_area(self, monkeypatch) -> None:
@@ -1022,15 +1026,12 @@ class TestTheTechnicalAttributes:
         attributes = _built(_mockup()).context.technical_attributes_by_subject
         assert attributes["external_insulation"]["placement"] == "external_wall_external"
 
-    def test_an_envelope_subject_carries_its_achieved_u_value(self) -> None:
-        """Unchanged by step 11: the U-value the run simulates with, not an assumed one."""
-        attributes = _built(
-            _mockup(),
-            _building(facade_area_in_m2=173.0, facade_u_value_in_watt_per_m2_per_kelvin=0.19),
-        ).context.technical_attributes_by_subject
-        assert attributes["external_insulation"][
-            EconomicContextBuilder.U_VALUE_ATTRIBUTE
-        ] == pytest.approx(0.19)
+    @pytest.mark.parametrize(("simulated", "published"), [(0.19, 0.19), (0.20000000000000004, 0.2)])
+    def test_an_envelope_subject_carries_its_achieved_u_value(self, simulated: float, published: float) -> None:
+        """The U-value the run simulates with; a hair above a grant's demand, as 180 mm at 0.041 W/(m K) make it, reaches the demand."""
+        building = _building(facade_area_in_m2=173.0, facade_u_value_in_watt_per_m2_per_kelvin=simulated)
+        attributes = _built(_mockup(), building).context.technical_attributes_by_subject
+        assert attributes["external_insulation"][EconomicContextBuilder.U_VALUE_ATTRIBUTE] == published
 
     def test_a_house_without_pv_publishes_no_peak_power(self) -> None:
         """No array states no kilowatt-peak: a condition on array size stays undetermined rather than denied on a zero."""
@@ -1706,24 +1707,21 @@ class TestEveryMeasureHasASubject:
             if not any(subject in priced for subject in subjects):
                 declared_only.add(measure_id)
                 assert all(subject in report["subject_notes"] for subject in subjects), measure_id
-        assert declared_only == set(MeasureSubjects.COSTLESS) | set(MeasureSubjects.UNPRICED) | {"other_electricity_generation"}
+        assert declared_only == set(MeasureSubjects.COSTLESS) | {"other_electricity_generation"}
 
     @pytest.mark.base
-    def test_the_setting_is_costless_and_the_lagging_unpriced(self) -> None:
-        """The two declared measures, each with its own subject, flag and note."""
+    def test_the_setting_is_costless_and_the_lagging_priced(self) -> None:
+        """A setting has a costless subject with its note; insulating the tank has a priced one."""
         setting = self._probe("temperature_setpoints").report.to_json()
         assert setting["subjects"]["temperature_setpoints"] == "temperature_setpoints"
         assert setting["costless_subjects"] == ["temperature_setpoints"]
         assert "temperature_setpoints" not in setting["unpriced_subjects"]
         assert setting["subject_notes"]["temperature_setpoints"].startswith("a setting, not a purchase")
 
-        lagging = self._probe("hot_water_tank_and_pipe_insulation").report.to_json()
-        subject = "hot_water_tank_and_pipe_insulation"
-        assert lagging["subjects"][subject] == subject
-        assert subject in lagging["unpriced_subjects"]
-        assert not lagging["costless_subjects"]
-        assert "hisim-5j3h" in lagging["subject_notes"][subject]
-        assert "renovisorissues #39" in lagging["subject_notes"][subject]
+        translated = self._probe("hot_water_tank_and_pipe_insulation")
+        lagging, subject = translated.report.to_json(), "hot_water_tank_and_pipe_insulation"
+        assert lagging["subjects"][subject] == subject and subject in self._priced_subjects(translated)
+        assert subject not in lagging["unpriced_subjects"] and not lagging["costless_subjects"]
 
     @pytest.mark.base
     def test_an_undeclared_measure_without_a_subject_fails_the_translation(self, monkeypatch) -> None:

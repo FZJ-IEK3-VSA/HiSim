@@ -246,7 +246,7 @@ every instalment is kept whichever stage is active by then; an `OPERATIONAL` pay
 rate per kWh, never escalated, dated the same way and kept while the installation that earns it is
 run (up to the year in which a later stage no longer has the subject or buys it whole again). Payments past
 the horizon are dropped (hisim-staged-tax-credit-placement-nvz7). A measure HiSim holds no price for
-(`hot_water_tank_and_pipe_insulation`) becomes priced: one year-0 purchase, never replaced,
+(one whose class has no row in the country) becomes priced: one year-0 purchase, never replaced,
 maintained or written down. A stage the plan does not have
 (`parameters.investment_overrides.stage.unknown`), a measure the stage does not carry out or
 only carries over (`….measure_id.not_in_stage`), a costless one (`….measure_id.costless`), an
@@ -660,7 +660,8 @@ rather than editing an old one — old basis years keep reproducing their publis
   "component_type": "HEAT_PUMP",             // ComponentType enum name
   "valid_from_year": 2026,
   "specific_investment": {"value": {"min": 1100, "best_estimate": 1500, "max": 2100}, "per_unit": "kW"},
-  "scaling_exponent": null,                  // economies of scale: cost = c0 * size^exp; linear if null
+  "scaling_exponent": null,                  // economies of scale; linear if null. With 0.6 and "at_size": 8 beside "per_unit",
+                                             // the price per kW holds at 8 kW and cost = price * 8 * (size / 8)^0.6
   "fixed_installation_cost_in_euro": 0,
   "planning_cost_in_euro": 0,                // energy consultant, permits — subsidy-eligible
   "removal_cost_in_euro": 0,                 // disposal of THIS device type when it gets replaced

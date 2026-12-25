@@ -251,7 +251,7 @@ def test_the_energy_label_is_a_labelled_null() -> None:
 
 
 def test_embodied_carbon_is_the_request_materials_footprint_times_the_element_area() -> None:
-    """Decision Q22 under rule 5: the request's own kg CO2 per m2 times the element's area."""
+    """The material's kg CO2 per m2, scaled from the thickness it holds for to the installed 100 mm, times the element's area."""
     material = a_material()
     layers = layers_of(
         AddedLayer(
@@ -266,8 +266,8 @@ def test_embodied_carbon_is_the_request_materials_footprint_times_the_element_ar
     block = build(document_of({}), one_day(), layers)
 
     value = block.values[KpiField.EMBODIED_CO2.value]
-    assert material.co2_footprint_a1_a3_c3_c4_kg_m2 is not None
-    assert value["value"] == pytest.approx(material.co2_footprint_a1_a3_c3_c4_kg_m2 * 100.0)
+    assert material.co2_footprint_a1_a3_c3_c4_kg_m2 is not None and material.thickness_for_u_0_3_cm is not None
+    assert value["value"] == pytest.approx(material.co2_footprint_a1_a3_c3_c4_kg_m2 * 10.0 / material.thickness_for_u_0_3_cm * 100.0)
     assert value["provenance"] == Provenance.SIMULATED.value
 
 

@@ -1131,6 +1131,7 @@ class MaterialTable:
         "heat_capacity_j_kgk",
         "density_kg_m3",
         "co2_footprint_a1_a3_c3_c4_kg_m2",
+        "thickness_for_u_0_3_cm",
         "lifespan_years",
     )
 
@@ -1185,7 +1186,8 @@ class Material:
             states one, else the row's; the only property the U-value arithmetic uses.
         heat_capacity_j_kgk: Specific heat capacity in J/(kg·K), recorded only.
         density_kg_m3: Density in kg/m³, the midpoint of the row's range, recorded only.
-        co2_footprint_a1_a3_c3_c4_kg_m2: EN 15804+A2 footprint per square metre.
+        co2_footprint_a1_a3_c3_c4_kg_m2: EN 15804+A2 footprint per square metre of a layer of ``thickness_for_u_0_3_cm``.
+        thickness_for_u_0_3_cm: The thickness that footprint holds for: the layer that reaches U = 0.3 W/(m²·K).
         lifespan_years: Expected service life, recorded only.
         conductivity_declared: Whether the conductivity is the occurrence's declared one.
     """
@@ -1195,6 +1197,7 @@ class Material:
     heat_capacity_j_kgk: Optional[float] = None
     density_kg_m3: Optional[float] = None
     co2_footprint_a1_a3_c3_c4_kg_m2: Optional[float] = None
+    thickness_for_u_0_3_cm: Optional[float] = None
     lifespan_years: Optional[float] = None
     conductivity_declared: bool = False
 
@@ -1231,9 +1234,8 @@ class Material:
         return cls(
             asp_id=asp_id,
             thermal_conductivity_w_mk=conductivity,
-            heat_capacity_j_kgk=values["heat_capacity_j_kgk"],
-            density_kg_m3=values["density_kg_m3"],
-            co2_footprint_a1_a3_c3_c4_kg_m2=values["co2_footprint_a1_a3_c3_c4_kg_m2"],
+            heat_capacity_j_kgk=values["heat_capacity_j_kgk"], density_kg_m3=values["density_kg_m3"],
+            co2_footprint_a1_a3_c3_c4_kg_m2=values["co2_footprint_a1_a3_c3_c4_kg_m2"], thickness_for_u_0_3_cm=values["thickness_for_u_0_3_cm"],
             lifespan_years=values["lifespan_years"],
             conductivity_declared=declared_conductivity_in_w_per_m_k is not None,
         )
@@ -1244,10 +1246,9 @@ class Material:
         return cls(
             asp_id=str(raw["asp_id"]),
             thermal_conductivity_w_mk=float(raw["thermal_conductivity_w_mk"]),
-            heat_capacity_j_kgk=_optional_float(raw.get("heat_capacity_j_kgk")),
-            density_kg_m3=_optional_float(raw.get("density_kg_m3")),
+            heat_capacity_j_kgk=_optional_float(raw.get("heat_capacity_j_kgk")), density_kg_m3=_optional_float(raw.get("density_kg_m3")),
             co2_footprint_a1_a3_c3_c4_kg_m2=_optional_float(raw.get("co2_footprint_a1_a3_c3_c4_kg_m2")),
-            lifespan_years=_optional_float(raw.get("lifespan_years")),
+            thickness_for_u_0_3_cm=_optional_float(raw.get("thickness_for_u_0_3_cm")), lifespan_years=_optional_float(raw.get("lifespan_years")),
         )
 
 

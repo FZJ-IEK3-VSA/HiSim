@@ -48,9 +48,8 @@ STAGED_PARAMETERS = {
     "subsidy_mode": "full",
 }
 
-#: The same block with a reader's quote for the hot-water lagging, the one measure of the mockup's package HiSim holds
-#: no price for. Without it the plan's investment is unknown and the document withholds every figure it enters
-#: (``UnpricedInvestment``), so the tests of those figures price the plan with it.
+#: The same block with a reader's quote for the hot-water lagging in place of the cost database's price, so that the
+#: worked example shows a quoted row.
 PRICED_PARAMETERS = {
     **STAGED_PARAMETERS,
     "investment_overrides": [
@@ -621,11 +620,11 @@ class TestTheResultInputs:
             Draft202012Validator(bundle).evolve(schema=bundle["$defs"]["resultJsonAdditions"]).validate(document)
 
     def test_the_package_lists_its_emissions_and_its_embodied_carbon(self, runs) -> None:
-        """Electricity's factor and energy, then the insulation's footprint and area, numbered by first citation."""
+        """Electricity's factor and energy, then the insulation's footprint, its two thicknesses and its area, numbered by first citation."""
         _directory, _baseline, package = runs
         document = json.loads((package / "result.json").read_text(encoding="utf-8"))
-        assert document["value_inputs"] == {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3]}
-        assert [entry["origin"] for entry in document["input_values"]] == ["SIMULATION_OUTPUT", "DATABASE_ENTRY", "REQUEST", "REQUEST"]
+        assert document["value_inputs"] == {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3, 4, 5]}
+        assert [entry["origin"] for entry in document["input_values"]] == ["SIMULATION_OUTPUT", "DATABASE_ENTRY", *["REQUEST"] * 4]
         request = json.loads((_directory / "package.json").read_text(encoding="utf-8"))
         for entry in document["input_values"]:
             assert entry["request_stage"] is None
@@ -786,35 +785,26 @@ class TestTheEquipmentTheHouseAlreadyHas:
                 split = sum(stage["investment_in_euro"][slot] for stage in row["investment_by_stage"])
                 assert split == pytest.approx(row["investment_in_euro"][slot], abs=0.01), (row["subject"], slot)
 
-    def test_the_hot_water_lagging_has_its_unpriced_row(self, document) -> None:
-        """The measure the plan bought is on the cost list, flagged and explained (renovisorissues #58)."""
+    def test_the_hot_water_lagging_has_its_row(self, document) -> None:
+        """The measure the plan bought is on the cost list, priced from the cost database (renovisorissues #58)."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
         row = rows["hot_water_tank_and_pipe_insulation"]
         assert row["measure_id"] == "hot_water_tank_and_pipe_insulation"
         assert row["stage"] == 1
-        assert row["unpriced"] is True
-        assert "hisim-5j3h" in row["note"] and "renovisorissues #39" in row["note"]
-        assert row["service_life_years"] is None and row["installation_year"] is None
+        assert row["unpriced"] is False
+        assert row["investment_in_euro"]["best"] > 0.0
+        assert row["investment_origin"] == "cost_database"
+        assert row["service_life_years"] is not None
         reference = {row["subject"] for row in document["reference"]["by_subject"]}
         assert "hot_water_tank_and_pipe_insulation" not in reference
 
-    def test_the_unpriced_lagging_withholds_the_investment_figures(self, document) -> None:
-        """A plan that buys an unpriced measure states no investment, NPV or payback year and names it (#87).
-
-        The lagging has no price anywhere (hisim-5j3h), so the package's investment is unknown, not the sum of its
-        priced rows; the document says so instead of stating figures over part of it.
-        """
-        comparison = document["comparison"]
-        assert comparison["discounted_payback_year"] == {"min": None, "best": None, "max": None}
-        assert comparison["npv_delta_in_euro"] is None
-        assert document["plan"]["totals"]["investment_year0_in_euro"] is None
-        assert document["plan"]["totals"]["npv_in_euro"] is None
-        reason = document["unpriced_investment"]
-        assert reason["code"] == "unpriced_subjects"
-        assert "hot_water_tank_and_pipe_insulation" in reason["unpriced_subjects"]
-        rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        for subject in reason["unpriced_subjects"]:
-            assert rows[subject]["unpriced"] is True and rows[subject]["measure_id"] is not None
+    def test_the_mockups_plan_is_priced_in_full(self, document) -> None:
+        """Every measure of the contract's own package has a price in Ireland, so no figure is withheld (#87)."""
+        assert document["unpriced_investment"] is None
+        assert not [row["subject"] for row in document["plan"]["by_subject"] if row["unpriced"] and row["measure_id"] is not None]
+        assert document["comparison"]["npv_delta_in_euro"] is not None
+        assert document["plan"]["totals"]["investment_year0_in_euro"] is not None
+        assert document["plan"]["totals"]["npv_in_euro"] is not None
 
     def test_every_measure_a_stage_carries_out_has_a_row(self, document) -> None:
         """What the document refuses to be written without, checked on the written file."""
@@ -1004,7 +994,7 @@ class TestTheReadersQuote:
     """The mockup's package re-priced with a heat-pump quote, with no new simulation (#53, #54).
 
     The package is stage 1; its heating_system installs an air-source heat pump and the buffer
-    beside it, and its hot_water_tank_and_pipe_insulation is a measure HiSim holds no price for.
+    beside it, and its hot_water_tank_and_pipe_insulation is a job the cost database prices.
     """
 
     QUOTE = 11800.0
@@ -1053,10 +1043,10 @@ class TestTheReadersQuote:
             assert quoted[subject]["service_life_years"] == plain[subject]["service_life_years"]
 
     def test_the_lagging_is_priced_by_its_quote(self, quoted_document, document) -> None:
-        """Unpriced without a quote, priced with one."""
+        """The database's price without a quote, the quote with one."""
         plain = {row["subject"]: row for row in document["plan"]["by_subject"]}[self.LAGGING]
         quoted = {row["subject"]: row for row in quoted_document["plan"]["by_subject"]}[self.LAGGING]
-        assert plain["unpriced"] is True
+        assert plain["unpriced"] is False and plain["investment_origin"] == "cost_database"
         assert quoted["unpriced"] is False
         assert quoted["investment_in_euro"]["best"] == pytest.approx(self.LAGGING_QUOTE)
         assert quoted["investment_origin"] == "reader_quote"

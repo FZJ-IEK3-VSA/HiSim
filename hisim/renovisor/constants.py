@@ -63,7 +63,9 @@ class Placement(str, Enum):
 
 
 class LayerDefaults:
-    """How thick an insulation layer is when the request states no thickness.
+    """How thick an insulation layer usually is, which a request without a thickness gets unless its grant needs more.
+
+    The thickness the country's grant needs is :class:`hisim.renovisor.grant_thickness.GrantThickness`'s.
 
     ``thickness_in_mm`` is an ``advanced`` option (``experts`` until contract ``a2dc2f4``) of every insulation measure (of
     ``basement_internal_insulation`` and ``top_floor_ceiling_insulation`` too since contract

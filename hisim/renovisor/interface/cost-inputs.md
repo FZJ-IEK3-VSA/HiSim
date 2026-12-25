@@ -452,11 +452,13 @@ which ledger it came from; its `origin` and `parameter` say what it is. No input
   {"id": 0, "parameter": "simulation.ELECTRICITY.energy_bought", "label": "Electricity bought per year", "unit": "kWh/a", "origin": "SIMULATION_OUTPUT", ...},
   {"id": 1, "parameter": "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", "label": "Electricity, CO2 emission factor", "value": 0.1979, "unit": "kg/kWh", "origin": "DATABASE_ENTRY", "evidence_class": "judgement", "author": "ai", ...},
   {"id": 2, "parameter": "materials.eps_rigid_board.co2_footprint_a1_a3_c3_c4_kg_m2", "label": "EPS Rigid board, CO2 footprint per m2", "unit": "kg/m2", "origin": "REQUEST", "request_pointer": "/package/measures/2/options/material", "request_stage": null, ...},
-  {"id": 3, "parameter": "envelope.facade.area_in_m2", "label": "Facade, area", "value": 140.0, "unit": "m2", "origin": "REQUEST", ...}
+  {"id": 3, "parameter": "materials.eps_rigid_board.thickness_for_u_0_3_cm", "label": "EPS Rigid board, thickness the CO2 footprint holds for", "value": 11.833333, "unit": "cm", "origin": "REQUEST", ...},
+  {"id": 4, "parameter": "materials.eps_rigid_board.installed_thickness_in_cm", "label": "EPS Rigid board, installed thickness", "value": 12.0, "unit": "cm", "origin": "REQUEST", ...},
+  {"id": 5, "parameter": "envelope.facade.area_in_m2", "label": "Facade, area", "value": 140.0, "unit": "m2", "origin": "REQUEST", ...}
 ],
 "value_inputs": {
   "/kpis/emissions_in_kg_co2_per_year": [0, 1],
-  "/kpis/embodied_co2_in_kg": [2, 3]
+  "/kpis/embodied_co2_in_kg": [2, 3, 4, 5]
 }
 ```
 

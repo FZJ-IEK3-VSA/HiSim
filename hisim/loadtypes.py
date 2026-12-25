@@ -669,6 +669,7 @@ class ComponentType(str, enum.Enum):
     SHADING_INSIDE_AUTOMATIC = "ShadingInsideAutomatic"
     WINDOW_THERMAL_COVERS = "WindowThermalCovers"
     HYDRAULIC_BALANCING = "HydraulicBalancing"
+    HOT_WATER_TANK_AND_PIPE_INSULATION = "HotWaterTankAndPipeInsulation"
     RADIATOR_REFLECTOR_PANELS = "RadiatorReflectorPanels"
     LOW_ENERGY_LIGHTING = "LowEnergyLighting"
     DEHUMIDIFIER_STAND_ALONE = "DehumidifierStandAlone"

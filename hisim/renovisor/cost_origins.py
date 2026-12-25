@@ -19,6 +19,7 @@ from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple, Type
 from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import InstallationYearOrigin
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -145,6 +146,7 @@ class RequestCostOrigins:
     TECHNICAL_ATTRIBUTE_COMPUTATIONS: ClassVar[Mapping[str, str]] = MappingProxyType({
         "placement": "the build-up position its table of insulation measures gives the measure's layer",
         ACHIEVED_U_VALUE_ATTRIBUTE: "the element's U-value after the package, written onto the Building config",
+        "layer_resistance_in_m2_kelvin_per_watt": "the thickness of the measure's insulation layer over its thermal conductivity",
         "peak_power_in_kwp": "the renovated array's peak power, the summed power_in_watt of its face records in kWp",
     })
     #: The option a window or door replacement of the package may state its U-value in; the element's achieved U-value
@@ -383,7 +385,7 @@ class RequestCostOrigins:
                     raise ValueError(f"the technical attribute {name!r} of {subject!r} is none the translator publishes: {known}")
                 statement = cls.translator_computation(cls.TECHNICAL_ATTRIBUTE_COMPUTATIONS[name])
                 stated = options_by_measure.get(subject, {}).get(cls.U_VALUE_OPTION_KEY)
-                if name == cls.ACHIEVED_U_VALUE_ATTRIBUTE and stated is not None and stated == value:
+                if name == cls.ACHIEVED_U_VALUE_ATTRIBUTE and stated is not None and round(stated, LayerAttributes.DECIMALS) == value:
                     statement = cls.request_field(f"{InventoryPaths.package_measure_of(document, subject)}.options.{cls.U_VALUE_OPTION_KEY}")
                 origins.setdefault(subject, {})[name] = statement
         return origins

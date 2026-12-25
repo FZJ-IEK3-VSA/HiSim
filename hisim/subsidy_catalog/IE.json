@@ -17,7 +17,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/attic-insulation",
       "source_ids": [
         "src_seai_attic_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -50,6 +51,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "DETACHED"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.16
           }
         ]
       },
@@ -92,7 +98,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/attic-insulation",
       "source_ids": [
         "src_seai_attic_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -139,6 +146,11 @@
                 "value": true
               }
             ]
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.16
           }
         ]
       },
@@ -181,7 +193,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/attic-insulation",
       "source_ids": [
         "src_seai_attic_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -214,6 +227,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "SEMI_DETACHED_OR_END_TERRACE"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.16
           }
         ]
       },
@@ -256,7 +274,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/attic-insulation",
       "source_ids": [
         "src_seai_attic_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -303,6 +322,11 @@
                 "value": true
               }
             ]
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.16
           }
         ]
       },
@@ -345,7 +369,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/attic-insulation",
       "source_ids": [
         "src_seai_attic_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -378,6 +403,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "MID_TERRACE"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.16
           }
         ]
       },
@@ -420,7 +450,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/attic-insulation",
       "source_ids": [
         "src_seai_attic_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -467,6 +498,11 @@
                 "value": true
               }
             ]
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.16
           }
         ]
       },
@@ -509,7 +545,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/attic-insulation",
       "source_ids": [
         "src_seai_attic_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -542,6 +579,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "APARTMENT"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.16
           }
         ]
       },
@@ -584,7 +626,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/attic-insulation",
       "source_ids": [
         "src_seai_attic_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -631,6 +674,11 @@
                 "value": true
               }
             ]
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.16
           }
         ]
       },
@@ -672,7 +720,8 @@
       "legal_basis": "AI-GENERATED PLACEHOLDER (2026-09-19), NEEDS TO BE EXAMINED — SEAI National Home Energy Upgrade Scheme, rafter insulation grant, detached, semi-detached or end-of-terrace house",
       "url": "https://www.seai.ie/grants/home-energy-grants/one-stop-shop/multiple-energy-upgrades",
       "source_ids": [
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -715,6 +764,11 @@
               "DETACHED",
               "SEMI_DETACHED_OR_END_TERRACE"
             ]
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.2
           }
         ]
       },
@@ -754,7 +808,8 @@
       "legal_basis": "AI-GENERATED PLACEHOLDER (2026-09-19), NEEDS TO BE EXAMINED — SEAI National Home Energy Upgrade Scheme, rafter insulation grant, mid-terrace house",
       "url": "https://www.seai.ie/grants/home-energy-grants/one-stop-shop/multiple-energy-upgrades",
       "source_ids": [
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -794,6 +849,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "MID_TERRACE"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.2
           }
         ]
       },
@@ -833,7 +893,8 @@
       "legal_basis": "AI-GENERATED PLACEHOLDER (2026-09-19), NEEDS TO BE EXAMINED — SEAI National Home Energy Upgrade Scheme, rafter insulation grant, apartment",
       "url": "https://www.seai.ie/grants/home-energy-grants/one-stop-shop/multiple-energy-upgrades",
       "source_ids": [
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -873,6 +934,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "APARTMENT"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.2
           }
         ]
       },
@@ -913,7 +979,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -951,6 +1018,11 @@
             "field": "measure.technical_attributes.placement",
             "op": "==",
             "value": "external_wall_cavity"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.35
           }
         ]
       },
@@ -993,7 +1065,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1036,6 +1109,11 @@
             "field": "applicant.receives_means_tested_benefit",
             "op": "==",
             "value": true
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.35
           }
         ]
       },
@@ -1078,7 +1156,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1116,6 +1195,11 @@
             "field": "measure.technical_attributes.placement",
             "op": "==",
             "value": "external_wall_cavity"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.35
           }
         ]
       },
@@ -1158,7 +1242,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1201,6 +1286,11 @@
             "field": "applicant.receives_means_tested_benefit",
             "op": "==",
             "value": true
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.35
           }
         ]
       },
@@ -1243,7 +1333,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1281,6 +1372,11 @@
             "field": "measure.technical_attributes.placement",
             "op": "==",
             "value": "external_wall_cavity"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.35
           }
         ]
       },
@@ -1323,7 +1419,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1366,6 +1463,11 @@
             "field": "applicant.receives_means_tested_benefit",
             "op": "==",
             "value": true
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.35
           }
         ]
       },
@@ -1408,7 +1510,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1446,6 +1549,11 @@
             "field": "measure.technical_attributes.placement",
             "op": "==",
             "value": "external_wall_cavity"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.35
           }
         ]
       },
@@ -1488,7 +1596,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1531,6 +1640,11 @@
             "field": "applicant.receives_means_tested_benefit",
             "op": "==",
             "value": true
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.35
           }
         ]
       },
@@ -1573,7 +1687,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1611,6 +1726,11 @@
             "field": "measure.technical_attributes.placement",
             "op": "!=",
             "value": "external_wall_cavity"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.27
           }
         ]
       },
@@ -1651,7 +1771,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1689,6 +1810,11 @@
             "field": "measure.technical_attributes.placement",
             "op": "!=",
             "value": "external_wall_cavity"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.27
           }
         ]
       },
@@ -1729,7 +1855,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1767,6 +1894,11 @@
             "field": "measure.technical_attributes.placement",
             "op": "!=",
             "value": "external_wall_cavity"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.27
           }
         ]
       },
@@ -1807,7 +1939,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1845,6 +1978,11 @@
             "field": "measure.technical_attributes.placement",
             "op": "!=",
             "value": "external_wall_cavity"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.27
           }
         ]
       },
@@ -1885,7 +2023,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1918,6 +2057,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "DETACHED"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.27
           }
         ]
       },
@@ -1958,7 +2102,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -1991,6 +2136,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "SEMI_DETACHED_OR_END_TERRACE"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.27
           }
         ]
       },
@@ -2031,7 +2181,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -2064,6 +2215,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "MID_TERRACE"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.27
           }
         ]
       },
@@ -2104,7 +2260,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/wall-insulation",
       "source_ids": [
         "src_seai_walls_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -2137,6 +2294,11 @@
             "field": "building.dwelling_type",
             "op": "==",
             "value": "APARTMENT"
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 0.27
           }
         ]
       },
@@ -2176,7 +2338,8 @@
       "legal_basis": "AI-GENERATED PLACEHOLDER (2026-09-19), NEEDS TO BE EXAMINED — SEAI National Home Energy Upgrade Scheme, floor insulation grant",
       "url": "https://www.seai.ie/grants/home-energy-grants/one-stop-shop/multiple-energy-upgrades",
       "source_ids": [
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -2211,6 +2374,31 @@
             "field": "applicant.managed_full_retrofit",
             "op": "==",
             "value": true
+          },
+          {
+            "any": [
+              {
+                "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+                "op": "<=",
+                "value": 0.15
+              },
+              {
+                "all": [
+                  {
+                    "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+                    "op": "<=",
+                    "value": 0.36
+                  },
+                  {
+                    "not": {
+                      "field": "package.installed_asset_classes",
+                      "op": "contains",
+                      "value": "Floorheating"
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ]
       },
@@ -2563,7 +2751,8 @@
       "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/windows-and-doors",
       "source_ids": [
         "src_seai_windows_doors_2026",
-        "src_seai_oss_2026"
+        "src_seai_oss_2026",
+        "src_seai_technical_standards_2026"
       ],
       "evidence_class": "judgement",
       "author": "ai",
@@ -2591,6 +2780,11 @@
             "field": "building.construction_year",
             "op": "<=",
             "value": 2010
+          },
+          {
+            "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+            "op": "<=",
+            "value": 1.4
           }
         ]
       },

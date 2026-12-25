@@ -38,6 +38,129 @@
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
+      "component_type": "HEAT_PUMP",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 1900,
+          "best_estimate": 2850,
+          "max": 4000
+        },
+        "per_unit": "kW",
+        "at_size": 10
+      },
+      "scaling_exponent": 0.445,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.005,
+        "best_estimate": 0.0098,
+        "max": 0.018
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 18,
+      "embodied_co2": {
+        "value": 75,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW, without cylinder, buffer tank and new radiators. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.445. Offers and bills up to 14 kW grow more slowly, so a small heat pump comes out too cheap. Decided by the project owner, without a check of the sources: the scaling exponent; the batch file holds both estimates."
+    },
+    {
       "component_type": "GAS_HEATER",
       "valid_from_year": 2025,
       "specific_investment": {
@@ -73,6 +196,128 @@
         "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]}
       },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
+    },
+    {
+      "component_type": "GAS_HEATER",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 600,
+          "best_estimate": 1050,
+          "max": 1600
+        },
+        "per_unit": "kW",
+        "at_size": 10
+      },
+      "scaling_exponent": 0.33,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.013,
+        "best_estimate": 0.0255,
+        "max": 0.04
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 20,
+      "embodied_co2": {
+        "value": 28,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW, with flue and controls. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.33."
     },
     {
       "component_type": "OIL_HEATER",
@@ -112,6 +357,128 @@
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
+      "component_type": "OIL_HEATER",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 900,
+          "best_estimate": 1280,
+          "max": 1850
+        },
+        "per_unit": "kW",
+        "at_size": 10
+      },
+      "scaling_exponent": 0.322,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.013,
+        "best_estimate": 0.0235,
+        "max": 0.035
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 20,
+      "embodied_co2": {
+        "value": 83,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW, with flue and controls. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.322."
+    },
+    {
       "component_type": "PELLET_HEATER",
       "valid_from_year": 2025,
       "specific_investment": {
@@ -147,6 +514,128 @@
         "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]}
       },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
+    },
+    {
+      "component_type": "PELLET_HEATER",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 1900,
+          "best_estimate": 2600,
+          "max": 3900
+        },
+        "per_unit": "kW",
+        "at_size": 10
+      },
+      "scaling_exponent": 0.366,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.01,
+        "best_estimate": 0.021,
+        "max": 0.03
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 18,
+      "embodied_co2": {
+        "value": 158,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW, with feed, flue and store. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.366."
     },
     {
       "component_type": "WOOD_CHIP_HEATER",
@@ -186,6 +675,129 @@
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
+      "component_type": "WOOD_CHIP_HEATER",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 1900,
+          "best_estimate": 2850,
+          "max": 4200
+        },
+        "per_unit": "kW",
+        "at_size": 10
+      },
+      "scaling_exponent": 0.2,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.011,
+        "best_estimate": 0.0215,
+        "max": 0.032
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 18,
+      "embodied_co2": {
+        "value": 235,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW, with feed, flue and store. The smallest boilers have 15 to 20 kW. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.2. Decided by the project owner, without a check of the sources: the scaling exponent; the batch file holds both estimates."
+    },
+    {
       "component_type": "DISTRICT_HEATING",
       "valid_from_year": 2025,
       "specific_investment": {
@@ -223,6 +835,128 @@
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
+      "component_type": "DISTRICT_HEATING",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 850,
+          "best_estimate": 1700,
+          "max": 3400
+        },
+        "per_unit": "kW",
+        "at_size": 10
+      },
+      "scaling_exponent": 0.325,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.001,
+        "best_estimate": 0.006,
+        "max": 0.012
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 22,
+      "embodied_co2": {
+        "value": 55,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_heat_generators"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW: transfer station and house connection. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.325."
+    },
+    {
       "component_type": "PV",
       "valid_from_year": 2025,
       "specific_investment": {
@@ -237,27 +971,133 @@
       "fixed_operation_cost_in_euro_per_year": 0,
       "service_life_in_years": 27,
       "embodied_co2": {
-        "value": 110,
+        "value": 460,
         "per_unit": "kW"
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
       "price_scope": "installed",
       "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]}
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_at_solar_panel_co2",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        }
       },
-      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
+      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The embodied CO2, 460 instead of 110 kg per kW, is the project owner's decision for every country, because the modules are the same; it was no check of the sources."
     },
     {
       "component_type": "BATTERY",
@@ -6364,6 +7204,243 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_at_cooler_and_micro_hydro (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_cooler_and_micro_hydro.json). Final household price incl. VAT, before subsidies, per kW of electrical power, at 5 kW, with intake, pipe, permit and grid connection. WARNING: no usable source exists for this price. The number rests on a guide's 8,500 to 10,000 EUR per kW for a plant of 70 kW, taken for 5 kW. The second estimate rests on projects in Rwanda and a guide from Ontario. No Austrian page prices it: both estimates derive it from the German price with Eurostat's price levels, so their agreement confirms only that arithmetic."
+    },
+    {
+      "component_type": "HOT_WATER_TANK_AND_PIPE_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 350,
+          "best_estimate": 640,
+          "max": 1100
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 22,
+      "embodied_co2": {
+        "value": 30,
+        "per_unit": null
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_tank_and_pipe_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_tank_and_pipe_insulation.json). Final household price incl. VAT, before subsidies, for one detached house of 140 m2: a jacket for the 250-litre cylinder and insulation on 15 m of pipe, by a firm."
+    },
+    {
+      "component_type": "HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 31,
+          "best_estimate": 54,
+          "max": 84
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.0005,
+        "best_estimate": 0.002,
+        "max": 0.0065
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 35,
+      "embodied_co2": {
+        "value": 15,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_nl_low_temperature_radiators"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_nl_low_temperature_radiators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_nl_low_temperature_radiators.json). Final household price incl. VAT, before subsidies, per m2 of floor area of the house; the pipes in walls and floors stay."
     }
   ]
 }

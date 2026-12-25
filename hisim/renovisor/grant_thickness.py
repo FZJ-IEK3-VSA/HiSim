@@ -1,0 +1,196 @@
+"""How thick an insulation layer is when the request states no thickness: as thick as the country's grant needs.
+
+An installer working under a grant builds what the grant asks for, so a plan that leaves the thickness open is simulated
+and priced that way. A stated thickness never reaches this module.
+
+Ireland and the Netherlands ask for different things. SEAI wants the element to reach a U-value, so the layer depends on
+the wall it goes onto; the ISDE wants the new layer itself to have an R-value. Example: dry lining with PIR boards at
+0.022 W/(m K) on a wall of 1.78 W/(m2K) needs 70 mm in Ireland and 80 mm in the Netherlands, not the usual 60 mm.
+
+The element's U-value is the house's own, without the package's other layers. So a layer keeps its thickness when a later
+stage of the plan adds another one to the same element.
+"""
+
+import math
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import ClassVar, FrozenSet, Mapping, Optional, Sequence, Tuple
+
+from hisim.renovisor.constants import LayerDefaults
+from hisim.renovisor.envelope import UValueComposer
+from hisim.renovisor.request import Material, MaterialTable, Measure
+from hisim.renovisor.vocabulary import Country, HeatDistributionType
+
+
+class GrantMinimums:
+    """What the two countries' grants ask of each insulation measure, as `hisim/subsidy_catalog/` checks it.
+
+    A measure without an entry gets no grant that depends on its thickness. The cavity fill has none, because its
+    thickness is the cavity's width. The tests hold the numbers against the conditions of the shipped catalogues.
+    """
+
+    #: Who pays, as the mapping report names it.
+    GRANT_NAMES: ClassVar[Mapping[Country, str]] = MappingProxyType({Country.IE: "SEAI's grant", Country.NL: "the ISDE"})
+
+    #: The highest U-value in W/(m2K) the element may have after the work, in Ireland. SEAI, Domestic Technical Standards
+    #: and Specifications, version 4.0 (July 2026), clauses 6.2 to 6.6.
+    HIGHEST_U_VALUE_IRELAND: ClassVar[Mapping[str, float]] = MappingProxyType({
+        "external_insulation": 0.27,
+        "internal_dry_lining_insulation": 0.27,
+        "internal_thermal_plaster_insulation": 0.27,
+        "warm_roof_insulation": 0.20,
+        "rafter_insulation": 0.20,
+        "room_in_roof_insulation": 0.20,
+        "rolled_out_attic_insulation": 0.16,
+        "top_floor_ceiling_insulation": 0.16,
+        "basement_ceiling_insulation": 0.36,
+        "basement_internal_insulation": 0.36,
+        "basement_external_insulation": 0.36,
+        "solid_ground_floor_insulation": 0.36,
+        "suspended_ground_floor_insulation": 0.36,
+    })
+
+    #: The U-value a floor has to reach in Ireland when the same package installs underfloor heating.
+    HIGHEST_FLOOR_U_VALUE_BESIDE_FLOOR_HEATING: ClassVar[float] = 0.15
+
+    #: The entries of the table above that are floors.
+    FLOOR_MEASURES: ClassVar[FrozenSet[str]] = frozenset({
+        "basement_ceiling_insulation", "basement_internal_insulation", "basement_external_insulation",
+        "solid_ground_floor_insulation", "suspended_ground_floor_insulation",
+    })
+
+    #: The lowest R-value in m2K/W of the new layer, in the Netherlands. Article 4.5.2 of the regulation. The catalogue
+    #: pays nothing for the two basement wall measures.
+    LOWEST_RESISTANCE_NETHERLANDS: ClassVar[Mapping[str, float]] = MappingProxyType({
+        "external_insulation": 3.5,
+        "internal_dry_lining_insulation": 3.5,
+        "internal_thermal_plaster_insulation": 3.5,
+        "warm_roof_insulation": 3.5,
+        "rafter_insulation": 3.5,
+        "room_in_roof_insulation": 3.5,
+        "rolled_out_attic_insulation": 3.5,
+        "top_floor_ceiling_insulation": 3.5,
+        "basement_ceiling_insulation": 3.5,
+        "solid_ground_floor_insulation": 3.5,
+        "suspended_ground_floor_insulation": 3.5,
+    })
+
+
+class LayerLimits:
+    """How thick a layer of a material can be, where that is known."""
+
+    #: Layers come in steps; a needed thickness is rounded up to the next one, in mm.
+    STEP_IN_MM: ClassVar[int] = 10
+
+    #: The decimals a needed thickness keeps, counted in steps, before it is rounded up.
+    DECIMALS_OF_A_STEP: ClassVar[int] = 6
+
+    #: Materials spread by hand in coats of a few centimetres. A grant's thickness, 170 mm and more, is no such layer.
+    SPREAD_IN_COATS: ClassVar[FrozenSet[str]] = frozenset({
+        "lime_cork_clay_based_insulating_plaster",
+        "cement_based_insulating_screed_perlite",
+        "cement_based_insulating_screed_eps",
+        "cement_based_insulating_screed_vermiculite",
+    })
+
+    #: The roofs and ceilings: they take several layers of a material, so its largest thickness is no limit. A wall and a
+    #: floor take one.
+    TAKE_SEVERAL_LAYERS: ClassVar[FrozenSet[str]] = frozenset({
+        "warm_roof_insulation", "rafter_insulation", "room_in_roof_insulation", "rolled_out_attic_insulation", "top_floor_ceiling_insulation",
+        "basement_ceiling_insulation",
+    })
+
+    @classmethod
+    def largest_in_mm(cls, measure_id: str, asp_id: str) -> Optional[float]:
+        """Return the thickest layer of the material the measure can build, or ``None`` when nothing limits it.
+
+        It is the upper end of the material row's ``max_thickness_mm``; a row that names none sets no limit. Example: cork
+        boards end at 100 mm outside a wall, and on an attic floor two layers of them cross.
+        """
+        if measure_id in cls.TAKE_SEVERAL_LAYERS:
+            return None
+        largest: Optional[float] = ((MaterialTable.row(asp_id) or {}).get("max_thickness_mm") or {}).get("max")
+        return largest
+
+    @classmethod
+    def refusal(cls, measure_id: str, asp_id: str, thickness_in_mm: int) -> Optional[str]:
+        """Return why the material cannot be built that thick, or ``None`` when it can.
+
+        Example: cork boards end at 100 mm, so 180 mm outside a wall is refused, and on an attic floor it is not.
+        """
+        if asp_id in cls.SPREAD_IN_COATS:
+            return f"{asp_id} is spread in coats of a few centimetres"
+        largest = cls.largest_in_mm(measure_id, asp_id)
+        if largest is not None and thickness_in_mm > largest:
+            return f"{asp_id} is made up to {largest:g} mm thick"
+        return None
+
+
+@dataclass(frozen=True)
+class GrantThickness:
+    """The thickness of the layers one package leaves open.
+
+    Args:
+        country: The country the house stands in.
+        installs_floor_heating: Whether the package installs underfloor heating, for which SEAI asks more of a floor.
+    """
+
+    country: Country
+    installs_floor_heating: bool = False
+
+    @classmethod
+    def of(cls, country: Country, measures: Sequence[Measure]) -> "GrantThickness":
+        """Return the rule for one package."""
+        return cls(country, any(
+            measure.id == "heat_distribution_system" and measure.options.get("type_of_system") == HeatDistributionType.SURFACE_HEATING.value
+            for measure in measures
+        ))
+
+    def _requirement(self, measure_id: str, u_value_before: float) -> Optional[Tuple[float, str]]:
+        """Return the thermal resistance the layer needs in m2K/W and what the grant asks for in words, or ``None`` without a rule."""
+        if self.country is Country.NL and measure_id in GrantMinimums.LOWEST_RESISTANCE_NETHERLANDS:
+            lowest = GrantMinimums.LOWEST_RESISTANCE_NETHERLANDS[measure_id]
+            return lowest, f"an R-value of {lowest:g} m2K/W for the layer"
+        if self.country is Country.IE and measure_id in GrantMinimums.HIGHEST_U_VALUE_IRELAND:
+            highest = GrantMinimums.HIGHEST_U_VALUE_IRELAND[measure_id]
+            if self.installs_floor_heating and measure_id in GrantMinimums.FLOOR_MEASURES:
+                highest = GrantMinimums.HIGHEST_FLOOR_U_VALUE_BESIDE_FLOOR_HEATING
+            return 1.0 / highest - 1.0 / u_value_before, f"a U-value of {highest:g} W/(m2K), from {u_value_before:.4g} W/(m2K) before"
+        return None
+
+    def default_for(self, measure_id: str, material: Material, u_value_before: float) -> Tuple[int, str]:
+        """Return the thickness of a layer the request leaves open, in mm, and the report's sentence about it.
+
+        It is the usual thickness of :class:`LayerDefaults` or, where that is thinner, the one the grant needs, rounded up.
+        A material that cannot be built so thick keeps the usual thickness, and the sentence says that the grant's demand is
+        missed. Where the material ends below the usual thickness, that end takes its place: 75 mm of wood-wool boards
+        outside a wall instead of 100 mm.
+
+        Args:
+            measure_id: The insulation measure.
+            material: The layer's material with the conductivity in use, the declared one where the request states it.
+            u_value_before: The element's U-value in the house as it is, in W/(m2K), without any layer of the package.
+        """
+        usual = LayerDefaults.thickness_of(measure_id)
+        note = f"absent from the request; the translator's default for {measure_id} is {usual} mm"
+        largest = LayerLimits.largest_in_mm(measure_id, material.asp_id)
+        if largest is not None and largest < usual:
+            note = f"{note}, but {material.asp_id} is made up to {largest:g} mm thick"
+            usual = int(largest)
+        if measure_id in LayerDefaults.PROPOSED_FOR_REVIEW:
+            note = f"{note} ({LayerDefaults.PROPOSED_FOR_REVIEW[measure_id]})"
+        requirement = self._requirement(measure_id, u_value_before)
+        if requirement is None:
+            return usual, note
+        resistance, asked = requirement
+        needed = resistance * material.thermal_conductivity_w_mk * UValueComposer.MM_PER_M
+        if needed <= usual:
+            return usual, note
+        layer = f"{material.asp_id} at {material.thermal_conductivity_w_mk:g} W/(m K)"
+        grant = GrantMinimums.GRANT_NAMES[self.country]
+        # Rounded first, since 3.5 m2K/W at 0.04 W/(m K) is a hair above 140 mm in floating point.
+        thickness = math.ceil(round(needed / LayerLimits.STEP_IN_MM, LayerLimits.DECIMALS_OF_A_STEP)) * LayerLimits.STEP_IN_MM
+        refusal = LayerLimits.refusal(measure_id, material.asp_id, thickness)
+        if refusal is not None:
+            return usual, f"{note}; {grant} asks for {asked}, which would take {thickness} mm of {layer}, but {refusal}, so this layer alone does not reach it"
+        return thickness, f"{note}, but {grant} asks for {asked}, which takes {needed:.0f} mm of {layer}; {thickness} mm assumed"

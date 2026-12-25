@@ -531,11 +531,24 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   the inside of the facade, as a dry lining is (priced `WallInternalInsulation`); a planned
   `room_in_roof_insulation` is one layer on the whole roof element (priced `RoofInsulationBetweenJoists`, the
   nearest class the cost database has), approximated because the room's gable and knee walls keep the facade's
-  U-value. Both require their `material`, and without a `thickness_in_mm` take 30 mm and 150 mm, the defaults
+  U-value. Both require their `material`, and without a `thickness_in_mm` start from 30 mm and 150 mm, the defaults
   §7.7 proposes and marks TO BE REVIEWED, which their line says. The building's own layers stay listed with the
   other existing ones. `external_foundation_insulation` is priced but not simulated: EN ISO 13370 treats edge
   insulation as a correction along the floor's perimeter that needs the insulation's depth or width and the
   perimeter, which neither the request nor the `Building` has.
+- **An insulation layer without a `thickness_in_mm`** is as thick as the country's grant needs, and at least the usual
+  thickness: in Ireland the U-value SEAI asks for (outer wall 0.27, rafters 0.20, attic floor 0.16,
+  floor 0.36 or 0.15 beside new floor heating), in the Netherlands the R-value 3.5 of the new layer, each rounded up to
+  10 mm. The option's line is `defaulted` and states the arithmetic. It starts from the U-value of the house as it is,
+  without the package's other layers, so a later stage does not change the layer. A material that cannot be built so
+  thick keeps the usual thickness, and the line says that the layer alone misses the grant's demand: boards of cork and
+  wood wool have a largest thickness in `materials.yaml`, plaster and screed are spread in coats. Roofs and ceilings take
+  several layers of a board, walls and floors one, whose largest thickness also limits the usual one. A stated thickness
+  never changes, and a cavity fill is as thick as the cavity (`hisim/renovisor/grant_thickness.py`).
+- **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same insulation
+  another thickness or material, the staged calculation stops and names it, since nobody pays for the difference. That
+  happens when the floor is insulated first and underfloor heating follows, for which SEAI asks more of the floor: then
+  state `thickness_in_mm` in both.
 - **Basement walls**: `basement_internal_insulation` and `basement_external_insulation` are simulated as a layer on
   the floor, since HiSim's building has no basement walls. Their cost and embodied CO2 count an assumed area, because
   the request states no size of the basement: walls 2.2 m high below the house's outer walls, whose length is the one
@@ -644,8 +657,7 @@ The quote replaces the year-0 investment of the measure's main subject in that s
 generator for `heating_system`); the measure's other subjects there (the buffer) are bought at zero
 and keep their lifetimes and their later replacements at database prices. Grants on eligible cost
 follow the quote, lump sums do not. A quote is booked exactly as stated in its stage's year, never
-escalated, whatever year the stage starts in. `hot_water_tank_and_pipe_insulation`, which HiSim cannot price,
-is priced by a quote. A stage the plan does not have, a measure the stage does not carry out,
+escalated, whatever year the stage starts in. A stage the plan does not have, a measure the stage does not carry out,
 `temperature_setpoints` (it costs nothing) and a second quote for one measure of one stage are
 refused by name (`parameters.investment_overrides.*`, exit 2). The result echoes the quotes and
 marks each `by_subject` row's `investment_origin` (`reader_quote`, `included_in_reader_quote`,
@@ -677,6 +689,15 @@ basis and price scope, and its `by_subject` row states `investment_origin` `cost
 measure clash when they share a material, and a row without materials prices every material), so the contract refresh that brings the team's price deletes the row. Rows are refused when
 they overlap, name a material the measure does not take, state a scope other than `installed`, a derivation or an
 unknown source. Without a block and a row the measure stays unpriced.
+
+The price of an insulation layer follows its thickness. A price per square metre holds for one thickness: a row states
+it as `reference_thickness_in_mm`, and the request's block, which names none, is taken to hold for the measure's usual
+thickness (the default table). `hisim/renovisor/insulation_price_growth.yaml` states per measure and material a fixed
+part and an amount per centimetre. A row's price grows by that amount with the country's VAT, the request's by the share
+of the job that grows, so a low price keeps a positive fixed part. Example: 50 to 70 EUR/m2 for EPS on the facade are
+taken for 100 mm and become 61.4 instead of 60 EUR/m2 at 120 mm. The subject's `note`, its `override_source` and a line
+`house.building.insulation.<measure>_price_in_euro_per_m2` of the mapping report say so. An amount without a series of
+prices behind it is one AI agent's estimate (`from_a_price_series: false`).
 
 The do-nothing reference renews the building's fabric (renovisorissues #59, schema version 7):
 every envelope element with an area that no measure replaces is a cost subject `envelope_<element>`

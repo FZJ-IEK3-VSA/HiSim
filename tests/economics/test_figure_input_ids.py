@@ -103,7 +103,7 @@ class TestSunkCost:
     """The sunk cost cites the replaced asset's price, size, life and age."""
 
     def test_the_replaced_gas_heater_is_cited_under_the_heat_pump(self, result):
-        """The fixture's heat pump replaces a gas heater of 2009; the windows replace old windows."""
+        """The fixture's heat pump replaces a gas heater of 2007; the windows replace old windows."""
         ids = result.sunk_cost_provenance_ids_by_subject
         assert set(ids) == {"HeatPump", "Envelope.Windows"}
         parameters = _parameters(result, ids["HeatPump"])

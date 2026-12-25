@@ -97,6 +97,8 @@ def _database_citing_the_example(tmp_path) -> str:
         price, service_life = (estimate["value"] for estimate in Example.raw()["estimates"])
         row = {**copy.deepcopy(shipped), "valid_from_year": Example.VALID_FROM_YEAR, "service_life_in_years": service_life["best_estimate"]}
         row["specific_investment"]["value"] = price
+        row["scaling_exponent"] = None  # the example prices one size, so the row is linear
+        del row["specific_investment"]["at_size"]
         for field_name, statement in row["provenance"].items():
             statement["source_ids"] = [Example.SOURCE_ID if field_name in Example.FIELDS else "src_ai_estimates"]
         devices["entries"].append(row)
@@ -235,10 +237,9 @@ class TestCommittedValues:
         })
         assert by_parameter["devices_IE.PV@2026.service_life_in_years"].value == shipped["service_life_in_years"]
         assert by_parameter["devices_IE.PV@2026.embodied_co2"].unit == "kg/kW"
-        assert sorted(location for location, _ in uncovered) == [
-            "devices_IE.PV@2026.anyway_threshold_years_override",
-            "devices_IE.PV@2026.scaling_exponent",
-        ]
+        assert by_parameter["devices_IE.PV@2026.scaling_exponent"].value == shipped["scaling_exponent"]
+        assert "devices_IE.PV@2026.reference_size" not in by_parameter  # the size the price holds at qualifies the row, as its unit does
+        assert [location for location, _ in uncovered] == ["devices_IE.PV@2026.anyway_threshold_years_override"]
 
     def test_a_feed_in_kind_block_covers_no_number(self):
         """A categorical field cannot equal an estimate, so its block is returned for the check to refuse a batch there."""
@@ -408,7 +409,7 @@ class TestLegacyPlaceholders:
     LEGACY_SOURCE_IDS_AT_INTRODUCTION = frozenset({"src_ai_estimates"})
     #: The committed values citing a legacy entry. A data pull request that replaces placeholders lowers it to the new
     #: count; it is never raised.
-    LEGACY_VALUE_CEILING = 534
+    LEGACY_VALUE_CEILING = 46
 
     def test_the_legacy_list_only_shrinks(self):
         """A new entry on the list would let a new AI estimate in without its batch file."""

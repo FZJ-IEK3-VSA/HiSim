@@ -1,0 +1,2073 @@
+{
+  "batch": "2026-12-22_de_heat_generators",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Germany, Austria, the Netherlands and Ireland, price level 2026\n\nYou collect and estimate cost data for a building renovation tool: the heating equipment and energy prices of Germany, the heat generators of Austria, 20 Dutch items, one small job in all four countries, and how prices grow with size in Ireland and the Netherlands. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/next-round-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/next-round-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/next-round/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/next-round/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory; `.xlsx` and `.csv` files are saved one row per line. Run one call at a time. Look at what was saved: an error or consent page is not a read page. For an interface that returns JSON, save the answer yourself in the same form: the lines `URL: `, `TITLE: ` and `OPENED: `, an empty line, then the text.\n2. **Official and trade sources first.** Germany: IWU, Destatis, BDEW, Bundesnetzagentur, UBA, BAFA, KfW, BBSR, DEHSt, Verbraucherzentrale, trade associations. Austria: Statistik Austria, umweltfoerderung.at, klimaaktiv, the energy agencies of the Länder, studies such as those of e7. The Netherlands: RVO, Milieu Centraal. Ireland: SEAI, Revenue. Then consumer guides, then pages of firms that sell the job. Say in the reasoning which kind a price rests on.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own, but compare it with one other page. One page may serve many items. If you found fewer, say so and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date.\n8. **If a page you open contradicts a rule or a statement of this brief, say so in the reasoning of the item** and give the value the page leads to.\n9. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, or moving a price of an earlier year to 2026 with a published price index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are. For a published single number all three are equal. For an estimated factor or rate the band covers the values you would call reasonable.\n\n## Part 1: energy prices in Germany\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_electricity_and_gas` | VAT rate on household electricity and gas in December 2026, as a fraction |\n| `vat_pellets_and_wood_chips` | VAT rate on pellets and wood chips for a household |\n| `co2_price_heating_in_euro_per_tonne` | the price of national emission certificates (BEHG, nEHS) that fuel suppliers paid in 2026 |\n| `ets2_start_year` | first year in which ETS2 puts a price on heating and road fuels, and what applies in Germany until then |\n| `feed_in_rate_in_euro_per_kwh` | what the renewables act (EEG) pays for surplus solar power from a roof system of up to 10 kWp that starts in December 2026, for how many years it is fixed, and whether the law of that date still grants a fixed rate |\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff all day, 2,500 to 5,000 kWh a year | UBA's factor for the German electricity mix, the newest year it states: CO2 from generation per kWh of domestic consumption |\n| `ELECTRICITY_FEED_IN` | what the household receives per kWh of surplus solar power, see `feed_in_rate_in_euro_per_kwh` | exactly 0 |\n| `NATURAL_GAS` | natural gas, per kWh of **gross** calorific value (Brennwert), about 20,000 kWh a year | combustion only, per kWh of gross calorific value, UBA's value |\n| `HEATING_OIL` | heating oil EL delivered to a household, 3,000 litres, per kWh of net calorific value | combustion only, per kWh of net calorific value, UBA's value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value, for the blend sold at the pump |\n| `PELLETS` | wood pellets ENplus A1, 6 tonnes, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a network, single-family house, per kWh of heat | emissions of German networks per kWh of heat delivered, UBA's or AGFW's value |\n| `HYDROGEN` | hydrogen from a pipe instead of natural gas, per kWh of gross calorific value, if it were sold to households today. Use a study's price for households, **not** the price at a filling station | 0 at the point of use by definition |\n\nFor electricity, gas and district heating start from BDEW's price analyses and the monitoring report of the Bundesnetzagentur. For oil, pellets and chips use the price statistics of the trade (Destatis, DEPI, C.A.R.M.E.N.). Take the average of 2026 as far as it is published, not the price of one day.\n\nFields per carrier:\n\n- `price_with_co2_price_in_euro_per_kwh`: what one more kWh costs the household, with VAT and every tax, without fixed amounts, before any time-limited credit from the state.\n- `co2_price_in_euro_per_kwh`: the CO2 price of the national scheme in that price, **without the VAT on it**: the price per tonne times the emission factor. Only for `NATURAL_GAS` and `HEATING_OIL`; exactly 0 for the others. The price of electricity contains the carbon cost of power stations and the price of diesel its own CO2 price: leave both in, and name the amount for diesel in the reasoning.\n- `working_price_in_euro_per_kwh`: the first minus the second. The tool adds the CO2 price itself, without VAT. So the VAT on it stays in the working price.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts with VAT: supply, network and meter. 0 for a fuel that is delivered.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection. For gas, say how the charges of network operators differ and what courts or the law say.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh with the scope of the table.\n- `tax_and_levy_share`: VAT, energy or electricity tax, concession fee and levies in `working_price_in_euro_per_kwh`, as a fraction of it. Network charges are not a tax.\n- `co2_price_exposure`: the share, 0 to 1, of the carrier's emissions on which a household pays the CO2 price for heating fuels on top of the working price. 1 for gas and heating oil. It is exactly 0 for `DIESEL`, whose CO2 price stays in the price, for `ELECTRICITY`, `ELECTRICITY_FEED_IN`, `PELLETS`, `WOOD_CHIPS` and `HYDROGEN`. For `DISTRICT_HEATING`, look for how the heat is made and how much of the fuel is outside the older system ETS1, and give a band.\n\n## Part 2: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy**, in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state one of these separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price. Items that are listed here on their own (a cylinder, a buffer tank, radiators) are not in the price of another item: if a source's price contains them, take them out and say how much.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the size given.\n\n**Reference houses.**\n\n- **Germany and Austria**: a detached house of about 1970, 140 m2 of living area on two storeys, unheated basement and attic, 10 radiators, a design heat load of 10 kW, an old gas boiler or, for oil and wood boilers, an old oil boiler with its tank.\n- **The Netherlands**: a single-family house of 125 m2 on two storeys and an attic, 10 radiators, a design heat load of 10 kW.\n- **Ireland**: a two-storey semi-detached house of about 1980 with 110 m2, 10 radiators, a design heat load of 8 kW.\n\n**For heat generators, one kW is one kW of the design heat load**: divide the whole job by 10, even if the device on sale is larger.\n\n### The second size\n\nThe price of a boiler hardly grows with its power; the price of solar panels grows almost in step. The tool needs to know which. So for the items marked **(second size: ...)** also give `whole_job_at_second_size_in_euro`: the price of the **whole job** at that size, not per unit.\n\n- **How the tool uses the two prices.** It draws the curve price = a × size^b through the two best estimates and prices every size on it. The bands of the first size are scaled along. The curve is used in this range:\n\n| item | range in which the curve is used |\n|---|---|\n| heat generators | 5 to 30 kW of design heat load |\n| solar panels | 2 to 20 kW of peak power |\n| battery | 4 to 25 kWh |\n| buffer tank and combined store | 100 to 1,500 litres |\n| hot-water cylinder | 120 to 500 litres |\n| solar water heater | 3 to 15 m2 of collector |\n\n- Take both prices from the same source where one prices several sizes: a cost function, a cost study, a price list by power, or offers of one firm. Prices of two different sources differ for other reasons than size. Do not make the second price from the first times a factor.\n- The jobs at both sizes are the same job in a larger house. For a heat generator that includes what grows with the house, such as the pellet store, and leaves out what does not, such as the chimney sweep's inspection.\n- The range in the table is the one the price pair must hold for. If the pages show another course, for example a jump where a second device or another permit is needed, say so in the reasoning and at which size. If a page prices a size near an end of the range, name its price in the reasoning.\n\n### Germany: the cost functions of IWU\n\nThe housing institute IWU publishes cost functions for energy renovations from billed projects: the study of 2015 (Hinz, \"Kosten energierelevanter Bau- und Anlagenteile bei der energetischen Modernisierung von Altbauten\") and its update to the price level of 2023 (Müller et al., 2024). They cover heat generators, solar water heaters and heat distribution. For an item they cover:\n\n- Read in the study what the function contains (flue, control, cylinder, removal of the old boiler), and correct what differs from our item.\n- Move the price of 2023 to 2026 with a price index of Destatis for this kind of work. Show the factor.\n- Compare with at least one independent page of 2025 or 2026. `best_estimate` is your judgement on both together; say how far they are apart. A function gives you both sizes.\n\nFor the other items use the other sources. For heat pumps, look for medians of real offers and for the evaluation of funded heat pumps.\n\n### Austria\n\nLook for Austrian pages first and use them; a price of an earlier year moves to 2026 with an index of Statistik Austria. If no Austrian page prices the item, derive it from your German price with the price levels Eurostat publishes per country (table `prc_ppp_ind_1`, newest year: the line for residential buildings for construction work, the line for machinery and equipment for devices). State the shares. These indices compare what is paid, so do not correct for the VAT rate a second time. If an Austrian page and the derived price are far apart, say so and explain your choice.\n\n### VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT.\n\n- **Germany**: \"Die Steuer beträgt für jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" (§ 12 (1) UStG, <https://www.gesetze-im-internet.de/ustg_1980/__12.html>); paragraph 3 of the same section names what carries 0 %, among it solar panels for dwellings with the storage and other parts they need. Read which parts and which contract.\n- **Austria**: \"Der Normalsteuersatz der Umsatzsteuer beträgt 20 Prozent.\" (<https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/steuersaetze-und-steuerbefreiungen-der-umsatzsteuer.html>).\n- **The Netherlands**: the general rate is 21 %. The reduced rate of 9 % for labour on dwellings older than two years covers a closed list of work (<https://www.belastingdienst.nl>, \"laag tarief werkzaamheden aan woningen\"). Look up whether the item is on it. If both rates apply, give the effective rate and the labour share you used.\n- **Ireland**: 23 % standard, 13.5 % for the supply and installation of a fixture, \"subject to the two-thirds rule\": \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" (<https://www.revenue.ie/en/vat/vat-on-services/two-thirds-rule/index.aspx>)\n\nLook at the pages yourself.\n\n### Service life\n\nLook at a published table first: the German building ministry's (BBSR, \"Nutzungsdauern von Bauteilen\") or VDI 2067. Give the years until the part is typically renewed.\n\n### Rule for maintenance\n\nIt is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary (chimney sweep included), filters, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance. `maintenance_rate_per_year` is the yearly amount divided by the price; give the amount in euro in the reasoning.\n\n- It is **exactly 0** for `HOT_WATER_TANK_AND_PIPE_INSULATION`; for `FACADE_HYDROPHOBIC_COATING`, `ROOF_REFLECTIVE_PAINT`, `SHADING_INSIDE_PERMANENT`, `WINDOW_THERMAL_COVERS`, `DIY_AIR_LEAK_SEALING`, `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`, `HYDRAULIC_BALANCING`, `LOW_ENERGY_LIGHTING`, `WOODEN_BEAM_END_SURVEY`, which need no upkeep anyone pays for; and for `ELECTRICITY_METER` and `GAS_METER`, whose upkeep the standing charge pays for.\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n### Method for embodied CO2\n\nProduction of the installed materials, life-cycle stages A1 to A3, in kg CO2e per item unit. Choose the first of these that exists, and say which one you used:\n\n1. a published figure for the whole system or job, for example in the German database ÖKOBAUDAT or in the Swiss list KBOB, *Ökobilanzdaten im Baubereich*;\n2. a manufacturer's declaration for the device (EPD, or TM65 for the A1 to A3 lines only), plus the other materials by weight;\n3. a list of the materials with their weights, multiplied by published factors.\n\nIf a figure of kind 1 or 2 exists, use kind 3 only to check it. Name the source of every factor and, for kinds 2 and 3, list the weights.\n\n- `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`, `CONSUMER_UNIT`: count what is built in (support, plaster, cables, the unit), not what is removed. `WOODEN_BEAM_END_SURVEY` is exactly 0.\n- Count everything the job installs, to the job boundary above. Do not count refrigerant leakage, transport to the site, later replacements, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- **Solar panels**: the modules, one inverter, the mounting frame and the cables, per kW of peak power, without a battery. Use the newest published assessment of crystalline silicon modules **as they are sold in Europe today, made in China**, name its year, and do not use figures for modules built before 2020.\n- **Floor heating**: pipe, manifold, the carrier or insulation board and the levelling layer of the item.\n\n## Part 3: 51 entries\n\nAn entry is one item in one country; its key is the country code and the item, for example `DE.HEAT_PUMP`. Five fields each, and a sixth for the items with a second size:\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined in part 2 |\n| `whole_job_at_second_size_in_euro` | EUR | only for the items marked (second size) |\n| `service_life_in_years` | a | years until the part is typically renewed |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | see the VAT rule |\n\nWhere the same job stands in two countries, service life and embodied CO2 are normally the same. Then repeat the value and write \"as DE\" in the reasoning, with the pages listed at the German entry.\n\n### Heat generators, unit: kW of design heat load, countries `DE` and `AT` unless stated (second size: a house of 20 kW)\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor unit and indoor unit or controls, connected to the existing heating system; **no** hot-water cylinder, **no** buffer tank, **no** new radiators\n2. `GAS_HEATER`: a condensing gas boiler with the change of the flue and the controls, replacing an old boiler\n3. `OIL_HEATER`: a condensing oil boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed, flue and a pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed, flue and a chip store\n6. `DISTRICT_HEATING`: the transfer station and the connection of the house to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: **`DE` only**: direct electric heating of the whole house with electric panels or an electric boiler; say which one your price is for\n8. `HYDROGEN_HEATER`: **`DE` only**: a condensing boiler for pure hydrogen, as if it were sold like a gas boiler; use the price a study or manufacturer has announced, and say that it is not on sale if that is so\n\n### Solar, battery and storage, country `DE`\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 8 kW with inverter, mounting, connection and registration; no battery (second size: 16 kW)\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with what connects it to the house, installed in the same contract as a solar system (second size: 16 kWh)\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a combined store of 500 litres for heating and hot water, insulated, with connections (second size: 1,000 litres)\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 300 litres in the heating circuit, insulated, with connections (second size: 800 litres)\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: an insulated hot-water cylinder of 250 litres with a heat exchanger, replacing an old one (second size: 400 litres)\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump, pipes and control; **without** the store (second size: 12 m2)\n\n### Heat distribution, unit: m2 of floor area of the house\n\n15. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: **`DE`**: water-based floor heating in all rooms, laid as a low system **on top of the existing floors** or milled into the screed, with manifolds and the pipes to them; the floor covering is not in the price\n16. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: **`DE`**: new panel radiators of the usual size in all rooms with thermostatic valves, replacing the old ones. **The existing pipes in walls and floors stay**: the price holds the short changes of pipe at each radiator, draining, filling and flushing, and no new pipe runs. The job is sold on its own, not with a heat pump\n17. `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`: **`DE`, `AT` and `NL`**: the same job with larger radiators that heat the house with water of 45 °C. The existing pipes stay here too. For the Netherlands use RVO's cost figures for dwellings first (<https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx>, price level June 2026, without VAT: the single-family house `egw`, single dwelling `enk`, middle size `mid`, with the surcharges) and name the measure's code; say whether its price holds new pipes and take them out\n\n### Meters and control, unit: one, country `DE`\n\n18. `ELECTRICITY_METER`: what the household pays once when the meter operator changes its electricity meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n19. `GAS_METER`: the same for its gas meter\n20. `ENERGY_MANAGEMENT_SYSTEM`: a home energy management system that controls heat pump, battery and car charger by solar output and price, installed and set up\n\n### Insulating the hot-water cylinder and pipes, unit: one house, countries `DE`, `AT`, `NL` and `IE`\n\n21. `HOT_WATER_TANK_AND_PIPE_INSULATION`: a firm insulates an existing, poorly insulated hot-water system in one visit: a fitted jacket of at least 80 mm around the 250-litre cylinder, and tubular insulation, as thick as the pipe's diameter, on 15 m of hot-water pipe that can be reached, with its bends and valves. The best estimate is the price of a firm. If households usually do it themselves, say so and name the cost of the material in the reasoning; do not put it into the band\n\n### Items the first Dutch round left out, country `NL`\n\nLook at RVO's cost sheet first (see item 17), then at Dutch consumer guides and firms. The VAT rule for the Netherlands holds, and so does the job boundary of part 2: nothing stands beside a price, also not an engineer, a permit or an inspection. If no Dutch page prices an item, use Belgian or German pages and say so.\n\n22. `FACADE_HYDROPHOBIC_COATING`: unit **m2 of external wall**: a colourless water-repellent treatment (silane or siloxane cream or impregnation) on brick, stone or render, with the cleaning and access it needs\n23. `ROOF_REFLECTIVE_PAINT`: unit **m2 of roof covering**: a reflective (cool roof) coating on an existing roof covering, with cleaning and primer\n24. `SHADING_OUTSIDE_AUTOMATED_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: external venetian blinds, screens or awnings on the face of the wall or window, motorised with sun or time control\n25. `SHADING_OUTSIDE_MANUAL_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: the same, worked by hand\n26. `SHADING_INSIDE_PERMANENT`: unit **m2 of window**: a solar-control film fixed on the glass by a firm\n27. `WINDOW_THERMAL_COVERS`: unit **m2 of window**: thermal (insulated, lined) curtains or insulating blinds against heat loss, with their rails, bought and hung by the household\n28. `PASSIVE_STACK_VENTILATION`: unit **one house**: a passive stack duct from each of the 3 wet rooms to the roof, with trickle vents in the windows as inlets\n29. `DIY_AIR_LEAK_SEALING`: unit **one house**: the household seals air leaks itself with draught strips, sealant, foam, a letterbox cover and a chimney balloon. Materials only; its time costs nothing\n30. `CHIMNEY_REMOVAL_COMPLETE`: unit **one chimney**: a disused chimney removed from the stack above the roof down through all storeys to the ground floor, with structural support, closing the roof and making good walls, floors and ceilings; structural engineer and permit in the price\n31. `CHIMNEY_REMOVAL_INTERNAL`: unit **one chimney**: only the chimney breast inside the house removed; the stack above stays and is supported. With making good; structural engineer and permit in the price\n32. `DEHUMIDIFIER_STAND_ALONE`: unit **one appliance**: a portable dehumidifier for a house, bought by the household\n33. `DEHUMIDIFIER_VENTILATING`: unit **one house**: a ducted dehumidifier that also brings in filtered outdoor air for the whole house, installed\n34. `HYDRAULIC_BALANCING`: unit **one house**: hydraulic balancing (waterzijdig inregelen) of the heating system with its 10 radiators by a heating engineer: a room-by-room calculation, presettable valves where they are missing, setting valves and pump, a written record\n35. `LOW_ENERGY_LIGHTING`: unit **one house**: replacing all 30 lamps of the house with LED lamps, some of them spotlights; lamps only, fitted by the household\n36. `AIR_CONDITIONER_MULTI_SPLIT`: unit **kW of rated cooling capacity**: one outdoor unit with 3 indoor units, 7 kW, installed\n37. `AIR_CONDITIONER_VRF`: unit **kW of rated cooling capacity**: a variable refrigerant flow system with 6 indoor units, 14 kW, for a large house, installed\n38. `WINDTURBINE`: unit **kW of rated electrical power**: a small wind turbine of 5 kW for one house, on its own mast, with foundation, inverter, permit and grid connection\n39. `CONSUMER_UNIT`: unit **one house**: replacing the consumer unit (meterkast, groepenkast) and the wiring of the circuits behind it, renewed together as one job, with removal of the old wiring, making good and the inspection report\n40. `WOODEN_BEAM_END_SURVEY`: unit **one survey**: finding the wooden floor-joist ends in the external wall, documenting their condition and judging their risk of rot before internal insulation, with moisture measurements and a few opened spots, by a surveyor or building physicist, as a written report. The service life is the time until a new survey is needed\n\n## Part 4: how prices grow with size, Ireland and the Netherlands\n\nFor these items the tool already has a price at the first size, which you do not know. Give the price of the **whole job at both sizes**, so that we learn how it grows. The jobs are those of part 3; the job boundary and the VAT rules are those of part 2. In Ireland a heat pump carries 9 % VAT and solar panels with their battery in one contract 0 %.\n\n| item | Ireland, both sizes | the Netherlands, both sizes |\n|---|---|---|\n| `HEAT_PUMP` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `GAS_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `OIL_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `PELLET_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `WOOD_CHIP_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `DISTRICT_HEATING` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `HYDROGEN_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `PV` | 4 kW and 12 kW | 4 kW and 12 kW |\n| `BATTERY` | 8 kWh and 16 kWh | 8 kWh and 16 kWh |\n| `SPACE_HEATING_STORAGE` | 300 litres and 600 litres | 500 litres and 1,000 litres |\n| `DOMESTIC_HOT_WATER_STORAGE` | 250 litres and 400 litres | 250 litres and 400 litres |\n| `SOLAR_THERMAL_SYSTEM` | 5 m2 and 10 m2 | 5 m2 and 10 m2 |\n| `THERMAL_ENERGY_STORAGE` | - | 500 litres and 1,000 litres |\n\nThe rules of \"The second size\" in part 2 hold here too: the curve, its range and one source for both prices. Two fields per entry, `whole_job_at_first_size_in_euro` and `whole_job_at_second_size_in_euro`, under `\"sizes\": {\"IE.HEAT_PUMP\": {\"fields\": ..., \"reasoning\": ..., \"sources_read\": [], \"sources_seen_in_search\": []}}` in the same file.\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_electricity_and_gas\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"price_with_co2_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all eight\"},\n      \"reasoning\": {\"price_with_co2_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"DE.HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five or six\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/next-round/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros, the subtraction of the CO2 price, that a second size costs more than the first, and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, which items have fewer than two pages behind the price, and which pages contradict this brief. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 2300,
+        "best_estimate": 3250,
+        "max": 4400
+      },
+      "sources_read": [
+        "src_web_verbraucherzentrale_rlp_media_34390_download",
+        "src_web_cci_dialog_wp_content_uploads_2026_01_iwu_abschlussbericht_p",
+        "src_web_verbraucherzentrale_rlp_sites_default_files_2025_06_250605_v",
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261"
+      ],
+      "reasoning": "Consumer advice centre of Rhineland-Palatinate: 160 offers of September 2025 to April 2026, median 34,898 euro (median size 10 kW in the round before). Taken out: hot-water cylinder (in 85 % of the offers, median 2,106 euro), buffer tank (in 80 % of the offers of the first round, median 1,237), new radiators (in 23 %, assumed 3,500) = 3,500 euro. Added for work the offers left out: electrical work (20 % lack it, 2,687), foundation (32 %, 1,399), hydraulic balancing (14 %, 1,071) = 1,100 euro. Result about 32,500 euro for 10 kW. IWU's function of 2025 for its field test, 9,000 x P^0.4 + 800 x P, gives 30,607 euro at 10 kW in prices of 2023, 35,260 in 2026, and about 32,600 without cylinder and buffer: the two are 1 % apart. Price index: heating systems in residential buildings, Destatis, August 2023 to August 2026: 1.049 x 1.044 x 1.052 = 1.152. Band: the range of the offers (21,099 to 54,168 euro) without its ends.",
+      "second_estimate": {
+        "value": {
+          "min": 2200,
+          "best_estimate": 3250,
+          "max": 4800
+        },
+        "sources_read": [
+          "src_web_verbraucherzentrale_rlp_media_34390_download",
+          "src_web_adac_rund_ums_haus_energie_versorgung_luft_wasser_waermepump",
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d"
+        ],
+        "reasoning": "Consumer advice centre Rhineland-Palatinate, 160 offers for air-to-water heat pumps from September 2025 to April 2026: 21,099 to 54,168 euro, median 34,898 euro, mostly 10 to 12 kW. Taken out: cylinder (in 85 % of offers, median 2,106 euro) about 1,800; buffer tank (median 1,237, assumed in half) 620; radiators (in 23 %) about 700. Added for offers that lack them: electrical work (missing in 20 %) 540, foundation (missing in 32 %) 450, balancing (missing in 14 %) 150, meter cabinet (often left out, median 2,966) about 600. Result about 33,000 euro; ADAC names 25,000 to 32,000 euro for 10 kW. Best estimate 32,500 euro / 10 kW. ISE's cost curve gives 33,800 euro for 10 kW with cylinder at the price level of 2024. IWU has no function for heat pumps.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.0092,
+        "max": 0.017
+      },
+      "sources_read": [
+        "src_web_verbraucherzentrale_rlp_media_34390_download",
+        "src_web_cci_dialog_wp_content_uploads_2026_01_iwu_abschlussbericht_p"
+      ],
+      "reasoning": "Maintenance contracts in the offers: 196 to 452 euro, median 360 per visit; not every household has a yearly visit, repairs come on top: 300 euro a year of 32,500. IWU calculates with 1 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.006,
+          "best_estimate": 0.0125,
+          "max": 0.025
+        },
+        "sources_read": [
+          "src_web_adac_rund_ums_haus_energie_versorgung_pelletheizung",
+          "src_web_haustechnikdialog_shkwissen_1790_vdi_2067_wirtschaftlichkeit"
+        ],
+        "reasoning": "About 400 euro a year: service 150 to 250 euro (ADAC) and repairs. VDI 2067 as tabulated gives 3 % repairs plus 1 % service, which is more than households report.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 18,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "VDI 2067: 18 years for air-to-water heat pumps; BTE: 18 to 25 years; SAENA: 18 to 20.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 22
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03",
+          "src_web_bdew_media_documents_bdew_hkv_altbau_pdf"
+        ],
+        "reasoning": "BBSR 2026 and VDI 2067: 18 years for air-to-water; spread estimated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 50,
+        "best_estimate": 75,
+        "max": 110
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_b5b68b14_f8b8_431f",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_632ab612_f9ab_424e"
+      ],
+      "reasoning": "OEKOBAUDAT 2026, air-to-water heat pump 10 kW: 465 kg CO2e for 134 kg (kind 1). A 12 kW device 560 kg, plus foundation 100, pipes and insulation 60, cables 15, pump 11 kg = 750 kg for 10 kW. The refrigerant is not counted.",
+      "second_estimate": {
+        "value": {
+          "min": 45,
+          "best_estimate": 60,
+          "max": 120
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_b5b68b14_f8b8_431f_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_8347f9a7_f4ec_4a36",
+          "src_web_passivehouseplus_news_marketplace_mitsubishi_heat_pumps_6_7"
+        ],
+        "reasoning": "Kind 1: ÖKOBAUDAT 10 kW split air-to-water heat pump 465 kg (134 kg; 14 kW: 652 kg), without cylinder and mounting. Added: concrete base 0.3 m³ x 181 = 54 kg, about 15 kg copper and steel pipe with insulation 75 kg. 595 kg / 10 kW. Upper end: TM65 figures of a manufacturer, 1,294 to 1,798 kg per outdoor unit, which contain refrigerant leakage.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.19,
+        "max": 0.19
+      },
+      "sources_read": [
+        "src_web_gesetze_im_internet_ustg_1980_12_html"
+      ],
+      "reasoning": "§ 12 (1) UStG: 19 %; the item is in none of the exceptions.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.19,
+          "max": 0.19
+        },
+        "sources_read": [
+          "src_web_gesetze_im_internet_ustg_1980_12_html"
+        ],
+        "reasoning": "19 %: § 12 (1) UStG; no reduced rate for this work.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HEAT_PUMP@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.437,
+        "best_estimate": 0.532,
+        "max": 0.532
+      },
+      "sources_read": [
+        "src_web_verbraucherzentrale_rlp_media_34390_download",
+        "src_web_cci_dialog_wp_content_uploads_2026_01_iwu_abschlussbericht_p",
+        "src_web_verbraucherzentrale_rlp_sites_default_files_2025_06_250605_v",
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+        "src_web_ens_media_8516_download"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 32,500 and 47,000 EUR, so ln(47,000/32,500) / ln(20/10) = 0.532. The band is the range between the two estimators' exponents. Second size: IWU's function gives 45,830 euro at 20 kW, 1.50 times the price at 10 kW; DVGW/Frontier (2,310 euro/kW at 22 kW against 3,960 at 8 kW) leads to a factor of 1.38; the Danish Energy Agency expects only 15 to 25 % more for a doubling. 32,500 x 1.45 = 47,000 euro. Above about 16 kW one residential outdoor unit no longer suffices and two are set up; the offers from 12 kW on lie at 2,300 to 3,500 euro/kW, which fits.",
+      "second_estimate": {
+        "value": {
+          "min": 0.437,
+          "best_estimate": 0.437,
+          "max": 0.532
+        },
+        "sources_read": [
+          "src_web_verbraucherzentrale_rlp_media_34390_download",
+          "src_web_adac_rund_ums_haus_energie_versorgung_luft_wasser_waermepump",
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 32,500 and 44,000 EUR, so ln(44,000/32,500) / ln(20/10) = 0.437. The band is the range between the two estimators' exponents. Second size: The same 160 offers show 3,000 to 5,000 euro/kW at 8 to 12 kW and 2,300 to 3,500 euro/kW from 12 kW on, falling with power; at 20 kW the lower part of that band less the cylinder gives about 44,000 euro. The cost curve of ISE (power 0.88) would give 62,000, the Austrian offers for 6.5 and 14 kW only a power of about 0.2; the real offers were followed. Above about 16 kW many makers need a second unit in cascade or a commercial model, so the price jumps there. At 4 to 7 kW the offers cost 5,000 to 8,500 euro/kW, more than the curve gives: at the lower end of the range the tool will be too cheap.",
+        "agrees": true
+      },
+      "owner_decision": {
+        "value": 0.485,
+        "decided_on": "2026-12-22",
+        "wording": "Steeper curve: average of both estimators; small heat pumps come out about 15% too cheap, large ones fit better.",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 850,
+        "best_estimate": 1300,
+        "max": 1850
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_iwu_2015_hinz_component_costs",
+        "src_web_iwu_fileadmin_publikationen_energie_2025_diefenbach_et_al_be",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
+        "src_web_42watt_magazin_gasheizung_kosten",
+        "src_web_schwaebisch_hall_ratgeber_heizen_und_baustoffe_heizungsarten",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261"
+      ],
+      "reasoning": "IWU (Hinz) function in prices of 2023: 1,548.86 x A^-0.518 euro per m2; with 140 m2 16,770 euro, in 2026 19,300; it contains the cylinder (about 2,100) and balancing: 17,200 without the cylinder. IWU 2025 (Diefenbach): 150 x P + 8,000 = 9,500 euro, 10,900 in 2026. Price index: heating systems in residential buildings, Destatis, August 2023 to August 2026: 1.049 x 1.044 x 1.052 = 1.152. DVGW/Frontier 2026: 1,370 euro/kW at 5 to 11 kW, about 11,000 euro. 42watt 2026: 12,000 euro as standard case, 8,500 to 16,000. Schwaebisch Hall: from 14,700 in an old building. Best estimate 13,000 euro with flue and control.",
+      "second_estimate": {
+        "value": {
+          "min": 800,
+          "best_estimate": 1180,
+          "max": 1650
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_iwu_2015_hinz_component_costs",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_energiefluss24_waermepumpe_gasheizung_kosten",
+          "src_web_42watt_magazin_gasheizung_kosten",
+          "src_web_co2online_modernisieren_und_bauen_heizung_kosten_preise_von"
+        ],
+        "reasoning": "IWU function at 140 m²: 1,548.86 x 140^0.482 = 16,767 euro at the price level of 2023, with cylinder, balancing, valves, chimney and removal; Destatis: prices of heating installations +4.4 % to August 2025 and +5.2 % to August 2026; with about 4 % assumed for the year before, for which no page was opened, 2023 to 2026 is a factor of about 1.14. That is 19,100 euro, less about 2,500 for the cylinder and 1,500 for tank disposal and gas pipes in part of the projects: 15,000. ISE with BDEW's items: 12,821 euro (2024) with cylinder, of which BDEW's hot-water part is 1,800 of 9,200: about 11,000 euro in 2026 without it. Consumer pages: 9,000 to 17,000 euro (average 16,000 in a survey of the consumer advice centre), 8,500 to 16,000, and 6,000 to 9,000 for the generator alone. Best estimate 11,800 euro, a fifth below the corrected IWU value because its projects are full renewals of the boiler room.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.012,
+        "best_estimate": 0.0215,
+        "max": 0.035
+      },
+      "sources_read": [
+        "src_web_42watt_magazin_gasheizung_kosten",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv"
+      ],
+      "reasoning": "42watt: 200 to 400 euro a year for maintenance and chimney sweep; C.A.R.M.E.N. 305 euro. 280 euro of 13,000.",
+      "second_estimate": {
+        "value": {
+          "min": 0.015,
+          "best_estimate": 0.03,
+          "max": 0.05
+        },
+        "sources_read": [
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv"
+        ],
+        "reasoning": "About 350 euro a year: service 150 to 200, chimney sweep 40 to 60, repairs about 1 % of the price. C.A.R.M.E.N. uses 270 plus 35 euro.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 20,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_saena_download_broschueren_2025_08_broschuere_heizsysteme_ba",
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "VDI 2067 as cited by SAENA: 18 years (wall) to 20 (floor); BTE 18 to 24.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 19,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03"
+        ],
+        "reasoning": "BBSR 2026: 18 years wall-hung, 20 years floor-standing.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 22,
+        "best_estimate": 28,
+        "max": 75
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_4691706a_aed0_4463",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_b0ba5886_a611_4eb1",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_632ab612_f9ab_424e",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_e3eca408_0e59_4bec"
+      ],
+      "reasoning": "OEKOBAUDAT 2026, condensing gas boiler below 20 kW, wall: 202 kg CO2e (43 kg); flue of polypropylene 10 kg = 27, pump 11, pipes 15 kg steel = 37 kg: 280 kg for 10 kW. Upper end: the floor-standing boiler (626 kg).",
+      "second_estimate": {
+        "value": {
+          "min": 22,
+          "best_estimate": 27,
+          "max": 42
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_4691706a_aed0_4463_2"
+        ],
+        "reasoning": "Kind 1: ÖKOBAUDAT wall-hung condensing boiler below 20 kW: 202 kg (43 kg). Added flue 12 kg plastic, pipe, pump and vessel: about 65 kg. 267 kg / 10 kW. The upper end stands for a floor-standing boiler with steel flue.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.19,
+        "max": 0.19
+      },
+      "sources_read": [
+        "src_web_gesetze_im_internet_ustg_1980_12_html"
+      ],
+      "reasoning": "§ 12 (1) UStG: 19 %; the item is in none of the exceptions.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.19,
+          "max": 0.19
+        },
+        "sources_read": [
+          "src_web_gesetze_im_internet_ustg_1980_12_html"
+        ],
+        "reasoning": "19 %: § 12 (1) UStG; no reduced rate for this work.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.GAS_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.326,
+        "best_estimate": 0.326,
+        "max": 0.403
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_iwu_2015_hinz_component_costs",
+        "src_web_iwu_fileadmin_publikationen_energie_2025_diefenbach_et_al_be",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
+        "src_web_42watt_magazin_gasheizung_kosten",
+        "src_web_schwaebisch_hall_ratgeber_heizen_und_baustoffe_heizungsarten",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 13,000 and 16,300 EUR, so ln(16,300/13,000) / ln(20/10) = 0.326. The band is the range between the two estimators' exponents. Second size: Fraunhofer (BDEW cost comparison, updated): 12,821 euro at 10 kW, 16,723 at 22 kW, exponent 0.34, factor 1.26 for a doubling. IWU 2025: 11,000 / 9,500 = 1.16; Hinz 1.40; DVGW 1.26. 13,000 x 1.255 = 16,300.",
+      "second_estimate": {
+        "value": {
+          "min": 0.326,
+          "best_estimate": 0.403,
+          "max": 0.403
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_iwu_2015_hinz_component_costs",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_energiefluss24_waermepumpe_gasheizung_kosten",
+          "src_web_42watt_magazin_gasheizung_kosten",
+          "src_web_co2online_modernisieren_und_bauen_heizung_kosten_preise_von",
+          "src_web_bdew_media_documents_bdew_hkv_altbau_pdf"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 11,800 and 15,600 EUR, so ln(15,600/11,800) / ln(20/10) = 0.403. The band is the range between the two estimators' exponents. Second size: Three curves: IWU by floor area gives a power of 0.48, ISE 0.60, BDEW 2021 between 10 and 22 kW (7,400 to 9,600 euro for the heating part) 0.33. A power of 0.40 gives a factor of 1.32: 15,600 euro. The boiler itself is often the same device at 5 and at 20 kW, so prices at 5 kW are probably higher than the curve gives.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 1150,
+        "best_estimate": 1650,
+        "max": 2200
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_iwu_2015_hinz_component_costs",
+        "src_web_iwu_fileadmin_publikationen_energie_2025_diefenbach_et_al_be",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_schwaebisch_hall_ratgeber_heizen_und_baustoffe_heizungsarten",
+        "src_web_entega_ratgeber_waerme_oelheizung_austauschen_kosten",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261"
+      ],
+      "reasoning": "IWU 2025: 300 x P + 11,000 = 14,000 euro in 2023, 16,100 in 2026. Hinz function 2,057.60 x A^-0.536: 20,380 euro at 140 m2, 23,500 in 2026, with cylinder and work on the tank; about 19,500 without. Price index: heating systems in residential buildings, Destatis, August 2023 to August 2026: 1.049 x 1.044 x 1.052 = 1.152. C.A.R.M.E.N. 2026: 20,200 euro at 15 kW with cylinder and repair of the tank. Schwaebisch Hall: from 17,300 to 18,500. Entega names 8,000 to 10,000, an older figure. Best estimate 16,500 with flue; the tank stays.",
+      "second_estimate": {
+        "value": {
+          "min": 950,
+          "best_estimate": 1450,
+          "max": 2050
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_iwu_2015_hinz_component_costs",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_schwaebisch_hall_wohnen_und_leben_energie_sparen_heizung_neu",
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+          "src_capex_37"
+        ],
+        "reasoning": "IWU function at 140 m²: 2,057.60 x 140^0.464 = 20,378 euro (2023), with cylinder, chimney, removal and a new tank in the projects where it was renewed; Destatis: prices of heating installations +4.4 % to August 2025 and +5.2 % to August 2026; with about 4 % assumed for the year before, for which no page was opened, 2023 to 2026 is a factor of about 1.14. 23,200 euro, less tank and its disposal about 5,000 and cylinder 2,500: 15,700. Schwäbisch Hall: from 17,300 to 18,500 euro in old buildings; C.A.R.M.E.N. 20,200 euro without tank for 15 kW; co2online 12,000 to 15,000 on average. Best estimate 14,500 euro. Two pages differ on whether a new oil boiler may still be installed alone; the price does not depend on it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.012,
+        "best_estimate": 0.021,
+        "max": 0.032
+      },
+      "sources_read": [
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv"
+      ],
+      "reasoning": "C.A.R.M.E.N.: 340 euro service and repairs plus 67 euro chimney sweep at 15 kW; 350 euro of 16,500.",
+      "second_estimate": {
+        "value": {
+          "min": 0.015,
+          "best_estimate": 0.03,
+          "max": 0.05
+        },
+        "sources_read": [
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv"
+        ],
+        "reasoning": "About 430 euro a year: C.A.R.M.E.N. 340 euro service and repairs plus 67 euro chimney sweep.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 20,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: 15 to 20 years; SAENA 15 to 20.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03",
+          "src_web_bdew_media_documents_bdew_hkv_altbau_pdf"
+        ],
+        "reasoning": "BBSR 2026: 20 years for oil burners; VDI 2067: 18 to 20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 70,
+        "best_estimate": 83,
+        "max": 110
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_e2ce4ae2_16b9_44ff",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_b0ba5886_a611_4eb1"
+      ],
+      "reasoning": "OEKOBAUDAT 2026, condensing oil boiler below 20 kW: 746 kg CO2e (162 kg); flue 10 kg = 27, pump 11, pipes 45: 830 kg for 10 kW.",
+      "second_estimate": {
+        "value": {
+          "min": 60,
+          "best_estimate": 81,
+          "max": 110
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_e2ce4ae2_16b9_44ff_2"
+        ],
+        "reasoning": "Kind 1: ÖKOBAUDAT floor-standing oil condensing boiler below 20 kW: 746 kg (162 kg). Flue, pipe and pump about 65 kg. 811 kg / 10 kW.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.19,
+        "max": 0.19
+      },
+      "sources_read": [
+        "src_web_gesetze_im_internet_ustg_1980_12_html"
+      ],
+      "reasoning": "§ 12 (1) UStG: 19 %; the item is in none of the exceptions.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.19,
+          "max": 0.19
+        },
+        "sources_read": [
+          "src_web_gesetze_im_internet_ustg_1980_12_html"
+        ],
+        "reasoning": "19 %: § 12 (1) UStG; no reduced rate for this work.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.OIL_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.32,
+        "best_estimate": 0.32,
+        "max": 0.427
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_iwu_2015_hinz_component_costs",
+        "src_web_iwu_fileadmin_publikationen_energie_2025_diefenbach_et_al_be",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_schwaebisch_hall_ratgeber_heizen_und_baustoffe_heizungsarten",
+        "src_web_entega_ratgeber_waerme_oelheizung_austauschen_kosten",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+        "src_web_ens_media_7372_download"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 16,500 and 20,600 EUR, so ln(20,600/16,500) / ln(20/10) = 0.320. The band is the range between the two estimators' exponents. Second size: IWU 2025: 17,000 / 14,000 = 1.21; Hinz 1.38. 16,500 x 1.25 = 20,600. The Danish Energy Agency: boilers of 15 to 30 kW cost about the same.",
+      "second_estimate": {
+        "value": {
+          "min": 0.32,
+          "best_estimate": 0.427,
+          "max": 0.427
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_iwu_2015_hinz_component_costs",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_schwaebisch_hall_wohnen_und_leben_energie_sparen_heizung_neu",
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+          "src_capex_37"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 14,500 and 19,500 EUR, so ln(19,500/14,500) / ln(20/10) = 0.427. The band is the range between the two estimators' exponents. Second size: IWU's function has the power 0.46 of the floor area; oil boilers start near 15 kW, which flattens the course below that size. A power of 0.43 gives 19,500 euro.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 2200,
+        "best_estimate": 3100,
+        "max": 4200
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_iwu_2015_hinz_component_costs",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_aroundhome_heizung_pelletheizung",
+        "src_web_schwaebisch_hall_ratgeber_heizen_und_baustoffe_heizungsarten",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261"
+      ],
+      "reasoning": "IWU (Hinz) function 4,331.12 x A^-0.587: 33,340 euro at 140 m2 in 2023, 38,400 in 2026, with store, feed, flue, cylinder and removal of the old system; about 34,500 without cylinder and buffer. Price index: heating systems in residential buildings, Destatis, August 2023 to August 2026: 1.049 x 1.044 x 1.052 = 1.152. Fraunhofer: 33,168 euro at 10 kW (2024). C.A.R.M.E.N. 2026: 38,800 at 15 kW with cylinder, buffer and removal of the oil tank. Aroundhome 18,000 to 32,000, Schwaebisch Hall from 30,500. Best estimate 31,000; removal of the old oil tank (about 1,500) is in it. The guides lie about 20 % below the billed projects.",
+      "second_estimate": {
+        "value": {
+          "min": 2100,
+          "best_estimate": 3100,
+          "max": 4100
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_iwu_2015_hinz_component_costs",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_schwaebisch_hall_wohnen_und_leben_energie_sparen_heizung_neu",
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+          "src_web_adac_rund_ums_haus_energie_versorgung_pelletheizung"
+        ],
+        "reasoning": "IWU function at 140 m²: 4,331.12 x 140^0.413 = 33,339 euro (2023), with store, feed, chimney, buffer, cylinder and removal; Destatis: prices of heating installations +4.4 % to August 2025 and +5.2 % to August 2026; with about 4 % assumed for the year before, for which no page was opened, 2023 to 2026 is a factor of about 1.14. 38,000 euro, less buffer and cylinder about 4,500 and oil tank disposal 1,500: 32,000. ISE with BDEW's items: 33,168 euro (2024) with cylinder, about 32,000 without it in 2026. Schwäbisch Hall from 30,500 euro; C.A.R.M.E.N. 38,800 for 15 kW with solar-free hot water; ADAC 15,000 to 25,000, far lower. Best estimate 31,000 euro. The buffer tank that nearly every pellet boiler needs is not in the price, because it is an item of its own.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.01,
+        "best_estimate": 0.019,
+        "max": 0.028
+      },
+      "sources_read": [
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_adac_rund_ums_haus_energie_versorgung_pelletheizung"
+      ],
+      "reasoning": "C.A.R.M.E.N.: 540 euro service and repairs, 150 euro chimney sweep at 15 kW; ADAC 300 to 430 euro for service and sweep. 580 euro of 31,000.",
+      "second_estimate": {
+        "value": {
+          "min": 0.013,
+          "best_estimate": 0.022,
+          "max": 0.035
+        },
+        "sources_read": [
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+          "src_web_adac_rund_ums_haus_energie_versorgung_pelletheizung"
+        ],
+        "reasoning": "About 690 euro a year as C.A.R.M.E.N.: 540 service and repairs, 150 chimney sweep; ADAC 300 to 430 euro.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 18,
+        "max": 22
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "VDI 2067 cited by SAENA: 15 years; BTE 15 to 20; well-kept boilers reach 20 and more.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03",
+          "src_web_bdew_media_documents_bdew_hkv_altbau_pdf"
+        ],
+        "reasoning": "BBSR 2026: 20 years for boiler and store; the older VDI value is 15.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 120,
+        "best_estimate": 158,
+        "max": 230
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_19953f6d_d611_47cc",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_fb691b3c_83f6_4a33",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0"
+      ],
+      "reasoning": "OEKOBAUDAT 2026, pellet boiler below 20 kW: 1,018 kg CO2e (335 kg); store with steel frame 120 kg = 350, stainless flue 30 kg = 124, feed and pipes 90: 1,580 kg for 10 kW.",
+      "second_estimate": {
+        "value": {
+          "min": 120,
+          "best_estimate": 163,
+          "max": 230
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_19953f6d_d611_47cc_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0_2"
+        ],
+        "reasoning": "Kind 1 for the boiler: ÖKOBAUDAT below 20 kW 1,018 kg (335 kg). Added by weight: store and suction feed 150 kg steel and fabric x 2.9 = 435 kg, stainless flue 30 kg x 4 = 120 kg, pipe and pump 60 kg. 1,633 kg / 10 kW.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.19,
+        "max": 0.19
+      },
+      "sources_read": [
+        "src_web_gesetze_im_internet_ustg_1980_12_html"
+      ],
+      "reasoning": "§ 12 (1) UStG: 19 %; the item is in none of the exceptions.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.19,
+          "max": 0.19
+        },
+        "sources_read": [
+          "src_web_gesetze_im_internet_ustg_1980_12_html"
+        ],
+        "reasoning": "19 %: § 12 (1) UStG; no reduced rate for this work.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.PELLET_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.35,
+        "best_estimate": 0.368,
+        "max": 0.368
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_iwu_2015_hinz_component_costs",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_aroundhome_heizung_pelletheizung",
+        "src_web_schwaebisch_hall_ratgeber_heizen_und_baustoffe_heizungsarten",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+        "src_web_ens_media_7372_download"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 31,000 and 40,000 EUR, so ln(40,000/31,000) / ln(20/10) = 0.368. The band is the range between the two estimators' exponents. Second size: Fraunhofer: 41,948 euro at 22 kW against 33,168 at 10 kW, exponent 0.30, factor 1.23; Hinz 1.33, with the larger store. 31,000 x 1.29 = 40,000. Danish Energy Agency: from 10 to 50 kW the price of the boiler less than doubles.",
+      "second_estimate": {
+        "value": {
+          "min": 0.35,
+          "best_estimate": 0.35,
+          "max": 0.368
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_iwu_2015_hinz_component_costs",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_schwaebisch_hall_wohnen_und_leben_energie_sparen_heizung_neu",
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+          "src_web_adac_rund_ums_haus_energie_versorgung_pelletheizung",
+          "src_web_bdew_media_documents_bdew_hkv_altbau_pdf"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 31,000 and 39,500 EUR, so ln(39,500/31,000) / ln(20/10) = 0.350. The band is the range between the two estimators' exponents. Second size: IWU: power 0.41 of the floor area. BDEW 2021: 27,500 euro for 22 kW without hot water, against about 21,300 for 10 kW, power 0.32. With 0.35: 39,500 euro. The store grows with the house; boilers on sale start near 8 to 10 kW, so below that the price stays flat.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 2500,
+        "best_estimate": 3500,
+        "max": 4800
+      },
+      "sources_read": [
+        "src_web_enter_blog_hackschnitzelheizung",
+        "src_web_greenox_group_hackschnitzelheizung",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d"
+      ],
+      "reasoning": "Enter 2026: 28,000 to 38,000 euro complete with a buffer tank (2,000 to 4,000); Greenox: 20,000 to 35,000 for 15 to 30 kW, but also 25,000 for a house with 30 kW. C.A.R.M.E.N. says chip boilers are dearer than pellet boilers and rarely sensible in a single-family house. The billed Austrian systems cost 3,000 euro more than pellet systems. IWU has no function for chips. Pellets at 31,000 plus about 4,000 for the store with agitator: 35,000 euro. The smallest boilers on sale have 15 to 20 kW; the price per kW counts the 10 kW of the house.",
+      "second_estimate": {
+        "value": {
+          "min": 2400,
+          "best_estimate": 3300,
+          "max": 4400
+        },
+        "sources_read": [
+          "src_web_energiefluss24_waermepumpe_hackschnitzelheizung",
+          "src_web_aroundhome_heizung_hackschnitzelheizung",
+          "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+        ],
+        "reasoning": "energiefluss24: 28,000 to 38,000 euro for a house with 15 to 30 kW, an editorial estimate that contains buffer, store and chimney; aroundhome 21,000 to 35,000 with feed and buffer but hardly any building work for the store. Without the buffer (about 2,000) and with a proper store: about 33,000 euro. The smallest automatic boilers have 15 to 20 kW, so a house of 10 kW pays for a device of that size. IWU has no function for chips. The price rests on two consumer pages and the Austrian billed systems (31,030 euro median).",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.01,
+        "best_estimate": 0.0185,
+        "max": 0.03
+      },
+      "sources_read": [
+        "src_web_enter_blog_hackschnitzelheizung"
+      ],
+      "reasoning": "Enter: service 300 to 500, chimney sweep 120 to 150 euro, plus wear parts of the feed: 650 euro of 35,000.",
+      "second_estimate": {
+        "value": {
+          "min": 0.013,
+          "best_estimate": 0.022,
+          "max": 0.035
+        },
+        "sources_read": [
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv"
+        ],
+        "reasoning": "About 730 euro a year: like pellets, with more work on feed and ash.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 18,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "VDI 2067 cited by SAENA: 15 years; BTE for solid fuel boilers 15 to 25.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03"
+        ],
+        "reasoning": "BBSR 2026: 20 years for boiler and store.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 180,
+        "best_estimate": 235,
+        "max": 340
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_81dcdea4_4be6_48db",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_fb691b3c_83f6_4a33",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0"
+      ],
+      "reasoning": "OEKOBAUDAT 2026, chip boiler below 20 kW: 1,486 kg CO2e (631 kg); agitator, screw and store parts 250 kg steel = 730, stainless flue 124: 2,350 kg for 10 kW.",
+      "second_estimate": {
+        "value": {
+          "min": 165,
+          "best_estimate": 233,
+          "max": 330
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_81dcdea4_4be6_48db_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_8347f9a7_f4ec_4a36"
+        ],
+        "reasoning": "Kind 1 for the boiler: ÖKOBAUDAT below 20 kW 1,486 kg (631 kg). Added by weight: agitator, screw and store lining 200 kg x 2.9 = 580 kg, flue 120 kg, pipe and small concrete work 145 kg. 2,331 kg / 10 kW.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.19,
+        "max": 0.19
+      },
+      "sources_read": [
+        "src_web_gesetze_im_internet_ustg_1980_12_html"
+      ],
+      "reasoning": "§ 12 (1) UStG: 19 %; the item is in none of the exceptions.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.19,
+          "max": 0.19
+        },
+        "sources_read": [
+          "src_web_gesetze_im_internet_ustg_1980_12_html"
+        ],
+        "reasoning": "19 %: § 12 (1) UStG; no reduced rate for this work.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.WOOD_CHIP_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.204,
+        "best_estimate": 0.363,
+        "max": 0.363
+      },
+      "sources_read": [
+        "src_web_enter_blog_hackschnitzelheizung",
+        "src_web_greenox_group_hackschnitzelheizung",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 35,000 and 45,000 EUR, so ln(45,000/35,000) / ln(20/10) = 0.363. The band is the range between the two estimators' exponents. Second size: As the pellet boiler, factor 1.29 (Fraunhofer 1.23, Hinz 1.33): the same boiler serves up to about 20 kW, the store grows. Greenox's table (20,000-35,000 for 15-30 kW, 35,000-55,000 for 40-50 kW) shows a steeper course above 30 kW.",
+      "second_estimate": {
+        "value": {
+          "min": 0.204,
+          "best_estimate": 0.204,
+          "max": 0.363
+        },
+        "sources_read": [
+          "src_web_energiefluss24_waermepumpe_hackschnitzelheizung",
+          "src_web_aroundhome_heizung_hackschnitzelheizung",
+          "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 33,000 and 38,000 EUR, so ln(38,000/33,000) / ln(20/10) = 0.204. The band is the range between the two estimators' exponents. Second size: The boiler is the same model at 10 and 20 kW; store, feed and montage grow a little. The guide's upper value for 15 to 30 kW is 38,000 euro. Power 0.20. From 30 kW on a larger boiler class begins.",
+        "agrees": true
+      },
+      "owner_decision": {
+        "value": 0.2,
+        "decided_on": "2026-12-22",
+        "wording": "Yes, all three (Recommended)",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 900,
+        "best_estimate": 1700,
+        "max": 2700
+      },
+      "sources_read": [
+        "src_web_grassau_fileadmin_grassau_buergerservice_zpdf_einrichtungen",
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
+        "src_web_42watt_magazin_heizungsarten",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261"
+      ],
+      "reasoning": "Grassau 2026: connection with 15 m of pipe 5,500 and transfer station of 15 kW 8,000 euro, 16,065 with VAT; work on the house's side is not in it. Add about 2,500 for connection to the heating and removal of the old boiler. IWU functions (2023): house station 1,134.24 x A^-0.487 = 14,310 and house connection 914.94 x A^-0.614 = 6,160 euro at 140 m2: 23,600 in 2026 with cylinder, 21,300 without. Price index: heating systems in residential buildings, Destatis, August 2023 to August 2026: 1.049 x 1.044 x 1.052 = 1.152. DVGW/Frontier 2026: station 584 euro/kW plus network connection 4,728 to 8,400 = 10,600 to 14,200. 42watt: 8,000 to 15,000. Best estimate 17,000; many networks pay part of the connection.",
+      "second_estimate": {
+        "value": {
+          "min": 700,
+          "best_estimate": 1800,
+          "max": 3200
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_energiefluss24_waermepumpe_was_kostet_fernwaerme"
+        ],
+        "reasoning": "IWU functions at 140 m² (2023): inside the house 1,134.24 x 140^0.513 = 14,311 euro with cylinder and balancing, connection outside 914.94 x 140^0.386 = 6,163 euro; together 20,474, x 1.14 = 23,300, less cylinder 2,500 and what the household is not charged. ISE with BDEW's items 17,002 euro (2024) with hot water, about 16,000 without in 2026. energiefluss24 (Stiftung Warentest) 5,000 to 20,000 euro; Berlin's network 19,733 euro for contribution and connection alone. Best estimate 18,000 euro. Suppliers who pay the substation themselves are at the lower end, long connections at the upper.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.001,
+        "best_estimate": 0.006,
+        "max": 0.012
+      },
+      "sources_read": [
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek"
+      ],
+      "reasoning": "DVGW: 50 euro a year; with repairs of the house's side 100 euro.",
+      "second_estimate": {
+        "value": {
+          "min": 0.002,
+          "best_estimate": 0.007,
+          "max": 0.02
+        },
+        "sources_read": [
+          "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv"
+        ],
+        "reasoning": "About 125 euro a year for checking the station and small repairs; many suppliers do it themselves, C.A.R.M.E.N. counts nothing.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 18,
+        "best_estimate": 22,
+        "max": 30
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer",
+        "src_web_saena_download_broschueren_2025_08_broschuere_heizsysteme_ba"
+      ],
+      "reasoning": "BTE: 15 to 18 years for the station; SAENA: 20 years indirect, 30 direct. The pipe lasts longer.",
+      "second_estimate": {
+        "value": {
+          "min": 20,
+          "best_estimate": 25,
+          "max": 30
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03"
+        ],
+        "reasoning": "BBSR 2026: 20 years for an indirect and 25 for a direct house station; the pipe lasts about 50. 25 is the mixture by price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 35,
+        "best_estimate": 55,
+        "max": 90
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_61aad695_295d_4c24",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_3a9b06e9_50a1_44a3"
+      ],
+      "reasoning": "OEKOBAUDAT 2026, transfer station 3.93 kg CO2e/kg: 45 kg = 177 kg; 15 m of insulated twin pipe about 24 kg/m (steel 2.49 kg/kg, foam) = 360 kg: 540 kg for 10 kW (kind 1 for the station, kind 3 for the pipe).",
+      "second_estimate": {
+        "value": {
+          "min": 20,
+          "best_estimate": 45,
+          "max": 85
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_61aad695_295d_4c24_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0_2"
+        ],
+        "reasoning": "Kind 1: ÖKOBAUDAT 3.93 kg per kg of house station; a compact station weighs about 45 kg: 177 kg. Added: 12 m of insulated twin steel pipe about 80 kg x 2.9 = 230 kg, pipe in the house 45 kg. 452 kg / 10 kW. Earthworks not counted.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.19,
+        "max": 0.19
+      },
+      "sources_read": [
+        "src_web_gesetze_im_internet_ustg_1980_12_html"
+      ],
+      "reasoning": "§ 12 (1) UStG: 19 %; the item is in none of the exceptions.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.19,
+          "max": 0.19
+        },
+        "sources_read": [
+          "src_web_gesetze_im_internet_ustg_1980_12_html"
+        ],
+        "reasoning": "19 %: § 12 (1) UStG; no reduced rate for this work.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.DISTRICT_HEATING@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.29,
+        "best_estimate": 0.325,
+        "max": 0.325
+      },
+      "sources_read": [
+        "src_web_grassau_fileadmin_grassau_buergerservice_zpdf_einrichtungen",
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
+        "src_web_42watt_magazin_heizungsarten",
+        "src_web_baulinks_webplugin_2024_1375_php4",
+        "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+        "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 17,000 and 21,300 EUR, so ln(21,300/17,000) / ln(20/10) = 0.325. The band is the range between the two estimators' exponents. Second size: IWU: (20,420 + 8,050) / (14,310 + 6,160) = 1.39; Fraunhofer 17,002 to 23,552 euro from 10 to 22 kW, factor 1.33; Grassau's list only 1.07 from 15 to 30 kW. Between them 1.25. Up to about 30 kW the same station and pipe are used, so the course is flat and the jump comes later.",
+      "second_estimate": {
+        "value": {
+          "min": 0.29,
+          "best_estimate": 0.29,
+          "max": 0.325
+        },
+        "sources_read": [
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
+          "src_web_destatis_de_presse_pressemitteilungen_2026_10_pd26_360_61261",
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_energiefluss24_waermepumpe_was_kostet_fernwaerme",
+          "src_web_bdew_media_documents_bdew_hkv_altbau_pdf"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 18,000 and 22,000 EUR, so ln(22,000/18,000) / ln(20/10) = 0.290. The band is the range between the two estimators' exponents. Second size: IWU's powers are 0.51 inside and 0.39 for the connection; BDEW 2021 between 10 and 22 kW about 0.41; Austrian offers show no growth between 7 and 14 kW, because station and trench stay the same. Power 0.29: 22,000 euro.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 900,
+        "best_estimate": 1450,
+        "max": 2200
+      },
+      "sources_read": [
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_42watt_magazin_gasheizung_kosten"
+      ],
+      "reasoning": "As far as the pages show, not on sale to households in 2026: they speak of expected prices only. DVGW/Frontier expect 1,440 euro/kW against 1,370 for a gas boiler, 5 % more; Fraunhofer adds 2,500 euro for changing a boiler to 100 % hydrogen; 42watt names the same surcharge. Gas boiler 13,000 plus 1,500 = 14,500 euro.",
+      "second_estimate": {
+        "value": {
+          "min": 950,
+          "best_estimate": 1430,
+          "max": 2000
+        },
+        "sources_read": [
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_theecoexperts_boilers_hydrogen_boiler_costs"
+        ],
+        "reasoning": "Not on sale. Priced as the gas boiler of this list (11,800 euro) plus the 2,500 euro that Fraunhofer ISE adds for the conversion from 20 to 100 % hydrogen (burner, fittings, meter). 14,300 euro / 10 kW. British makers have promised the price of a gas boiler; a British guide expects up to 2,700 pounds for the device. New indoor pipes are not contained.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.012,
+        "best_estimate": 0.022,
+        "max": 0.036
+      },
+      "sources_read": [
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek"
+      ],
+      "reasoning": "DVGW: 150 against 130 euro service a year for a gas boiler, 15 % more; 320 euro with chimney sweep and repairs.",
+      "second_estimate": {
+        "value": {
+          "min": 0.013,
+          "best_estimate": 0.026,
+          "max": 0.045
+        },
+        "sources_read": [],
+        "reasoning": "About 370 euro a year, as gas, with a tightness check.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 18,
+        "max": 22
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "As a gas boiler (18 years, VDI 2067); no field experience.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03"
+        ],
+        "reasoning": "As the gas boiler: 18 years (BBSR); no experience with hydrogen.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 22,
+        "best_estimate": 28,
+        "max": 75
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_4691706a_aed0_4463",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_b0ba5886_a611_4eb1"
+      ],
+      "reasoning": "As the gas boiler: the same device with another burner.",
+      "second_estimate": {
+        "value": {
+          "min": 22,
+          "best_estimate": 28,
+          "max": 45
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_4691706a_aed0_4463_2"
+        ],
+        "reasoning": "As the gas boiler (kind 1, ÖKOBAUDAT, 202 kg and flue), plus 10 kg for burner and fittings.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.19,
+        "max": 0.19
+      },
+      "sources_read": [
+        "src_web_gesetze_im_internet_ustg_1980_12_html"
+      ],
+      "reasoning": "§ 12 (1) UStG: 19 %; the item is in none of the exceptions.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.19,
+          "max": 0.19
+        },
+        "sources_read": [
+          "src_web_gesetze_im_internet_ustg_1980_12_html"
+        ],
+        "reasoning": "19 %: § 12 (1) UStG; no reduced rate for this work.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.HYDROGEN_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.304,
+        "best_estimate": 0.304,
+        "max": 0.34
+      },
+      "sources_read": [
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_42watt_magazin_gasheizung_kosten"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 14,500 and 17,900 EUR, so ln(17,900/14,500) / ln(20/10) = 0.304. The band is the range between the two estimators' exponents. Second size: Gas boiler at 20 kW 16,300 plus 1,600. DVGW: 1,440 euro/kW at 8 kW and 720 at 22 kW, factor 1.27.",
+      "second_estimate": {
+        "value": {
+          "min": 0.304,
+          "best_estimate": 0.34,
+          "max": 0.34
+        },
+        "sources_read": [
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_theecoexperts_boilers_hydrogen_boiler_costs"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 14,300 and 18,100 EUR, so ln(18,100/14,300) / ln(20/10) = 0.340. The band is the range between the two estimators' exponents. Second size: The gas boiler at 20 kW (15,600 euro) plus the same surcharge of 2,500 euro.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 750,
+        "best_estimate": 1150,
+        "max": 1800
+      },
+      "sources_read": [
+        "src_web_energiefluss24_waermepumpe_infrarotheizung_kosten",
+        "src_web_iwu_fileadmin_publikationen_energie_2025_diefenbach_et_al_be"
+      ],
+      "reasoning": "Infrared panels in every room, with thermostats, new circuits and removal of the old boiler. energiefluss24 2026: 100 m2 6,800 to 9,750 euro with installation, so 140 m2 9,500 to 13,650. IWU: 55 euro per m2 in new apartment houses (2023) = 7,700 for 140 m2, about 8,900 today. An old house with 10 kW needs more power per m2. RVO's Dutch sheet: 4,011 euro without VAT for a small terraced house. Best estimate 11,500. An electric boiler that keeps the radiators would cost about half.",
+      "second_estimate": {
+        "value": {
+          "min": 500,
+          "best_estimate": 1100,
+          "max": 2000
+        },
+        "sources_read": [
+          "src_web_42watt_magazin_heizen_mit_strom",
+          "src_web_aroundhome_heizung_elektroheizung_kosten_preise"
+        ],
+        "reasoning": "The price is for electric panels (convectors and radiant panels) in all rooms, not for an electric boiler. 42watt: 5,000 to 15,000 euro for a house with electric radiators, 3,000 to 6,000 per 100 m² for infrared panels; aroundhome up to 21,000 euro for a house, 16 to 56 euro per m² with fitting. For 10 kW: about 8,000 euro for panels, thermostats and new circuits, 2,000 for the distribution board and 1,000 for taking out the old boiler. Neither page itemises the electrician's work, so that part is estimated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.0005,
+        "best_estimate": 0.0026,
+        "max": 0.008
+      },
+      "sources_read": [],
+      "reasoning": "Panels need no service; replacing thermostats and single panels about 30 euro a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.001,
+          "best_estimate": 0.004,
+          "max": 0.012
+        },
+        "sources_read": [
+          "src_web_aroundhome_heizung_elektroheizung_kosten_preise"
+        ],
+        "reasoning": "About 45 euro a year for replaced thermostats; aroundhome: practically no service cost.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 18,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_saena_download_broschueren_2025_08_broschuere_heizsysteme_ba"
+      ],
+      "reasoning": "SAENA: 15 to 20 years for infrared heating.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03"
+        ],
+        "reasoning": "BBSR 2026: 25 years for electric storage heaters; panels and their electronics about 15 to 25.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 35,
+        "best_estimate": 60,
+        "max": 100
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_9b6db56a_bf13_4f56",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_b6e98ada_b4ee_41d6"
+      ],
+      "reasoning": "No record in OEKOBAUDAT. Kind 3: panels of 10 kW about 140 kg of steel, glass and heating film, about 4 kg CO2e/kg (radiators: 4.44) = 560 kg; 100 m of cable at 0.42 kg = 42 kg: 600 kg for 10 kW.",
+      "second_estimate": {
+        "value": {
+          "min": 28,
+          "best_estimate": 43,
+          "max": 75
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_d917dbf2_7d19_4916",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_800dc37d_c3a2_4b12"
+        ],
+        "reasoning": "Kind 3: panels 10 x 9 kg of steel, aluminium and electronics x about 4 = 360 kg, cable 150 m x 0.46 = 69 kg. 429 kg / 10 kW. No published figure for direct heating panels was opened.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.19,
+        "max": 0.19
+      },
+      "sources_read": [
+        "src_web_gesetze_im_internet_ustg_1980_12_html"
+      ],
+      "reasoning": "§ 12 (1) UStG: 19 %; the item is in none of the exceptions.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.19,
+          "max": 0.19
+        },
+        "sources_read": [
+          "src_web_gesetze_im_internet_ustg_1980_12_html"
+        ],
+        "reasoning": "19 %: § 12 (1) UStG; no reduced rate for this work.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_DE.ELECTRIC_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.848,
+        "best_estimate": 0.903,
+        "max": 0.903
+      },
+      "sources_read": [
+        "src_web_energiefluss24_waermepumpe_infrarotheizung_kosten",
+        "src_web_iwu_fileadmin_publikationen_energie_2025_diefenbach_et_al_be"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 11,500 and 21,500 EUR, so ln(21,500/11,500) / ln(20/10) = 0.903. The band is the range between the two estimators' exponents. Second size: energiefluss24: 50 m2 3,400 to 5,000, 100 m2 6,800 to 9,750 euro, nearly in step with the size. The removal of the boiler stays the same: 21,500 euro. Above about 20 kW the house needs a stronger grid connection, which is not in it.",
+      "second_estimate": {
+        "value": {
+          "min": 0.848,
+          "best_estimate": 0.848,
+          "max": 0.903
+        },
+        "sources_read": [
+          "src_web_42watt_magazin_heizen_mit_strom",
+          "src_web_aroundhome_heizung_elektroheizung_kosten_preise"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 11,000 and 19,800 EUR, so ln(19,800/11,000) / ln(20/10) = 0.848. The band is the range between the two estimators' exponents. Second size: Number of panels and circuits grow with the heat load, only the board and the removal do not: 1,100 to 990 euro/kW, power 0.85. Above about 15 kW a stronger house connection may be needed, a jump of a few thousand euro that is not contained.",
+        "agrees": true
+      }
+    }
+  ]
+}

@@ -54,7 +54,7 @@ def test_the_cost_counts_the_assumed_area_and_says_so(measure_id: str, floor_in_
 
     assert facts.size == pytest.approx(area_in_m2)
     assert "the area is assumed" in built.subject_notes[measure_id]
-    assert [(path, value) for path, value, _note in built.approximations if "basement" in path] == [
+    assert [(path, value) for path, value, _note in built.approximations if path.startswith("house.building.basement.")] == [
         (f"house.building.basement.{measure_id}_area_in_m2", pytest.approx(area_in_m2))
     ]
     if priced:

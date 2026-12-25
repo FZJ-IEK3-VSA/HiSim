@@ -113,6 +113,7 @@
     "SHADING_INSIDE_AUTOMATIC": {"name": "automatic interior shading", "result_value": "ShadingInsideAutomatic"},
     "WINDOW_THERMAL_COVERS": {"name": "window thermal covers", "result_value": "WindowThermalCovers"},
     "HYDRAULIC_BALANCING": {"name": "hydraulic balancing", "result_value": "HydraulicBalancing"},
+    "HOT_WATER_TANK_AND_PIPE_INSULATION": {"name": "hot water tank and pipe insulation", "result_value": "HotWaterTankAndPipeInsulation"},
     "RADIATOR_REFLECTOR_PANELS": {"name": "radiator reflector panels", "result_value": "RadiatorReflectorPanels"},
     "LOW_ENERGY_LIGHTING": {"name": "low-energy lighting", "result_value": "LowEnergyLighting"},
     "DEHUMIDIFIER_STAND_ALONE": {"name": "stand-alone dehumidifier", "result_value": "DehumidifierStandAlone"},
@@ -307,6 +308,7 @@
     "technical_attributes.scop": "seasonal coefficient of performance (SCOP)",
     "technical_attributes.u_value": "U-value",
     "technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin": "U-value achieved",
+    "technical_attributes.layer_resistance_in_m2_kelvin_per_watt": "thermal resistance of the new insulation layer",
     "technical_attributes.heat_source": "heat source",
     "technical_attributes.placement": "placement",
     "technical_attributes.refrigerant": "refrigerant"
@@ -364,7 +366,9 @@
     "electrical_grid_capacity_check": "check of the grid connection capacity"
   },
   "material_fields": {
-    "co2_footprint_a1_a3_c3_c4_kg_m2": "CO2 footprint per m2"
+    "co2_footprint_a1_a3_c3_c4_kg_m2": "CO2 footprint per m2",
+    "thickness_for_u_0_3_cm": "thickness the CO2 footprint holds for",
+    "installed_thickness_in_cm": "installed thickness"
   },
   "envelope_elements": {
     "roof": "roof",

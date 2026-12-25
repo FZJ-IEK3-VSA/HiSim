@@ -87,7 +87,7 @@ class AddedLayer:
             "asp_id": self.material.asp_id,
             "thermal_conductivity_w_mk": self.material.thermal_conductivity_w_mk,
         }
-        for name in ("heat_capacity_j_kgk", "density_kg_m3", "co2_footprint_a1_a3_c3_c4_kg_m2", "lifespan_years"):
+        for name in ("heat_capacity_j_kgk", "density_kg_m3", "co2_footprint_a1_a3_c3_c4_kg_m2", "thickness_for_u_0_3_cm", "lifespan_years"):
             value = getattr(self.material, name)
             if value is not None:
                 material[name] = value

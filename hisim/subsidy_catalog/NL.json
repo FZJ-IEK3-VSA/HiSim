@@ -387,9 +387,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      }
     ]
    },
@@ -474,9 +474,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      },
      {
       "any": [
@@ -603,9 +603,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      }
     ]
    },
@@ -688,9 +688,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      },
      {
       "any": [
@@ -823,9 +823,9 @@
       "value": "external_wall_cavity"
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      }
     ]
    },
@@ -914,9 +914,9 @@
       "value": "external_wall_cavity"
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      },
      {
       "any": [
@@ -1058,9 +1058,9 @@
       "value": "external_wall_cavity"
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.909
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 1.1
      }
     ]
    },
@@ -1148,9 +1148,9 @@
       "value": "external_wall_cavity"
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.909
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 1.1
      },
      {
       "any": [
@@ -1292,9 +1292,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      }
     ]
    },
@@ -1377,9 +1377,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      },
      {
       "any": [
@@ -2798,9 +2798,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      }
     ]
    },
@@ -2887,9 +2887,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      },
      {
       "any": [
@@ -3018,9 +3018,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      }
     ]
    },
@@ -3105,9 +3105,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      },
      {
       "any": [
@@ -3242,9 +3242,9 @@
       "value": "external_wall_cavity"
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      }
     ]
    },
@@ -3335,9 +3335,9 @@
       "value": "external_wall_cavity"
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      },
      {
       "any": [
@@ -3481,9 +3481,9 @@
       "value": "external_wall_cavity"
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.909
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 1.1
      }
     ]
    },
@@ -3573,9 +3573,9 @@
       "value": "external_wall_cavity"
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.909
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 1.1
      },
      {
       "any": [
@@ -3719,9 +3719,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      }
     ]
    },
@@ -3806,9 +3806,9 @@
       "value": 20
      },
      {
-      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
-      "op": "<=",
-      "value": 0.286
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
      },
      {
       "any": [

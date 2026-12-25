@@ -187,7 +187,7 @@ class TestTheBuiltContext:
     def test_what_the_translator_computes_is_its_config_override_without_a_pointer(self):
         """The facade layer's placement and the array's peak power are no request field: the translator's CONFIG_OVERRIDE."""
         statements = dict(self._statements(_mockup()))
-        for name in ("attributes.external_insulation.placement", "attributes.PVSystem.peak_power_in_kwp"):
+        for name in ("attributes.external_insulation.placement", "attributes.pv-pv_system-PVSystem.peak_power_in_kwp"):
             computed = statements[name]
             assert (computed.origin, computed.request_pointer) == (ParameterOrigin.CONFIG_OVERRIDE, None)
             assert str(computed.source_text).startswith(RequestCostOrigins.TRANSLATOR_COMPUTATION.format(what=""))

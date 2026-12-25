@@ -94,7 +94,7 @@ class TestTheTranslation:
         system = translate(document)
 
         assert "ES.ME.SFH.04" in str(constructor_of(system, Targets.BUILDING))
-        assert "MoreAdvancedHeatPumpHPLib" in system.yaml_text
+        assert system.model.imports["heating"].assembly == "heating/air_source_heat_pump"
         # The mockup's wall of 1.78 W/(m2 K) with 120 mm of EPS; the TABULA row's own wall has 1.33.
         assert config_of(system, Targets.BUILDING)[Targets.element_u_value(ThermalElement.FACADE)] == pytest.approx(0.25, abs=0.01)
 

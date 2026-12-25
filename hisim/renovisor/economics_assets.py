@@ -8,7 +8,7 @@ from hisim.loadtypes import ComponentType, GasSupply, Units
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import Placement
 from hisim.renovisor.request import SemanticChecks
-from hisim.renovisor.roles import TwinNames
+from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.vocabulary import HeatGenerator, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError
 
@@ -258,7 +258,7 @@ class DeviceAssets:
     ALL: ClassVar[Tuple["DeviceAssets.Device", ...]] = (
         Device(
             house_block="pv_system",
-            component=TwinNames.SHARED.pv,
+            component=ComposedNames.SHARED.pv,
             asset_class=ComponentType.PV,
             measure_id="photovoltaic_system",
             size_key="power_in_watt",
@@ -267,7 +267,7 @@ class DeviceAssets:
         ),
         Device(
             house_block="battery",
-            component=TwinNames.SHARED.battery,
+            component=ComposedNames.SHARED.battery,
             asset_class=ComponentType.BATTERY,
             measure_id="battery_system",
             size_key="custom_battery_capacity_generic_in_kilowatt_hour",
@@ -275,7 +275,7 @@ class DeviceAssets:
         ),
         Device(
             house_block="solar_thermal_system",
-            component=TwinNames.SHARED.solar_thermal,
+            component=ComposedNames.SHARED.solar_thermal,
             asset_class=ComponentType.SOLAR_THERMAL_SYSTEM,
             measure_id="solar_thermal_system",
             size_key="area_m2",

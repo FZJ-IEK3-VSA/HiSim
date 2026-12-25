@@ -1,9 +1,9 @@
 """Role-based target mapping, system names, and writer for RenoVisor energy-system translations."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Tuple, Union
 
 from hisim.renovisor.translate_editor import (
     ConstructorSwap,
@@ -13,6 +13,7 @@ from hisim.renovisor.translate_editor import (
     EditKind,
     SystemEditor,
     TranslateError,
+    default_assembly_resolver,
 )
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -116,6 +117,7 @@ class WriteRole(str, Enum):
     DHW_HEAT_TRANSFER_COEFFICIENT = "dhw.heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
 
     PV_LOCATION = "pv.location"
+    PV_PRESENT = "pv.present"
     PV_POWER = "pv.power_in_watt"
     PV_AZIMUTH = "pv.azimuth"
     PV_TILT = "pv.tilt"
@@ -207,8 +209,27 @@ class SystemNames:
         }
     )
 
+    #: Composed base stem -> expanded member address of its heat generator.
+    COMPOSED_GENERATOR_BY_STEM: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "household_gas_building_sizer.composed": "heating-Boiler",
+            "household_gas_solar_thermal_building_sizer.composed": "heating-Boiler",
+            "household_oil_building_sizer.composed": "heating-Boiler",
+            "household_pellets_building_sizer.composed": "heating-Boiler",
+            "household_wood_chips_building_sizer.composed": "heating-Boiler",
+            "household_hydrogen_boiler_building_sizer.composed": "heating-Boiler",
+            "household_heatpump_building_sizer.composed": "heating-HeatPump",
+            "household_heatpump_solar_thermal_building_sizer.composed": "heating-HeatPump",
+            "household_electric_heating_building_sizer.composed": "heating-Heater",
+            "household_district_heating_building_sizer.composed": "heating-Generator",
+        }
+    )
+
     #: Default heat-pump component name used in static report targets before a twin is chosen.
     TWIN_HEAT_PUMP: ClassVar[str] = "MoreAdvancedHeatPumpHPLib"
+
+    #: The composed file whose addresses stand for all of them where the heat generator does not matter.
+    COMPOSED_WITH_HEAT_PUMP: ClassVar[str] = "household_heatpump_building_sizer.composed"
 
     building: str = "Building"
     room_thermostat: str = "RoomThermostat"
@@ -246,6 +267,32 @@ class SystemNames:
         """
         return cls(generator=cls.TWIN_GENERATOR_BY_STEM[cls.twin_stem(base_file_name)])
 
+    @classmethod
+    def for_composed(cls, base_file_name: str) -> "SystemNames":
+        """Return the expanded component addresses of one composed base file."""
+        stem = cls.twin_stem(base_file_name)
+        return cls(
+            generator=cls.COMPOSED_GENERATOR_BY_STEM[stem],
+            buffer_storage="heating-Buffer",
+            dhw_storage="dhw-DHWStorage",
+            pv="pv-pv_system-PVSystem",
+            battery="battery-battery-Battery",
+            solar_thermal="solar-Collector",
+            gas_meter="gas-GasMeter",
+        )
+
+    @classmethod
+    def for_base(cls, base_file_name: str) -> "SystemNames":
+        """Return component names for either a composed base file or a legacy grouped twin."""
+        stem = cls.twin_stem(base_file_name)
+        if stem in cls.COMPOSED_GENERATOR_BY_STEM:
+            return cls.for_composed(base_file_name)
+        return cls.for_twin(base_file_name)
+
+    def with_generator(self, generator: str) -> "SystemNames":
+        """Return a copy of these names with a different heat-generator component name."""
+        return replace(self, generator=generator)
+
     def config_target(self, component: str, field_name: str) -> str:
         """Return the ``Component.config.field`` report target string for one config field."""
         return f"{component}.config.{field_name}"
@@ -280,6 +327,32 @@ class TwinNames:
 
     #: The names, with the heat pump as the generator until a twin is chosen.
     SHARED: ClassVar[SystemNames] = SystemNames()
+
+
+class ComposedNames:
+    """The component addresses all composed base files share, for uses that do not depend on the heat generator."""
+
+    #: The addresses, with the heat pump as the generator until a base file is chosen.
+    SHARED: ClassVar[SystemNames] = SystemNames.for_composed(SystemNames.COMPOSED_WITH_HEAT_PUMP)
+
+
+@dataclass(frozen=True)
+class ImportParamTarget:
+    """One assembly-import parameter target in a composed base file.
+
+    Args:
+        import_key: Top-level import key (e.g. ``"heating"``, ``"pv"``, ``"battery"``).
+        parameter: Declared assembly parameter name.
+        instance: Optional named instance key (e.g. ``"pv_system"``, ``"battery"``).
+    """
+
+    import_key: str
+    parameter: str
+    instance: Optional[str] = None
+
+    def location(self) -> str:
+        """Return the dotted document path and mapping-report target for this parameter."""
+        return DocumentPaths.import_parameter(self.import_key, self.parameter, self.instance)
 
 
 @dataclass(frozen=True)
@@ -385,6 +458,7 @@ class TwinRoleTable:
             WriteRole.DHW_STORAGE_VOLUME: FieldTarget(names.dhw_storage, "volume_heating_water_storage_in_liter"),
             WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT: FieldTarget(names.dhw_storage, "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"),
             WriteRole.PV_LOCATION: FieldTarget(names.pv, "location"),
+            WriteRole.PV_PRESENT: FieldTarget(names.pv, "power_in_watt"),
             WriteRole.PV_POWER: FieldTarget(names.pv, "power_in_watt"),
             WriteRole.PV_AZIMUTH: FieldTarget(names.pv, "azimuth"),
             WriteRole.PV_TILT: FieldTarget(names.pv, "tilt"),
@@ -461,6 +535,157 @@ class TwinRoleTable:
         )
 
 
+class ComposedRoleTable:
+    """Maps every :class:`WriteRole` to its site field, constructor swap, or import target in a composed file."""
+
+    CONSTRUCTORS: ClassVar[Mapping[WriteRole, ConstructorSwap]] = TwinRoleTable.CONSTRUCTORS
+    RATED_POWER_BY_CLASS: ClassVar[Mapping[str, str]] = TwinRoleTable.RATED_POWER_BY_CLASS
+
+    #: The import that holds the heat generator.
+    HEATING_IMPORT: ClassVar[str] = "heating"
+
+    #: (base heating assembly, boiler_type) -> replacement heating assembly.
+    BOILER_ASSEMBLIES: ClassVar[Mapping[Tuple[str, str], str]] = MappingProxyType(
+        {
+            ("heating/gas_condensing_boiler", "CONVENTIONAL"): "heating/gas_conventional_boiler",
+            ("heating/oil_boiler", "CONDENSING"): "heating/oil_condensing_boiler",
+        }
+    )
+
+    #: Role -> its place in the import where that is neither a parameter nor the import's presence.
+    IMPORT_PLACES: ClassVar[Mapping[WriteRole, str]] = MappingProxyType(
+        {
+            WriteRole.HEATING_BOILER_TYPE: DocumentPaths.import_assembly(HEATING_IMPORT),
+            WriteRole.HEATING_INSTALLATION_YEAR: DocumentPaths.import_installation_year(HEATING_IMPORT),
+            WriteRole.HEATING_DOMESTIC_HOT_WATER: DocumentPaths.import_assembly("dhw"),
+            WriteRole.PV_LOCATION: DocumentPaths.import_presence("pv"),
+        }
+    )
+
+    #: Presence roles -> (primary import key, all import keys dropped when absent, option name when present, when absent).
+    PRESENCE_IMPORTS: ClassVar[Mapping[WriteRole, Tuple[str, Tuple[str, ...], str, str]]] = MappingProxyType(
+        {
+            WriteRole.PV_PRESENT: ("pv", ("pv",), "present", "absent"),
+            WriteRole.BATTERY_PRESENT: ("battery", ("battery", "control"), "ems_with_battery", "metered_directly"),
+        }
+    )
+
+    IMPORT_PARAMS: ClassVar[Mapping[WriteRole, ImportParamTarget]] = MappingProxyType(
+        {
+            WriteRole.HEATING_FLOW_TEMPERATURE: ImportParamTarget("heating", "flow_temperature_in_celsius"),
+            WriteRole.HEATING_RATED_POWER: ImportParamTarget("heating", "power_in_watt"),
+            WriteRole.HEATING_HEAT_PUMP_POWER: ImportParamTarget("heating", "thermal_power_in_watt"),
+            WriteRole.HEATING_SCOP_W35: ImportParamTarget("heating", "scop_en14825_w35"),
+            WriteRole.HEATING_SCOP_W55: ImportParamTarget("heating", "scop_en14825_w55"),
+            WriteRole.HEATING_BUFFER_VOLUME: ImportParamTarget("heating", "buffer_volume_in_liter"),
+            WriteRole.HEATING_BACKUP_ROD_POWER: ImportParamTarget("heating", "heating_rod_power_in_watt"),
+            WriteRole.DHW_STORAGE_VOLUME: ImportParamTarget("dhw", "volume_in_liter"),
+            WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT: ImportParamTarget(
+                "dhw", "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
+            ),
+            WriteRole.PV_POWER: ImportParamTarget("pv", "power_in_watt", instance="pv_system"),
+            WriteRole.PV_AZIMUTH: ImportParamTarget("pv", "azimuth_in_degree", instance="pv_system"),
+            WriteRole.PV_TILT: ImportParamTarget("pv", "tilt_in_degree", instance="pv_system"),
+            WriteRole.BATTERY_CAPACITY: ImportParamTarget("battery", "capacity_in_kwh", instance="battery"),
+            WriteRole.BATTERY_POWER: ImportParamTarget("battery", "power_in_watt", instance="battery"),
+            WriteRole.GAS_METER_SUPPLY: ImportParamTarget("gas", "gas_supply"),
+            WriteRole.SOLAR_AREA: ImportParamTarget("solar", "area_in_m2"),
+            WriteRole.SOLAR_AZIMUTH: ImportParamTarget("solar", "azimuth_in_degree"),
+            WriteRole.SOLAR_TILT: ImportParamTarget("solar", "tilt_in_degree"),
+        }
+    )
+
+    def __init__(self, names: SystemNames) -> None:
+        """Build the composed role table for one composed base file's component addresses."""
+        self._names = names
+        self._site_fields: Dict[WriteRole, FieldTarget] = {
+            WriteRole.SITE_BUILDING_ROOF_U_VALUE: FieldTarget(names.building, "roof_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_FACADE_U_VALUE: FieldTarget(names.building, "facade_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_FLOOR_U_VALUE: FieldTarget(names.building, "floor_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_WINDOW_U_VALUE: FieldTarget(names.building, "window_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_DOOR_U_VALUE: FieldTarget(names.building, "door_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_ROOF_AREA: FieldTarget(names.building, "roof_area_in_m2"),
+            WriteRole.SITE_BUILDING_FACADE_AREA: FieldTarget(names.building, "facade_area_in_m2"),
+            WriteRole.SITE_BUILDING_FLOOR_AREA: FieldTarget(names.building, "floor_area_in_m2"),
+            WriteRole.SITE_BUILDING_WINDOW_AREA: FieldTarget(names.building, "window_area_in_m2"),
+            WriteRole.SITE_BUILDING_DOOR_AREA: FieldTarget(names.building, "door_area_in_m2"),
+            WriteRole.SITE_ROOM_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_heating_temperature_in_celsius"),
+            WriteRole.SITE_EMITTER_HEATING_SYSTEM: FieldTarget(names.heat_distribution_controller, "heating_system"),
+            WriteRole.SITE_EMITTER_DESIGN_LOAD: FieldTarget(names.heat_distribution_controller, "emitter_design_load_in_watt"),
+            WriteRole.SITE_EMITTER_DESIGN_SUPPLY_CLASS: FieldTarget(
+                names.heat_distribution_controller, "emitter_design_supply_class"
+            ),
+        }
+        self._realized_fields = TwinRoleTable(names)
+
+    @property
+    def names(self) -> SystemNames:
+        """Return the expanded component addresses this table targets."""
+        return self._names
+
+    def field_target(self, role: WriteRole, *, generator_class: Optional[str] = None) -> FieldTarget:
+        """Return the expanded component and config attribute name for reading realized configurations."""
+        return self._realized_fields.field_target(role, generator_class=generator_class)
+
+    def site_field_target(self, role: WriteRole) -> Optional[FieldTarget]:
+        """Return the site component field target when *role* writes a top-level site component."""
+        return self._site_fields.get(role)
+
+    def import_param_target(self, role: WriteRole) -> Optional[ImportParamTarget]:
+        """Return the import parameter target when *role* writes an assembly parameter."""
+        return self.IMPORT_PARAMS.get(role)
+
+    def constructor_target(self, role: WriteRole) -> ConstructorSwap:
+        """Return the constructor swap one constructor role maps to."""
+        return self.CONSTRUCTORS[role]
+
+    def target_of(
+        self,
+        role: WriteRole,
+        *,
+        argument: Optional[str] = None,
+        generator_class: Optional[str] = None,
+    ) -> str:
+        """Return the mapping-report target string for one role in a composed file."""
+        del generator_class
+        if role in self.CONSTRUCTORS:
+            swap = self.constructor_target(role)
+            if argument is None:
+                raise ValueError(f"constructor role {role.value!r} requires an argument name")
+            return self._names.constructor_target(swap.component_key, swap.constructor, argument)
+        if role in self.PRESENCE_IMPORTS:
+            return DocumentPaths.import_presence(self.PRESENCE_IMPORTS[role][0])
+        if role in self.IMPORT_PLACES:
+            return self.IMPORT_PLACES[role]
+        if role in self.IMPORT_PARAMS:
+            return self.IMPORT_PARAMS[role].location()
+        return self._site_fields[role].report_target()
+
+    @classmethod
+    def composed_report_target(cls, role: WriteRole, *, argument: Optional[str] = None) -> str:
+        """Return the composed-file mapping-report target string for one role."""
+        return cls(ComposedNames.SHARED).target_of(role, argument=argument)
+
+    #: House-block field name -> composed report target for solar thermal collector faces.
+    SOLAR_FIELD_TARGETS: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "area_m2": IMPORT_PARAMS[WriteRole.SOLAR_AREA].location(),
+            "azimuth": IMPORT_PARAMS[WriteRole.SOLAR_AZIMUTH].location(),
+            "tilt": IMPORT_PARAMS[WriteRole.SOLAR_TILT].location(),
+        }
+    )
+
+    def all_roles(self) -> Tuple[WriteRole, ...]:
+        """Return every role mapped by this table."""
+        return tuple(
+            list(self._site_fields.keys())
+            + list(self.IMPORT_PARAMS.keys())
+            + list(self.CONSTRUCTORS.keys())
+            + list(self.PRESENCE_IMPORTS.keys())
+            + list(self.IMPORT_PLACES.keys())
+        )
+
+
 class RoleWriter:
     """Applies logical role writes to a :class:`SystemEditor` through a :class:`TwinRoleTable`.
 
@@ -479,13 +704,19 @@ class RoleWriter:
         editor: SystemEditor,
         base_file_name: str,
         edits: List[Edit],
-        table: Optional[TwinRoleTable] = None,
+        table: Optional[Union[ComposedRoleTable, TwinRoleTable]] = None,
     ) -> None:
-        """Store the editor, edit log, and target table."""
+        """Store the editor, edit log, and target table (composed for ``.composed`` bases, twin otherwise)."""
         self._editor = editor
         self._base_file_name = base_file_name
         self._edits = edits
-        self._table = table if table is not None else TwinRoleTable(SystemNames.for_twin(base_file_name))
+        self._table: Union[ComposedRoleTable, TwinRoleTable]
+        if table is not None:
+            self._table = table
+        elif SystemNames.twin_stem(base_file_name) in SystemNames.COMPOSED_GENERATOR_BY_STEM:
+            self._table = ComposedRoleTable(SystemNames.for_composed(base_file_name))
+        else:
+            self._table = TwinRoleTable(SystemNames.for_twin(base_file_name))
         self._writes: Dict[str, WriteProvenance] = {}
 
     def provenance(self) -> Tuple[WriteProvenance, ...]:
@@ -508,12 +739,16 @@ class RoleWriter:
         return self._table.names
 
     @property
-    def table(self) -> TwinRoleTable:
+    def table(self) -> Union[ComposedRoleTable, TwinRoleTable]:
         """Return the role-to-target mapping table."""
         return self._table
 
     def generator_class_name(self) -> str:
-        """Return the short Python class name of the twin's heat generator component."""
+        """Return the short Python class name of the base file's heat generator component."""
+        if isinstance(self._table, ComposedRoleTable):
+            import_key, member = self._table.names.generator.split("-", 1)
+            assembly = default_assembly_resolver().resolve(self._editor.import_entry(import_key).assembly, DocumentPaths.import_assembly(import_key))
+            return assembly.model.components[member].entry.class_path.rsplit(".", 1)[-1]
         return self._editor.entry(self._table.names.generator).class_path.rsplit(".", 1)[-1]
 
     def field_target(self, role: WriteRole) -> FieldTarget:
@@ -557,6 +792,8 @@ class RoleWriter:
             ``True`` when the target component exists in the selected world and was written;
             ``False`` when the base file has no such component.
         """
+        if isinstance(self._table, ComposedRoleTable):
+            return self._write_composed(self._table, role, value, source=source, note=note, provenance=provenance)
         target = self.field_target(role)
         if not self._editor.has(target.component):
             return False
@@ -571,6 +808,40 @@ class RoleWriter:
             )
         )
         self._record_provenance(target.report_target(), value, provenance)
+        return True
+
+    def _write_composed(
+        self, table: ComposedRoleTable, role: WriteRole, value: Any, *, source: str, note: str, provenance: ProvenanceSpec,
+    ) -> bool:
+        """Apply one role write to a composed document, as :meth:`write` describes it.
+
+        Example: the heat pump's rated power becomes the parameter ``thermal_power_in_watt`` of the import ``heating``;
+        the boiler's type becomes another heating assembly, since each assembly holds one type of boiler.
+        """
+        if role is WriteRole.PV_LOCATION:
+            return False
+        param, site_target = table.import_param_target(role), table.site_field_target(role)
+        if site_target is not None:
+            if not self._editor.has(site_target.component):
+                return False
+            self._editor.set_config(site_target.component, site_target.field_name, value)
+            kind, location = EditKind.CONFIG_VALUE, DocumentPaths.config_field(site_target.component, site_target.field_name)
+        elif not self._editor.has_import(param.import_key if param is not None else ComposedRoleTable.HEATING_IMPORT):
+            return False
+        elif param is not None:
+            self._editor.set_import_parameter(param.import_key, param.parameter, value, instance_key=param.instance)
+            kind, location = EditKind.IMPORT_PARAMETER, param.location()
+        elif role is WriteRole.HEATING_INSTALLATION_YEAR:
+            self._editor.set_import_installation_year(ComposedRoleTable.HEATING_IMPORT, int(value))
+            kind, location = EditKind.IMPORT_INSTALLATION_YEAR, table.target_of(role)
+        elif role is WriteRole.HEATING_BOILER_TYPE:
+            value = ComposedRoleTable.BOILER_ASSEMBLIES[(self._editor.import_entry(ComposedRoleTable.HEATING_IMPORT).assembly, str(value))]
+            self._editor.set_import_assembly(ComposedRoleTable.HEATING_IMPORT, value)
+            kind, location = EditKind.IMPORT_ASSEMBLY, table.target_of(role)
+        else:
+            raise KeyError(f"a composed file has no value the role {role.value!r} is written to")
+        self._edits.append(Edit(kind=kind, location=location, value=value, source=source, note=note))
+        self._record_provenance(site_target.report_target() if site_target is not None else location, value, provenance)
         return True
 
     def write_or_fail(
@@ -598,13 +869,13 @@ class RoleWriter:
             TranslateError: When the twin lacks the component promised for *role*.
         """
         source = f"heating_system.{option}"
-        target = self.field_target(role)
         if not self.write(role, value, source=source, note=note, provenance=provenance):
+            target_name = self.target_of(role)
             raise TranslateError(
-                f"the twin {self._base_file_name} has no {target.component} for {source}",
-                "GeneratorRatings.line promises the component for this generator; give the twin one or change the line",
+                f"the base file {self._base_file_name} has no target {target_name} for {source}",
+                "GeneratorRatings.line promises the component for this generator; give the base file one or change the line",
             )
-        return target.report_target()
+        return self.target_of(role)
 
     def swap(
         self,
@@ -670,6 +941,15 @@ class RoleWriter:
         Returns:
             The selected option name in the grouped twin.
         """
+        if isinstance(self._table, ComposedRoleTable):
+            primary, dropped_keys, when_present, when_absent = self._table.PRESENCE_IMPORTS[role]
+            option = when_present if present else when_absent
+            if not present:
+                self._editor.drop_imports(dropped_keys)
+            loc = DocumentPaths.import_presence(primary)
+            self._edits.append(Edit(kind=EditKind.IMPORT_PRESENCE, location=loc, value=option, source=source, note=note))
+            self._record_provenance(loc, option, provenance)
+            return option
         target = self._table.variant_target(role)
         option = target.when_present if present else target.when_absent
         self._editor.select_variant(target.variant, option)
@@ -687,8 +967,11 @@ class RoleWriter:
 
     def rating_written_by(self, role: WriteRole) -> Optional[str]:
         """Return the ``heating_system.<option>`` name that wrote one field role, or ``None``."""
-        target = self.field_target(role)
-        location = DocumentPaths.config_field(target.component, target.field_name)
+        if isinstance(self._table, ComposedRoleTable):
+            location = self.target_of(role)
+        else:
+            target = self.field_target(role)
+            location = DocumentPaths.config_field(target.component, target.field_name)
         prefix = "heating_system."
         for edit in self._edits:
             if edit.location == location and edit.source.startswith(prefix):
@@ -699,16 +982,16 @@ class RoleWriter:
 class Targets:
     """HiSim component and config field names written by the translator, spelled once."""
 
-    BUILDING: ClassVar[str] = TwinNames.SHARED.building
-    ROOM_THERMOSTAT: ClassVar[str] = TwinNames.SHARED.room_thermostat
-    WEATHER: ClassVar[str] = TwinNames.SHARED.weather
-    OCCUPANCY: ClassVar[str] = TwinNames.SHARED.occupancy
-    PV: ClassVar[str] = TwinNames.SHARED.pv
-    DHW_STORAGE: ClassVar[str] = TwinNames.SHARED.dhw_storage
+    BUILDING: ClassVar[str] = ComposedNames.SHARED.building
+    ROOM_THERMOSTAT: ClassVar[str] = ComposedNames.SHARED.room_thermostat
+    WEATHER: ClassVar[str] = ComposedNames.SHARED.weather
+    OCCUPANCY: ClassVar[str] = ComposedNames.SHARED.occupancy
+    PV: ClassVar[str] = ComposedNames.SHARED.pv
+    DHW_STORAGE: ClassVar[str] = ComposedNames.SHARED.dhw_storage
 
-    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = TwinNames.SHARED.heat_distribution_controller
-    SOLAR_THERMAL: ClassVar[str] = TwinNames.SHARED.solar_thermal
-    BATTERY: ClassVar[str] = TwinNames.SHARED.battery
+    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = ComposedNames.SHARED.heat_distribution_controller
+    SOLAR_THERMAL: ClassVar[str] = ComposedNames.SHARED.solar_thermal
+    BATTERY: ClassVar[str] = ComposedNames.SHARED.battery
 
     ELECTRICITY_MANAGEMENT: ClassVar[str] = TwinRoleTable.VARIANTS[WriteRole.BATTERY_PRESENT].variant
     WITH_BATTERY: ClassVar[str] = TwinRoleTable.VARIANTS[WriteRole.BATTERY_PRESENT].when_present
@@ -729,7 +1012,7 @@ class Targets:
     STANDARDIZED_SCOP_W35: ClassVar[str] = "standardized_scop_en14825_w35"
     STANDARDIZED_SCOP_W55: ClassVar[str] = "standardized_scop_en14825_w55"
     HEATING_ROD_POWER: ClassVar[str] = "heating_rod_rated_electrical_power_in_watt"
-    BUFFER_STORAGE: ClassVar[str] = TwinNames.SHARED.buffer_storage
+    BUFFER_STORAGE: ClassVar[str] = ComposedNames.SHARED.buffer_storage
     RATED_POWER_BY_CLASS: ClassVar[Mapping[str, str]] = TwinRoleTable.RATED_POWER_BY_CLASS
     INSTALLATION_YEAR: ClassVar[str] = "installation_year"
     BOILER_TYPE: ClassVar[str] = "boiler_type"

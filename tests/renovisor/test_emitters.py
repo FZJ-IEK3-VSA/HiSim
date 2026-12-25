@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional
 import pytest
 
 from hisim.components.heat_distribution_system import HeatDistributionControllerConfig
+from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
@@ -45,7 +46,9 @@ from hisim.renovisor.apply import apply
 from hisim.renovisor.kpis import HeatingAdequacySources, KpiField
 from hisim.renovisor.request import Request
 from hisim.renovisor.result import ResultBuilder
+from hisim.renovisor.roles import ComposedRoleTable, WriteRole
 from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
+from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
 from hisim.renovisor.whitelist import Whitelist
 from hisim.simulationparameters import SimulationParameters
@@ -53,8 +56,8 @@ from hisim.loadtypes import HeatDistributionSystemType
 
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
-#: The heat-pump twin's generator, the one ``flow_temperature_in_celsius`` is written onto.
-HEAT_PUMP = "MoreAdvancedHeatPumpHPLib"
+#: The heat-pump base's generator address, the one ``flow_temperature_in_celsius`` lands on.
+HEAT_PUMP = "heating-HeatPump"
 
 #: The package entries the tests combine, the capability probe set's smallest ones.
 HEAT_PUMP_MEASURE = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
@@ -124,8 +127,10 @@ def realized_record(system: TranslatedSystem) -> Any:
 
 
 def _all_entries(system: TranslatedSystem) -> Dict[str, Any]:
-    """Return every entry of the selected world, by name."""
+    """Return every entry of the selected world, by name (expanding imports when composed)."""
     model = system.model
+    if model.imports:
+        model, _ = expand_imports(model, default_assembly_resolver())
     entries = dict(model.components)
     for group in model.groups.values():
         if group.enabled:
@@ -497,7 +502,7 @@ class TestGeneratorReach:
             "maximal_space_heating_supply_temperature_in_celsius": configured_limit_in_celsius,
         }
 
-        reach = GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump)
+        reach = GeneratorReach.maximal_supply_temperature_in_celsius("MoreAdvancedHeatPumpHPLib", heat_pump)
 
         assert reach == pytest.approx(configured_limit_in_celsius)
 
@@ -512,13 +517,13 @@ class TestGeneratorReach:
         }
 
         with pytest.raises(KeyError):
-            GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump)
+            GeneratorReach.maximal_supply_temperature_in_celsius("MoreAdvancedHeatPumpHPLib", heat_pump)
 
     def test_each_generator_class(self) -> None:
         """A heat pump's configured limit, a boiler's configured maximum, and nothing for a substation."""
         heat_pump = {"maximal_space_heating_supply_temperature_in_celsius": 60.0}
 
-        assert GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump) == pytest.approx(60.0)
+        assert GeneratorReach.maximal_supply_temperature_in_celsius("MoreAdvancedHeatPumpHPLib", heat_pump) == pytest.approx(60.0)
         assert GeneratorReach.maximal_supply_temperature_in_celsius(
             "GenericBoiler", {"maximal_flow_temperature_in_celsius": 80.0}
         ) == 80.0
@@ -887,9 +892,9 @@ class TestTheTranslatorRatesTheEmitters:
         assert configs[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(supply)
         design_day = line(system, DesignDay.REPORT_PATH)
         assert design_day.value == pytest.approx(supply)
-        assert design_day.target == Targets.describe(HEAT_PUMP, Targets.FLOW_TEMPERATURE)
-        assert f"{Targets.describe(HEAT_PUMP, Targets.FLOW_TEMPERATURE)} is written as T_dd = " \
-               f"{supply:.1f} °C" in design_day.note
+        flow_target = ComposedRoleTable.composed_report_target(WriteRole.HEATING_FLOW_TEMPERATURE)
+        assert design_day.target == flow_target
+        assert f"{flow_target} is written as T_dd = {supply:.1f} °C" in design_day.note
 
     def test_the_capability_probes_of_the_pair_translate_kept_and_new(self) -> None:
         """The two probes the capability document runs: the rating written once, left to the rule once."""

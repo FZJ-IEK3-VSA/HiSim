@@ -14,7 +14,7 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "translator": {"version", "commit", "request_schema_version",
                      "contract": {"commit", "home_inventory_version", "measures_version", "materials_version"},
                      "hisim_commit", "legacy_factors"},
-      "base_file": "household_gas_building_sizer.grouped.energy_system.yaml",
+      "base_file": "household_gas_building_sizer.composed.energy_system.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
       "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
       "measures": [{"id", "status", "options": [{"name", "status", "note?"}], "targets"}],
@@ -197,7 +197,7 @@ class MappingReport:
             raise ReportError(f"the defaulted line of {path} names no value; every default states the value HiSim used (note: {note})")
         self._fields[path] = FieldLine(path=path, status=status, target=target, value=value, note=note)
 
-    def used(self, path: str, target: str, value: Any = None, note: Optional[str] = None) -> None:
+    def used(self, path: str, target: Optional[str], value: Any = None, note: Optional[str] = None) -> None:
         """Record a leaf that was written to a HiSim target exactly as the request stated it."""
         self.field(path, ReportStatus.USED, target=target, value=value, note=note)
 

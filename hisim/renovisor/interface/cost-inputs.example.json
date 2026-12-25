@@ -90,7 +90,7 @@
         "request_stage": null
       },
       {
-        "id": 27,
+        "id": 17,
         "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.specific_investment",
         "label": "Heating buffer tank, price per litre",
         "value": {
@@ -115,7 +115,7 @@
         "request_stage": null
       },
       {
-        "id": 32,
+        "id": 22,
         "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.service_life_in_years",
         "label": "Heating buffer tank, service life",
         "value": 23.0,
@@ -136,7 +136,7 @@
         "request_stage": null
       },
       {
-        "id": 35,
+        "id": 25,
         "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.scaling_exponent",
         "label": "Heating buffer tank, price scaling exponent",
         "value": 0.522,
@@ -484,7 +484,7 @@
       },
       {
         "id": 187,
-        "parameter": "PVSystem.size",
+        "parameter": "pv-pv_system-PVSystem.size",
         "label": "Photovoltaics, size",
         "value": 12.030000000000001,
         "unit": "kW",
@@ -495,7 +495,7 @@
         "price_scope": null,
         "source_ids": [],
         "source_text": null,
-        "detail": "the size of the simulated component PVSystem",
+        "detail": "the size of the simulated component pv-pv_system-PVSystem",
         "derivation": null,
         "checked": null,
         "request_pointer": null,
@@ -645,7 +645,7 @@
         "request_stage": 1
       },
       {
-        "id": 224,
+        "id": 223,
         "parameter": "existing_assets.SPACE_HEATING_STORAGE.size",
         "label": "Existing heating buffer tank, size",
         "value": 369.18,
@@ -664,7 +664,7 @@
         "request_stage": null
       },
       {
-        "id": 225,
+        "id": 224,
         "parameter": "existing_assets.SPACE_HEATING_STORAGE.installation_year",
         "label": "Existing heating buffer tank, installation year",
         "value": 2008.0,
@@ -1252,21 +1252,21 @@
       }
     ],
     "value_inputs": {
-      "/plan/by_subject/6/investment_in_euro": [
+      "/plan/by_subject/18/investment_in_euro": [
         180,
         181,
         182,
         187,
         188
       ],
-      "/plan/by_subject/17/investment_in_euro": [
+      "/plan/by_subject/13/investment_in_euro": [
         75,
         243,
         244,
         245,
         247
       ],
-      "/plan/by_subject/18/investment_in_euro": [
+      "/plan/by_subject/17/investment_in_euro": [
         259,
         260,
         261,
@@ -1274,7 +1274,7 @@
         267,
         268
       ],
-      "/plan/by_subject/9/npv_in_euro": [],
+      "/plan/by_subject/5/npv_in_euro": [],
       "/plan/subsidies/0": [
         180,
         181,
@@ -1290,17 +1290,17 @@
         7,
         12,
         15,
-        27,
-        32,
-        35,
+        17,
+        22,
+        25,
         37,
         42,
         76,
         83,
         206,
         207,
+        223,
         224,
-        225,
         236,
         237,
         251,

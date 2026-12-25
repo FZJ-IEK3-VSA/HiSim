@@ -37,7 +37,7 @@ name tables:** [`cost-input-names.json`](./cost-input-names.json) · **A worked 
   Example: `devices_IE.PV@2026.specific_investment` = 1400 / 1750 / 2300 EUR/kW, the price of
   photovoltaics per kilowatt in the Irish table of HiSim's cost database, in the row valid
   from 2026. An input is not a figure: it is what figures are computed from.
-- **Cost item** — one thing that costs money over the horizon: a component (`PVSystem`), an
+- **Cost item** — one thing that costs money over the horizon: a component (`pv-pv_system-PVSystem`), an
   envelope measure (`external_insulation`) or an energy carrier (`ELECTRICITY`). In
   `economics_result.json` a cost item is one row of `by_subject`; the engine's word for it
   is "cost subject".

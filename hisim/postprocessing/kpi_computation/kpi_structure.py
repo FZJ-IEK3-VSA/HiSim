@@ -205,9 +205,12 @@ class KpiSource:
                 "equal path[0], and both be null for a site component, whose path is empty."
             )
 
-    def identity(self) -> Tuple[Any, ...]:
-        """The values of :attr:`IDENTITY_FIELDS`, in that order: what two sources of one component share."""
-        return (self.import_key, self.instance, self.path, self.member, self.assembly, self.name)
+    def place(self) -> Tuple[Any, ...]:
+        """The identity fields without the assembly: where the component stands, whichever assembly of its import stands there.
+
+        Example: the buffer ``heating-Buffer`` of a gas boiler and the one of the heat pump that replaces it share it.
+        """
+        return (self.import_key, self.instance, self.path, self.member, self.name)
 
     @classmethod
     def for_component(cls, component_id: "ComponentID", display_config: "DisplayConfig") -> "KpiSource":

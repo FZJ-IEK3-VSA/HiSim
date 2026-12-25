@@ -69,12 +69,12 @@ def weather_constructor(
     site_value: Any,
     station: str,
     design_origin: str,
-) -> Tuple[Dict[str, ProvenanceSpec], ProvenanceSpec]:
-    """Build provenance for ``Weather.for_location`` arguments and ``PVSystem.location``."""
+) -> Dict[str, ProvenanceSpec]:
+    """Build provenance for the ``Weather.for_location`` arguments."""
     sources: Dict[str, Any] = {InventoryPaths.COUNTRY: stated(InventoryPaths.COUNTRY)}
     if site_path != InventoryPaths.COUNTRY:
         sources[site_path] = site_value
-    constructor = {
+    return {
         "location": ProvenanceSpec(
             WriteOrigin.REQUEST_CONVERTED,
             dict(sources),
@@ -86,12 +86,6 @@ def weather_constructor(
             f"Selected regional heating design temperature ({design_origin}).",
         ),
     }
-    pv_location: ProvenanceSpec = ProvenanceSpec(
-        WriteOrigin.REQUEST_CONVERTED,
-        dict(sources),
-        f"Labelled the PV array with the dwelling's weather station {station}.",
-    )
-    return constructor, pv_location
 
 
 def occupancy_constructor(stated: StatedLookup, profile_name: str) -> Dict[str, ProvenanceSpec]:
@@ -363,7 +357,7 @@ def pv_power(
         return ProvenanceSpec(
             WriteOrigin.TRANSLATOR_CHOICE,
             {key: stated(key)},
-            "Pinned PV power to 0 W because the house has no PV system and the grouped twin always wires a PVSystem.",
+            "Dropped the pv import because the house has no PV system.",
         )
     faces_path = f"{key}.faces"
     sources, from_plan = _with_planned(stated, faces_path, "photovoltaic_system", "faces", planned_options)

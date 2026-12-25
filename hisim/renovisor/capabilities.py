@@ -552,9 +552,7 @@ class ProbeSet:
     #: of each enumerated leaf its prelude sets (:meth:`prelude_pairs`), so the document announces where
     #: the field is refused.
     FIELD_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
-        f"already_performed_measures.heating_system.{option}": {
-            "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-        }
+        f"already_performed_measures.heating_system.{option}": {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump"}
         for option in ("scop_en14825_w35", "scop_en14825_w55", "power_w35_in_watt", "power_w55_in_watt")
     }
 
@@ -575,9 +573,12 @@ class ProbeSet:
     #: (:meth:`Refusals.assert_unconditional`): TABULA has no Irish ``MFH`` rows, and a house without
     #: emitters is accepted where direct electric heating needs none, its hot water then not drawn from
     #: a space-heating cylinder. A Spanish request has to state its region: without it the probe would be refused
-    #: for the region, and the document would leave an accepted Spain out.
+    #: for the region, and the document would leave an accepted Spain out. A roof's shape sets the tilt of what is
+    #: mounted on it, and the mockup's roof is bare, so it gets an array that states no face.
     VALUE_PRELUDE: ClassVar[Dict[Tuple[str, Any], Dict[str, Any]]] = {
         ("location.country_code", "ES"): {"location.region": "ES-BI"},
+        ("building_config.envelope_details.roof.shape", "pitched"): {"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000}]}},
+        ("building_config.envelope_details.roof.shape", "flat"): {"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000}]}},
         ("building_config.general.tabula_building_type", "MFH"): {"location.country_code": "NL"},
         ("already_performed_measures.heat_distribution_system", InventorySchema.NOT_PERFORMED): {
             "already_performed_measures.heating_system.type_of_system": "electric_heating",

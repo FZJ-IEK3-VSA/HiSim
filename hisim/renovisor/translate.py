@@ -6,23 +6,21 @@ hundreds of probes in a second.
 
 It picks the base file from the renovated generator (:class:`BaseFiles`), swaps the three
 components that are parameterised by an identifier rather than by a variant onto their named
-constructors, writes the request's own numbers into the config blocks the bindings name, selects
-the electricity-management variant, dumps the file with the format's own canonical emitter and
-loads the dumped text back as a structural self-check.
+constructors, writes the request's own numbers into the parameters of the base file's imported assemblies and the
+config blocks of its own components, removes the imports of the devices the house does not have, dumps the file with
+the format's own canonical emitter and loads the dumped text back as a structural self-check.
 
-Decision D-D is why there are no translator-owned base files: the recorded grouped twins in
-``energy_systems/`` are the base files, as they stand. What they lack -- a night-setback group,
-an air conditioner, an EMS without a battery, solar thermal on a third generator, a car -- is
-``not_implemented_yet`` with a note, and base-file work starts after the MVP runs. "No
-photovoltaics" is therefore not a missing group but a zero-power pin on the array every twin
-carries, which is verified to run and produce nothing.
+The base files are the composed files ``energy_systems/*.composed.energy_system.yaml``: each imports a heating assembly,
+the hot water, the array, the battery with its energy manager and the meters from ``energy_systems/assemblies/``. What
+they lack -- a night setback, an air conditioner, an energy manager without a battery, solar thermal beside a third
+generator, a car -- is ``not_implemented_yet`` with a note.
 
-What may be written is deliberately narrow: configuration values, the arguments of a named
-constructor, and the selection of a variant. Authoring an ``inputs`` item, a ``sizing_sources``
-block or a component entry is forbidden, because those are the reviewed content of the base file
-and a library that writes them has quietly become a second, untested system description.
-:class:`DiffRule` is that rule as a check rather than as a promise, and it runs on every
-translation.
+What may be written is deliberately narrow: a component's configuration values, the arguments of a named
+constructor, an assembly's declared parameters within their ranges, the other type of the same boiler, and leaving out
+the array or the battery with its energy manager. Authoring an ``inputs`` item, a ``sizing_sources`` block or a
+component entry is forbidden, because those are the reviewed content of the base file and a library that writes them
+has quietly become a second, untested system description. :class:`ImportRule` is that rule as a check rather than as a
+promise, and it runs on every translation.
 """
 
 from dataclasses import dataclass, fields
@@ -58,6 +56,7 @@ from hisim.renovisor.translate_editor import (
     DiffRule,
     Edit,
     EditKind,
+    ImportRule,
     SystemEditor,
     TranslateError,
     config_with_constructor_args_of as _config_with_constructor_args_of,
@@ -66,18 +65,12 @@ from hisim.renovisor.translate_editor import (
 
 
 class BaseFiles:
-    """Which recorded grouped twin one heat generator runs, and what has to be re-typed in it.
+    """Which composed base file one heat generator runs, and whether its boiler has to be exchanged for the other type.
 
-    Decision D-D: the recorded ``energy_systems/household_*_building_sizer.grouped.energy_system.yaml``
-    files are the base files, as they stand. Nine of the eleven are named here; the two the MVP
-    never selects are the car twin, because an electric vehicle is ``not_implemented_yet``
-    (decision D-C), and nothing else.
-
-    Two generators run a twin whose boiler is of the other kind, which one config override fixes:
-    ``conventional_gas_heating`` re-types the gas twin's condensing boiler as ``CONVENTIONAL``
-    and ``condensing_oil_heating`` re-types the oil twin's conventional boiler as ``CONDENSING``.
-    Every other generator that shares a twin with another is an approximation the whitelist
-    carries a note for, not a config change.
+    Two generators run a base file whose boiler is of the other type, so its heating assembly is exchanged:
+    ``conventional_gas_heating`` takes ``heating/gas_conventional_boiler`` in the gas file and
+    ``condensing_oil_heating`` takes ``heating/oil_condensing_boiler`` in the oil file. Every other generator that
+    shares a file with another is an approximation the whitelist carries a note for, not a change of the file.
     """
 
     #: Where the recorded files live, relative to the repository root.
@@ -86,44 +79,44 @@ class BaseFiles:
     #: The suffix every recorded base file carries.
     SUFFIX: ClassVar[str] = ".energy_system.yaml"
 
-    #: generator -> the twin it runs (§5.2 of the calculation-request specification). A generator
+    #: generator -> the base file it runs. A generator
     #: the request validation refuses (``SemanticChecks.UNSUPPORTED_GENERATORS``, today
-    #: ``solid_fuel_heating``) has no twin, since no translation ever meets it.
+    #: ``solid_fuel_heating``) has no file, since no translation ever meets it.
     BY_GENERATOR: ClassVar[Dict[HeatGenerator, str]] = {
-        HeatGenerator.CONDENSING_GAS_HEATING: "household_gas_building_sizer.grouped",
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: "household_gas_building_sizer.grouped",
-        HeatGenerator.CONVENTIONAL_LPG_HEATING: "household_gas_building_sizer.grouped",
-        HeatGenerator.CONDENSING_LPG_HEATING: "household_gas_building_sizer.grouped",
-        HeatGenerator.CONVENTIONAL_OIL_HEATING: "household_oil_building_sizer.grouped",
-        HeatGenerator.CONDENSING_OIL_HEATING: "household_oil_building_sizer.grouped",
-        HeatGenerator.HVO_HEATING: "household_oil_building_sizer.grouped",
-        HeatGenerator.PELLET_HEATING: "household_pellets_building_sizer.grouped",
-        HeatGenerator.BIOMASS_HEATING: "household_pellets_building_sizer.grouped",
-        HeatGenerator.WOODCHIP_HEATING: "household_wood_chips_building_sizer.grouped",
-        HeatGenerator.HYDROGEN_HEATING: "household_hydrogen_boiler_building_sizer.grouped",
-        HeatGenerator.AIR_SOURCE_HEAT_PUMP: "household_heatpump_building_sizer.grouped",
-        HeatGenerator.GROUND_SOURCE_HEAT_PUMP: "household_heatpump_building_sizer.grouped",
-        HeatGenerator.HYBRID_HEAT_PUMP: "household_heatpump_building_sizer.grouped",
-        HeatGenerator.ELECTRIC_HEATING: "household_electric_heating_building_sizer.grouped",
-        HeatGenerator.DISTRICT_HEATING: "household_district_heating_building_sizer.grouped",
+        HeatGenerator.CONDENSING_GAS_HEATING: "household_gas_building_sizer.composed",
+        HeatGenerator.CONVENTIONAL_GAS_HEATING: "household_gas_building_sizer.composed",
+        HeatGenerator.CONVENTIONAL_LPG_HEATING: "household_gas_building_sizer.composed",
+        HeatGenerator.CONDENSING_LPG_HEATING: "household_gas_building_sizer.composed",
+        HeatGenerator.CONVENTIONAL_OIL_HEATING: "household_oil_building_sizer.composed",
+        HeatGenerator.CONDENSING_OIL_HEATING: "household_oil_building_sizer.composed",
+        HeatGenerator.HVO_HEATING: "household_oil_building_sizer.composed",
+        HeatGenerator.PELLET_HEATING: "household_pellets_building_sizer.composed",
+        HeatGenerator.BIOMASS_HEATING: "household_pellets_building_sizer.composed",
+        HeatGenerator.WOODCHIP_HEATING: "household_wood_chips_building_sizer.composed",
+        HeatGenerator.HYDROGEN_HEATING: "household_hydrogen_boiler_building_sizer.composed",
+        HeatGenerator.AIR_SOURCE_HEAT_PUMP: "household_heatpump_building_sizer.composed",
+        HeatGenerator.GROUND_SOURCE_HEAT_PUMP: "household_heatpump_building_sizer.composed",
+        HeatGenerator.HYBRID_HEAT_PUMP: "household_heatpump_building_sizer.composed",
+        HeatGenerator.ELECTRIC_HEATING: "household_electric_heating_building_sizer.composed",
+        HeatGenerator.DISTRICT_HEATING: "household_district_heating_building_sizer.composed",
     }
 
-    #: generator -> the twin that also wires a solar thermal collector, for the two that have one.
+    #: generator -> the composed base that also wires a solar thermal collector, for the two that have one.
     WITH_SOLAR_THERMAL: ClassVar[Dict[HeatGenerator, str]] = {
-        HeatGenerator.CONDENSING_GAS_HEATING: "household_gas_solar_thermal_building_sizer.grouped",
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: "household_gas_solar_thermal_building_sizer.grouped",
-        HeatGenerator.AIR_SOURCE_HEAT_PUMP: "household_heatpump_solar_thermal_building_sizer.grouped",
+        HeatGenerator.CONDENSING_GAS_HEATING: "household_gas_solar_thermal_building_sizer.composed",
+        HeatGenerator.CONVENTIONAL_GAS_HEATING: "household_gas_solar_thermal_building_sizer.composed",
+        HeatGenerator.AIR_SOURCE_HEAT_PUMP: "household_heatpump_solar_thermal_building_sizer.composed",
     }
 
-    #: generator -> the ``boiler_type`` its twin has to be re-typed to.
+    #: generator -> the ``boiler_type`` its heating import switches assembly to.
     BOILER_TYPE: ClassVar[Dict[HeatGenerator, str]] = {
         HeatGenerator.CONVENTIONAL_GAS_HEATING: "CONVENTIONAL",
         HeatGenerator.CONVENTIONAL_LPG_HEATING: "CONVENTIONAL",
         HeatGenerator.CONDENSING_OIL_HEATING: "CONDENSING",
     }
 
-    #: twin stem -> the recorded key of its heat generator, which the config overrides address.
-    GENERATOR_COMPONENT: ClassVar[Mapping[str, str]] = SystemNames.TWIN_GENERATOR_BY_STEM
+    #: base stem -> the expanded address of its heat generator.
+    GENERATOR_COMPONENT: ClassVar[Mapping[str, str]] = SystemNames.COMPOSED_GENERATOR_BY_STEM
 
     #: The generators whose twin is a heat pump, which alone has a flow temperature to write.
     HEAT_PUMPS: ClassVar[Tuple[HeatGenerator, ...]] = HeatGenerator.heat_pumps()
@@ -162,8 +155,8 @@ class BaseFiles:
 
     @classmethod
     def generator_component(cls, file_name: str) -> str:
-        """Return the recorded key of one twin's heat generator."""
-        return SystemNames.for_twin(file_name).generator
+        """Return the expanded address or recorded key of one base file's heat generator."""
+        return SystemNames.for_base(file_name).generator
 
     @classmethod
     def has_solar_thermal_wiring(cls, generator: HeatGenerator) -> bool:
@@ -291,17 +284,20 @@ class TranslatedSystem:
     economic_context: Optional[Any] = None
 
     def assert_only_permitted_edits(self, base: EnergySystemFile) -> None:
-        """Raise when the translation changed something the diff rule does not permit."""
-        DiffRule.check(
-            EnergySystemEmitter.to_document(base), EnergySystemEmitter.to_document(self.model)
-        )
+        """Raise when the translation changed something the structural rule does not permit."""
+        base_doc = EnergySystemEmitter.to_document(base)
+        trans_doc = EnergySystemEmitter.to_document(self.model)
+        if base.imports:
+            ImportRule.check(base_doc, trans_doc)
+        else:
+            DiffRule.check(base_doc, trans_doc)
 
 
 class Translator:
-    """Writes one renovated house into one recorded twin, and reports every leaf of the request.
+    """Writes one renovated house into one composed base file, and reports every leaf of the request.
 
     Args:
-        base_files_directory: Where the recorded ``*.grouped.energy_system.yaml`` files live.
+        base_files_directory: Where the ``*.composed.energy_system.yaml`` files live.
         whitelist: The parsed ``not_implemented_yet.yaml``; every leaf with no target is asked
             of it and a leaf it does not carry fails the build.
     """
@@ -385,7 +381,7 @@ class Translator:
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.
         plan_twin = RealizedTwin.of(model)
-        names = SystemNames.for_twin(base_file_name)
+        names = SystemNames.for_base(base_file_name)
         built = EconomicContextBuilder(
             request, applied,
             _building_config(model, names),
@@ -998,10 +994,9 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
     if element is ThermalElement.ROOF:
         shape_path = InventoryPaths.ROOF_SHAPE
         if block.shape is not None:
-            state.report.used(
-                shape_path, state.writer.target_of(WriteRole.PV_TILT), value=state.stated(shape_path),
-                note="the roof's shape sets the tilt of anything mounted on it",
-            )
+            mounted = state.house.pv_system is not None or state.house.solar_thermal_system is not None
+            note = "the roof's shape sets the tilt of anything mounted on it" + ("" if mounted else "; this house has nothing on its roof")
+            state.report.used(shape_path, state.writer.target_of(WriteRole.PV_TILT) if mounted else None, value=state.stated(shape_path), note=note)
         else:
             state.report.defaulted(
                 shape_path,
@@ -1011,18 +1006,17 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
 
 
 def _weather(state: _TranslationState) -> None:
-    """Point the weather at the dwelling's own station, and label the array with it too.
+    """Point the weather at the dwelling's own station.
 
     The recorded entry carries a complete configuration naming Aachen's files and Aachen's -7 °C
     design temperature; the station's own constructor knows where every catalogue station's data
     lives and takes the design temperature as an argument, so the recorded location,
     path, reader and design temperature all go. Which station and which temperature is
-    :class:`~hisim.renovisor.weather_regions.WeatherSite`'s answer. The photovoltaic array carries the same name as a
-    label, which is written so that a Dublin array does not read ``AACHEN`` in the file that ran.
+    :class:`~hisim.renovisor.weather_regions.WeatherSite`'s answer.
     """
     country = state.request.country.value
     site = WeatherSite.of(country, state.request.document[InventoryPaths.ROOT]["location"])
-    weather_prov, pv_loc_prov = write_provenance.weather_constructor(
+    weather_prov = write_provenance.weather_constructor(
         state.stated, site.path, site.value, site.station, site.design_temperature_origin
     )
     state.writer.swap(
@@ -1034,10 +1028,6 @@ def _weather(state: _TranslationState) -> None:
             "source_path, data_source and heating_reference_temperature_in_celsius were removed"
         ),
         provenance=weather_prov,
-    )
-    state.writer.write(
-        WriteRole.PV_LOCATION, site.station, source=site.path,
-        note="the array's own label, which the recorded file carried as AACHEN", provenance=pv_loc_prov,
     )
     state.report.defaulted(
         Translator.DESIGN_TEMPERATURE_PATH,
@@ -1579,7 +1569,7 @@ class _StandingRating:
     """What the run's generator has for one rating option, read from the twin as the run builds it.
 
     Example: on a heat pump whose twin rates 9200 W, ``power_w55_in_watt`` stands at
-    ``value=9200.0``, ``target="MoreAdvancedHeatPumpHPLib.config.set_thermal_output_power_in_watt"`` and
+    ``value=9200.0``, ``target="imports.heating.parameters.thermal_power_in_watt"`` and
     ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load"``.
 
     Args:
@@ -1660,7 +1650,7 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
         power = float(concrete(getattr(config, target.field_name)))
         writer = state.writer.rating_written_by(power_role)
         source = "which HiSim sizes from the heating load" if writer is None else f"{origin} {writer}"
-        return _StandingRating(power, target.report_target(), f"a rated power of {power:.0f} W, {source}")
+        return _StandingRating(power, state.writer.target_of(power_role), f"a rated power of {power:.0f} W, {source}")
     if option in GeneratorRatings.SCOPS:
         return _standing_scop(state, config, option, origin) if heat_pump else _StandingRating(None, None, "no SCOP, being no heat pump")
     if option == "storage_volume_in_liter":
@@ -1702,16 +1692,17 @@ def _standing_buffer(state: _TranslationState, twin: RealizedTwin, origin: str) 
     volume = float(concrete(getattr(buffer, target.field_name)))
     written = state.writer.rating_written_by(WriteRole.HEATING_BUFFER_VOLUME) is not None
     source = f"{origin} storage_volume_in_liter" if written else "which HiSim sizes from the generator"
-    return _StandingRating(volume, target.report_target(), f"a {volume:g} l buffer, {source}")
+    return _StandingRating(volume, state.writer.target_of(WriteRole.HEATING_BUFFER_VOLUME), f"a {volume:g} l buffer, {source}")
 
 
 def _standing_backup(state: _TranslationState, config: Any, origin: str) -> _StandingRating:
     """Return whether the run's heat pump keeps its backup heating rod, and its size or who removed it."""
     target = state.writer.field_target(WriteRole.HEATING_BACKUP_ROD_POWER)
     rod = float(concrete(getattr(config, target.field_name)))
+    report_target = state.writer.target_of(WriteRole.HEATING_BACKUP_ROD_POWER)
     if state.writer.rating_written_by(WriteRole.HEATING_BACKUP_ROD_POWER) is not None:
-        return _StandingRating(rod > 0, target.report_target(), f"no backup heating rod, {origin} electric_backup_heater")
-    return _StandingRating(rod > 0, target.report_target(), f"its backup heating rod of {rod:.0f} W, which HiSim sizes (9 kW or the rated output, the smaller)")
+        return _StandingRating(rod > 0, report_target, f"no backup heating rod, {origin} electric_backup_heater")
+    return _StandingRating(rod > 0, report_target, f"its backup heating rod of {rod:.0f} W, which HiSim sizes (9 kW or the rated output, the smaller)")
 
 
 def _realized(twin: RealizedTwin, component: str) -> Tuple[str, Any]:
@@ -1934,51 +1925,47 @@ def _devices(state: _TranslationState) -> None:
 
 
 def _photovoltaics(state: _TranslationState) -> None:
-    """Size, orient and, when the house has no PV, silence the PV system every twin carries.
+    """Size and orient the base file's PV system, or leave it out when the house has none.
 
-    Decision D-D: no twin has a ``pv`` group, so "no photovoltaics" is a zero-power pin on the
-    system rather than a group that is switched off. A recorded value on a sized field pins it,
-    so the system stays in the file and produces nothing, which is verified to run. The face
-    records (``faces``, contract ``a2dc2f4``) are its power and orientation
+    The face records (``faces``) are its power and orientation
     (:meth:`MeasureRegistry.photovoltaic_system`); a building's installation stated without records
     is sized by HiSim's roof-area law.
     """
     array = state.house.pv_system
     key = InventoryPaths.occurrence("photovoltaic_system")
+    planned_pv = state.planned_options("photovoltaic_system")
+    if array is None:
+        state.writer.set_present(
+            WriteRole.PV_PRESENT, False, source=key,
+            note="the house has no PV system, so the pv import is dropped",
+            provenance=write_provenance.pv_power(state.stated, key, planned_pv, absent=True, record_count=0),
+        )
+        _absent_device(
+            state, key, "absent", state.writer.target_of(WriteRole.PV_PRESENT),
+            "no photovoltaic system, so the pv import is dropped from the energy system",
+        )
+        return
     roof = state.house.building.roof
     shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
     roof_shape_stated = state.stated(InventoryPaths.ROOF_SHAPE)
-    planned_pv = state.planned_options("photovoltaic_system")
     record_count = len(_simulated_records(state, "photovoltaic_system"))
-    tilt = array.tilt if array is not None and array.tilt is not None else RoofDefaults.TILT_BY_ROOF_SHAPE[shape]
-    azimuth = array.azimuth if array is not None and array.azimuth is not None else RoofDefaults.AZIMUTH
+    tilt = array.tilt if array.tilt is not None else RoofDefaults.TILT_BY_ROOF_SHAPE[shape]
+    azimuth = array.azimuth if array.azimuth is not None else RoofDefaults.AZIMUTH
     state.writer.write(
         WriteRole.PV_AZIMUTH, azimuth, source=key, note="180 degrees is due south",
         provenance=write_provenance.pv_orientation(
-            state.stated, key, planned_pv, is_tilt=False, stated_value=array.azimuth if array else None,
+            state.stated, key, planned_pv, is_tilt=False, stated_value=array.azimuth,
             record_count=record_count, roof_shape_stated=roof_shape_stated, effective_shape=shape,
         ),
     )
     state.writer.write(
         WriteRole.PV_TILT, tilt, source=key, note=f"the tilt of a {shape} roof",
         provenance=write_provenance.pv_orientation(
-            state.stated, key, planned_pv, is_tilt=True, stated_value=array.tilt if array else None,
+            state.stated, key, planned_pv, is_tilt=True, stated_value=array.tilt,
             record_count=record_count, roof_shape_stated=roof_shape_stated, effective_shape=shape,
         ),
     )
     pv_power_target = state.writer.target_of(WriteRole.PV_POWER)
-    if array is None:
-        state.writer.write(
-            WriteRole.PV_POWER, 0, source=key,
-            note="the house has no PV system and no twin has a pv group, so the PV system is pinned to zero",
-            provenance=write_provenance.pv_power(state.stated, key, planned_pv, absent=True, record_count=0),
-        )
-        _absent_device(
-            state, key, 0, pv_power_target,
-            "no photovoltaic system, and no recorded base file has a pv group, so the PV system every twin carries is "
-            "pinned to zero watt and produces nothing",
-        )
-        return
     if array.power_in_watt is not None:
         state.writer.write(
             WriteRole.PV_POWER, array.power_in_watt, source=key, note="the face records' summed peak power pins the PV system",
@@ -2008,8 +1995,8 @@ def _photovoltaics(state: _TranslationState) -> None:
 def _absent_device(state: _TranslationState, key: str, value: Any, target: str, what: str) -> None:
     """Report a device the house does not have: ``used`` where the building states ``none``, ``defaulted`` where nobody has said.
 
-    ``none`` is a statement the translator acts on -- it pins the array to zero, selects the plain
-    meter, picks the twin without a collector -- so its line is ``used``; null and an absent key say
+    ``none`` is a statement the translator acts on -- it leaves out the array, leaves out the battery with its energy
+    manager, picks the base file without a collector -- so its line is ``used``; null and an absent key say
     nothing, and the line is the default taken (§4).
     """
     if state.stated(key) == InventorySchema.NOT_PERFORMED:
@@ -2098,11 +2085,9 @@ def _report_orienting_face(
 
 
 def _battery(state: _TranslationState) -> None:
-    """Select the electricity-management variant, and pin the battery when the house has one.
+    """Size the battery, or leave it out with its energy manager when the house has none.
 
-    A house without a battery runs ``metered_directly``: the twins' default is
-    ``ems_with_battery``, whose battery sizes itself from the array, and with an array pinned to
-    zero the battery library divides by zero. That is the fix of ``c02bc801``, carried over.
+    Without them the meter sees the array and the household directly.
     """
     battery = state.house.battery
     key = InventoryPaths.occurrence("battery_system")
@@ -2115,7 +2100,7 @@ def _battery(state: _TranslationState) -> None:
         )
         _absent_device(
             state, key, chosen, state.writer.target_of(WriteRole.BATTERY_PRESENT),
-            "no battery, so the electricity management is the plain meter rather than the twin's default energy "
+            "no battery, so the electricity management is the plain meter rather than the base file's energy "
             "management system with a battery",
         )
         return

@@ -608,23 +608,14 @@ class TestTheSourceOfARow:
     @pytest.mark.parametrize(
         "changes",
         [
-            {
-                "import_key": "heating",
-                "instance": None,
-                "path": (KpiAddressStep(import_key="heating", instance=None),),
-            },
-            {
-                "import_key": "heating",
-                "instance": "sys-1",
-                "path": (KpiAddressStep(import_key="heating", instance="sys-1"),),
-            },
+            {"import_key": "heating", "instance": None, "path": (KpiAddressStep(import_key="heating", instance=None),)},
+            {"import_key": "heating", "instance": "sys-1", "path": (KpiAddressStep(import_key="heating", instance="sys-1"),)},
             {"member": "Boiler2"},
-            {"assembly": "lib/boiler"},
             {"name": "Boiler2"},
         ],
-        ids=["import", "instance", "member", "assembly", "name"],
+        ids=["import", "instance", "member", "name"],
     )
-    def test_two_stages_differing_in_an_identity_field_are_refused(self, parameters, database, changes):
+    def test_two_stages_differing_in_the_place_are_refused(self, parameters, database, changes):
         """Catches one subject silently standing for two components across the stages.
 
         ``import`` and ``instance`` are the first step of the path, so they change with it.
@@ -635,6 +626,23 @@ class TestTheSourceOfARow:
 
         with pytest.raises(ValueError, match="The subject 'GenericBoiler' is two components across the stages"):
             StagedDocument(result, parameters, perspective)
+
+    def test_another_assembly_at_the_same_place_is_the_plans_and_not_the_references(self, parameters, database):
+        """A plan that exchanges the assembly of an import states the new one in its rows and the old one in the reference's.
+
+        Catches such a plan being refused, as every plan would be that replaces a heat generator, and a reference row that
+        names the assembly only the plan installs.
+        """
+        perspective = brownfield_perspective()
+        old = self._with_boiler_source(baseline_stage(), assembly="heating/gas_condensing_boiler")
+        new = self._with_boiler_source(envelope_stage(4), assembly="heating/pellet_boiler")
+        result = StagedEvaluator(database).evaluate([old, new], parameters, perspective)
+
+        document = StagedDocument(result, parameters, perspective).to_json()
+
+        for side, assembly in (("reference", old), ("plan", new)):
+            boiler = {row["subject"]: row for row in document[side]["by_subject"]}[SyntheticPlan.BOILER_SUBJECT]
+            assert boiler["source"] == assembly.inputs.component_sources[SyntheticPlan.BOILER_SUBJECT].to_dict()
 
     def test_two_stages_differing_only_below_the_first_step_of_the_path_are_refused(self, parameters, database):
         """Catches the comparison reading only ``import``/``instance`` and missing a deeper path step."""

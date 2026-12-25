@@ -265,7 +265,7 @@ class TestDiffHelpers:
         ]
 
     def test_expected_patterns_classify_differences_and_the_table_is_empty_for_the_baseline(self) -> None:
-        """A non-empty expected table before the switch would silently absorb a regression, and a pattern must actually match."""
+        """A non-empty expected table would silently absorb a regression, and a pattern must actually match."""
         assert not dict(switch_compare.SwitchSnapshot.EXPECTED_DIFFERENCES)
         before = {"probes": {"p": {"cells": {"req": "as_expected"}}}}
         after = {"probes": {"p": {"cells": {"req": "failed"}}}}
@@ -314,7 +314,7 @@ class TestBaselineSnapshot:
         assert not any(member in row["components"] for member in gas_members)
         assert "CondensingGasBoiler" in row["components"]
         assert row["components"]["CondensingGasBoiler"]["class"] == "GenericBoiler"
-        assert row["components"]["CondensingGasBoiler"]["config"]["component_id"]["name"] == "CondensingGasBoiler"
+        assert row["components"]["CondensingGasBoiler"]["config"]["component_id"]["name"] == "Boiler"
         assert row["components"]["CondensingGasBoiler"]["config"]["boiler_type"] == "CONVENTIONAL"
         assert row["components"]["Building"]["class"] == "Building"
         assert row["components"]["Building"]["config"]["facade_u_value_in_watt_per_m2_per_kelvin"] > 0

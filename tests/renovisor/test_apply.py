@@ -779,12 +779,10 @@ class TestReplacementsAndRemovals:
 
         assert applied.house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 7.6, "azimuth": 180, "tilt": 30}
         statuses = {option.name: option.status for option in applied.measures[0].options}
-        assert statuses["faces"] is ReportStatus.USED
-        assert statuses["faces.power_in_watt"] is ReportStatus.NOT_IMPLEMENTED_YET
+        assert (statuses["faces"], statuses["faces.power_in_watt"]) == (ReportStatus.USED, ReportStatus.NOT_IMPLEMENTED_YET)
         assert applied.measures[0].status is ReportStatus.USED, "supplies is advanced since contract a2dc2f4 and decides nothing"
-        assert {"SolarThermalSystem.config.area_m2", "SolarThermalSystem.config.azimuth", "SolarThermalSystem.config.tilt"} <= set(
-            applied.measures[0].targets
-        )
+        expected = {"imports.solar.parameters.area_in_m2", "imports.solar.parameters.azimuth_in_degree", "imports.solar.parameters.tilt_in_degree"}
+        assert expected <= set(applied.measures[0].targets)
 
     def test_a_planned_collector_keeps_the_buildings_collector_unless_it_states_records(self) -> None:
         """A plan without ``faces`` keeps the building's area and orientation; one with records replaces them whole."""

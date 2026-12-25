@@ -70,13 +70,13 @@ LPG_BOILERS = [HeatGenerator.CONVENTIONAL_LPG_HEATING, HeatGenerator.CONDENSING_
 def test_an_lpg_boiler_in_ireland_burns_gas_out_of_a_tank(generator: HeatGenerator) -> None:
     """Ireland has an LPG price, so the meter names the tank and nothing stands in for the bill."""
     system = translate(Plans.in_place(generator.value))
-    assert realized(system)["GasMeter"].gas_supply is GasSupply.LPG_TANK
+    assert realized(system)["gas-GasMeter"].gas_supply is GasSupply.LPG_TANK
     assert not [note for note in system.report.to_json()["subject_notes"].values() if "LPG" in note]
 
 
 def test_a_gas_boiler_burns_gas_out_of_the_network() -> None:
-    """The twin's meter keeps its default."""
-    assert realized(translate(Plans.in_place("conventional_gas_heating")))["GasMeter"].gas_supply is GasSupply.NETWORK
+    """The meter of the base file keeps its default."""
+    assert realized(translate(Plans.in_place("conventional_gas_heating")))["gas-GasMeter"].gas_supply is GasSupply.NETWORK
 
 
 @pytest.mark.parametrize("generator", LPG_BOILERS)

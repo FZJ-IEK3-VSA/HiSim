@@ -54,13 +54,7 @@ from hisim.economics.facts import (
 )
 from hisim.economics.provenance import StatedProvenance
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    DwellingType,
-    SubsidyBuildingContext,
-    SubsidyContext,
-)
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyContext
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import AddedLayer, GeneratorRatings, MeasureRegistry
@@ -69,7 +63,7 @@ from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
-from hisim.renovisor.roles import SystemNames, TwinNames
+from hisim.renovisor.roles import ComposedNames, SystemNames
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice, PricedLayer
@@ -117,11 +111,15 @@ class RealizedTwin:
         # Function-local, like the building package in `_design_heat_load_in_kw`: the loader pulls
         # every component class in, and this module is a translation table a test drives without.
         # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.assemblies.expansion import expand_imports
         from hisim.energy_system.classes import validate_classes
         from hisim.energy_system.configure import configure_energy_system
         from hisim.energy_system.groups import expand_groups
         from hisim.energy_system.loader import run_load_rules
+        from hisim.renovisor.translate_editor import default_assembly_resolver
 
+        if model.imports:
+            model, _import_record = expand_imports(model, default_assembly_resolver())
         expanded, _record = expand_groups(model)
         run_load_rules(expanded, {}, None)
         bindings = validate_classes(expanded)
@@ -827,7 +825,7 @@ class EconomicContextBuilder:
 
     #: The component the engine files the photovoltaic array's cost flows under, which is the
     #: subject the array's technical attributes are published for.
-    PHOTOVOLTAIC_COMPONENT: ClassVar[str] = TwinNames.SHARED.pv
+    PHOTOVOLTAIC_COMPONENT: ClassVar[str] = ComposedNames.SHARED.pv
 
     def __init__(
         self,
@@ -850,7 +848,8 @@ class EconomicContextBuilder:
         self._request = request
         self._applied = applied
         self._building = dict(building_config or {})
-        self._names = names if names is not None else (SystemNames(generator=generator_component) if generator_component is not None else TwinNames.SHARED)
+        shared = ComposedNames.SHARED if generator_component is None else ComposedNames.SHARED.with_generator(generator_component)
+        self._names = names if names is not None else shared
         self._generator_component = names.generator if names is not None else generator_component
         self._heating_reference_temperature = heating_reference_temperature_in_celsius
         self._house = House.from_dict(applied.house)

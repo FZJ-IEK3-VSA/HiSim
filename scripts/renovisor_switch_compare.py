@@ -13,8 +13,8 @@ JSON snapshot per translation side and compares two snapshots without translatin
 * the capability document without its ``hisim_targets`` arrays and build stamp.
 
 Diffs are matched against :attr:`SwitchSnapshot.EXPECTED_DIFFERENCES`, an explicit table of path patterns to
-their reason. It is empty before the switch: the baseline check is that dumping and comparing the
-same side yields no difference at all.
+their reason. It is empty: dumping and comparing the same side yields no difference at all, and a grouped side
+compared with a composed one lists every report target that now names an import parameter, for a person to read.
 
 Examples
 --------

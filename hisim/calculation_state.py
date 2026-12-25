@@ -331,6 +331,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry("hisim.renovisor.translate:_REPLACING_MEASURES", "the house paths a replacing measure writes", "the measure id", StateKind.PURE),
+    SurveyEntry("hisim.renovisor.translate_editor:default_assembly_resolver", "the parsed assembly files", "nothing, bundled files", StateKind.PURE),
     SurveyEntry("hisim.renovisor.variants:TabulaMeasures.entries", "the refurbishment-variant mapping", "the TABULA code", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.whitelist:Whitelist._LOADED",

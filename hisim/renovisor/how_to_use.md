@@ -125,8 +125,9 @@ list in `HISIM_CACHE_DIRECTORIES`, which every HiSim run reads; `--cache-dir` ou
 shared state rather than output. Without `--cache-dir` and `HISIM_CACHE_DIRECTORIES` a checkout uses
 `.hisim-cache` at its root; an installed HiSim has no such default and refuses the run. `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are retired: a run
 with either set fails and names `HISIM_CACHE_DIRECTORIES` instead. `run` and
-`translate` also take `--base-files`, the directory of recorded energy-system files to translate
-against; it defaults to `energy_systems/`.
+`translate` also take `--base-files`, the directory of the base energy-system files to translate
+against; it defaults to `energy_systems/`. The base files import assemblies from the library
+`energy_systems/assemblies/` of the checkout; an installed HiSim names the library in `HISIM_ASSEMBLY_PATH`.
 
 **The job directory is disposable.** `--out` is the calculation's result directory, and it holds
 nothing a later calculation needs: every cache entry -- weather series, occupancy profiles, solar
@@ -227,12 +228,12 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
 planned measure of that id runs, flagged as the building's (`Measure.stage_zero`). Where the two differ the
 function says so: the building's generator keeps its year and its ratings, a planned one drops what
 described the one it replaces and states its own ratings. `none` and null write nothing. The mockup's v2
-package and baseline translate to the v1 translator's files but for the name and the translator version the
-description names (`tests/renovisor/test_request_v1_to_v2.py`).
+package and baseline configure every component as the v1 translator did, but for the listed fields
+(`tests/renovisor/test_request_v1_to_v2.py`).
 
 **Null and absent say the same**: nobody has said. HiSim fills the default — the TABULA row's, or the
-type's — and the mapping report says so with the value used. `none` is a statement: the array pinned to
-zero, the plain meter, the twin without a collector (`used`), or a value that selects nothing
+type's — and the mapping report says so with the value used. `none` is a statement: no array, the
+plain meter, the base file without a collector (`used`), or a value that selects nothing
 (`approximated`).
 
 **Inputs the contract lacks.** Nine of the thirteen inputs of spec §5 that the v1 request carried have no
@@ -246,7 +247,7 @@ states one is refused (`key.unknown`); bead hisim-route-e-missing-inputs-db0d tr
 **The PV system.** The records of `photovoltaic_system.faces` (contract `a2dc2f4`, one per roof face of
 `building_config.envelope_details.roof.faces`, which replaced `roof.pv_potential`; `arrays` and
 `size_in_percent_of_roof_area` are refused with no alias) — the building's or a plan's — size and orient the one
-PV system every twin carries (owner decision of 2026-12-14): their summed power, and the azimuth and tilt of the
+PV system every base file carries (owner decision of 2026-12-14): their summed power, and the azimuth and tilt of the
 largest record that names a face (among equal powers the smallest azimuth, then tilt, then year), looked up in
 `roof.faces`, whose two leaves are then `used`. One record on a face is exactly v1's flat power, azimuth and tilt;
 several are `approximated`, with a note naming the faces, until each is its own PV system (bead
@@ -303,7 +304,7 @@ U-value is stated, and the `retrofit_status` line names both numbers.
 
 The house is sized at its country's outside design temperature, `DesignTemperatures.BY_COUNTRY`
 (IE -3 °C, NL -10 °C): the weather's `for_location` constructor carries it, and the recorded
-Aachen -7 °C of the twin's config block is removed, so the building, the heating curve and every
+Aachen -7 °C of the base file's config block is removed, so the building, the heating curve and every
 generator size at the temperature the `house.building.heating_reference_temperature_in_celsius`
 line names.
 
@@ -409,6 +410,9 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
+- `result.json` names in `component_addresses` where every component of an imported assembly belongs: for
+  `pv-pv_system-PVSystem` the import `pv`, its instance `pv_system`, the member `PVSystem` and the assembly `pv/array`.
+  A component of the base file itself, `Building` for example, is not in it.
 - `result.json` states `schema_version: 1` (renovisorissues #145; it stated none before). Every KPI leaf carries
   `partial_reasons`, empty unless the leaf is `PARTIAL`: `short_run` (the period is shorter than a year and the
   figure was extrapolated), `unreviewed_input` (an input is a cost-database value whose author is `ai`, such as
@@ -978,8 +982,8 @@ someone writing the sentence users will read.
 ## What the MVP does not do
 
 Every household is simulated as the precomputed `CHR01 Couple both at Work` profile, because the
-image ships no LoadProfileGenerator (decision D-C). The base files are the recorded grouped
-twins in `energy_systems/` as they stand (decision D-D), so a night setback, an air conditioner,
+image ships no LoadProfileGenerator (decision D-C). The base files are the composed
+files in `energy_systems/`, so a night setback, an air conditioner,
 an energy management system without a battery, a solar thermal collector on a third generator
 and an electric vehicle are all `not_implemented_yet` until that base-file work is done. Every
 one of those is an entry in the list with a note, and the capability document announces them

@@ -274,15 +274,17 @@ class StagedDocument:
         self._component_sources = self._sources_of_components(result)
 
     @staticmethod
-    def _sources_of_components(result: StagedResult) -> Dict[str, KpiSource]:
-        """Return subject -> KPI source of every component any stage simulated.
+    def _sources_of_components(result: StagedResult) -> Dict[bool, Dict[str, KpiSource]]:
+        """Return subject -> KPI source of every component, for the plan's rows under True and for the reference's under False.
 
         A KPI source is the stable address of a HiSim component (import path, instance, assembly member, name). The
-        first stage's `display_name` and `label` stand when a later stage renames them.
+        first stage's `display_name` and `label` stand when a later stage renames them. A stage may put a component of
+        another assembly at the same address: where the plan replaces a gas boiler by a heat pump, `heating-Buffer`
+        belongs to `heating/gas_condensing_boiler` in the reference and to `heating/air_source_heat_pump` in the plan.
 
         Raises:
             ValueError: If a stage's inputs carry no sources (written by an older version), or if two stages give one
-                subject sources that differ in an identity field (`KpiSource.IDENTITY_FIELDS`).
+                subject sources of two places (`KpiSource.place`).
         """
         sources: Dict[str, KpiSource] = {}
         for index, stage in enumerate(result.stages):
@@ -295,23 +297,23 @@ class StagedDocument:
                 )
             for subject, source in stage_sources.items():
                 known = sources.setdefault(subject, source)
-                if known.identity() != source.identity():
-                    raise ValueError(
-                        f"The subject '{subject}' is two components across the stages: {known} and {source}."
-                    )
-        return sources
+                if known.place() != source.place():
+                    raise ValueError(f"The subject '{subject}' is two components across the stages: {known} and {source}.")
+                if known.assembly != source.assembly:
+                    sources[subject] = source
+        return {True: sources, False: {**sources, **(result.stages[0].inputs.component_sources or {})}}
 
-    def _source_of(self, subject: str) -> Optional[Dict[str, Any]]:
-        """Return a row's `source`: the KPI source of the component its subject is, or None.
+    def _source_of(self, subject: str, staged: bool) -> Optional[Dict[str, Any]]:
+        """Return a row's `source`: the KPI source of the component its subject is, or None; `staged` for a row of the plan.
 
         A subject is a component when a stage simulated a component of that name; the increment a later stage bought
         for a kept component counts as that component. Envelope elements, measures, carriers and synthetic subjects
         such as financing have none.
         """
-        source = self._component_sources.get(subject)
+        source = self._component_sources[staged].get(subject)
         if source is None:
             base = IncrementSubjects.base_of(subject)
-            source = self._component_sources.get(base) if base is not None else None
+            source = self._component_sources[staged].get(base) if base is not None else None
         return None if source is None else source.to_dict()
 
     # ------------------------------------------------------------------ the document
@@ -819,7 +821,7 @@ class StagedDocument:
                     replacement_years=replacements.get(subject, []),
                     note=self._note(subject, quote, staged),
                     replaces_subjects=self._replaces.get(subject, []) if measure_id is not None else [],
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         rows.extend(self._measure_only_rows(result, staged))
@@ -900,7 +902,7 @@ class StagedDocument:
                     replacement_years=[],
                     note=self._notes[staged].get(subject),
                     replaces_subjects=self._replaces.get(subject, []) if measure_id is not None else [],
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         return rows
@@ -1010,7 +1012,7 @@ class StagedDocument:
                     replacement_years=[],
                     note=self._notes[staged].get(subject),
                     replaces_subjects=self._replaces.get(subject, []),
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         return rows

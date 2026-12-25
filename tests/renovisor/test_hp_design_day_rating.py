@@ -24,7 +24,7 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 pytestmark = pytest.mark.base
 
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-HEAT_PUMP = "MoreAdvancedHeatPumpHPLib"
+HEAT_PUMP = "heating-HeatPump"
 HEAT_PUMP_MEASURE = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
 
 

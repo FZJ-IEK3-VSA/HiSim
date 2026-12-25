@@ -130,4 +130,10 @@ the translator's own build rather than a user's request.
 #: Insulation above the rafters books no yearly upkeep where the package lays a new covering on it, which books its own.
 #: The mapping report gains ``writes``, one entry per value written into the energy-system file with the request paths it came
 #: from and how, and ``fields[].value`` is the value as sent, or the default taken, no longer the written one.
-TRANSLATOR_VERSION: str = "6.4.0"
+#: ``7.0.0`` the translator starts from the base files composed of assemblies (``*.composed.energy_system.yaml``).
+#: The cost subjects are the members' addresses (``heating-HeatPump``, ``pv-pv_system-PVSystem``), and the mapping
+#: report's targets name the assemblies' parameters. A boiler replaced by another boiler is one cost subject in both stages.
+#: A house without photovoltaics has no array instead of one of 0 W, and the array's ``location`` label is no longer written.
+#: The cylinder is simulated after the buffer, no longer before it, in most houses.
+#: ``result.json`` gains ``component_addresses``, the parts of every member's address.
+TRANSLATOR_VERSION: str = "7.0.0"

@@ -8,7 +8,6 @@ from hisim.renovisor.emitters import DesignDay
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.roles import WriteOrigin
-from hisim.renovisor.translate import Targets
 from hisim.renovisor.translate_editor import EditKind
 from hisim.renovisor.vocabulary import ReportStatus
 from tests.renovisor.test_translate import baseline as _baseline, translate as _translate
@@ -73,23 +72,24 @@ class TestWriteProvenance:
         assert code.sources[InventoryPaths.CONSTRUCTION_YEAR] == 1975
         assert code.sources[InventoryPaths.RETROFIT_STATUS] is None
 
-        # Default: PV azimuth defaulted to 180 when house has no PV
-        azimuth = system.report.write_entry(Targets.describe(Targets.PV, Targets.AZIMUTH))
+        # Default: PV azimuth defaulted to 180 when a PV installation omits azimuth
+        with_pv = _translate(_baseline({"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 4000}]}}))
+        azimuth = with_pv.report.write_entry("imports.pv.instances.pv_system.azimuth_in_degree")
         assert azimuth is not None
         assert azimuth.origin is WriteOrigin.REQUEST_DEFAULT
         assert azimuth.value == 180.0
 
-        # Translator choice: number_of_apartments fixed to 1, and PV power pinned to 0 W when absent
+        # Translator choice: number_of_apartments fixed to 1, and pv import dropped when absent
         apartments = system.report.write_entry("Building.constructor.for_tabula_code.number_of_apartments")
         assert apartments is not None
         assert apartments.origin is WriteOrigin.TRANSLATOR_CHOICE
         assert apartments.value == 1
 
-        pv_power = system.report.write_entry(Targets.describe(Targets.PV, Targets.POWER_IN_WATT))
-        assert pv_power is not None
-        assert pv_power.origin is WriteOrigin.TRANSLATOR_CHOICE
-        assert pv_power.value == 0
-        assert pv_power.sources == {InventoryPaths.occurrence("photovoltaic_system"): "none"}
+        pv_present = system.report.write_entry("imports.pv")
+        assert pv_present is not None
+        assert pv_present.origin is WriteOrigin.TRANSLATOR_CHOICE
+        assert pv_present.value == "absent"
+        assert pv_present.sources == {InventoryPaths.occurrence("photovoltaic_system"): "none"}
 
     def test_fields_carry_sent_values_while_writes_carry_written_values(self) -> None:
         """construction_year shows the year and facade U-value shows the sent value while writes show TABULA & insulated."""
@@ -134,7 +134,7 @@ class TestWriteProvenance:
                 }
             )
         )
-        tilt_from_roof = no_face_tilt.report.write_entry(Targets.describe(Targets.PV, Targets.TILT))
+        tilt_from_roof = no_face_tilt.report.write_entry("imports.pv.instances.pv_system.tilt_in_degree")
         assert tilt_from_roof is not None
         assert tilt_from_roof.origin is WriteOrigin.REQUEST_CONVERTED
         assert tilt_from_roof.sources[InventoryPaths.ROOF_SHAPE] == "flat"
@@ -154,7 +154,7 @@ class TestWriteProvenance:
                 }
             )
         )
-        tilt_from_face = with_face_tilt.report.write_entry(Targets.describe(Targets.PV, Targets.TILT))
+        tilt_from_face = with_face_tilt.report.write_entry("imports.pv.instances.pv_system.tilt_in_degree")
         assert tilt_from_face is not None
         assert tilt_from_face.origin is WriteOrigin.REQUEST_DIRECT
         assert tilt_from_face.value == 45
@@ -174,7 +174,7 @@ class TestWriteProvenance:
                 }
             )
         )
-        power = system.report.write_entry("MoreAdvancedHeatPumpHPLib.config.set_thermal_output_power_in_watt")
+        power = system.report.write_entry("imports.heating.parameters.thermal_power_in_watt")
         assert power is not None
         assert power.origin is WriteOrigin.REQUEST_CONVERTED
         assert power.value == 8000.0
@@ -188,7 +188,7 @@ class TestWriteProvenance:
         Catches a supply written without a trace, which would leave the reader of the report guessing why the bill is LPG's.
         """
         system = _translate(_baseline({"already_performed_measures.heating_system.type_of_system": "conventional_lpg_heating"}))
-        supply = system.report.write_entry("GasMeter.config.gas_supply")
+        supply = system.report.write_entry("imports.gas.parameters.gas_supply")
         assert supply is not None and (supply.value, supply.origin) == ("LPG_TANK", WriteOrigin.REQUEST_CONVERTED)
         assert supply.sources == {
             InventoryPaths.occurrence_option("heating_system", "type_of_system"): "conventional_lpg_heating",
@@ -209,7 +209,7 @@ class TestWriteProvenance:
                 }
             )
         )
-        flow = system.report.write_entry("MoreAdvancedHeatPumpHPLib.config.flow_temperature_in_celsius")
+        flow = system.report.write_entry("imports.heating.parameters.flow_temperature_in_celsius")
         line = system.report.line(DesignDay.REPORT_PATH)
         assert flow is not None and line is not None and flow.value == line.value
         assert flow.rule == "Rated the heat pump at the supply temperature its emitters need on the design day."

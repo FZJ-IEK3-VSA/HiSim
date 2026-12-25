@@ -9,7 +9,6 @@ from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim import log
 from hisim.components.simple_air_conditioner import (
-    RefrigerantCycle,
     SimpleAirConditioner,
     SimpleAirConditionerConfig,
     SimpleAirConditionerController,
@@ -19,6 +18,7 @@ from hisim.economics.adapter import FactsExtractors
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID
+from hisim.subcomponents.refrigerant_cycle import RefrigerantCycle
 
 
 def _make_simulation_parameters() -> SimulationParameters:
@@ -470,75 +470,6 @@ def test_a_rated_efficiency_above_the_carnot_limit_is_refused_by_the_name_of_its
     """The message names the field the user wrote and the largest value it may have: 288.15 K divided by the lift of 30 K."""
     with pytest.raises(ValueError, match=r"^rated_energy_efficiency_ratio is 12, above the Carnot limit of 9\.6"):
         SimpleAirConditionerConfig(component_id=ComponentID(name="SimpleAirConditioner"), rated_energy_efficiency_ratio=12.0)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("invalid_argument", "named_in_message"),
-    [
-        ({"eta_carnot": 0.0}, "eta_carnot"),
-        ({"eta_carnot": 1.1}, "eta_carnot"),
-        ({"eta_carnot": float("nan")}, "eta_carnot"),
-        ({"eta_carnot": float("inf")}, "eta_carnot"),
-        ({"evaporator_approach_in_kelvin": -1.0}, "evaporator approach"),
-        ({"evaporator_approach_in_kelvin": float("nan")}, "evaporator approach"),
-        ({"evaporator_approach_in_kelvin": float("inf")}, "evaporator approach"),
-        ({"condenser_approach_in_kelvin": -1.0}, "condenser approach"),
-        ({"condenser_approach_in_kelvin": float("nan")}, "condenser approach"),
-        ({"condenser_approach_in_kelvin": float("inf")}, "condenser approach"),
-        ({"minimal_refrigerant_lift_in_kelvin": 0.0}, "minimum refrigerant lift"),
-        ({"minimal_refrigerant_lift_in_kelvin": float("nan")}, "minimum refrigerant lift"),
-        ({"minimal_refrigerant_lift_in_kelvin": float("inf")}, "minimum refrigerant lift"),
-    ],
-)
-def test_refrigerant_cycle_check_parameters_refuses_values_outside_the_domain(
-    invalid_argument: dict[str, float], named_in_message: str
-) -> None:
-    """The one domain check of the cooling law refuses NaN, infinity and out-of-range values and names the parameter."""
-    arguments: dict[str, float] = {
-        "eta_carnot": 0.39,
-        "evaporator_approach_in_kelvin": 12.0,
-        "condenser_approach_in_kelvin": 10.0,
-        "minimal_refrigerant_lift_in_kelvin": 10.0,
-    }
-    arguments.update(invalid_argument)
-
-    with pytest.raises(ValueError, match=named_in_message):
-        RefrigerantCycle.check_parameters(**arguments)
-
-
-@pytest.mark.base
-def test_refrigerant_cycle_check_parameters_accepts_the_domain_bounds() -> None:
-    """eta_carnot of exactly 1 and approaches of exactly 0 K are inside the domain and pass without an exception."""
-    RefrigerantCycle.check_parameters(
-        eta_carnot=1.0,
-        evaporator_approach_in_kelvin=0.0,
-        condenser_approach_in_kelvin=0.0,
-        minimal_refrigerant_lift_in_kelvin=0.01,
-    )
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("outdoor_air_temperature_in_celsius", "indoor_air_temperature_in_celsius", "expected_lift_in_kelvin"),
-    [
-        (35.0, 27.0, 30.0),  # the rating point: 35 + 10 - (27 - 12)
-        (2.0, 24.0, 0.0),  # outdoor air 22 K below the indoor air: the approaches alone give no lift
-        (-10.0, 24.0, -12.0),  # further down the unclamped lift is negative
-    ],
-)
-def test_component_refrigerant_lift_is_the_condenser_minus_the_evaporator_temperature(
-    outdoor_air_temperature_in_celsius: float, indoor_air_temperature_in_celsius: float, expected_lift_in_kelvin: float
-) -> None:
-    """The unclamped lift is the outdoor air plus 10 K minus the indoor air minus 12 K, and may be zero or negative."""
-    lift_in_kelvin = SimpleAirConditioner.refrigerant_lift_in_kelvin(
-        indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
-        outdoor_air_temperature_in_celsius=outdoor_air_temperature_in_celsius,
-        evaporator_approach_in_kelvin=12.0,
-        condenser_approach_in_kelvin=10.0,
-    )
-
-    assert lift_in_kelvin == pytest.approx(expected_lift_in_kelvin, abs=1e-12)
 
 
 @pytest.fixture(name="recorded_warnings")

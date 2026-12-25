@@ -37,11 +37,6 @@ setup(
         ],
     },
     install_requires=requirements,
-    extras_require={
-        # Kept for backward compatibility ('pip install -e .[hpc]'); the REST HPC
-        # harness dependencies now ship in requirements.txt / install_requires.
-        "hpc": [],
-    },
     license="MIT license",
     long_description=readme,
     long_description_content_type="text/markdown",

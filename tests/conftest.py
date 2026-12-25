@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -86,13 +85,6 @@ def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[No
     else:
         yield
 
-
-# Make scripts/ importable so tests can ``from hpc_harness import ...`` at the module top.
-# The hpc_harness package uses absolute ``hpc_harness.*`` imports internally, so it must be
-# reachable as a top-level package rather than as ``scripts.hpc_harness``.
-_SCRIPTS_DIR = str(REPO_ROOT / "scripts")
-if _SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPTS_DIR)
 
 STATUS_DESCRIPTIONS: dict[str, str] = {
     "??": "untracked",

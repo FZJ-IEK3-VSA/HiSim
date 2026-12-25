@@ -109,14 +109,13 @@ prospector:
     - if [ -f requirements.txt ]; then uv pip install -q --system -r requirements.txt; fi
     - uv pip install -q --system -e .
   # Every target always runs, exit code aggregated -- see the note on the mypy job for why
-  # sequential script lines are wrong here. PYTHONPATH=scripts on the tests/ run so the
-  # top-level `hpc_harness` package resolves, matching the GitHub step.
+  # sequential script lines are wrong here.
   script:
     - |
       rc=0
       prospector setup.py || rc=1
       prospector examples/ || rc=1
-      PYTHONPATH=scripts prospector tests/ || rc=1
+      prospector tests/ || rc=1
       prospector hisim/ || rc=1
       prospector docs/ || rc=1
       exit $rc

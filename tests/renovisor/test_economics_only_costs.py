@@ -400,9 +400,12 @@ class TestTheSizeBases:
         """No size is assumed for a unit HiSim does not simulate: it is one unit without a price, and the note says why."""
         facts, _assets, result = built(request_with({"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling"}}))
 
-        assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (1.0, Units.ANY)
+        assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (1.0, Units.KILOWATT)
         assert "states no cooling_rating_points" in result.subject_notes["air_conditioners"]
         assert facts["air_conditioners"].price_is_unknown
+        # The cost engine stops when a size is not in the unit of the class's row.
+        row = UnknownAge.database().get_device_entry(ComponentType.EVAPORATIVE_COOLER, 2026, "IE")
+        assert facts["air_conditioners"].size_unit is row.size_unit
 
     def test_an_evaporative_cooler_is_priced_by_the_capacity_it_states(self) -> None:
         """It is not simulated, but its cooling point says how large it is."""

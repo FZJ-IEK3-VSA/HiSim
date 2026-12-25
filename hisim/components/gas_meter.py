@@ -83,6 +83,9 @@ class GasMeterConfig(ConfigBase):
     #: The gas this meter measures. Sizable: left ``AUTO`` it is copied from the generator by
     #: :data:`CARRIER_LAW`.
     gas_loadtype: Sizable[lt.LoadTypes] = sized_field(rule=CARRIER_LAW, value_type=lt.LoadTypes)
+    #: Where the gas comes from. A tank of LPG is billed and counted as LPG by the lifecycle cost engine; the metered
+    #: energy is the same.
+    gas_supply: lt.GasSupply = lt.GasSupply.NETWORK
 
     @preset
     @classmethod

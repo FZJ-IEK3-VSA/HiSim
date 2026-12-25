@@ -67,6 +67,7 @@ from hisim.economics.staged_levy import StagedLevy, StagePurchases
 from hisim.economics.staged_operational import OperationalRebasing
 from hisim.economics.staged_register import StagedRegister
 from hisim.economics.staged_kept_layers import KeptLayers
+from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_years import StageYears
 from hisim.economics.results import (
@@ -741,15 +742,9 @@ class StagedEvaluator:
         per_stage: List[LifecycleCostResult] = []
         charged_by_stage: List[Dict[str, float]] = []
         lives_by_stage: List[Dict[str, SubjectLife]] = []
-        quoted_by_stage = tuple(
-            frozenset(
-                subject
-                for override in overrides
-                if override.stage == index
-                for subject in (override.main_subject, *override.other_subjects)
-            )
-            for index in range(len(ordered))
-        )
+        quoted_by_stage = SharedPurchases.quoted_by_stage(overrides, len(ordered))
+        bought = [[IncrementSubjects.base_of(name) or name for name in self._charged_subjects(ordered, index)] for index in range(len(ordered))]
+        ordered = SharedPurchases.by_year(ordered, bought, quoted_by_stage)
         for index, stage in enumerate(ordered):
             quotes = [override for override in overrides if override.stage == index]
             charged = self._charged_subjects(ordered, index)

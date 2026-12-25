@@ -550,6 +550,70 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. Stated per kWh of gross calorific value. Not sold to households; a price calculated in studies. What removing the connection costs keeps the placeholder of July 2026."
+    },
+    {
+      "carrier": "LPG",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.1652,
+        "best_estimate": 0.1652,
+        "max": 0.2134
+      },
+      "standing_charge_in_euro_per_year": 0,
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0.2212,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.119,
+      "quantity_unit": "kWh",
+      "calorific_basis": "GROSS",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_seai_publications_domestic_fuel_cost_comparison_pdf",
+            "src_web_revenue_en_companies_and_charities_excise_and_licences_excis"
+          ],
+          "band_basis": "source_range"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_seai_data_and_insights_seai_statistics_conversion_factors",
+            "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "published",
+          "author": "ai",
+          "source_ids": [
+            "src_web_revenue_en_companies_and_charities_excise_and_licences_excis"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates"
+          ]
+        }
+      },
+      "notes": "SEAI's comparison of domestic fuels of 1 October 2026: bulk LPG 1.25 EUR per litre with VAT, 17.59 ct per kWh of GCV at 7.09 kWh per litre; the maximum is bottled propane at 22.41 ct. The working price is that less 1.07 ct, the carbon price of 48.50 EUR per tonne the CO2 price path adds in 2026, so the first year's bill is what a household pays; Revenue taxes LPG at 63.50 EUR per tonne since 2025, 15 EUR above the path. The emission factor is SEAI's 1.568 kg of CO2 per litre over 7.09 kWh of GCV. SEAI says that suppliers add a standing charge, mostly rent for the tank, and names no amount, so none is booked and the bill is too low by it; the next round of estimates asks for one. Ending a contract is taken to cost nothing. The tax share assumes VAT of 13.5 %, which no page read confirms for LPG; no bill depends on it."
     }
   ]
 }

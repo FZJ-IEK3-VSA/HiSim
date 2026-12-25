@@ -208,6 +208,7 @@ components:
       maintenance_costs_in_euro_per_year: null
       subsidy_as_percentage_of_investment_costs: null
       gas_loadtype: GAS # sized from boiler.energy_carrier=GAS
+      gas_supply: NETWORK
     inputs:
       - from: boiler.EnergyDemandSh
         tags:

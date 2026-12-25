@@ -38,8 +38,11 @@ pytestmark = pytest.mark.base
 class Ids:
     """The id each input of the hand-built costing is recorded under, and the id of the asset and general rates."""
 
-    #: One id per input: 100 for the price, 101 for the installation, and so on in `CostingInput` order.
-    OF_INPUT: Dict[CostingInput, Tuple[int, ...]] = {kind: (100 + index,) for index, kind in enumerate(CostingInput)}
+    #: One id per input: 100 for the price, 101 for the installation, and so on in `CostingInput` order; none for the share
+    #: of a purchase beside another one, which a purchase at its whole price does not have.
+    OF_INPUT: Dict[CostingInput, Tuple[int, ...]] = {
+        kind: (100 + index,) for index, kind in enumerate(CostingInput) if kind is not CostingInput.PURCHASE_SHARE
+    }
     #: The asset rate (investment escalation) and the general rate.
     ASSET_RATE = 7
     GENERAL_RATE = 8

@@ -46,7 +46,7 @@ from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME,
 from hisim.renovisor.constants import ComfortGrades, GradeScale
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.emitters import DesignDaySupply
-from hisim.renovisor.layers import EnvelopeLayers
+from hisim.renovisor.layers import EnvelopeLayers, LayerCarbon
 from hisim.renovisor.provenance import MissingField, Period, ProvenancedValue
 from hisim.renovisor.vocabulary import Provenance
 
@@ -947,7 +947,8 @@ class KpiBuilder:
         inputs = tuple(ledger.get(record_id) for record_id in self._layers.record_embodied_co2_inputs(ledger))
         self._inputs[KpiField.EMBODIED_CO2.value] = inputs
         source = (
-            "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x installed thickness / thickness_for_u_0_3_cm x element area: "
+            "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x installed thickness / thickness_for_u_0_3_cm x element area"
+            f", for {LayerCarbon.MATERIAL_ONLY}: "
         ) + self._layers.describe_terms()
         return ProvenancedValue.computed(total, source, inputs=inputs).to_json()
 

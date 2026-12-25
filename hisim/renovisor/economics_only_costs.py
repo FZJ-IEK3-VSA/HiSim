@@ -48,6 +48,7 @@ from hisim.renovisor.constants import AnywayShareByPlacement, RoofDefaults
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
+from hisim.renovisor.oil_tank import OilTankRemoval
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, InventorySchema, Measure, Request
 from hisim.renovisor.vocabulary import RoofShape, ThermalElement
@@ -520,7 +521,8 @@ class EconomicsOnlyCosts:
         Two groups: every part a measure of the stage buys, and every part the house has that no measure of the stage
         renews (:meth:`_existing_parts`). Each subject is recorded on *result*: the subject map, the unpriced and
         costless subjects, the notes, the subjects of the comparison a bought part replaces, and an approximated line for
-        every default the subject takes (a class or a size nothing states, a mid-life year).
+        every default the subject takes (a class or a size nothing states, a mid-life year). A plan that leaves
+        oil heating also pays for the tank's removal (`OilTankRemoval`), which is part of its heating measure.
 
         Args:
             result: The `EconomicContextResult` being assembled.
@@ -542,7 +544,8 @@ class EconomicsOnlyCosts:
                 if asset is not None:
                     assets.append(asset)
         kept, kept_assets = self._existing_parts({item.subject for item in subjects}, result)
-        return subjects + kept, assets + kept_assets
+        removal = OilTankRemoval.subject(self._request.house_document, self._applied.house, result)
+        return subjects + kept + ([] if removal is None else [removal]), assets + kept_assets
 
     def _declare_without_parts(self, measure_id: str, cost: MeasureCost, result: Any) -> None:
         """Give a measure none of whose parts applies its subject: costless when that means nothing is bought."""

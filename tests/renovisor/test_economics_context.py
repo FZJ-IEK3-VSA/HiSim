@@ -1668,13 +1668,18 @@ class TestEveryMeasureHasASubject:
 
     @staticmethod
     def _priced_subjects(translated: Any) -> Dict[str, str]:
-        """Every subject the engine will price for this translation, and what prices it."""
+        """Every subject the engine will price for this translation, and what prices it.
+
+        A component counts under the subject it is filed under, which for an air conditioner is not its own name.
+        """
+        overrides = translated.economic_context.subject_cost_overrides
         priced = {facts.subject: "envelope" for facts in translated.economic_context.extra_cost_facts}
         for name, class_name, config in RealizedTwin.of(translated.model).components:
             extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
             facts = extractor(config) if extractor is not None else None
             if facts is not None and not facts.is_not_installed():
-                priced[name] = facts.asset_class.name
+                filed_under = overrides[name].subject if name in overrides else None
+                priced[filed_under or name] = facts.asset_class.name
         return priced
 
     @pytest.mark.extendedbase  # one translation per catalogue measure, ~12 s: not unit-scale

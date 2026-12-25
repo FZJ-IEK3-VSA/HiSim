@@ -896,9 +896,9 @@ figure is withheld. The measures come from the mapping report's `energy_effect_n
 through each stage's record; while `not_implemented_yet.yaml` lists every such measure, none is
 acted on and the key is `null`.
 
-The price of every other measure is that of the component that stands for its purchase in the simulated house
-(`hisim/renovisor/simulated_purchases.py`): the translation marks it, and only an occurrence without a mark is priced from the
-request. The mark belongs to the occurrence and not to the measure: a split unit has one, an evaporative cooler has none. A measure
+A measure whose purchase is a component of the simulated house, e.g. a heat pump, is priced as that component
+(`hisim/renovisor/simulated_purchases.py`): the translation marks it, and a quote in the request replaces only its price. A measure on
+the envelope is priced by the area of its element, and every other occurrence without a mark from the request. The mark belongs to the occurrence and not to the measure: a split unit has one, an evaporative cooler has none. A measure
 priced at two places, or at none, fails the translation.
 
 What a measure without a mark buys is its cost subject (`hisim/renovisor/economics_only_costs.py`). Its
@@ -922,7 +922,8 @@ value, else a default the mapping report calls `approximated`), a size basis and
   lack (ventilation, shading, cooling, generators, foundation insulation) does so only when
   `already_performed_measures` states it, and a wind or hydro generator only when that very power is stated:
   a wind turbine in the house is no old hydro plant. The entry has the type and the size the inventory
-  states; where it states none, those of the new part, which the mapping report calls `approximated`. A new
+  states; where it states none, those of the new part, which the mapping report calls `approximated`. A simulated air conditioner
+  the house has is entered as the unit that was simulated instead: a split unit sized for the house where nothing is stated. A new
   addition is renewed at the end of its life; an assessment, a survey, a chimney removal, hydraulic
   balancing and DIY sealing are bought once, never renewed and written down to nothing (`one_off` in
   `economic_inputs.json`).

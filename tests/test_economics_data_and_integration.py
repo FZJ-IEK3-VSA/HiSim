@@ -307,8 +307,8 @@ class TestEuroPerKilowattHourBasis:
 
     #: The as-published 2026 DE pellet quote (recorded in the shipped row's notes) and the
     #: PhysicsConfig heating value it was divided by.
-    PELLET_QUOTE_2026_IN_EUR_PER_TON = {"minimum": 250.0, "best_estimate": 300.0, "maximum": 380.0}
-    PELLET_EMISSION_2026_IN_KG_PER_TON = 175.0
+    PELLET_QUOTE_2026_IN_EUR_PER_TON = {"minimum": 376.77, "best_estimate": 419.43, "maximum": 523.80}
+    PELLET_EMISSION_2026_IN_KG_PER_TON = 51.0
     PELLET_KWH_PER_TON = 5000.0
 
     @staticmethod
@@ -343,7 +343,7 @@ class TestEuroPerKilowattHourBasis:
         )
 
     def test_shipped_pellet_price_is_the_published_quote_over_the_heating_value(self):
-        """The stored EUR/kWh value is exactly the notes' EUR/t quote divided by 5000 kWh/t.
+        """The stored EUR/kWh value is the notes' EUR/t quote divided by 5000 kWh/t, to four decimals.
 
         The numerical claim of the PR-2 conversion in one line: nothing was re-estimated, the
         as-published number was divided by the same PhysicsConfig heating value the engine used
@@ -353,7 +353,7 @@ class TestEuroPerKilowattHourBasis:
         assert shipped.quantity_unit == "kWh"
         for slot, quote in self.PELLET_QUOTE_2026_IN_EUR_PER_TON.items():
             stored = getattr(shipped.working_price_in_euro_per_kwh, slot)
-            assert stored == pytest.approx(quote / self.PELLET_KWH_PER_TON, rel=1e-9)
+            assert stored == round(quote / self.PELLET_KWH_PER_TON, 4)
         assert shipped.emission_factor_in_kg_per_kwh == pytest.approx(
             self.PELLET_EMISSION_2026_IN_KG_PER_TON / self.PELLET_KWH_PER_TON, rel=1e-9
         )
@@ -362,15 +362,11 @@ class TestEuroPerKilowattHourBasis:
 
     #: The as-published wood-chip quotes in EUR/t (min, best estimate, max), with the words each shipped row's
     #: notes state them in, per (country, years). The legacy rows are degenerate bands.
-    #: The Irish row is not here: SEAI itself states its price per kWh.
+    #: The Irish row and the German one of 2026 are not here: their sources state a price per kWh themselves.
     WOOD_CHIP_QUOTES_IN_EUR_PER_TON = (
         ("DE", (2018, 2019, 2020, 2021, 2022, 2023, 2024, 2050), "96 EUR/t", (96.0, 96.0, 96.0)),
         ("AT", (2025, 2040), "307.02 EUR/t", (307.02, 307.02, 307.02)),
-        ("DE", (2026,), "90/120/160 (min/best_estimate/max) EUR/t", (90.0, 120.0, 160.0)),
-        ("DE", (2035,), "100/140/190 (min/best_estimate/max) EUR/t", (100.0, 140.0, 190.0)),
     )
-    #: The AI-estimate rows' as-published emission factor, per tonne of chips.
-    WOOD_CHIP_AI_EMISSION_IN_KG_PER_TON = 80.0
 
     @pytest.mark.parametrize(
         "country, years, quote_words, quote",
@@ -384,7 +380,7 @@ class TestEuroPerKilowattHourBasis:
 
         The pellet pin's analogue for the rows hisim-cost-data-l07.15 re-quoted (96 EUR/t is 0.02215 EUR/kWh at 4333.3
         kWh/t). The divisor is read from PhysicsConfig rather than written down, so a heating value that drifts
-        from the one the rows were converted with fails here; the AI rows' 80 kg CO2/t is pinned the same way.
+        from the one the rows were converted with fails here.
         """
         from hisim.components.configuration import PhysicsConfig  # deferred: no top-level component imports here
 
@@ -400,10 +396,6 @@ class TestEuroPerKilowattHourBasis:
             for slot, slot_quote in zip(("minimum", "best_estimate", "maximum"), quote):
                 stored = getattr(entry.working_price_in_euro_per_kwh, slot)
                 assert stored == pytest.approx(slot_quote / kwh_per_ton, rel=1e-9), (country, entry.year, slot)
-            if "min/best_estimate/max" in quote_words:
-                assert entry.emission_factor_in_kg_per_kwh == pytest.approx(
-                    self.WOOD_CHIP_AI_EMISSION_IN_KG_PER_TON / kwh_per_ton, rel=1e-9
-                )
 
     def test_the_legacy_german_wood_chip_price_is_about_two_cents_per_kwh(self):
         """96 EUR/t over 15.6 GJ/t is 0.02215 EUR/kWh, not the 0.00554 the per-m3 reading gave (hisim-cost-data-l07.15)."""
@@ -431,7 +423,7 @@ class TestEuroPerKilowattHourBasis:
             old_bill = tons * getattr(native.working_price_in_euro_per_kwh, slot)
             assert new_bill == pytest.approx(old_bill, rel=1e-9)
             assert getattr(converted.working_price_in_euro_per_kwh, slot) == pytest.approx(
-                getattr(shipped.working_price_in_euro_per_kwh, slot), rel=1e-9
+                getattr(shipped.working_price_in_euro_per_kwh, slot), abs=5e-5  # the shipped row holds four decimals
             )
         assert converted.emission_factor_in_kg_per_kwh == pytest.approx(
             shipped.emission_factor_in_kg_per_kwh, rel=1e-9
@@ -461,7 +453,7 @@ class TestEuroPerKilowattHourBasis:
 
         The shipped files quote kWh (their as-published numbers live in the notes), but a
         user-supplied file may still quote per ton, and for such a row the ledger must not record
-        a bare 0.06 EUR/kWh — a figure that would appear in no data file and no citation. The
+        a bare 0.0839 EUR/kWh — a figure that would appear in no data file and no citation. The
         detail sentence is the bridge back: quote, divisor, result and where the divisor came
         from. Exercised by swapping the as-published per-ton pellet row back into the loaded
         list before resolving.
@@ -478,10 +470,10 @@ class TestEuroPerKilowattHourBasis:
         record = ledger.get(resolved.provenance_id("working_price_in_euro_per_kwh"))
         assert record.value == resolved.entry.working_price_in_euro_per_kwh
         assert record.detail is not None
-        assert "300 EUR/t" in record.detail  # the BEST_ESTIMATE slot of the as-published band
+        assert "419.43 EUR/t" in record.detail  # the BEST_ESTIMATE slot of the as-published band
         assert "5000 kWh/t" in record.detail
         assert "PhysicsConfig PELLETS" in record.detail
-        assert "0.06 EUR/kWh" in record.detail
+        assert "0.083886 EUR/kWh" in record.detail
 
     def test_a_kwh_quoted_carrier_records_no_conversion_detail(self):
         """Nothing was divided, so there is nothing to explain (and no misleading sentence)."""

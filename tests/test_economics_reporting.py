@@ -121,14 +121,14 @@ PANEL_BEFORE_W42 = [
     # No "subsidies <= eligible basis" row: the fixture is priced without a subsidy catalog, which
     # books no support since the §10.1 flat shim was retired, and the check only runs on support.
     # It is pinned on a catalog-priced run by tests/goldens/cost_summary.md.
-    ("effective ELECTRICITY price (year 1)", "PASS", "0.352 EUR/kWh", "0.1 - 0.6 EUR/kWh",
-     "1,760 EUR for 5,000 kWh — catches unit mix-ups"),
-    ("equivalent annual cost per m2 (greenfield_gross)", "PASS", "23.295 EUR/m2a", "5 - 80 EUR/m2a", ""),
-    ("system cost per unit of heat", "PASS", "0.233 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
+    ("effective ELECTRICITY price (year 1)", "PASS", "0.362 EUR/kWh", "0.1 - 0.6 EUR/kWh",
+     "1,810 EUR for 5,000 kWh — catches unit mix-ups"),
+    ("equivalent annual cost per m2 (greenfield_gross)", "PASS", "23.692 EUR/m2a", "5 - 80 EUR/m2a", ""),
+    ("system cost per unit of heat", "PASS", "0.237 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
     ("maintenance / investment NPV ratio (greenfield_gross)", "PASS", "0.089 ", "0.02 - 0.8 ",
      "a huge ratio usually means an absolute fee stored as a rate (issues #1)"),
-    ("uncertainty band width (max-min)/gross costs (greenfield_gross)", "PASS", "0.571 x", "0 - 1.1 x",
-     "over 20 years, against 63,231 EUR of costs before credits; very wide bands usually mean a band typo in the data"),
+    ("uncertainty band width (max-min)/gross costs (greenfield_gross)", "PASS", "0.624 x", "0 - 1.1 x",
+     "over 20 years, against 64,118 EUR of costs before credits; very wide bands usually mean a band typo in the data"),
 ]
 
 

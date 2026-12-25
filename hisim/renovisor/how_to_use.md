@@ -699,6 +699,19 @@ taken for 100 mm and become 61.4 instead of 60 EUR/m2 at 120 mm. The subject's `
 `house.building.insulation.<measure>_price_in_euro_per_m2` of the mapping report say so. An amount without a series of
 prices behind it is one AI agent's estimate (`from_a_price_series: false`).
 
+A finish beside insulation is paid once. HiSim's own price for the insulation of an outer wall holds new render and the
+scaffold, and its price for insulation above the rafters the old tiles laid again. So a `facade_surface` or
+`roof_covering` done in the same year costs only what it adds (`hisim/renovisor/covered_finish.py`): cladding its price
+less that of render, new render nothing; a covering what new tiles cost over the old ones laid again, plus its price less
+that of concrete tiles. Every renewal costs the whole price, and so does a finish a plan adds in another year than the
+insulation, since it needs a scaffold of its own. The subject's note says so. The finish also keeps its whole price beside
+insulation without a price, and beside insulation the request or the reader's quote prices, since such a price does not
+say whether it holds a finish.
+
+A plan that replaces an oil boiler by a generator that burns no oil and no HVO also pays once for taking the tank away: a
+cost subject `heating_system.oil_tank_removal` of the class `OIL_TANK_REMOVAL`. Its price is the mean of Austrian invoices,
+1,900 EUR, in every country until the next round of estimates.
+
 The do-nothing reference renews the building's fabric (renovisorissues #59, schema version 7):
 every envelope element with an area that no measure replaces is a cost subject `envelope_<element>`
 (roof, facade, floor, window, door), kept and renewed like-for-like at the end of the cost database's
@@ -886,7 +899,7 @@ value, but saves nothing. A landlord's rent increase also begins the year after 
 stays when the next stage starts.
 
 `energy_prices` states what the household pays in year 1, per carrier (`ELECTRICITY`,
-`NATURAL_GAS`, `HEATING_OIL`, `PELLETS`, `WOOD_CHIPS`, `DISTRICT_HEATING`, `HYDROGEN`, `DIESEL`, and
+`NATURAL_GAS`, `LPG`, `HEATING_OIL`, `PELLETS`, `WOOD_CHIPS`, `DISTRICT_HEATING`, `HYDROGEN`, `DIESEL`, and
 `ELECTRICITY_FEED_IN` for the feed-in rate):
 
 ```json
@@ -899,7 +912,7 @@ stays when the next stage starts.
 
 Each value is a number or a band; either field may be left out and keeps the database's value.
 The working price is the **all-in** price, carbon included: where the engine books a carbon price
-separately (Irish gas, oil and district heating), it takes the year-1 carbon price off the stated
+separately (Irish gas, LPG, oil and district heating), it takes the year-1 carbon price off the stated
 price, so year 1 costs exactly what was stated and later years follow the working price's
 escalation plus the CO2 path; a stated price below that carbon price is refused. The standing
 charge replaces the fixed annual charge and escalates with `general`; the feed-in price is the

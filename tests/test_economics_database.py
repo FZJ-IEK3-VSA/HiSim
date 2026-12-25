@@ -548,21 +548,19 @@ class TestTheNaturalGasEmissionFactors:
     """
 
     #: The sources' factors per kWh of NCV, in kg CO2(-eq) per kWh, by (country, year): GEG Anlage 9 (240 g/kWh) for
-    #: the legacy German rows, the legacy table's unsourced 0.247 for 2023, and the IPCC 2006 combustion factor
-    #: (56.1 t/TJ, rounded to 0.20) for the AI-estimate rows.
+    #: the legacy German rows, the legacy table's unsourced 0.247 for 2023. The rows of 2026 state theirs per kWh of GCV, below.
     NET_FACTORS_IN_KG_PER_KWH_NCV = {
         **{("DE", year): 0.24 for year in (2018, 2019, 2020, 2021, 2022, 2024, 2050)},
         ("DE", 2023): 0.247,
-        **{("DE", year): 0.20 for year in (2026, 2035)},
     }
 
     #: The factors a source states per kWh of GCV itself, taken unconverted: Umweltbundesamt AT REP-0888, Erdgas
     #: (fossil) (Brennwert), 181 + 44 upstream = 225 g CO2-eq/kWh; SEAI IE conversion factors, natural gas (GCV),
-    #: 184.7 g CO2/kWh from combustion in 2025.
-    GROSS_FACTORS_IN_KG_PER_KWH_GCV = {("AT", 2025): 0.225, ("AT", 2040): 0.225, ("IE", 2026): 0.1847}
+    #: 184.7 g CO2/kWh from combustion in 2025; Umweltbundesamt DE, emission factor list 2.1, 183.25 g CO2-eq/kWh from combustion.
+    GROSS_FACTORS_IN_KG_PER_KWH_GCV = {("AT", 2025): 0.225, ("AT", 2040): 0.225, ("IE", 2026): 0.1847, ("DE", 2026): 0.1833}
 
     #: The words by which the notes of a row say that its factor is the source's own figure per kWh of GCV, by country.
-    GROSS_FACTOR_WORDS = {"AT": "Brennwert", "IE": "SEAI's own figure per kWh of GCV"}
+    GROSS_FACTOR_WORDS = {"AT": "Brennwert", "IE": "SEAI's own figure per kWh of GCV", "DE": "the environment agency's own figure per kWh of GCV"}
 
     #: Factors per kWh of NCV with the source's own GCV over NCV: the Dutch fuel list of 2026 (56.2 kg/GJ and 31.65 MJ/m3 of NCV)
     #: and the 35.17 MJ/m3 of GCV that also turn the Dutch prices per m3 into prices per kWh.
@@ -601,7 +599,7 @@ class TestTheNaturalGasEmissionFactors:
             assert rows[key].emission_factor_in_kg_per_kwh == round(net_factor / gross_over_net, 4), key
 
     def test_a_gcv_factor_is_the_sources_own_figure(self, database):
-        """The Austrian and Irish rows ship the source's own figure per kWh of GCV, and their notes say so."""
+        """The Austrian, Irish and new German rows ship the source's own figure per kWh of GCV, and their notes say so."""
         rows = self._natural_gas_rows(database)
         for key, gross_factor in self.GROSS_FACTORS_IN_KG_PER_KWH_GCV.items():
             assert rows[key].emission_factor_in_kg_per_kwh == pytest.approx(gross_factor), key
@@ -624,10 +622,11 @@ class TestCalorificBasisOfPriceRows:
     CONTEXT = "energy_prices_XX.json:carrier@2026"
 
     def test_every_shipped_fuel_row_states_the_basis_hisim_reports_its_fuel_on(self, database):
-        """Gas and hydrogen on the GCV, oil, pellets, wood chips and diesel on the NCV; nothing else has a basis."""
+        """Gas, LPG and hydrogen on the GCV, oil, pellets, wood chips and diesel on the NCV; nothing else has a basis."""
         expected = {
             EnergyCarrier.NATURAL_GAS: lt.CalorificBasis.GROSS,
             EnergyCarrier.HYDROGEN: lt.CalorificBasis.GROSS,
+            EnergyCarrier.LPG: lt.CalorificBasis.GROSS,
             EnergyCarrier.HEATING_OIL: lt.CalorificBasis.NET,
             EnergyCarrier.PELLETS: lt.CalorificBasis.NET,
             EnergyCarrier.WOOD_CHIPS: lt.CalorificBasis.NET,
@@ -642,6 +641,7 @@ class TestCalorificBasisOfPriceRows:
         [
             (EnergyCarrier.NATURAL_GAS, lt.CalorificBasis.GROSS),
             (EnergyCarrier.HYDROGEN, lt.CalorificBasis.GROSS),
+            (EnergyCarrier.LPG, lt.CalorificBasis.GROSS),
             (EnergyCarrier.HEATING_OIL, lt.CalorificBasis.NET),
             (EnergyCarrier.PELLETS, lt.CalorificBasis.NET),
             (EnergyCarrier.WOOD_CHIPS, lt.CalorificBasis.NET),
@@ -891,3 +891,17 @@ class TestMaintenanceRateRange:
                 size_unit=lt.Units.ANY,
                 maintenance_rate_override=rate,
             )
+
+
+class TestTheIrishLpgPrice:
+    """SEAI's price of bulk LPG, stated so that the first year's bill is what a household pays."""
+
+    def test_the_first_years_price_is_seais(self, database):
+        """The working price and the CO2 price the engine adds make up 17.59 ct per kWh of GCV."""
+        entry = database.get_energy_price(EnergyCarrier.LPG, 2026, "IE")
+        carbon_price = dict(database.co2_price_paths[("IE", "central")].points)[2026] / 1000.0
+        assert entry.working_price_in_euro_per_kwh.best_estimate + carbon_price * entry.emission_factor_in_kg_per_kwh == pytest.approx(0.1759, abs=5e-5)
+
+    def test_the_emission_factor_is_seais_mass_per_litre_over_the_gross_heating_value(self, database):
+        """1.568 kg of CO2 per litre over 7.09 kWh of GCV per litre, both SEAI's."""
+        assert database.get_energy_price(EnergyCarrier.LPG, 2026, "IE").emission_factor_in_kg_per_kwh == round(1.568 / 7.09, 4)

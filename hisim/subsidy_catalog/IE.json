@@ -3192,6 +3192,7 @@
             "op": "in",
             "value": [
               "NATURAL_GAS",
+              "LPG",
               "HEATING_OIL",
               "PELLETS",
               "WOOD_CHIPS",

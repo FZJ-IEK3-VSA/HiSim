@@ -91,6 +91,7 @@
     "MOULD_GROWTH_ASSESSMENT": {"name": "mould growth assessment", "result_value": "MouldGrowthAssessment"},
     "VENTILATION_CONCEPT": {"name": "ventilation concept", "result_value": "VentilationConcept"},
     "WOODEN_BEAM_END_SURVEY": {"name": "wooden beam end survey", "result_value": "WoodenBeamEndSurvey"},
+    "OIL_TANK_REMOVAL": {"name": "oil tank removal", "result_value": "OilTankRemoval"},
     "AIRTIGHTNESS_TEST": {"name": "airtightness test", "result_value": "AirtightnessTest"},
     "OVERHEATING_RISK_ASSESSMENT": {"name": "overheating risk assessment", "result_value": "OverheatingRiskAssessment"},
     "ELECTRICAL_GRID_CAPACITY_CHECK": {"name": "electrical grid capacity check", "result_value": "ElectricalGridCapacityCheck"},
@@ -137,6 +138,7 @@
     "WOOD_CHIPS": "wood chips",
     "DISTRICT_HEATING": "district heat",
     "HYDROGEN": "hydrogen",
+    "LPG": "liquefied petroleum gas",
     "DIESEL": "diesel"
   },
   "device_fields": {
@@ -304,6 +306,7 @@
     "quoted_purchase_in_euro": "quoted price",
     "anyway_share": "share of the cost that was due anyway",
     "share_of_energy_sold": "share of the energy sold",
+    "purchase_share": "share of the price paid beside another measure of the same year",
     "asset_class": "kind of device",
     "technical_attributes.scop": "seasonal coefficient of performance (SCOP)",
     "technical_attributes.u_value": "U-value",

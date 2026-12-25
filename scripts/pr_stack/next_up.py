@@ -7,13 +7,12 @@ loses it. The rule is in :class:`ReadyRule`.
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import json
 import time
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, List, Sequence, Tuple
 
+from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot
 from scripts.pr_stack.client import StackClient
-from scripts.pr_stack_roller import CheckItem, PullRequestSnapshot, classify_pr, parse_pr_snapshot
 
 
 class ReadyRule:
@@ -31,32 +30,8 @@ class ReadyRule:
     MAIN = "main"
     #: The workflows that must have succeeded. Each reports a success also when the pull request changes nothing it tests.
     REQUIRED_WORKFLOWS = ("tests", "quality", "golden-check")
-    #: The conclusions of the jobs of a run that did nothing, such as one a label started and the next label cancelled.
-    CONCLUSIONS_OF_AN_IDLE_JOB = frozenset({"SKIPPED", "CANCELLED"})
-    #: The workflow that reports the nightly run on main: a fault of main, not of the pull request.
-    NIGHTLY_WORKFLOW = "nightly-status"
     #: What GitHub says about conflicts until it has worked them out.
     UNKNOWN = "UNKNOWN"
-
-    @classmethod
-    def current_checks(cls, checks: Sequence[CheckItem]) -> Tuple[CheckItem, ...]:
-        """Return the checks that count: those of each workflow's newest run that did something.
-
-        GitHub lists the checks of every run on a commit. When the CI ran again on the same commit, the older run's
-        failures are out of date. The nightly run's state is left out. Example: ``tests`` failed in run 1, succeeded in
-        run 2 and was skipped in run 3, so its checks of run 2 count.
-
-        Args:
-            checks: Every check of the pull request's newest commit.
-        """
-        newest: Dict[str, int] = {}
-        for check in checks:
-            if check.run_id is not None and check.conclusion not in cls.CONCLUSIONS_OF_AN_IDLE_JOB:
-                newest[check.workflow] = max(newest.get(check.workflow, 0), check.run_id)
-        return tuple(
-            check for check in checks
-            if check.workflow != cls.NIGHTLY_WORKFLOW and (check.run_id is None or check.run_id == newest.get(check.workflow))
-        )
 
     @classmethod
     def missing(cls, pull_request: PullRequestSnapshot, mergeable: str) -> List[str]:
@@ -71,10 +46,10 @@ class ReadyRule:
             missing.append("it is a draft")
         if not any(label.startswith(cls.REVIEWED_LABEL_PREFIX) for label in pull_request.labels):
             missing.append("no review")
-        own_checks = cls.current_checks(pull_request.checks)
+        own_checks = newest_checks(pull_request.checks)
         succeeded = {check.workflow for check in own_checks if check.conclusion == "SUCCESS"}
         not_run = [workflow for workflow in cls.REQUIRED_WORKFLOWS if workflow not in succeeded]
-        evaluation = classify_pr(dataclasses.replace(pull_request, checks=own_checks))
+        evaluation = classify_pr(pull_request)
         if evaluation.phase == "FAILED":
             missing.append("CI failed: " + ", ".join(sorted({check.name for check in evaluation.failed_checks})))
         elif evaluation.phase != "GREEN":

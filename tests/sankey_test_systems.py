@@ -252,6 +252,60 @@ class SankeySystems:
         return SankeySystems.inputs(kinds, edges)
 
     @staticmethod
+    def two_chps_and_two_batteries() -> SankeyInputs:
+        """Return a January week without a building: two CHPs, a PV system and two batteries at one electricity meter.
+
+        The chain runs from the hydrogen meter over the larger CHP to the electricity meter, so the PV system, the
+        second CHP and the batteries all have to find a side of their own. The heat of the CHPs is linked to nothing.
+        """
+        kinds = {
+            "supply": "boundary",
+            "sun": "boundary",
+            "grid": "boundary",
+            "export": "boundary",
+            "unlinked": "boundary",
+            "HM": "meter",
+            "CHP1": "component",
+            "CHP2": "component",
+            "PV": "component",
+            "M": "meter",
+            "House": "component",
+            "Bat1": "component",
+            "Bat2": "component",
+            **{f"{name} · L": "loss" for name in ("CHP1", "CHP2", "PV", "House", "Bat1", "Bat2")},
+            "Bat1 · S": "storage",
+            "Bat2 · S": "storage",
+        }
+        edges: List[Edge] = [
+            ("supply", "HM", 764.0, "hydrogen", "meter_boundary", "HM.in"),
+            ("HM", "CHP1", 681.0, "hydrogen", "metered", "CHP1.fuel"),
+            ("HM", "CHP2", 83.0, "hydrogen", "metered", "CHP2.fuel"),
+            ("CHP1", "M", 68.0, "electricity", "metered", "CHP1.out"),
+            ("CHP1", "unlinked", 207.0, "space_heating_heat", "boundary", "CHP1.heat"),
+            ("CHP1", "CHP1 · L", 406.0, "hydrogen", "loss", "CHP1.L"),
+            ("CHP2", "M", 8.0, "electricity", "metered", "CHP2.out"),
+            ("CHP2", "unlinked", 25.0, "space_heating_heat", "boundary", "CHP2.heat"),
+            ("CHP2", "CHP2 · L", 50.0, "hydrogen", "loss", "CHP2.L"),
+            ("sun", "PV", 180.0, "solar", "boundary", "PV.in"),
+            ("PV", "PV · L", 146.0, "solar", "loss", "PV.sun loss"),
+            ("PV", "M", 31.0, "electricity", "metered", "PV.out"),
+            ("PV", "PV · L", 3.0, "electricity", "loss", "PV.L"),
+            ("grid", "M", 0.7, "electricity", "meter_boundary", "M.in"),
+            ("M", "House", 58.5, "electricity", "metered", "House.in"),
+            ("M", "export", 49.5, "electricity", "meter_boundary", "M.out"),
+            ("House", "House · L", 58.5, "electricity", "loss", "House.L"),
+            ("M", "Bat1", 0.2, "electricity", "metered", "Bat1.charge"),
+            ("Bat1 · S", "Bat1", 4.6, "electricity", "storage", "Bat1.S"),
+            ("Bat1", "Bat1 · L", 4.2, "electricity", "loss", "Bat1.L"),
+            ("Bat1", "M", 0.6, "electricity", "metered", "Bat1.discharge"),
+            ("M", "Bat2", 0.4, "electricity", "metered", "Bat2.charge"),
+            ("Bat2 · S", "Bat2", 2.5, "electricity", "storage", "Bat2.S"),
+            ("Bat2", "Bat2 · L", 2.7, "electricity", "loss", "Bat2.L"),
+            ("Bat2", "M", 0.2, "electricity", "metered", "Bat2.discharge"),
+        ]
+        return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
     def several_generators() -> SankeyInputs:
         """Return a heat pump and a gas boiler both heating one buffer: the larger is on the chain."""
         kinds = {

@@ -466,6 +466,7 @@ class ParameterBuilder:
         sides = Orientation.sides(graph, node, connect)
         sides.update({flow_id: side for flow_id, side in adjustments.sides.items() if flow_id in sides})
         axis, connecting = ParameterBuilder.axis_and_connection(graph, node.name, prior, prior_flow, placed, axes, sides.get(connect or ""))
+        kwh_per_unit = min_band * constants.px_per_unit / constants.min_band_px
         flows: List[FlowParams] = []
         for flow in node.flows:
             side = sides[flow.flow_id]
@@ -480,11 +481,14 @@ class ParameterBuilder:
                     side,
                 )
             )
+        entry = next((f for f in flows if f.flow_id == connect), None)
+        if entry is not None and entry.orientation == 0 and any(f.orientation == -1 and f.value_kwh > 0 for f in flows):
+            parent = next(d for d in placed if d.component == prior)
+            entry.pathlength = max(entry.pathlength, ParameterBuilder.reach_beside(parent, str(prior_flow), kwh_per_unit, constants))
         wanted = ParameterBuilder.wanted_order(graph, node, flows, connect)
         title, color = styles[node.name]
         # The library's straight trunk is its length less a gap at each end, and the prior's arrowhead reaches into the
         # tail by the notch depth of the widest tail input; the title, centred, needs that room on both sides.
-        kwh_per_unit = min_band * constants.px_per_unit / constants.min_band_px
         notch = max((abs(f.drawn_kwh) / kwh_per_unit / 2 * constants.pitch for f in flows if f.orientation == 0 and f.value_kwh > 0), default=0.0)
         title_room = sizes.title_width.get(node.name, 0.0) + 2 * (constants.title_pad + constants.gap + notch)
         trunk = max(constants.min_trunk, title_room) + adjustments.trunk.get(node.name, 0.0)
@@ -505,6 +509,31 @@ class ParameterBuilder:
         )
 
     @staticmethod
+    def reach_beside(parent: DiagramParams, prior_flow: str, kwh_per_unit: float, constants: LayoutConstants) -> float:
+        """Return how far a parent's other head outputs reach past the band to its child, in u, with the clearance.
+
+        The library draws the outputs of a head one below the other and starts each where the one above it ends, so
+        every output below the child's band ends beside or under the child. A child with inputs from below needs a tail
+        of at least this length, else those bands meet the output and find no way in. Example: a CHP's electricity runs
+        to the meter and its heat, 207 kWh at 200 kWh per u, ends 1.3 u and the arrowhead further on; the batteries'
+        bands enter the meter's south side behind it.
+
+        Args:
+            parent: The parent's parameters.
+            prior_flow: The id of the parent's flow that feeds the child.
+            kwh_per_unit: The figure's scale.
+            constants: The layout constants.
+
+        Returns:
+            The length, 0 when nothing leaves the parent's head below the child's band.
+        """
+        below = [f for f in parent.flows[parent.index(prior_flow) + 1 :] if f.orientation == 0 and f.value_kwh < 0]
+        if parent.flow(prior_flow).orientation != 0 or not below:
+            return 0.0
+        arrowhead = max(abs(f.drawn_kwh) / kwh_per_unit / 2 + constants.shoulder for f in below) * constants.pitch
+        return sum(f.pathlength for f in below) + arrowhead + constants.clearance
+
+    @staticmethod
     def axis_and_connection(
         graph: DrawnGraph,
         name: str,
@@ -518,16 +547,23 @@ class ParameterBuilder:
 
         A root takes its role's nominal axis. A child entering at its tail continues the parent's band (orientation 0);
         a child entering a lateral side keeps its role's nominal axis and enters the frame's top or bottom by the
-        frame rule. An impossible combination falls back to the continuation.
+        frame rule. A source that hangs from the node it feeds is connected by its output, which leaves on the side the
+        band travels to. Example: a PV system above a meter keeps its eastward axis and feeds down from its bottom (-1).
+        An impossible combination falls back to the continuation.
         """
         nominal = Orientation.nominal_axis(graph.roles[name])
         if prior is None or prior_flow is None:
             return nominal, 0
         parent = next(d for d in placed if d.component == prior)
-        band = FrameRule.direction(axes[prior], parent.flow(prior_flow).orientation)
+        parent_flow = parent.flow(prior_flow)
+        feeds_parent = parent_flow.value_kwh > 0
+        band = FrameRule.direction(axes[prior], parent_flow.orientation)
+        if feeds_parent and parent_flow.orientation != 0:
+            band = band.opposite()  # an input on a side travels into the trunk
         if connect_side in (None, Side.TAIL):
             return band, 0
-        orientation = FrameRule.connecting_orientation(nominal, band)
+        # The frame rule is written for an input; an output that travels the same way leaves on the opposite side.
+        orientation = FrameRule.connecting_orientation(nominal, band.opposite() if feeds_parent else band)
         return (band, 0) if orientation is None else (nominal, orientation)
 
     @staticmethod
@@ -547,7 +583,7 @@ class ParameterBuilder:
     def pathlength(graph: DrawnGraph, flow: Flow, side: Side, connect: Optional[str], sizes: TextSizes, constants: LayoutConstants) -> float:
         """Return a flow's initial path length.
 
-        A tree connection's output at the parent is the connection length: its label's width plus a pad at each end, at
+        A tree connection's flow at the parent is the connection length: its label's width plus a pad at each end, at
         least ``min_connection``; the child's connecting input is ``tail_stub`` at a tail, ``link_stub`` on a side; a
         cross-link's stub is ``link_stub``; a boundary supply at a tail ``tail_stub``; the solar cut ``cut_stub``;
         every other terminal branch ``stub``.
@@ -557,10 +593,7 @@ class ParameterBuilder:
         if flow.flow_id == connect:
             return constants.tail_stub if side is Side.TAIL else constants.link_stub
         if flow.kind is FlowKind.LINK:
-            child_edge = next((e for tree in graph.trees for e in tree.edges if e.link_id == flow.link_id), None)
-            is_parent_end = child_edge is not None and (
-                (not child_edge.upstream and child_edge.anchor == flow.node) or (child_edge.upstream and child_edge.placed == flow.node)
-            )
+            is_parent_end = any(edge.link_id == flow.link_id and edge.anchor == flow.node for edge in ParameterBuilder.sub_diagram_order(graph))
             if is_parent_end and flow.link_id is not None:
                 return max(constants.min_connection, sizes.link_label_width.get(flow.link_id, 0.0) + 2 * constants.title_pad)
             return constants.link_stub + ParameterBuilder.seconds_inside(graph, flow) * constants.second_gap
@@ -589,6 +622,18 @@ class ParameterBuilder:
         )
 
     @staticmethod
+    def lateral_input_rank(graph: DrawnGraph, flow: Flow) -> float:
+        """Return the place of a cross-link input on a lateral side, in kWh: the smallest sits nearest the trunk.
+
+        An input counts with its own energy. One from a child of the node counts with the energy the child takes,
+        negative, because the children are stacked by it, the largest nearest the trunk: the child nearest the trunk then
+        gives back nearest the trunk too, and the bands of two batteries lie inside each other. Example: battery A is
+        charged with 0.4 kWh and gives back 0.2, battery B with 0.2 and 0.6; A ranks -0.4 and B -0.2, though B gives more.
+        """
+        edge = next((e for tree in graph.trees for e in tree.edges if (e.anchor, e.placed, e.upstream) == (flow.node, flow.other_end, False)), None)
+        return flow.magnitude_kwh if edge is None else -graph.links[edge.link_id].value_kwh
+
+    @staticmethod
     def wanted_order(graph: DrawnGraph, node: DrawnNode, flows: Sequence[FlowParams], connect: Optional[str]) -> List[str]:
         """Return every flow id of a node, each side's flows in the wanted order (nearest the trunk or topmost first).
 
@@ -597,11 +642,15 @@ class ParameterBuilder:
         ends.
         Cross-link inputs on a lateral side go the other way round, smallest nearest the
         trunk: the source stacks them largest first from its frame's top, and the connectors nest without crossing only
-        when the largest enters farthest from the trunk (the household's two heat flows into the building).
+        when the largest enters farthest from the trunk (the household's two heat flows into the building). The inputs
+        from the node's own children go in the order of the children (``lateral_input_rank``).
+        A cross-link at the head goes below every other output there: the library draws the lowest one longest, so the
+        connector starts free instead of enclosed (a CHP's electricity beside its heat).
         """
         by_id = {f.flow_id: f for f in node.flows}
         seconds = Orientation.parallel_seconds(graph)
         antiparallel = Orientation.antiparallel_seconds(graph)
+        tree_links = {edge.link_id for tree in graph.trees for edge in tree.edges}
 
         def key(params: FlowParams) -> Tuple[int, int, float, str]:
             flow = by_id[params.flow_id]
@@ -612,14 +661,15 @@ class ParameterBuilder:
                 # nearest the trunk at both ends (eastmost bottom input on the upstream node, westmost bottom
                 # output on the downstream node) so it never crosses forward links on the far side.
                 return 0, 1, 0.0, params.flow_id
-            if flow.kind is FlowKind.LINK and flow.link_id in seconds:
+            leaves_head = flow.kind is FlowKind.LINK and not flow.is_input and params.orientation == 0 and flow.link_id not in tree_links
+            if leaves_head or flow.kind is FlowKind.LINK and flow.link_id in seconds:
                 # A second parallel link sits farthest from the trunk at both ends: it leaves its source beyond the
                 # source's other bands on that side and enters its target from the side its connector comes from.
-                return 4, 0, 0.0, params.flow_id
+                return 4, int(leaves_head), -flow.magnitude_kwh if leaves_head else 0.0, params.flow_id
             if flow.kind is FlowKind.LINK:
                 rank = ParameterBuilder.SLOT_RANK.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(ParameterBuilder.SLOT_RANK))
-                ascending = flow.is_input and params.orientation != 0
-                return 1, rank, flow.magnitude_kwh if ascending else -flow.magnitude_kwh, params.flow_id
+                is_lateral_input = flow.is_input and params.orientation != 0
+                return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow) if is_lateral_input else -flow.magnitude_kwh, params.flow_id
             return (3 if flow.kind is FlowKind.RESIDUAL else 2), 0, -flow.magnitude_kwh, params.flow_id
 
         return [f.flow_id for f in sorted(flows, key=key)]

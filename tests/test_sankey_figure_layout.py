@@ -56,6 +56,7 @@ SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.boiler_fed_twice,
     SankeySystems.storage_without_discharge,
     SankeySystems.no_building,
+    SankeySystems.two_chps_and_two_batteries,
     SankeySystems.several_generators,
     SankeySystems.solar_collector_with_pump,
     SankeySystems.undeclared_with_gap,
@@ -567,6 +568,129 @@ def test_antiparallel_chain_return_routes_below_without_blocking_north_tree() ->
     buf = layout.parameters.diagram("Buffer")
     assert hp.flow("HeatPump|HeatPump.loop_defrost").orientation == -1
     assert buf.flow("Buffer|HeatPump.loop_defrost").orientation == -1
+
+
+# several producers and storages at one electricity meter
+
+
+@pytest.fixture(name="chp_layout", scope="module")
+def fixture_chp_layout() -> Layout:
+    """The automatic layout of two CHPs, a PV system and two batteries at one meter."""
+    return PlacementSearch.run(SankeySystems.two_chps_and_two_batteries())
+
+
+def test_further_consumer_of_a_fuel_meter(chp_layout: Layout) -> None:
+    """The second CHP hangs below the hydrogen meter and is fed from the north; the one on the chain stays at the head.
+
+    Catches both at the head, where the second one's fuel runs across the first one's loss.
+    """
+    graph = chp_layout.graph
+    first, second = (next(f for f in graph.node("HM").flows if f.other_end == name) for name in ("CHP1", "CHP2"))
+    assert graph.chain[:3] == ("HM", "CHP1", "M")
+    assert not Orientation.is_further_consumer(graph, first) and Orientation.is_further_consumer(graph, second)
+    fuel = Orientation.other_half(graph, second)
+    assert fuel.node == "CHP2" and fuel.is_input and Orientation.other_half(graph, fuel) == second
+    assert not Orientation.is_further_consumer(graph, fuel)
+    assert Orientation.tree_side(graph, graph.roles["CHP2"], fuel) == "N"
+    parameters = chp_layout.parameters
+    assert parameters.diagram("HM").flow("HM|CHP2.fuel").orientation == -1 and parameters.diagram("HM").flow("HM|CHP1.fuel").orientation == 0
+    apart = dataclasses.replace(graph, chain=("M", "House"))
+    assert not Orientation.is_further_consumer(apart, first) and Orientation.is_further_consumer(apart, second)
+
+
+def test_a_source_feeds_a_meter_from_above_when_another_node_holds_the_tail(chp_layout: Layout, house: DrawnGraph) -> None:
+    """The PV system sits above a meter that hangs from a CHP, and in front of a meter that hangs from nothing."""
+    graph = chp_layout.graph
+    out = next(f for f in graph.node("PV").flows if f.label == "PV.out")
+    assert Orientation.has_anchor(graph, "M") and Orientation.enters_from_above(graph, out)
+    grid = next(f for f in graph.node("M").flows if f.label == "M.in")
+    assert Orientation.meter_rule(graph, grid) == "N" and Orientation.meter_rule(graph, Orientation.other_half(graph, out)) == "N"
+    sides = Orientation.sides(graph, graph.node("PV"), out.flow_id)
+    assert sides["PV|PV.out"] is Side.RIGHT and sides["PV|PV.L"] is Side.LEFT
+    pv = chp_layout.parameters.diagram("PV")
+    assert (pv.prior, pv.axis, pv.flow("PV|PV.out").orientation) == ("M", Direction.E, -1)
+    assert chp_layout.drawing is not None
+    assert TreePlacement.box_of(chp_layout.drawing.drawn, ["PV"]).y0 > chp_layout.drawing.drawn["M"].centre[1]
+    in_house = next(f for f in house.node("PV").flows if f.label == "PV.ElectricityOutput")
+    assert not Orientation.has_anchor(house, "Meter") and not Orientation.enters_from_above(house, in_house)
+
+
+def test_the_label_of_a_source_stands_beside_its_band(chp_layout: Layout) -> None:
+    """Catches the PV label computed with the band instead of against it, which put it beyond the PV system."""
+    assert chp_layout.drawing is not None
+    label = next(label for label in chp_layout.drawing.labels if label.key == "flow:M|PV.out")
+    drawn = chp_layout.drawing.drawn
+    assert drawn["M"].centre[1] < label.box.y0 and label.box.y1 < drawn["PV"].centre[1]
+
+
+def test_reach_beside(chp_layout: Layout) -> None:
+    """The CHP's heat ends its own length, its arrowhead and the clearance past the electricity's band; nothing below gives 0."""
+    parameters = chp_layout.parameters
+    chp, scale = parameters.diagram("CHP1"), parameters.kwh_per_unit
+    heat = chp.flow("CHP1|CHP1.heat")
+    expected = heat.pathlength + (207.0 / scale / 2 + CONSTANTS.shoulder) * CONSTANTS.pitch + CONSTANTS.clearance
+    assert ParameterBuilder.reach_beside(chp, "CHP1|CHP1.out", scale, CONSTANTS) == pytest.approx(expected)
+    assert ParameterBuilder.reach_beside(chp, "CHP1|CHP1.heat", scale, CONSTANTS) == 0.0
+    assert ParameterBuilder.reach_beside(parameters.diagram("HM"), "HM|CHP2.fuel", scale, CONSTANTS) == 0.0
+    assert parameters.diagram("M").flow("M|CHP1.out").pathlength >= expected
+
+
+def test_two_batteries_lie_inside_each_other(chp_layout: Layout) -> None:
+    """The battery charged more hangs nearest the trunk and shallower, and gives back nearest the trunk.
+
+    Catches the discharges ordered by their own size and the
+    nearer battery pushed below the farther one, whose bands then cross the line that feeds its neighbour.
+    """
+    graph, parameters = chp_layout.graph, chp_layout.parameters
+    discharge = {name: next(f for f in graph.node("M").flows if f.label == f"{name}.discharge") for name in ("Bat1", "Bat2")}
+    assert ParameterBuilder.lateral_input_rank(graph, discharge["Bat2"]) == pytest.approx(-0.4)
+    assert ParameterBuilder.lateral_input_rank(graph, discharge["Bat1"]) == pytest.approx(-0.2)
+    assert ParameterBuilder.lateral_input_rank(graph, next(f for f in graph.node("M").flows if f.label == "CHP2.out")) == pytest.approx(8.0)
+    paths = {name: Repair.chain_to_root(parameters, name) for name in ("Bat1", "Bat2", "House", "M")}
+    assert Repair.is_nearer_sibling(graph, parameters, paths["Bat2"], paths["Bat1"])
+    assert not Repair.is_nearer_sibling(graph, parameters, paths["Bat1"], paths["Bat2"])
+    assert not Repair.is_nearer_sibling(graph, parameters, paths["Bat1"], paths["House"])
+    assert not Repair.is_nearer_sibling(graph, parameters, paths["Bat1"], paths["M"])
+    assert chp_layout.drawing is not None
+    drawn = chp_layout.drawing.drawn
+    assert drawn["Bat2"].centre[1] > drawn["Bat1"].centre[1] and drawn["Bat2"].centre[0] < drawn["Bat1"].centre[0]
+    assert drawn["M"].tip("M|Bat2.discharge")[0] > drawn["M"].tip("M|Bat1.discharge")[0]
+
+
+@pytest.mark.parametrize("charge_factor", [1.0, 60.0])
+def test_every_band_takes_the_short_way(charge_factor: float) -> None:
+    """The three connectors into the meter turn once each, also with batteries 60 times larger.
+
+    Catches the CHP's electricity enclosed between its other outputs and a connector turned to the far side in a round
+    that still moves the batteries apart: both give a layout without a fault whose band runs around the whole figure.
+    """
+    inputs = SankeySystems.two_chps_and_two_batteries()
+    links = tuple(dataclasses.replace(k, value_kwh=k.value_kwh * (charge_factor if "Bat" in k.source + k.target else 1.0)) for k in inputs.links)
+    layout = PlacementSearch.run(dataclasses.replace(inputs, links=links))
+    assert layout.drawing is not None and not layout.faults and not layout.overlaps
+    assert {route.shape for route in layout.drawing.routes.values()} == {"L"} and len(layout.drawing.routes) == 3
+
+
+def test_a_source_moves_away_from_the_node_it_feeds(chp_layout: Layout) -> None:
+    """A PV system above the household is lifted by the smallest step, not pushed down through it to its other side."""
+    assert chp_layout.drawing is not None
+    drawn = chp_layout.drawing.drawn
+    adjustments = Adjustments()
+    Repair.band_move(chp_layout.graph, chp_layout.parameters, drawn, ("House", "PV"), adjustments, CONSTANTS)
+    assert adjustments.pathlength == {"M|PV.out": pytest.approx(CONSTANTS.grow)}
+
+
+def test_a_connector_is_not_turned_while_bands_are_separated(chp_layout: Layout) -> None:
+    """A failed connector waits for the bands of the round to clear and is turned in the next one."""
+    assert chp_layout.drawing is not None
+    link_id = next(c.link_id for c in chp_layout.parameters.connectors if c.label == "Bat1.discharge")
+    failed = dataclasses.replace(chp_layout.drawing.routes[link_id], shape="failed")
+    drawing = dataclasses.replace(chp_layout.drawing, routes={link_id: failed})
+    waiting, turned = Adjustments(), Adjustments()
+    overlap = Overlap("band/band", "diagram:Bat1", "diagram:Bat2")
+    Repair.apply(chp_layout.graph, chp_layout.parameters, drawing, [overlap], waiting, CONSTANTS)
+    Repair.apply(chp_layout.graph, chp_layout.parameters, drawing, [], turned, CONSTANTS)
+    assert waiting.pathlength and not waiting.sides and len(turned.sides) == 2
 
 
 # acceptance: §9.2 and §9.3 on the synthetic systems

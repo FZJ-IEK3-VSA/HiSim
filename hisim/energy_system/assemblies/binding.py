@@ -34,7 +34,8 @@ refusals: ``EF-7A`` no partner, ``EF-7B`` several and no verb, ``EF-7C`` ``none:
 partner, ``EF-7E`` an optional port with candidates and no verb, ``EF-7F`` a verb on an inactive
 port, ``EF-7G`` a verb on a port no verb binds, ``EF-7H`` a bound provided output the need's wires do
 not read, ``EF-7J`` a partner or a port that does not fit, ``EF-7K`` a circuit end of another
-circuit, ``EF-7L`` a carrier without exactly one provider, or a fuel provider without a consumer.
+circuit, ``EF-7L`` a carrier without exactly one provider, a fuel provider without a consumer, or
+consumers of one fuel meter that burn different fuels.
 Each names the owner and the port; the refusals that decide among candidates (``EF-7A``, ``EF-7B``,
 ``EF-7C``, ``EF-7E``, an absent ``bind:`` partner) also list the candidates and end in a paste-ready
 verb line. The binder records each refusal (:attr:`PortBinder.refusals`) and goes on with the next
@@ -170,12 +171,13 @@ class PortBinder:
         self.refusals: List[ImportRefusal] = []
 
     def bind(self) -> Dict[str, List[PortRecord]]:
-        """Decides every port of every owner, lowers it, and plans the observers and controllables.
+        """Decides every port of every owner, lowers it, names the sources of the fuel meters, and plans the observers and controllables.
 
         Every port is decided, and a port that cannot be bound is recorded in :attr:`refusals` and gets the record
         ``refused``. The bound consumers of each carrier's provider and the controllable outputs are checked and
         planned only when no port was refused: both read every port's decision, and a refused carrier need would
-        leave its provider without the consumer it names.
+        leave its provider without the consumer it names. A fuel meter whose fuel has several providers in the file gets
+        its bound consumer as the source of its fuel facts (:class:`~hisim.energy_system.assemblies.meter_pinning.FuelMeterPinning`).
 
         Returns:
             Owner reference (``Building``, ``heating``, ``pv.east``) to its ports' records; meaningless when

@@ -89,7 +89,7 @@ from tests.assemblies.mock_components import (
 
 #: A parameter box for the sampler: two numbers (one an integer), an enum, a boolean.
 BOX = f"""
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: sampled/box
 description: A parameter box for the sampler.
@@ -543,7 +543,7 @@ def test_the_isolation_system_binds_a_single_provider_fact_need_to_its_partner(t
     library.add(
         "sampled/scalar_battery",
         f"""
-        schema_version: 5
+        schema_version: 6
         kind: assembly
         name: sampled/scalar_battery
         description: A battery whose fact need reads the peak power of one array.
@@ -613,7 +613,7 @@ def test_a_fact_a_member_reads_without_a_port_gets_its_registered_provider(tmp_p
     library.add(
         "sampled/bare_battery",
         f"""
-        schema_version: 5
+        schema_version: 6
         kind: assembly
         name: sampled/bare_battery
         description: A battery reading its sizing fact from the site without a fact port.
@@ -645,7 +645,7 @@ def test_a_fact_read_behind_an_inactive_fact_port_gets_its_registered_provider(t
     library.add(
         "sampled/conditional_battery",
         f"""
-        schema_version: 5
+        schema_version: 6
         kind: assembly
         name: sampled/conditional_battery
         description: A battery whose fact port is active only while it is not pinned.
@@ -747,7 +747,7 @@ def load_reader(tmp_path: Path) -> ResolvedAssembly:
     library.add(
         "sampled/load_reader",
         f"""
-        schema_version: 5
+        schema_version: 6
         kind: assembly
         name: sampled/load_reader
         description: A device reading two sizing facts from the site without a fact port.
@@ -870,7 +870,7 @@ def test_a_need_two_circuit_ends_bring_partners_of_its_class_for_is_refused_nami
     library.add(
         "sampled/two_ends",
         f"""
-        schema_version: 5
+        schema_version: 6
         kind: assembly
         name: sampled/two_ends
         description: Two boilers, each charging a cylinder of its own, and a need for a cylinder.
@@ -950,7 +950,7 @@ def test_the_member_contract_names_unbounded_outputs_wrong_units_and_unreported_
     library.add(
         "broken/heater",
         f"""
-        schema_version: 5
+        schema_version: 6
         kind: assembly
         name: broken/heater
         description: A heater.

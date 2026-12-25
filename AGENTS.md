@@ -117,7 +117,7 @@ python hisim/hisim_main.py energy_systems/simple_system_setup_one.energy_system.
     simulation_parameters/one_day_15min_export.simulation.yaml
 ```
 
-Results land in a `results/` subdirectory next to the input file. Use `simple_system_setup_one.py` for the cheapest smoke test.
+Results land in a `results/` subdirectory next to the input file. That example is the cheapest smoke test.
 
 
 

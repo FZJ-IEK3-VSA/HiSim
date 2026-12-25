@@ -136,7 +136,7 @@ class Assembly:
 
     #: A valid assembly; a test breaks it by replacing a part.
     VALID: ClassVar[str] = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/base
 parameters:
@@ -255,7 +255,7 @@ class TestConditionValues:
     def test_a_port_condition_on_an_enum_none_is_accepted_and_holds_at_the_default(self, tmp_path: Path) -> None:
         """Catches ``none`` refused on a closed set, or not matching an unstated enum at selection."""
         text = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/cond
 description: A tank whose demand is required only while its mode is unstated.
@@ -284,7 +284,7 @@ tests: {{bounds: [], monotone: []}}
     def test_a_port_condition_on_a_string_parameter_takes_string_values(self, tmp_path: Path, condition: str) -> None:
         """Catches a string condition refused for every real string, or ``none`` matching a non-string unstatement."""
         text = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/cond
 description: A tank switched by a string parameter.
@@ -462,7 +462,7 @@ class TestHelpers:
     def test_a_record_out_of_its_sequence_is_refused_and_one_in_it_is_not(self) -> None:
         """Catches ``recorded_sequence_refusal`` missing a record whose components moved, or refusing a file without a record."""
         text = (
-            "schema_version: 5\nname: r\nsetup_kind: demo\ncomponents:\n  A: {{class: a.A, preset: p}}\n  B: {{class: a.B, preset: p}}\n"
+            "schema_version: 6\nname: r\nsetup_kind: demo\ncomponents:\n  A: {{class: a.A, preset: p}}\n  B: {{class: a.B, preset: p}}\n"
             "metadata: {{imports: {{sequence: [{0}], addresses: {{}}}}}}\n"
         )
         refused = recorded_sequence_refusal(parse_energy_system(text.format("B, A")))

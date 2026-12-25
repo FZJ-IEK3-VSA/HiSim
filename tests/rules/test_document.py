@@ -45,7 +45,7 @@ class Texts:
 
     #: Two components, a source with nothing to say and a consumer taking its defaults; every rule accepts it.
     SKELETON: ClassVar[str] = """\
-schema_version: 5
+schema_version: 6
 name: rule under test
 setup_kind: demo
 components:

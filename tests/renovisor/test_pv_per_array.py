@@ -104,16 +104,15 @@ class TestWhatAPlanDoesWithTheArrays:
             ({"used_area_in_percent": 50, "power_in_watt": 2500}, [("azimuth_180_tilt_30_renewed", 2500.0, ArrayWork.REPLACEMENT)]),
             ({"installation_year": 2026}, [("azimuth_180_tilt_30_renewed", 3000.0, ArrayWork.REPLACEMENT)]),
             ({"installation_year": None}, [("azimuth_180_tilt_30_renewed", 3000.0, ArrayWork.REPLACEMENT)]),
-            ({"condition": "good"}, [("azimuth_180_tilt_30", 3000.0, ArrayWork.KEPT)]),
-            ({"remaining_performance_in_percent": 85}, [("azimuth_180_tilt_30", 3000.0, ArrayWork.KEPT)]),
+            ({"condition": "good"}, [("azimuth_180_tilt_30_renewed", 3000.0, ArrayWork.REPLACEMENT)]),
             (
                 {"used_area_in_percent": 50, "power_in_watt": 5500, "condition": "medium"},
-                [("azimuth_180_tilt_30", 3000.0, ArrayWork.KEPT), ("azimuth_180_tilt_30_extension", 2500.0, ArrayWork.EXTENSION)],
+                [("azimuth_180_tilt_30_renewed", 5500.0, ArrayWork.REPLACEMENT)],
             ),
         ],
     )
     def test_a_record_on_the_same_face(self, change: Dict[str, Any], arrays: List[Tuple[str, float, ArrayWork]]) -> None:
-        """An equal record keeps, a larger share with more power extends, another assessment changes nothing, and anything else replaces."""
+        """An equal record keeps, a larger share with more power extends, and anything else replaces the modules."""
         installation = Roof.installation([Roof.SOUTH], [{**Roof.SOUTH, **change}])
 
         assert [(array.name, array.power_in_watt, array.work) for array in installation.after] == arrays
@@ -377,6 +376,22 @@ class TestAPlanOfSeveralStages:
         bought = StagedArrays.purchases_in_euro([Roof.SOUTH, {**Roof.EAST, "installation_year": 2024}], [[renewed, {**Roof.EAST, "installation_year": 2024}]])
 
         assert bought == {"azimuth_180_tilt_30_renewed": pytest.approx(3600.0 * StagedArrays.PRICE_RISE_PER_YEAR**2)}
+
+    @pytest.mark.parametrize("field, installed, planned", [
+        ("condition", "bad", "good"),
+        ("condition", "bad", None),
+        ("remaining_performance_in_percent", 70, 100),
+        ("remaining_performance_in_percent", 70, None),
+    ])
+    def test_modules_restated_in_another_state_are_new_ones_and_paid(self, field: str, installed: Any, planned: Any) -> None:
+        """3 kW in bad condition become 3 kW in good condition, or in a condition the plan leaves out: new modules, which cost 3,600 EUR."""
+        building = {**Roof.SOUTH, field: installed}
+        plan = {name: value for name, value in {**building, field: planned}.items() if value is not None}
+
+        bought = StagedArrays.purchases_in_euro([building], [[plan]])
+
+        assert bought == {"azimuth_180_tilt_30_renewed": pytest.approx(3600.0 * StagedArrays.PRICE_RISE_PER_YEAR**2)}
+        assert not StagedArrays.purchases_in_euro([building], [[building]])
 
 
 @pytest.mark.base

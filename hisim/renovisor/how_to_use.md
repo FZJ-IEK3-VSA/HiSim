@@ -251,7 +251,8 @@ cost subject are named by the face, e.g. `pv-azimuth_180_tilt_30-PVSystem`, so a
 stage of a plan. A record naming no face (an installation known only by its kWp) is the array `pv_system`, due south at
 the tilt of the roof's shape, `defaulted`.
 
-A plan's records are the installation after the measure. Each is compared with the building's record on the same face:
+A plan's records are the installation after the measure. Each is compared with the building's record on the same face,
+as the contract's note on `faces` says:
 
 | The plan's record | What happens | Name of the array | What is paid |
 |---|---|---|---|
@@ -261,9 +262,9 @@ A plan's records are the installation after the measure. Each is compared with t
 | on a face without modules | a new array | `azimuth_90_tilt_30` | its power |
 | none on a face with modules | the array is taken down | | nothing; the report says so |
 
-`condition` and `remaining_performance_in_percent` are not compared: they say how the modules are doing, not which ones
-they are. A plan that states only one of them differently keeps the array and pays nothing. The other rules are the
-contract's note on `faces`.
+`condition` and `remaining_performance_in_percent` are compared like every other field, because the contract reads a
+changed or missing figure as new modules. A plan that keeps an array therefore repeats both as the building states them.
+Example: the building has 3 kWp in bad condition; a plan with 3 kWp in good condition, or with no condition, buys 3 kWp.
 
 Every stage of a plan is compared with the building, not with the stage before it. So two plans are priced too low:
 modules bought in one stage and exchanged for others on the same face in a later one cost only what their power adds,

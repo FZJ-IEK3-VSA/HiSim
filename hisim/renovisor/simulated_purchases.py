@@ -1,6 +1,6 @@
 """The mark on every measure the simulation installs, which decides where the measure's price is read.
 
-A measure's occurrence that puts a component into the simulated house is marked with that component, and is priced from the
+A measure's occurrence whose purchase is a component of the simulated house is marked with that component, and is priced from the
 component's own cost facts. Only an occurrence without a mark is priced from the request (:mod:`hisim.renovisor.economics_only_costs`).
 So the unit that is paid for cannot differ from the unit that is simulated.
 """

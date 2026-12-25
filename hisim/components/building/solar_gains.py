@@ -25,7 +25,7 @@ calculation moves the weather's digest, and with it every gains entry computed f
 module knowing anything about how the series were made.
 
 **The layering rule.** This module may import pandas and the window model; it may not import the
-component base class, the simulator or a repository (:class:`hisim.caching.keys.ProducerLayering`
+component base class or the simulator (:class:`hisim.caching.keys.ProducerLayering`
 checks it and ``tests/test_building_solar_gains_producer.py`` asserts the closure as an exact set).
 ``hisim.components.building.window`` is in the closure on purpose: the window optics *are* the
 calculation, so an edit to them must move the key. Its own closure is one further module,

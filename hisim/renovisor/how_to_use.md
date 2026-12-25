@@ -114,7 +114,7 @@ measure and a refurbished door U-value of 0, so the `Building` takes the door as
 | File | What it is |
 | --- | --- |
 | `renovisor_<hash>.energy_system.yaml` | the file that ran; `<hash>` is the first 16 hex of the SHA-256 of the canonical request |
-| `mapping_report.json` | what the translator did with every leaf of the request (`fields`, each with the value as sent or the default taken) and every measure, under `writes` where every value of the energy-system file came from (`origin`: `request_direct`, `request_converted`, `request_default` or `translator_choice`; `sources`: the request paths with the values as sent; `rule`: one sentence), and under `economics_stage` the record `python -m hisim.economics staged` reads (below) |
+| `mapping_report.json` | what the translator did with every leaf of the request (`fields`, each with the value as sent or the default taken) and every measure, under `writes` where every value the translator wrote into the energy-system file came from (`origin`: `request_direct`, `request_converted`, `request_default` or `translator_choice`; `sources`: the request paths with the values as sent; `rule`: one sentence), and under `economics_stage` the record `python -m hisim.economics staged` reads (below) |
 | `realized.energy_system.yaml`, `realized.audit.yaml`, `realized.simulation.yaml`, `component_connections.json` | what HiSim made of it, written before the first timestep |
 | `results/` | the simulation's own outputs, including `all_kpis.json` |
 | `result.json` | the KPIs and the costs, every value with its provenance |
@@ -249,8 +249,8 @@ states one is refused (`key.unknown`); bead hisim-route-e-missing-inputs-db0d tr
 `building_config.envelope_details.roof.faces`; `arrays` and `size_in_percent_of_roof_area` are refused with no alias)
 is simulated as an array of its own, with its power, azimuth and tilt (`pv_arrays.PvInstallation`). The array and its
 cost subject are named by the face, e.g. `pv-azimuth_180_tilt_30-PVSystem`, so an array has the same name in every
-stage of a plan. A record naming no face (an installation known only by its kWp) is the array `pv_system`, due south at
-the tilt of the roof's shape, `defaulted`.
+stage of a plan. A record naming no face (an installation known only by its kWp) is the array `pv_system`
+(`pv_system_renewed` where a plan exchanges it), due south at the tilt of the roof's shape, `defaulted`.
 
 A plan's records are the installation after the measure. Each is compared with the building's record on the same face,
 as the contract's note on `faces` says:
@@ -263,8 +263,9 @@ as the contract's note on `faces` says:
 | on a face without modules | a new array | `azimuth_90_tilt_30` | its power |
 | none on a face with modules | the array is taken down | | nothing; the report says so |
 
-`condition` and `remaining_performance_in_percent` are compared like every other field, because the contract reads a
-changed or missing figure as new modules. A plan that keeps an array therefore repeats both as the building states them.
+`installation_year`, `condition` and `remaining_performance_in_percent` are compared like every other field, because the
+contract reads a changed or missing figure as new modules. A plan that keeps an array therefore repeats all three as the
+building states them.
 Example: the building has 3 kWp in bad condition; a plan with 3 kWp in good condition, or with no condition, buys 3 kWp.
 
 Every stage of a plan is compared with the building, not with the stage before it. So two plans are priced too low:
@@ -430,7 +431,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   realized record. The flag is true where the design day needs more than that limit, which is where the
   backup rod has to add lift, up to its rated power. A house that needs between 60 and 75 °C is not flagged:
   the model's compressor heats it alone. Between about 70 and 75 °C the supply then stays a few kelvin below the
-  curve, since a charge ends 2 K below the limit so that the heat pump switches off; (b) counts those hours. A real unit with a refrigerant other than propane may stop at
+  curve, since a charge ends at the latest 2 K below the limit so that the heat pump switches off (at 70.5 °C in
+  time steps of more than 10 minutes); (b) counts those hours. A real unit with a refrigerant other than propane may stop at
   about 60 °C, which the flag does not show. Beside them it holds
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
@@ -580,21 +582,21 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
 - **An insulation layer without a `thickness_in_mm`** is as thick as the country's grant needs, and at least the usual
   thickness: in Ireland the U-value SEAI asks for (outer wall 0.27, rafters 0.20, attic floor 0.16, floor 0.36 or 0.15
   beside new floor heating), in the Netherlands the R-value 3.5 of the new layer (the ISDE pays nothing for the two
-  basement wall measures), each rounded up to 10 mm. The option's line is `defaulted` and states the arithmetic where
-  the grant asks for more than the usual thickness. It starts from the U-value of the house as it is, without the
-  package's other layers, so another layer of the package or of a later stage does not change it. A material that
-  cannot be built so thick keeps the usual thickness, and the line says that the layer alone misses the grant's
-  demand: boards of cork and wood wool have a largest thickness in `materials.yaml`, plaster and screed are spread in
-  coats, and no layer is thicker than the 500 mm a request may state. Roofs and ceilings take several layers of a
-  board, walls and floors one, whose largest thickness also limits the usual one
-  (`hisim/renovisor/grant_thickness.py`). A stated thickness never changes, and a cavity fill is as thick as the
-  cavity.
-- **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same
-  insulation another thickness, material or conductivity, the staged calculation stops and names it, since nobody pays
-  for the difference. That happens when the floor is insulated first and underfloor heating follows, for which SEAI
-  asks more of the floor. In a house with underfloor heating it also happens when `warm_air_heating` follows, since HiSim
-  then renews the emitters the house has: 100 mm of PIR below the floor become 130 mm, for example. State
-  `thickness_in_mm` in both stages then.
+  basement wall measures), each rounded up to 10 mm or to the board's largest thickness, whichever is thinner. The
+  option's line is `defaulted` and states the arithmetic where the grant asks for more than the usual thickness. It
+  starts from the U-value of the house as it is, without the package's other layers, so another layer of the package or
+  of a later stage does not change it. A material that cannot be built so thick keeps the usual thickness, and the line
+  says that the layer alone misses the grant's demand: boards of cork and wood wool have a largest thickness in
+  `materials.yaml`, plaster and screed are spread in coats, and no layer is thicker than the 500 mm a request may
+  state. Roofs and ceilings take several layers of a board, walls and floors one, whose largest thickness also limits
+  the usual one (`hisim/renovisor/grant_thickness.py`). A stated thickness never changes, and a cavity fill is as thick
+  as the cavity.
+- **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same insulation
+  layers of different thermal resistance (thickness divided by conductivity), the staged calculation stops and names
+  it, since nobody pays for the difference. That happens when the floor is insulated first and underfloor heating
+  follows, for which SEAI asks more of the floor. In a house with underfloor heating it also happens when
+  `warm_air_heating` follows, since HiSim then renews the emitters the house has: 100 mm of PIR below the floor become
+  130 mm, for example. State `thickness_in_mm` in both stages then.
 - **Basement walls**: `basement_internal_insulation` and `basement_external_insulation` are simulated as a layer on
   the floor, since HiSim's building has no basement walls. Their cost and embodied CO2 count an assumed area, because
   the request states no size of the basement: walls 2.2 m high below the house's outer walls, whose length is the one
@@ -688,7 +690,8 @@ order; the five subject keys repeat the report's own; `energy_effect_not_simulat
 report's list of the measures whose energy effect HiSim does not simulate (version 2 of the record;
 each is one of `measures`); `catalogue` holds the tables a quote is
 checked against (every measure id, the measures that cost nothing, and per measure the rule naming
-the subject a quote prices). A report written by an image from before the record existed has no
+the subject a quote prices; `"may_buy_several": true` in the rule of `photovoltaic_system` says that one stage
+may buy several arrays, of which the first by name carries the quote). A report written by an image from before the record existed has no
 `economics_stage`, and one with a version-1 record lacks the list; both are refused, translate that
 stage again.
 
@@ -795,8 +798,9 @@ insulation, since it needs a scaffold of its own. The subject's note says so. Th
 insulation without a price, where HiSim has no price of its own for the finish, and beside insulation the request or the
 reader's quote prices, since such a price does not say whether it holds a finish.
 
-Yearly upkeep is booked once too. Insulation above the rafters books that of the tiles, the lead and the gutters. Where the
-package also lays a new `roof_covering`, only the covering's is booked, and the insulation's note says so.
+Yearly upkeep is booked once too. The upkeep of the tiles, the lead and the gutters is that of the roof covering, a new
+`roof_covering` or the one the house keeps (`existing_roof_covering`). Insulation above the rafters books it only where no
+covering does, because HiSim has no price for it. The insulation's note says so.
 
 A plan that replaces an oil boiler by a generator that burns no oil and no HVO also pays once for taking the tank away: a
 cost subject `heating_system.oil_tank_removal` of the class `OIL_TANK_REMOVAL`. Its price is the mean of Austrian invoices,
@@ -902,9 +906,9 @@ figure is withheld. The measures come from the mapping report's `energy_effect_n
 through each stage's record; while `not_implemented_yet.yaml` lists every such measure, none is
 acted on and the key is `null`.
 
-The price of every other measure is that of the component that stands for its purchase in the simulated house
-(`hisim/renovisor/simulated_purchases.py`): the translation marks it, and only an occurrence without a mark is priced from the
-request. The mark belongs to the occurrence and not to the measure: a split unit has one, an evaporative cooler has none. A measure
+A measure whose purchase is a component of the simulated house, e.g. a heat pump, is priced as that component
+(`hisim/renovisor/simulated_purchases.py`): the translation marks it, and a quote in the request replaces only its price. A measure on
+the envelope is priced by the area of its element, and every other occurrence without a mark from the request. The mark belongs to the occurrence and not to the measure: a split unit has one, an evaporative cooler has none. A measure
 priced at two places, or at none, fails the translation.
 
 What a measure without a mark buys is its cost subject (`hisim/renovisor/economics_only_costs.py`). Its
@@ -928,7 +932,8 @@ value, else a default the mapping report calls `approximated`), a size basis and
   lack (ventilation, shading, cooling, generators, foundation insulation) does so only when
   `already_performed_measures` states it, and a wind or hydro generator only when that very power is stated:
   a wind turbine in the house is no old hydro plant. The entry has the type and the size the inventory
-  states; where it states none, those of the new part, which the mapping report calls `approximated`. A new
+  states; where it states none, those of the new part, which the mapping report calls `approximated`. A simulated air conditioner
+  the house has is entered as the unit that was simulated instead: a split unit sized for the house where nothing is stated. A new
   addition is renewed at the end of its life; an assessment, a survey, a chimney removal, hydraulic
   balancing and DIY sealing are bought once, never renewed and written down to nothing (`one_off` in
   `economic_inputs.json`).

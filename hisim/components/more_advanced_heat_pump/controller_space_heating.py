@@ -313,8 +313,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
 
     Supply limit: the heat pump publishes the highest supply temperature of its space-heating circuit
     (``MaximalSpaceHeatingSupplyTemperatureInCelsius``). A target stops there and a charge ends
-    :attr:`SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN` below it (:meth:`heating_band`). A supply temperature of the heating curve above the limit
-    stays the target, since the backup rod lifts the water to it.
+    at the latest :attr:`SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN` below it (:meth:`heating_band`); steps above the
+    part-load threshold end it earlier, with a 5 K upper offset at 70.5 °C for a 75 °C limit. A supply temperature of
+    the heating curve above the limit stays the target, since the backup rod lifts the water to it.
 
     Cycle estimate: above the part-load threshold a step is longer than the heat pump's cycles, and the heat pump's
     on/off state cannot show the starts inside it. The controller, which owns the hysteresis band, estimates them from
@@ -382,9 +383,10 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: heat pump charges at the COP of the 60 s run.
     SHARE_OF_UPPER_OFFSET_IN_TARGET: ClassVar[float] = 0.5
 
-    #: How far below the highest supply the heat pump reaches a charge ends at the latest, in K. The supply stops at
-    #: that limit, so the buffer approaches it without reaching it, and its last kelvins come slowly. An estimate: the
-    #: same 2 K as the default charge end of the hot-water controller, which meets the same effect.
+    #: How far below the highest supply the heat pump reaches a charge ends at the latest, in K; a step above the
+    #: part-load threshold ends it earlier by half the upper offset. The supply stops at that limit, so the buffer
+    #: approaches it without reaching it, and its last kelvins come slowly. An estimate: the same 2 K as the default
+    #: charge end of the hot-water controller, which meets the same effect.
     SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN: ClassVar[float] = 2.0
 
     def __init__(

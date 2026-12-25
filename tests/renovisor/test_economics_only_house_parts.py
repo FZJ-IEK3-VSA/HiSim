@@ -14,7 +14,6 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 import pytest
 
-import hisim
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EvaluationInputs
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
@@ -228,8 +227,7 @@ class TestTheTranslation:
     @staticmethod
     def report(request: Request, whitelist: Whitelist) -> Dict[str, Any]:
         """Return the mapping report of the request's translation under a list."""
-        base_files = Path(hisim.__file__).resolve().parents[1] / "energy_systems"
-        return Translator(base_files, whitelist).translate(request, apply(request, request.measures, whitelist)).report.to_json()
+        return Translator(whitelist).translate(request, apply(request, request.measures, whitelist)).report.to_json()
 
     @pytest.mark.parametrize("planned", [False, True])
     def test_only_the_year_of_an_existing_foundation_insulation_is_used(self, planned: bool) -> None:

@@ -939,7 +939,7 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_control_system(cls, context: MeasureContext) -> None:
-        """Record the heating control in the house; the recorded base files have no night-setback group.
+        """Record the heating control in the house; the composed houses have no night setback.
 
         A type the house block has no word for (``energy_management_system``) is not written. The measure is
         economics-only, whose handler reports the type.

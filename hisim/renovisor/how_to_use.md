@@ -15,7 +15,7 @@ python -m hisim.renovisor validate     request.yaml
 python -m hisim.renovisor capabilities --out capabilities.json [--measures measures.yaml]
 python -m hisim.renovisor variants     --out refurbishment_variants.json
 python -m hisim.renovisor map          [--out translation_map.html]
-python -m hisim.renovisor verify       --out DIR [--base-files DIR]
+python -m hisim.renovisor verify       --out DIR
 ```
 
 `run` is what the backend calls; `--period` defaults to `full_year`, and the two short periods
@@ -124,10 +124,9 @@ Nothing is written outside `--out` except the cache directories (`--cache-dir`, 
 list in `HISIM_CACHE_DIRECTORIES`, which every HiSim run reads; `--cache-dir` outranks it), which are
 shared state rather than output. Without `--cache-dir` and `HISIM_CACHE_DIRECTORIES` a checkout uses
 `.hisim-cache` at its root; an installed HiSim has no such default and refuses the run. `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are retired: a run
-with either set fails and names `HISIM_CACHE_DIRECTORIES` instead. `run` and
-`translate` also take `--base-files`, the directory of the base energy-system files to translate
-against; it defaults to `energy_systems/`. The base files import assemblies from the library
-`energy_systems/assemblies/` of the checkout; an installed HiSim names the library in `HISIM_ASSEMBLY_PATH`.
+with either set fails and names `HISIM_CACHE_DIRECTORIES` instead. The house is put together from a
+site template of `hisim/renovisor/sites/` and assemblies of the library `energy_systems/assemblies/`
+of the checkout; an installed HiSim names the library in `HISIM_ASSEMBLY_PATH`.
 
 **The job directory is disposable.** `--out` is the calculation's result directory, and it holds
 nothing a later calculation needs: every cache entry -- weather series, occupancy profiles, solar
@@ -1006,9 +1005,9 @@ someone writing the sentence users will read.
 ## What the MVP does not do
 
 Every household is simulated as the precomputed `CHR01 Couple both at Work` profile, because the
-image ships no LoadProfileGenerator (decision D-C). The base files are the composed
-files in `energy_systems/`, so a night setback, an air conditioner,
-an energy management system without a battery, a solar thermal collector on a third generator
-and an electric vehicle are all `not_implemented_yet` until that base-file work is done. Every
+image ships no LoadProfileGenerator (decision D-C). The composer
+(`hisim/renovisor/composer.py`) builds no night setback, no air conditioner,
+no energy management system without a battery, no solar thermal collector on a third generator
+and no electric vehicle, so these are all `not_implemented_yet`. Every
 one of those is an entry in the list with a note, and the capability document announces them
 before a request is ever submitted.

@@ -26,7 +26,8 @@ contract's cross-statement rules, the frozen catalogue table and every semantic 
 :mod:`~hisim.renovisor.apply` (one function per measure, which builds the house model from the
 inventory's occurrences and applies the package to a deep copy of it), :mod:`~hisim.renovisor.envelope` (the insulation arithmetic),
 :mod:`~hisim.renovisor.tabula` (which archetype a dwelling is simulated as),
-:mod:`~hisim.renovisor.translate` (the house into one composed base file),
+:mod:`~hisim.renovisor.composer` (the starting energy system, put together from a site template and assemblies),
+:mod:`~hisim.renovisor.translate` (the house written into it),
 :mod:`~hisim.renovisor.emitters` (the emitters a package keeps or replaces, the heat pump's rating
 at their design-day supply, and the result's flag of a generator that cannot reach it),
 :mod:`~hisim.renovisor.report` (the account of every leaf) and
@@ -140,4 +141,8 @@ the translator's own build rather than a user's request.
 #: (``pv-azimuth_180_tilt_30-PVSystem``), where several were one system of their summed power. A plan's records are compared
 #: with the building's face by face: an equal record keeps the array, one with a larger share and more power extends it, any
 #: other difference replaces it. Only what a plan buys is paid for, and the measure's ``cost`` block, in euro per kWp, prices it.
-TRANSLATOR_VERSION: str = "7.1.0"
+#: ``7.2.0`` the starting energy system is put together from a site template and assemblies instead of read from
+#: ``energy_systems/``. No simulated value changes. ``base_file`` of the mapping report and of ``result.json`` names the site
+#: template (``hydronic_buffer.site.yaml``), the line of the heat generator names the imported assembly as its target, and the
+#: command-line option ``--base-files`` is gone.
+TRANSLATOR_VERSION: str = "7.2.0"

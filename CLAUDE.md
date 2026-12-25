@@ -240,8 +240,9 @@ request path, and the inputs the contract lacks), `request.py` (the two schemas,
 contract's cross-statement rules, the frozen catalogue table and every semantic check), `apply.py` (one function
 per measure, which builds the house model from the inventory's occurrences and applies the package to a deep
 copy of it; never names a HiSim component), `envelope.py` (the U-value
-arithmetic), `tabula.py` (the archetype, every `.N.` country), `translate.py` (the house into one
-`*_building_sizer.composed` base file), `emitters.py` (the emitters a package keeps or replaces, the heat pump's rating
+arithmetic), `tabula.py` (the archetype, every `.N.` country), `composer.py` + `sites/`
+(the starting energy system, put together from a site template and the assembly library), `translate.py` (the house
+written into it), `emitters.py` (the emitters a package keeps or replaces, the heat pump's rating
 at their design-day supply, and flag (a) of the result), `report.py` (`mapping_report.json`), `whitelist.py` +
 `not_implemented_yet.yaml` (the one list of what is accepted and not acted on), `simulation.py`, `run.py`,
 `result.py`/`kpis.py`/`costs.py`/`layers.py`/`provenance.py` (`result.json`), `capabilities.py` (the probe

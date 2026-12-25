@@ -190,25 +190,6 @@ class SystemNames:
         gas_meter: Component name of the gas meter, which only gas-fired systems carry.
     """
 
-    #: What a base file's name ends with after its stem.
-    SUFFIX: ClassVar[str] = ".energy_system.yaml"
-
-    #: Composed base stem -> expanded member address of its heat generator.
-    COMPOSED_GENERATOR_BY_STEM: ClassVar[Mapping[str, str]] = MappingProxyType(
-        {
-            "household_gas_building_sizer.composed": "heating-Boiler",
-            "household_gas_solar_thermal_building_sizer.composed": "heating-Boiler",
-            "household_oil_building_sizer.composed": "heating-Boiler",
-            "household_pellets_building_sizer.composed": "heating-Boiler",
-            "household_wood_chips_building_sizer.composed": "heating-Boiler",
-            "household_hydrogen_boiler_building_sizer.composed": "heating-Boiler",
-            "household_heatpump_building_sizer.composed": "heating-HeatPump",
-            "household_heatpump_solar_thermal_building_sizer.composed": "heating-HeatPump",
-            "household_electric_heating_building_sizer.composed": "heating-Heater",
-            "household_district_heating_building_sizer.composed": "heating-Generator",
-        }
-    )
-
     building: str = "Building"
     room_thermostat: str = "RoomThermostat"
     weather: str = "Weather"
@@ -222,15 +203,6 @@ class SystemNames:
     battery: str = "battery-battery-Battery"
     solar_thermal: str = "solar-Collector"
     gas_meter: str = "gas-GasMeter"
-
-    @classmethod
-    def for_composed(cls, base_file_name: str) -> "SystemNames":
-        """Return the component addresses of one base file, which differ only in the heat generator.
-
-        Raises:
-            KeyError: When no generator is stated for the file.
-        """
-        return cls(generator=cls.COMPOSED_GENERATOR_BY_STEM[base_file_name.removesuffix(cls.SUFFIX)])
 
     def with_generator(self, generator: str) -> "SystemNames":
         """Return a copy of these names with a different heat-generator component name."""
@@ -262,7 +234,7 @@ class SystemNames:
 
 
 class ComposedNames:
-    """The component addresses all composed base files share, for uses that do not depend on the heat generator."""
+    """The component addresses all composed houses share, for uses that do not depend on the heat generator."""
 
     #: The addresses, with the heat pump as the generator until a base file is chosen.
     SHARED: ClassVar[SystemNames] = SystemNames()
@@ -527,23 +499,20 @@ class RoleWriter:
 
     Args:
         editor: Mutable working copy of the base energy-system document.
-        base_file_name: File name of the base document, used in error messages.
+        names: The address of each device's component, which the table of targets is built from.
         edits: Mutable edit log appended on every write, swap, or selection.
-        table: Role-to-target mapping table; None takes the one of *base_file_name*.
     """
 
     def __init__(
         self,
         editor: SystemEditor,
-        base_file_name: str,
+        names: SystemNames,
         edits: List[Edit],
-        table: Optional[ComposedRoleTable] = None,
     ) -> None:
         """Store the editor, the edit log and the table of targets."""
         self._editor = editor
-        self._base_file_name = base_file_name
         self._edits = edits
-        self._table = table if table is not None else ComposedRoleTable(SystemNames.for_composed(base_file_name))
+        self._table = ComposedRoleTable(names)
         self._writes: Dict[str, WriteProvenance] = {}
 
     def provenance(self) -> Tuple[WriteProvenance, ...]:
@@ -671,14 +640,14 @@ class RoleWriter:
             The mapping-report target string of the written field.
 
         Raises:
-            TranslateError: When the base file lacks the component promised for *role*.
+            TranslateError: When the energy system lacks the component promised for *role*.
         """
         source = f"heating_system.{option}"
         if not self.write(role, value, source=source, note=note, provenance=provenance):
             target_name = self.target_of(role)
             raise TranslateError(
-                f"the base file {self._base_file_name} has no target {target_name} for {source}",
-                "GeneratorRatings.line promises the component for this generator; give the base file one or change the line",
+                f"the energy system with the generator {self.names.generator} has no target {target_name} for {source}",
+                "GeneratorRatings.line promises the component for this generator; give its blueprint one or change the line",
             )
         return self.target_of(role)
 

@@ -1,38 +1,32 @@
-"""The writes into a composed base file: which import, parameter or assembly each lands in, and what no translation may change."""
+"""The writes into a composed house: which import, parameter or assembly each lands in, and what no translation may change."""
 
 import copy
-from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List
 
 import pytest
 
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.emitter import EnergySystemEmitter
-from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
+from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
 from hisim.renovisor.result import ResultBuilder
 from hisim.renovisor.roles import ComposedRoleTable, ProvenanceSpec, RoleWriter, SystemNames, WriteOrigin, WriteRole
-from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.translate_editor import Edit, EditKind, ImportRule, SystemEditor, TranslateError, default_assembly_resolver
+from hisim.renovisor.vocabulary import HeatGenerator
+from tests.renovisor.composed_houses import ComposedHouses
 from tests.renovisor.test_translate import baseline, translate
 
 pytestmark = pytest.mark.base
 
 
 class Composed:
-    """The composed base files, loaded and opened for writing."""
+    """The houses the tests write into, by heat generator."""
 
-    DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
-    GAS: ClassVar[str] = "household_gas_building_sizer.composed.energy_system.yaml"
-    OIL: ClassVar[str] = "household_oil_building_sizer.composed.energy_system.yaml"
+    GAS: ClassVar[HeatGenerator] = HeatGenerator.CONDENSING_GAS_HEATING
+    OIL: ClassVar[HeatGenerator] = HeatGenerator.CONVENTIONAL_OIL_HEATING
 
     #: Where the values the tests write come from; the writer only passes it on.
     PROVENANCE: ClassVar[ProvenanceSpec] = ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, {}, "a test writes it")
-
-    @classmethod
-    def load(cls, file_name: str) -> EnergySystemFile:
-        """Return one base file as its model."""
-        return load_energy_system(cls.DIRECTORY / file_name)
 
     @classmethod
     def document(cls, model: EnergySystemFile) -> Dict[str, Any]:
@@ -41,13 +35,14 @@ class Composed:
 
 
 class OpenFile:
-    """One base file with a writer on it and the log of the edits made."""
+    """One house with a writer on it and the log of the edits made."""
 
-    def __init__(self, file_name: str) -> None:
-        """Load the file and start a writer over it."""
+    def __init__(self, generator: HeatGenerator, with_solar_thermal: bool = False) -> None:
+        """Compose the house and start a writer over it."""
         self.edits: List[Edit] = []
-        self.editor = SystemEditor(Composed.load(file_name))
-        self.writer = RoleWriter(self.editor, file_name, self.edits)
+        self.model = AssemblyComposer.compose(generator, with_solar_thermal)
+        self.editor = SystemEditor(self.model)
+        self.writer = RoleWriter(self.editor, SystemNames(generator=GeneratorBlueprints.of(generator).generator_component), self.edits)
 
     def write(self, role: WriteRole, value: Any) -> bool:
         """Write one value by its role."""
@@ -57,20 +52,20 @@ class OpenFile:
 class TestTheWriterOnAComposedFile:
     """Every write lands in the import that owns the value, and the log names the place."""
 
-    @pytest.mark.parametrize("file_name", BaseFiles.file_names())
-    def test_the_names_and_the_generators_class_are_those_of_the_expanded_file(self, file_name: str) -> None:
+    @pytest.mark.parametrize(("generator", "with_solar_thermal"), ComposedHouses.every_house())
+    def test_the_names_and_the_generators_class_are_those_of_the_expanded_file(self, generator: HeatGenerator, with_solar_thermal: bool) -> None:
         """The addresses the translator reports exist in the file it runs, and the generator's class is the one that runs.
 
         Catches an address that fell behind a renamed import or member, whose costs and KPIs nobody would find.
         """
-        opened = OpenFile(file_name)
-        components = expand_imports(Composed.load(file_name), default_assembly_resolver())[0].components
-        names = SystemNames.for_composed(file_name)
+        opened = OpenFile(generator, with_solar_thermal)
+        components = expand_imports(opened.model, default_assembly_resolver())[0].components
+        names = opened.writer.names
 
         assert components[names.generator].class_path.rsplit(".", 1)[-1] == opened.writer.generator_class_name()
         assert {names.dhw_storage, names.pv, names.battery} <= set(components)
         assert (names.buffer_storage in components) == any(name.endswith("Buffer") for name in components)
-        assert (names.solar_thermal in components) == ("solar_thermal" in file_name)
+        assert (names.solar_thermal in components) is with_solar_thermal
 
     def test_a_value_lands_in_its_import_parameter(self) -> None:
         """The boiler's output is a parameter of the import ``heating``, the array's azimuth one of its instance ``pv_system``."""
@@ -102,7 +97,7 @@ class TestTheWriterOnAComposedFile:
         assert opened.write(WriteRole.GAS_METER_SUPPLY, "LPG_TANK")
 
         expanded = expand_imports(opened.editor.build(), default_assembly_resolver())[0]
-        assert expanded.components[SystemNames.for_composed(Composed.GAS).gas_meter].config["gas_supply"] == "LPG_TANK"
+        assert expanded.components[opened.writer.names.gas_meter].config["gas_supply"] == "LPG_TANK"
 
     def test_a_file_without_the_import_is_not_written(self) -> None:
         """An oil house has no gas connection: the write says so and leaves no trace."""
@@ -112,12 +107,12 @@ class TestTheWriterOnAComposedFile:
         assert not opened.edits and not opened.writer.provenance()
 
     @pytest.mark.parametrize(
-        "file_name, boiler_type, assembly",
+        "generator, boiler_type, assembly",
         [(Composed.GAS, "CONVENTIONAL", "heating/gas_conventional_boiler"), (Composed.OIL, "CONDENSING", "heating/oil_condensing_boiler")],
     )
-    def test_another_type_of_boiler_is_another_assembly(self, file_name: str, boiler_type: str, assembly: str) -> None:
+    def test_another_type_of_boiler_is_another_assembly(self, generator: HeatGenerator, boiler_type: str, assembly: str) -> None:
         """The boiler that runs has the type asked for."""
-        opened = OpenFile(file_name)
+        opened = OpenFile(generator)
 
         assert opened.write(WriteRole.HEATING_BOILER_TYPE, boiler_type)
 
@@ -147,7 +142,7 @@ class TestTheWriterOnAComposedFile:
 class TestWhatATranslationMayNotChange:
     """The check of a translated composed file against its base file."""
 
-    BASE: ClassVar[EnergySystemFile] = Composed.load(Composed.GAS)
+    BASE: ClassVar[EnergySystemFile] = OpenFile(Composed.GAS).model
 
     CHANGES: ClassVar[Dict[str, Callable[[Dict[str, Any]], Any]]] = {
         "'components.Building.inputs'": lambda document: document["components"]["Building"]["inputs"].pop(),
@@ -235,7 +230,7 @@ class TestTheComponentAddresses:
 
     def test_an_arrays_address_in_its_parts(self) -> None:
         """The import, its instance, the member and the assembly, so nobody has to split the name."""
-        expanded = expand_imports(Composed.load(Composed.GAS), default_assembly_resolver())[0]
+        expanded = expand_imports(OpenFile(Composed.GAS).model, default_assembly_resolver())[0]
 
         written = ResultBuilder.component_addresses(expanded)
 

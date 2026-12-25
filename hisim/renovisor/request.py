@@ -2346,7 +2346,7 @@ class SemanticChecks:
     )
 
     #: The fuel and the boiler type of the ``GenericBoiler`` each boiler generator runs: the
-    #: twin's preset (``BaseFiles.BY_GENERATOR``) with the re-typing of ``BaseFiles.BOILER_TYPE``.
+    #: twin's preset (``GeneratorBlueprints.BY_GENERATOR``) with the re-typing of ``GeneratorBlueprints.BOILER_TYPE``.
     #: ``tests/renovisor/test_translate.py`` pins this table to the translated twins;
     #: ``translate._boiler_installation_year`` reads the fuel.
     BOILER_FUEL_AND_TYPE: ClassVar[Dict[HeatGenerator, Tuple[lt.LoadTypes, BoilerType]]] = {

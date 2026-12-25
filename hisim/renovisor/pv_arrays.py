@@ -49,7 +49,7 @@ class PvArray:
     installation_year: Optional[int] = None
     record: Mapping[str, Any] = field(default_factory=dict, compare=False)
 
-    #: The array whose face is not known: the name the base files give their one array.
+    #: The array whose face is not known: the name the composed house gives its one array.
     UNKNOWN_FACE_NAME: ClassVar[str] = "pv_system"
 
     #: What a name adds where the face also has, or had, an array of the building.

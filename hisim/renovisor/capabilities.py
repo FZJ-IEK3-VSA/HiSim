@@ -1687,21 +1687,14 @@ class ProbeRunner:
     pure is that this takes a second rather than a week.
 
     Args:
-        base_files_directory: Where the composed base files live.
         whitelist: The list every probe is run against; one instance, with its hit record
             cleared between probes.
     """
 
-    #: Where the recorded base files live, relative to the repository root.
-    DEFAULT_BASE_FILES: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
-
-    def __init__(
-        self, base_files_directory: Optional[Path] = None, whitelist: Optional[Whitelist] = None
-    ) -> None:
-        """Store the directory and the list; nothing runs until :meth:`run`."""
-        self._directory = base_files_directory or self.DEFAULT_BASE_FILES
+    def __init__(self, whitelist: Optional[Whitelist] = None) -> None:
+        """Store the list; nothing runs until :meth:`run`."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
-        self._translator = Translator(self._directory, self._whitelist)
+        self._translator = Translator(self._whitelist)
 
     @property
     def whitelist(self) -> Whitelist:
@@ -2904,7 +2897,6 @@ class CapabilityDocument:
     def build(
         cls,
         measures_path: Optional[Path] = None,
-        base_files_directory: Optional[Path] = None,
         probes: Optional[Sequence[Probe]] = None,
     ) -> "CapabilityDocument":
         """Read the catalogue, check the frozen table against it, run the probes and aggregate.
@@ -2919,7 +2911,6 @@ class CapabilityDocument:
         Args:
             measures_path: A ``measures.yaml`` to check the frozen table against; the vendored
                 copy when omitted.
-            base_files_directory: Where the composed base files live.
             probes: The probes to run; the whole committed probe set when omitted. A subset is
                 for tests of the assembly path, not a published document.
 
@@ -2935,7 +2926,7 @@ class CapabilityDocument:
                 refused pair's problems land on no leaf the document lists (:meth:`Conditions.assert_landed`).
         """
         assert_catalogue_matches(measures_path)
-        runner = ProbeRunner(base_files_directory)
+        runner = ProbeRunner()
         results = runner.run(probes)
         return cls.from_results(results, runner.whitelist, measures_path)
 

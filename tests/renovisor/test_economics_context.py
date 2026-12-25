@@ -16,7 +16,6 @@ import dataclasses
 import json
 import os
 import types
-from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 import pytest
@@ -39,6 +38,7 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.simulationparameters import SimulationParameters
 from hisim.renovisor.apply import MeasureRegistry, apply
 from hisim.renovisor.constants import AnywayShareByPlacement, Placement
+from hisim.renovisor.composer import GeneratorBlueprints
 from hisim.renovisor.contract import ContractFiles
 from hisim.economics.subsidies import (
     ApplicantActor,
@@ -69,7 +69,7 @@ from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelo
 from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
-from hisim.renovisor.translate import BaseFiles, Targets, Translator
+from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 from tests.renovisor.test_economics_only_costs import acting_on
@@ -1154,7 +1154,7 @@ class TestTheTables:
         The twin table and the asset table name the same generators, so a generator added to one
         and forgotten in the other fails here and not in a production request.
         """
-        twins, assets = set(BaseFiles.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
+        twins, assets = set(GeneratorBlueprints.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
 
         assert twins == assets == set(HeatGenerator)
         assert not set(SemanticChecks.UNSUPPORTED_GENERATORS) & {member.value for member in HeatGenerator}
@@ -1162,9 +1162,9 @@ class TestTheTables:
     def test_a_generator_a_table_lacks_is_a_named_translator_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Not a bare ``KeyError``: the message names the generator and says the table lacks its row."""
         generator = HeatGenerator.CONVENTIONAL_GAS_HEATING
-        for table in (BaseFiles, GeneratorAssets):
+        for table in (GeneratorBlueprints, GeneratorAssets):
             monkeypatch.setattr(table, "BY_GENERATOR", {key: value for key, value in table.BY_GENERATOR.items() if key is not generator})
-        for lookup in (GeneratorAssets.of, lambda member: BaseFiles.select(member, with_solar_thermal=False)):
+        for lookup in (GeneratorAssets.of, GeneratorBlueprints.of):
             with pytest.raises(TranslatorError) as caught:
                 lookup(generator)
             assert f"'{generator.value}'" in caught.value.message
@@ -1287,10 +1287,6 @@ class TestTheTables:
         )
 
 
-#: Where the composed base files the translator writes into live.
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
-
 def _translated(document: Dict[str, Any]) -> Any:
     """Translate one request the way a run does, twin and economic context included.
 
@@ -1304,7 +1300,7 @@ def _translated(document: Dict[str, Any]) -> Any:
     whitelist = Whitelist.load()
     request = Request.parse(document)
     applied = apply(request, request.measures, whitelist)
-    return Translator(BASE_FILES, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 def _oil_house(*measure_ids: str) -> Dict[str, Any]:

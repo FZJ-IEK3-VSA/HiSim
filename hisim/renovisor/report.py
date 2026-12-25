@@ -14,7 +14,7 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "translator": {"version", "commit", "request_schema_version",
                      "contract": {"commit", "home_inventory_version", "measures_version", "materials_version"},
                      "hisim_commit", "legacy_factors"},
-      "base_file": "household_gas_building_sizer.composed.energy_system.yaml",
+      "base_file": "hydronic_buffer.site.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
       "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
       "measures": [{"id", "status", "options": [{"name", "status", "note?"}], "targets"}],

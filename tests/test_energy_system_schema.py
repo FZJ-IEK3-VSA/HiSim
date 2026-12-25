@@ -63,7 +63,7 @@ class Documents:
             The document as plain data.
         """
         return {
-            "schema_version": 5,
+            "schema_version": 6,
             "name": "one entry under test",
             "setup_kind": "demo",
             "components": {cls.ENTRY_NAME: entry},
@@ -558,7 +558,7 @@ def test_the_committed_schema_refuses_import_level_fields_beside_instances(valid
     def document(extra: Dict[str, Any]) -> Dict[str, Any]:
         """Build a document with an import carrying extra import-level keys beside instances."""
         return {
-            "schema_version": 5,
+            "schema_version": 6,
             "name": "imports under test",
             "setup_kind": "demo",
             "imports": {
@@ -586,8 +586,8 @@ def test_the_committed_schema_accepts_the_one_format_number_with_and_without_imp
     """Catches a schema that still ties the format number to the imports, or accepts a retired number."""
     document = {"name": "format number", "setup_kind": "demo", "components": {}, **imports}
 
-    assert errors_of(validator, {"schema_version": 5, **document}) == []
-    for retired in (3, 4):
+    assert errors_of(validator, {"schema_version": 6, **document}) == []
+    for retired in (3, 4, 5):
         assert errors_of(validator, {"schema_version": retired, **document})
 
 
@@ -598,7 +598,7 @@ def test_the_committed_schema_refuses_reserved_keys_inside_import_parameters(
 ) -> None:
     """Catches the schema accepting a reserved field written as an ordinary import parameter."""
     document = {
-        "schema_version": 5,
+        "schema_version": 6,
         "name": "imports under test",
         "setup_kind": "demo",
         "imports": {
@@ -627,7 +627,7 @@ def test_the_committed_schema_bounds_an_installation_year(validator: Any, form: 
         else:
             entry["instances"] = {"east": {"installation_year": installation_year}}
         return {
-            "schema_version": 5,
+            "schema_version": 6,
             "name": "imports under test",
             "setup_kind": "demo",
             "imports": {"boiler": entry},

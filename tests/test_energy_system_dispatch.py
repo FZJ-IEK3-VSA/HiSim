@@ -99,7 +99,7 @@ class Household:
         Returns:
             The complete energy-system text.
         """
-        return f"""schema_version: 5
+        return f"""schema_version: 6
 name: pv battery ems household
 setup_kind: demo
 components:

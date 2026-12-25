@@ -9,7 +9,7 @@
 # file. The heating curve owns the heating threshold, so it is built with the preset direct_room_heating. The energy manager
 # reads the heater's two electricity outputs by its class's declarations.
 
-schema_version: 5
+schema_version: 6
 name: household_electric_heating_building_sizer
 setup_kind: residential
 description: Household electric heating system setup with building sizing.

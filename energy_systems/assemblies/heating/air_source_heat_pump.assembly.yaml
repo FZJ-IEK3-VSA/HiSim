@@ -13,7 +13,7 @@
 # A heat pump without DHW is its own assembly, `heating/air_source_heat_pump_space_heating_only` (D29): the class
 # builds its DHW outputs only with with_domestic_hot_water_preparation, so each shape has its own contract.
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: heating/air_source_heat_pump
 description: Air-to-water heat pump (hplib) with a parallel space-heating buffer, for space heating and DHW.

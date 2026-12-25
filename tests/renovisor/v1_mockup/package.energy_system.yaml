@@ -1,4 +1,4 @@
-schema_version: 5
+schema_version: 6
 name: renovisor_a1bc6f68b3c3ee16
 setup_kind: residential
 description: RenoVisor translator 3.0.0 from base household_heatpump_building_sizer.grouped.energy_system.yaml

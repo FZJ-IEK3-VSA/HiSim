@@ -7,7 +7,7 @@
 # never that sum (a meter reads physics ports only), and a meter observing that sum and a flow this manager observes
 # is refused.
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: control/ems_self_consumption
 description: Surplus controller maximising PV self-consumption (L2GenericEnergyManagementSystem).

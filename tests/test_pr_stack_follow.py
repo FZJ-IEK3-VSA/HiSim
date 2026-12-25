@@ -726,7 +726,7 @@ def test_a_pull_request_without_a_commit_is_left_alone() -> None:
 def test_after_too_many_questions_it_asks_none_for_ten_minutes(
     stack: Stack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], where: str
 ) -> None:
-    """GitHub may shut out who goes on asking. However often it refuses, the command does not end."""
+    """Who goes on asking may be shut out by GitHub. However often it refuses, the command does not end."""
     refusals = [RuntimeError("gh: API rate limit exceeded for user (HTTP 403)")] * (Follower.MAXIMAL_FAILURES + 1)
     pauses: List[float] = []
     follower = stack.follower()

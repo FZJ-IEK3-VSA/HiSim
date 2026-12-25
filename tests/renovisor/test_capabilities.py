@@ -107,7 +107,9 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: since their savings are not simulated (20 / 12 / 18 became 20 / 13 / 17).
 #: Air tightness measures and foundation insulation got researched Irish cost rows and are `approximated`,
 #: since their savings are not simulated (20 / 13 / 17 became 20 / 15 / 15).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 15, "not_implemented_yet": 15}
+#: The facade finishes and the roof coverings got Irish cost rows and are `approximated`,
+#: since their effect is not simulated (20 / 15 / 15 became 20 / 17 / 13).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 17, "not_implemented_yet": 13}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
@@ -118,8 +120,6 @@ EXPECTED_NOT_IMPLEMENTED = {
     "air_conditioners",
     "optimize_behaviour_for_self_consumption_of_pv",
     # Contract 12da9bb's measures HiSim has no model for, economics-only (EconomicsOnly.SPECS) and listed until priced.
-    "facade_surface",
-    "roof_covering",
     "chimney_removal",
     "dehumidifier",
     "hydraulic_balancing",

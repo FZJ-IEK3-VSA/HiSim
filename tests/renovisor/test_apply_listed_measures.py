@@ -33,8 +33,6 @@ MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "window_thermal_covers",
     "air_conditioners",
     "optimize_behaviour_for_self_consumption_of_pv",
-    "facade_surface",
-    "roof_covering",
     "chimney_removal",
     "dehumidifier",
     "hydraulic_balancing",

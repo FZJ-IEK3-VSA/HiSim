@@ -222,7 +222,7 @@
         "request_stage": null
       },
       {
-        "id": 130,
+        "id": 148,
         "parameter": "energy_prices_IE.ELECTRICITY@2026.working_price_in_euro_per_kwh",
         "label": "Electricity, price per kWh",
         "value": {
@@ -247,7 +247,7 @@
         "request_stage": null
       },
       {
-        "id": 131,
+        "id": 149,
         "parameter": "energy_prices_IE.ELECTRICITY@2026.standing_charge_in_euro_per_year",
         "label": "Electricity, standing charge per year",
         "value": {
@@ -272,7 +272,7 @@
         "request_stage": null
       },
       {
-        "id": 132,
+        "id": 150,
         "parameter": "energy_prices_IE.ELECTRICITY_FEED_IN@2026.working_price_in_euro_per_kwh",
         "label": "Electricity fed into the grid, price per kWh",
         "value": {
@@ -304,7 +304,7 @@
         "request_stage": null
       },
       {
-        "id": 133,
+        "id": 151,
         "parameter": "energy_prices_IE.ELECTRICITY_FEED_IN@2026.feed_in_kind",
         "label": "Electricity fed into the grid, kind of feed-in payment",
         "value": "MARKET_LINKED",
@@ -332,7 +332,7 @@
         "request_stage": null
       },
       {
-        "id": 135,
+        "id": 153,
         "parameter": "escalation_defaults_IE.carriers.ELECTRICITY",
         "label": "Electricity, price escalation per year",
         "value": 0.02,
@@ -353,7 +353,7 @@
         "request_stage": null
       },
       {
-        "id": 136,
+        "id": 154,
         "parameter": "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh",
         "label": "Electricity, CO2 emission factor",
         "value": 0.1979,
@@ -374,7 +374,7 @@
         "request_stage": null
       },
       {
-        "id": 139,
+        "id": 157,
         "parameter": "devices_IE.PV@2026.specific_investment",
         "label": "Photovoltaics, price per kW",
         "value": {
@@ -399,7 +399,7 @@
         "request_stage": null
       },
       {
-        "id": 140,
+        "id": 158,
         "parameter": "devices_IE.PV@2026.fixed_installation_cost_in_euro",
         "label": "Photovoltaics, fixed installation cost",
         "value": 0.0,
@@ -420,7 +420,7 @@
         "request_stage": null
       },
       {
-        "id": 141,
+        "id": 159,
         "parameter": "devices_IE.PV@2026.planning_cost_in_euro",
         "label": "Photovoltaics, planning cost",
         "value": 0.0,
@@ -441,7 +441,7 @@
         "request_stage": null
       },
       {
-        "id": 146,
+        "id": 164,
         "parameter": "PVSystem.size",
         "label": "Photovoltaics, size",
         "value": 12.030000000000001,
@@ -460,7 +460,7 @@
         "request_stage": null
       },
       {
-        "id": 148,
+        "id": 166,
         "parameter": "subsidy_context.applicant.actor",
         "label": "Grant eligibility, who applies",
         "value": "OWNER_OCCUPIER",
@@ -481,7 +481,7 @@
         "request_stage": null
       },
       {
-        "id": 149,
+        "id": 167,
         "parameter": "subsidy_context.building.construction_year",
         "label": "Grant eligibility, construction year of the building",
         "value": 1975.0,
@@ -500,7 +500,7 @@
         "request_stage": 1
       },
       {
-        "id": 150,
+        "id": 168,
         "parameter": "subsidy.IE_SEAI_SOLAR_PV",
         "label": "SEAI solar PV grant, kind of benefit",
         "value": "TIERED_PER_UNIT",
@@ -522,7 +522,7 @@
         "request_stage": null
       },
       {
-        "id": 151,
+        "id": 169,
         "parameter": "subsidy.IE_SEAI_SOLAR_PV",
         "label": "SEAI solar PV grant, amount",
         "value": 1800.0,
@@ -544,7 +544,7 @@
         "request_stage": null
       },
       {
-        "id": 163,
+        "id": 181,
         "parameter": "existing_assets.GAS_HEATER.size",
         "label": "Existing gas boiler, size",
         "value": 11.43883586558875,
@@ -563,7 +563,7 @@
         "request_stage": null
       },
       {
-        "id": 164,
+        "id": 182,
         "parameter": "existing_assets.GAS_HEATER.installation_year",
         "label": "Existing gas boiler, installation year",
         "value": 2008.0,
@@ -582,7 +582,7 @@
         "request_stage": 1
       },
       {
-        "id": 181,
+        "id": 199,
         "parameter": "existing_assets.SPACE_HEATING_STORAGE.size",
         "label": "Existing heating buffer tank, size",
         "value": 369.18,
@@ -601,7 +601,7 @@
         "request_stage": null
       },
       {
-        "id": 182,
+        "id": 200,
         "parameter": "existing_assets.SPACE_HEATING_STORAGE.installation_year",
         "label": "Existing heating buffer tank, installation year",
         "value": 2008.0,
@@ -620,7 +620,7 @@
         "request_stage": 1
       },
       {
-        "id": 193,
+        "id": 211,
         "parameter": "existing_assets.HEAT_DISTRIBUTION_SYSTEM_RADIATOR.size",
         "label": "Existing radiators, size",
         "value": 140.0,
@@ -639,7 +639,7 @@
         "request_stage": null
       },
       {
-        "id": 194,
+        "id": 212,
         "parameter": "existing_assets.HEAT_DISTRIBUTION_SYSTEM_RADIATOR.installation_year",
         "label": "Existing radiators, installation year",
         "value": 2008.0,
@@ -658,7 +658,7 @@
         "request_stage": 1
       },
       {
-        "id": 201,
+        "id": 219,
         "parameter": "external_insulation.size",
         "label": "External wall insulation, size",
         "value": 140.0,
@@ -677,7 +677,7 @@
         "request_stage": 1
       },
       {
-        "id": 202,
+        "id": 220,
         "parameter": "external_insulation.investment_cost_override_in_euro",
         "label": "External wall insulation, stated price",
         "value": {
@@ -700,7 +700,7 @@
         "request_stage": 1
       },
       {
-        "id": 203,
+        "id": 221,
         "parameter": "external_insulation.installation_cost_override_in_euro",
         "label": "External wall insulation, stated installation cost",
         "value": 0.0,
@@ -719,7 +719,7 @@
         "request_stage": null
       },
       {
-        "id": 204,
+        "id": 222,
         "parameter": "devices_IE.WALL_EXTERNAL_INSULATION@2026.removal_cost_in_euro",
         "label": "External wall insulation, removal cost",
         "value": 0.0,
@@ -740,7 +740,7 @@
         "request_stage": null
       },
       {
-        "id": 208,
+        "id": 226,
         "parameter": "devices_IE.WALL_EXTERNAL_INSULATION@2026.specific_investment",
         "label": "External wall insulation, price per m2",
         "value": {
@@ -765,7 +765,7 @@
         "request_stage": null
       },
       {
-        "id": 209,
+        "id": 227,
         "parameter": "existing_assets.WALL_EXTERNAL_INSULATION.size",
         "label": "Existing external wall insulation, size",
         "value": 140.0,
@@ -784,7 +784,7 @@
         "request_stage": null
       },
       {
-        "id": 215,
+        "id": 234,
         "parameter": "hot_water_tank_and_pipe_insulation.quoted_purchase_in_euro",
         "label": "Hot water tank and pipe insulation, quoted price",
         "value": 450.0,
@@ -803,7 +803,7 @@
         "request_stage": null
       },
       {
-        "id": 216,
+        "id": 235,
         "parameter": "simulation.ELECTRICITY.energy_bought",
         "label": "Electricity bought per year",
         "value": 13337.492740803527,
@@ -822,7 +822,7 @@
         "request_stage": null
       },
       {
-        "id": 217,
+        "id": 236,
         "parameter": "simulation.ELECTRICITY.energy_sold",
         "label": "Electricity sold per year",
         "value": 982.707701481465,
@@ -1061,31 +1061,31 @@
     ],
     "value_inputs": {
       "/plan/by_subject/6/investment_in_euro": [
-        139,
-        140,
-        141,
-        146
+        157,
+        158,
+        159,
+        164
       ],
-      "/plan/by_subject/13/investment_in_euro": [
+      "/plan/by_subject/15/investment_in_euro": [
         72,
-        201,
-        202,
-        203,
-        204
+        219,
+        220,
+        221,
+        222
       ],
-      "/plan/by_subject/14/investment_in_euro": [
-        215
+      "/plan/by_subject/16/investment_in_euro": [
+        234
       ],
       "/plan/by_subject/9/npv_in_euro": [],
       "/plan/subsidies/0": [
-        139,
-        140,
-        141,
-        146,
-        148,
-        149,
-        150,
-        151
+        157,
+        158,
+        159,
+        164,
+        166,
+        167,
+        168,
+        169
       ],
       "/plan/totals/sunk_cost_written_off_in_euro": [
         7,
@@ -1096,33 +1096,33 @@
         39,
         73,
         80,
-        163,
-        164,
         181,
         182,
-        193,
-        194,
-        208,
-        209
+        199,
+        200,
+        211,
+        212,
+        226,
+        227
       ],
       "/plan/energy_year1/0": [
         2,
-        130,
-        131,
-        132,
-        133,
-        135,
-        216,
-        217
+        148,
+        149,
+        150,
+        151,
+        153,
+        235,
+        236
       ],
       "/plan/co2/operational_year1_in_kg": [
-        136,
-        216
+        154,
+        235
       ],
       "/plan/co2/by_year_in_kg/0": [],
       "/plan/co2/by_year_in_kg/12": [
-        136,
-        216
+        154,
+        235
       ],
       "/reference/annual/0": []
     }

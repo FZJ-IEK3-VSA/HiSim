@@ -418,6 +418,13 @@ class EconomicsOnlyCosts:
         ),
     }
 
+    #: The measures a stage acts on whose first part is sized by an area, so that a cost block of the request prices them.
+    BAND_PRICED: ClassVar[FrozenSet[str]] = frozenset({
+        "external_foundation_insulation",
+        "facade_surface",
+        "roof_covering",
+        "shallow_air_tightness_measures",
+    })
     #: The renewal rules of a part that may renew one the house has.
     COUNTERPART_RULES: ClassVar[Tuple[Renewal, ...]] = (Renewal.REGISTER, Renewal.REGISTER_WHEN_PRESENT)
     #: The bases that buy exactly one, each with the statement of why.

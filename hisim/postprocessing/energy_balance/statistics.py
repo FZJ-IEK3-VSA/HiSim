@@ -29,6 +29,10 @@ class LoopStatistics:
     #: The quantile of the flow-weighted supply the report calls the loop's maximum: the fraction of the loop's water
     #: at or below it, between 0 and 1. A single hot step of a long run must not set the label alone.
     SUPPLY_QUANTILE: ClassVar[float] = 0.99
+    #: The quantile of the flow-weighted cooling supply: the fraction at or below it (1st percentile).
+    COOLING_SUPPLY_QUANTILE: ClassVar[float] = 0.01
+    #: Minimum temperature drop (return - supply) in K above which a flowing step counts as cooling rather than noise.
+    COOLING_DELTA_THRESHOLD_IN_KELVIN: ClassVar[float] = 1e-6
     #: The length of one hour, in s.
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
 
@@ -204,6 +208,78 @@ class LoopStatistics:
         mass_flow = np.asarray(mass_flow_in_kg_per_second, dtype=float)
         flowing_above = np.where(supplies > design_supply_limit_in_celsius, mass_flow, 0.0)
         return LoopStatistics.hours_with_flow(flowing_above, seconds_per_timestep)
+
+    @staticmethod
+    def heating_mass_flow(
+        *,
+        mass_flow_in_kg_per_second: np.ndarray,
+        supply_temperature_in_celsius: np.ndarray,
+        return_temperature_in_celsius: np.ndarray,
+    ) -> np.ndarray:
+        """Return mass flow on non-cooling flowing steps (supply >= return - noise) and 0 elsewhere, in kg/s."""
+        flow = np.asarray(mass_flow_in_kg_per_second, dtype=float)
+        supply = np.asarray(supply_temperature_in_celsius, dtype=float)
+        returned = np.asarray(return_temperature_in_celsius, dtype=float)
+        is_heating = LoopStatistics.flowing_steps(flow) & (supply >= returned - LoopStatistics.COOLING_DELTA_THRESHOLD_IN_KELVIN)
+        return np.where(is_heating, flow, 0.0)
+
+    @staticmethod
+    def cooling_mass_flow(
+        *,
+        mass_flow_in_kg_per_second: np.ndarray,
+        supply_temperature_in_celsius: np.ndarray,
+        return_temperature_in_celsius: np.ndarray,
+    ) -> np.ndarray:
+        """Return mass flow on strictly cooling flowing steps (supply < return - noise) and 0 elsewhere, in kg/s."""
+        flow = np.asarray(mass_flow_in_kg_per_second, dtype=float)
+        supply = np.asarray(supply_temperature_in_celsius, dtype=float)
+        returned = np.asarray(return_temperature_in_celsius, dtype=float)
+        is_cooling = LoopStatistics.flowing_steps(flow) & (supply < returned - LoopStatistics.COOLING_DELTA_THRESHOLD_IN_KELVIN)
+        return np.where(is_cooling, flow, 0.0)
+
+    @staticmethod
+    def supply_p01_flow_weighted_in_celsius(
+        *, supply_temperature_in_celsius: np.ndarray, mass_flow_in_kg_per_second: np.ndarray
+    ) -> Optional[float]:
+        """Return the 1st percentile of a cooling loop's supply temperature weighted by mass flow, in °C."""
+        flowing = LoopStatistics.flowing_steps(mass_flow_in_kg_per_second)
+        if not flowing.any():
+            return None
+        supplies = np.asarray(supply_temperature_in_celsius, dtype=float)[flowing]
+        weights = np.asarray(mass_flow_in_kg_per_second, dtype=float)[flowing]
+        order = np.argsort(supplies)
+        cumulative_weight_fraction = np.cumsum(weights[order]) / weights.sum()
+        return float(np.interp(LoopStatistics.COOLING_SUPPLY_QUANTILE, cumulative_weight_fraction, supplies[order]))
+
+    @staticmethod
+    def cooling_summary(
+        *,
+        mass_flow_in_kg_per_second: np.ndarray,
+        supply_temperature_in_celsius: np.ndarray,
+        return_temperature_in_celsius: np.ndarray,
+        seconds_per_timestep: float,
+    ) -> Optional[Dict[str, Any]]:
+        """Return cooling-step loop statistics when the loop carries cooling steps, else None."""
+        cooling_flow = LoopStatistics.cooling_mass_flow(
+            mass_flow_in_kg_per_second=mass_flow_in_kg_per_second,
+            supply_temperature_in_celsius=supply_temperature_in_celsius,
+            return_temperature_in_celsius=return_temperature_in_celsius,
+        )
+        if not LoopStatistics.flowing_steps(cooling_flow).any():
+            return None
+        return {
+            "steps_with_flow": LoopStatistics.steps_with_flow(cooling_flow),
+            "hours_with_flow": LoopStatistics.hours_with_flow(cooling_flow, seconds_per_timestep),
+            "supply_mean_flow_weighted_in_celsius": LoopStatistics.supply_mean_flow_weighted_in_celsius(
+                supply_temperature_in_celsius=supply_temperature_in_celsius, mass_flow_in_kg_per_second=cooling_flow
+            ),
+            "return_mean_flow_weighted_in_celsius": LoopStatistics.return_mean_flow_weighted_in_celsius(
+                return_temperature_in_celsius=return_temperature_in_celsius, mass_flow_in_kg_per_second=cooling_flow
+            ),
+            "supply_p01_flow_weighted_in_celsius": LoopStatistics.supply_p01_flow_weighted_in_celsius(
+                supply_temperature_in_celsius=supply_temperature_in_celsius, mass_flow_in_kg_per_second=cooling_flow
+            ),
+        }
 
 
 class StorageTemperatureThresholds:

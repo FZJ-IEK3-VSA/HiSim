@@ -324,7 +324,8 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: Whether the brine circuit may cool the building passively, without running the
     #: compressor. Only meaningful for a brine/water machine.
     passive_cooling_with_brine: bool = False
-    #: Electrical power the brine pump draws, for a machine with a primary circuit of its own.
+    #: Rated electrical power the brine pump draws while the compressor runs, for a machine with a primary circuit of
+    #: its own (fixed-speed circulation pump at rated power during compressor runtime).
     electrical_input_power_brine_pump_in_watt: Optional[float] = None
     #: The secondary pump's constant flow, in kg/s: the machine heats this flow in every arrangement and lifts it by
     #: as much as its outlet control needs. Sizable: left ``AUTO`` it carries the rated thermal power over the 5 K lift
@@ -542,8 +543,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     fraction of the step that ends the space-heating buffer at the controller's target. Below 1 the heat pump publishes
     the averaged flow at the outlet of its power and books ``P_th = m c (T_out - T_ret)`` from that flow; the
     compressor delivers it for as much of the step as it needs at an outlet no higher than its maximal one, and the rod
-    only the heat the unraised outlet needs beyond that limit (:meth:`BackupHeatingRod.heating`); the brine pump draws
-    the compressor's share of its electricity. A space-heating step the
+    only the heat the unraised outlet needs beyond that limit (:meth:`BackupHeatingRod.heating`); the fixed-speed
+    brine pump runs at its rated power for the compressor's running-time share of the step (whole step while
+    modulating, cycling fraction below the minimum output). A space-heating step the
     heat pump keeps running against its controller (its minimum running time) runs the whole step. It reports the actual
     ratio it ran with (``ActualPartLoadRatioSh``): the requested ratio, 1 for a step it keeps running on its own, 0 in
     any other mode.
@@ -1929,6 +1931,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         *,
         compressor_maximal_outlet_temperature_in_celsius: float,
         frost_capacity_and_cop_factor: float = 1.0,
+        compressor_minimum_thermal_power_in_watt: Optional[float] = None,
     ) -> "RodAssistedHeating":
         """Return a heating circuit's step shared between the compressor and the backup heating rod.
 
@@ -1950,24 +1953,24 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 configured space-heating supply limit or the hot-water compressor cap.
             frost_capacity_and_cop_factor: The share of defrost-free capacity and COP the frosted evaporator still has,
                 dimensionless, from 0 to 1; 1 for a clean coil, a brine or water source, or a test without one.
+            compressor_minimum_thermal_power_in_watt: The lowest thermal power the compressor holds before cycling, in
+                W; ``None`` for a non-modulating full-output step such as hot water.
 
         Returns:
-            The step's heat, electricity, flow and outlet.
+            The step's heat, electricity, shares, flow and outlet.
         """
         compressor_cop = results.cop * frost_capacity_and_cop_factor
         if circuit.required_outlet_temperature_in_celsius > compressor_maximal_outlet_temperature_in_celsius:
-            compressor_cop = (
-                self.compressor_cop_at_outlet(
-                    source_temperature_in_celsius=conditions.source_temperature_in_celsius,
-                    outlet_temperature_in_celsius=compressor_maximal_outlet_temperature_in_celsius,
-                )
-                * frost_capacity_and_cop_factor
-            )
+            compressor_cop = self.compressor_cop_at_outlet(
+                source_temperature_in_celsius=conditions.source_temperature_in_celsius,
+                outlet_temperature_in_celsius=compressor_maximal_outlet_temperature_in_celsius,
+            ) * frost_capacity_and_cop_factor
         return self.backup_heating_rod.heating(
             circuit,
             compressor_thermal_capacity_in_watt=results.thermal_power_in_watt * frost_capacity_and_cop_factor,
             compressor_maximal_outlet_temperature_in_celsius=compressor_maximal_outlet_temperature_in_celsius,
             compressor_cop=compressor_cop,
+            compressor_minimum_thermal_power_in_watt=compressor_minimum_thermal_power_in_watt,
         )
 
     def maximal_outlet_temperature_for_dhw_in_celsius(self, conditions: "HeatPumpStepConditions") -> float:
@@ -2903,6 +2906,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ),
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
+            compressor_minimum_thermal_power_in_watt=self.minimum_thermal_output_power_in_watt,
         )
         return HeatPumpOperation.space_heating(
             conditions,

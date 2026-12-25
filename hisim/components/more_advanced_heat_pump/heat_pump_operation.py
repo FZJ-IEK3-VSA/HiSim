@@ -293,7 +293,10 @@ class HeatPumpOperation:
     ) -> "HeatPumpOperation":
         """Return a step that heats the building; the hot-water circuit idles at its return.
 
-        The brine pump runs the compressor's share of the step, so it draws that share of its power.
+        The brine pump is modelled as a fixed-speed circulation pump running at its rated power while the compressor
+        runs, so it draws ``heating.compressor_running_share`` times its rated power: 100 % on a modulated step where
+        the compressor runs continuously (not the output's capacity share), and the cycling fraction below the
+        compressor's minimum output or on a part-loaded cycling step.
         """
         return HeatPumpOperation(
             thermal_power_space_heating_in_watt=heating.thermal_power_in_watt,
@@ -323,7 +326,9 @@ class HeatPumpOperation:
     ) -> "HeatPumpOperation":
         """Return a step that heats the hot water; the space-heating circuit idles at its return.
 
-        The brine pump runs the compressor's share of the step, so it draws that share of its power.
+        The brine pump is modelled as a fixed-speed circulation pump running at its rated power while the compressor
+        runs, so it draws ``heating.compressor_running_share`` times its rated power: 100 % on a full-step charge, and
+        the part-load running fraction above the part-load threshold.
         """
         return HeatPumpOperation(
             thermal_power_space_heating_in_watt=0.0,

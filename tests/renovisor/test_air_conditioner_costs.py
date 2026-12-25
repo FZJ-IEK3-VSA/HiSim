@@ -196,7 +196,7 @@ class TestTheMark:
         """Return the marks of the given measures in a translated house."""
         system = translate(document)
         return SimulatedPurchases.of_house(
-            measure_ids, RealizedTwin.of(system.model), system.names, system.names.generator, (), {}, None
+            measure_ids, RealizedTwin.of(system.model), system.names.generator, (), {}, None
         )
 
     def test_the_mark_is_decided_per_occurrence(self) -> None:
@@ -225,7 +225,7 @@ class TestTheMark:
             "already_performed_measures.optimize_behaviour_for_self_consumption_of_pv": {},
         }))
         marks = SimulatedPurchases.of_house(
-            ["temperature_control_system"], RealizedTwin.of(system.model), system.names, None, (), {},
+            ["temperature_control_system"], RealizedTwin.of(system.model), None, (), {},
             {"type_of_system": "energy_management_system"},
         )
 

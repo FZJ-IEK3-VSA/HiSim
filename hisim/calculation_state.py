@@ -121,7 +121,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     ),
     SurveyEntry(
         "hisim.log:Logger._ambient",
-        "the logger outside every calculation; the next one takes over its waiting messages",
+        "the logger outside every calculation; the next one takes over its level and waiting messages and resets it",
         "pre-scope caller outside CalculationScope",
         StateKind.PER_CALCULATION,
         reset_name=SCOPED_BY_CALCULATION_SCOPE,

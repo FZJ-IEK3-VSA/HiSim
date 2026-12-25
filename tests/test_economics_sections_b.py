@@ -32,6 +32,7 @@ import copy
 import dataclasses
 import re
 
+from typing import ClassVar
 import pytest
 
 from hisim.economics import views
@@ -60,7 +61,6 @@ from hisim.economics.views import CostDataError
 from hisim.loadtypes import ComponentType, Units
 
 from tests.economics_report_test_helpers import rects, rendered_sections
-from typing import ClassVar
 
 pytestmark = pytest.mark.base
 

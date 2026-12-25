@@ -6,6 +6,7 @@ records come from two ledgers whose ids overlap, so the document numbers them it
 
 from dataclasses import replace
 
+from typing import ClassVar
 import jsonschema
 import pytest
 
@@ -18,7 +19,6 @@ from hisim.economics.staged_inputs import StagedInputs
 from hisim.renovisor.request import MaterialTable
 from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.vocabulary import ThermalElement
-from typing import ClassVar
 
 pytestmark = pytest.mark.base
 

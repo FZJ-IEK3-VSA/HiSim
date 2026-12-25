@@ -501,9 +501,9 @@ an `OUT` port as production), with or without an EMS, so the grid import stays a
 its own decisions. The double-count check of §3.3 stays: a meter written to read the balance and a flow is refused.
 The rest of this section describes the design before that decision.
 
-Without an EMS the meter computes the exchange from the flows (twin `metered_directly`, `:145-171` of
-`household_heatpump_building_sizer.grouped.energy_system.yaml`); with one, `control/ems_self_consumption` observes the
-flows and outputs their sum, `TotalElectricityToOrFromGrid`, which the meter reads (`ems_with_battery`, `:105-109`).
+Without an EMS the meter computes the exchange from the flows (the option `metered_directly` of the
+grouped heat-pump file, since removed); with one, `control/ems_self_consumption` observes the flows and outputs their
+sum, `TotalElectricityToOrFromGrid`, which the meter reads (the option `ems_with_battery` of the same file).
 Adding a `control` import changes the `grid` import only if its author edits `observes:`; left at the default, the
 double-count check of §3.3 fails the file, once the meter declares a dynamic default connection from the EMS (†, dry
 run G6). The only "exactly once" rule is actuation (D21). A second meter (`hp_tariff_meter`, §4.1) is one more
@@ -1294,7 +1294,7 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   district heating without one; electric without a water circuit), each inline in a composed file, and each composed
   file is gated against its twin. The eight gated composed files are the translator's base files, one per generator
   family, and the assembly names are the library's, with the boiler families split per boiler type (§10.1, D21's
-  amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waits
+  amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waited
   for (D33). *(Built.)*
   *Amendment (2026-12-25):* three site templates and one row per heat generator in the translator's composer replace the
   composed files as the start of a translation (§10.1).
@@ -1508,7 +1508,8 @@ The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.
   face no record names is taken down. Condition and remaining performance count as a difference like any other field:
   the contract's note of 2026-12-14 on `remaining_performance_in_percent` (a restated face carries its figure unchanged,
   "or it would read as the face's modules replaced") replaced the sentence of 2026-12-11 that a changed remaining
-  performance keeps the array. Two records on one face are refused. Each instance is its own cost subject, bound to its register entry; a bought
+  performance keeps the array. Two records on one face are refused. Each instance is its own cost subject; a kept
+  one and one that replaces modules answer for the register entry of the building's array, a new one and an extension have none; a bought
   array is priced at the package's per-kWp band times its kWp; the Irish `IE_SEAI_SOLAR_PV` grant is aggregated per
   dwelling (§10.4). Rejected on 2026-12-24: the keys by order of 2026-12-11 (`pv_system_2`, `pv_added`), which name
   another array as soon as a stage adds or removes one, so that a plan buys the same array twice.
@@ -1566,7 +1567,7 @@ and cannot name the per-array subjects D38 needs.
 
 ### 15.1 Bead table: the RenoVisor switch series (§13 step 5, decided 2026-12-11)
 
-| # | Bead | Covers | PR |
+| # | Bead | Covers | Status |
 |---|---|---|---|
 | 0 | hisim-emitter-design-point-by-generator-f3c5, hisim-renovisor-kept-emitter-design-point-f080, hisim-renovisor-translator-epc.32, hisim-battery-sizing-plausible-c0e1, hisim-ems-off-mode-9c93 | the result-moving work that lands first (D41) | theirs |
 | 1 | hisim-boiler-type-assemblies-a7a8 | `heating/gas_conventional_boiler`, `heating/oil_condensing_boiler`, `buffer_volume_in_liter` on the five boilers (D21) | built |
@@ -1580,7 +1581,7 @@ and cannot name the per-array subjects D38 needs.
 | 8 | hisim-building-device-heat-selector-b168 | the site Building's four heat ports become one selector (D39, D19) | built |
 | 9 | hisim-renovisor-translator-epc.2 | the battery's PV fact optional; a file without a `pv` import builds (D36) | built |
 | 10a | hisim-translator-role-writer-a142 | the pure role-based writer refactor and single names object, byte-identical outputs | built |
-| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | built |
+| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | built, deleted with row 14 |
 | 10c | hisim-translator-write-provenance-p130 | per-field write provenance (`origin`, `sources`, `rule`) and `mapping_report.fields[].value` fix (renovisorissues #130 wish 1) | built |
 | 11 | hisim-translator-assembly-switch-b7b2 | the switch (D33, D34, D36, D40; D15, D17) | built |
 | 12 | hisim-retire-grouped-twins-d5e1 | the grouped twins retired, every reader moved to the flat twins or the composed files (D37) | built |

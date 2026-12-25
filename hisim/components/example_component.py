@@ -224,7 +224,7 @@ class ExampleComponent(PhysicsComponent):
         profile, the capacity and the initial temperature at construction time, from
         constants in the config. A component whose preparation is expensive, or that
         depends on something only known once every component of the system exists — a
-        data file, a precomputed profile, a fact left in the simulation repository —
+        data file, a precomputed profile, its own series from ``self.prepared_series`` —
         does that work here instead.
 
         The method cannot simply be left out: :meth:`hisim.component.Component.i_prepare_simulation`

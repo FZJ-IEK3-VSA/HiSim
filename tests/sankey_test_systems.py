@@ -3,12 +3,13 @@
 Each factory builds the ``SankeyInputs`` of one hand-made ``overall`` view whose numbers can be read off the code: the
 case one rule of the drawn graph, the renderer or the automatic layout needs (a boiler fed twice by its meter, a
 battery that charges and discharges, a storage without a discharge, a system without a building, two generators
-into one buffer, a solar collector with its pump, an undeclared component with a gap, a car). No recorded run is
+into one buffer, three PV systems at one meter, a solar collector with its pump, an undeclared component with a gap, a car). No recorded run is
 committed; the figures of every real twin are laid out in the golden jobs. Two of the systems have a hand-written
 complete pin file (``heat_pump_house_pins``, ``boiler_fed_twice_pins``) that draws them with no overlap, for the
 renderer's tests before the automatic layout exists.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -123,6 +124,24 @@ class SankeySystems:
         ]
         floor_area: Kpi = ("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "Building", 150.0, "m2")
         return SankeySystems.inputs(kinds, edges, kpis=[floor_area], peak={"PV": 10_000.0})
+
+    @staticmethod
+    def three_pv_systems() -> SankeyInputs:
+        """Return the heat pump house with its PV system split over three roof sides: 20, 50 and 30 of its 100 kWh.
+
+        The one listed first is not the largest, so a test sees which of them stands in front of the meter.
+        """
+        house = SankeySystems.heat_pump_house()
+        shares = {"PV": 0.2, "PV south": 0.5, "PV west": 0.3}
+        nodes = [node for node in house.nodes if node.name != "PV"] + [ViewNode(name, "component") for name in shares]
+        links = [link for link in house.links if "PV" not in (link.source, link.target)]
+        for name, share in shares.items():
+            for link in house.links:
+                if "PV" in (link.source, link.target):
+                    ends = {end: name if getattr(link, end) == "PV" else getattr(link, end) for end in ("source", "target")}
+                    label = link.label.replace("PV.", f"{name}.")
+                    links.append(ViewLink(ends["source"], ends["target"], link.value_kwh * share, link.carrier, link.kind, label))
+        return replace(house, nodes=tuple(nodes), links=tuple(links))
 
     @staticmethod
     def heat_pump_with_defrost_and_solar_thermal() -> SankeyInputs:

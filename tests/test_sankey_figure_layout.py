@@ -52,6 +52,7 @@ CONSTANTS = LayoutConstants()
 #: Every synthetic system with something to draw.
 SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.heat_pump_house,
+    SankeySystems.three_pv_systems,
     SankeySystems.heat_pump_with_defrost_and_solar_thermal,
     SankeySystems.boiler_fed_twice,
     SankeySystems.storage_without_discharge,
@@ -277,7 +278,21 @@ def test_sub_diagram_order_puts_the_pv_first(house: DrawnGraph) -> None:
     order = ParameterBuilder.sub_diagram_order(house)
     assert order[0].placed == "PV" and order[0].anchor == ""
     assert (order[1].anchor, order[1].placed) == ("PV", "Meter")
-    assert ParameterBuilder.tree_order(house.trees[0])[0].placed == "PV"
+    assert ParameterBuilder.tree_order(house, house.trees[0])[0].placed == "PV"
+
+
+def test_further_sources_of_a_meter_hang_above_it(house: DrawnGraph) -> None:
+    """Of three PV systems the largest stands in front of the meter, the others above it, and none is left out."""
+    graph = GraphBuilder.build(SankeySystems.three_pv_systems())
+    order = ParameterBuilder.tree_order(graph, graph.trees[0])
+    assert [(edge.anchor, edge.placed) for edge in order[:2]] == [("", "PV south"), ("PV south", "Meter")]
+    assert {edge.placed for edge in order if edge.anchor == "Meter"} >= {"PV", "PV west"}
+    assert sorted(edge.placed for edge in order) == sorted(node.name for node in graph.nodes)
+    assert Orientation.tail_source(graph, "Meter") == "PV south"
+    assert Orientation.tail_source(graph, "Household") is None
+    assert Orientation.tail_source(house, "Meter") == "PV"
+    sides = {f.other_end: Orientation.meter_rule(graph, f) for f in graph.node("Meter").flows if f.is_input and f.kind is FlowKind.LINK}
+    assert (sides["PV south"], sides["PV"], sides["PV west"]) == ("tail", "N", "N")
 
 
 def test_build_gives_the_hand_layouts_frames(parameters: Parameters) -> None:

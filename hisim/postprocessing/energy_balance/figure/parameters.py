@@ -382,26 +382,26 @@ class ParameterBuilder:
     def sub_diagram_order(graph: DrawnGraph) -> List[TreeEdge]:
         """Return the library's sub-diagram order as edges (anchor, placed), with the roots as edges anchored on "".
 
-        A source hung upstream of its meter (the PV) becomes the tree's first sub-diagram and the meter hangs from it,
-        as the prototype's layouts did; every other node follows its anchor.
+        The source hung upstream of its meter (the PV) becomes the tree's first sub-diagram and the meter hangs from it,
+        as the prototype's layouts did; every other node, a further source included, follows its anchor.
         """
         order: List[TreeEdge] = []
         for tree in graph.trees:
-            order.extend(ParameterBuilder.tree_order(tree))
+            order.extend(ParameterBuilder.tree_order(graph, tree))
         return order
 
     @staticmethod
-    def tree_order(tree: Tree) -> List[TreeEdge]:
+    def tree_order(graph: DrawnGraph, tree: Tree) -> List[TreeEdge]:
         """Return one tree's sub-diagrams as edges (prior, child, link) in the order the library needs them."""
-        upstream = [edge for edge in tree.edges if edge.upstream and edge.anchor == tree.root]
+        source = Orientation.tail_source(graph, tree.root)
+        first = [edge for edge in tree.edges if edge.upstream and edge.anchor == tree.root and edge.placed == source]
         result: List[TreeEdge] = []
-        if upstream:
-            source = upstream[0]
-            result.append(TreeEdge("", source.placed, -1))
-            result.append(TreeEdge(source.placed, tree.root, source.link_id))
-        else:
+        for edge in first:
+            result.append(TreeEdge("", edge.placed, -1))
+            result.append(TreeEdge(edge.placed, tree.root, edge.link_id))
+        if not first:
             result.append(TreeEdge("", tree.root, -1))
-        result.extend(edge for edge in tree.edges if edge not in upstream)
+        result.extend(edge for edge in tree.edges if edge not in first)
         return result
 
     @staticmethod

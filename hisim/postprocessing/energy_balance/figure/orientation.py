@@ -280,7 +280,20 @@ class Orientation:
         Example: an electricity meter fed by a CHP on the chain hangs from the CHP; the meter of a house that only
         has a PV system does not, the PV system hangs from it.
         """
-        return any(edge.placed == name for tree in graph.trees for edge in tree.edges)
+        return any(edge.placed == name and not edge.upstream for tree in graph.trees for edge in tree.edges)
+
+    @staticmethod
+    def tail_source(graph: DrawnGraph, name: str) -> Optional[str]:
+        """Return the source in front of a node, whose band holds the node's tail, or None.
+
+        Of several sources that hang upstream of the same node the one that delivers most stands in front. Example: of
+        two PV systems at a meter with 70 and 30 kWh the first stands in front, the second above the meter. A node
+        that hangs from another one has no source in front.
+        """
+        if Orientation.has_anchor(graph, name):
+            return None
+        sources = [edge for tree in graph.trees for edge in tree.edges if edge.upstream and edge.anchor == name]
+        return max(sources, key=lambda edge: (graph.links[edge.link_id].value_kwh, edge.placed)).placed if sources else None
 
     @staticmethod
     def enters_from_above(graph: DrawnGraph, output: Flow) -> bool:
@@ -293,9 +306,9 @@ class Orientation:
         """Return the side of an electricity meter's flow where it depends on the system, else None.
 
         Electricity from a PV or another source without inputs comes into the tail, or from the north when the meter
-        hangs from another node, whose band holds the tail: both at the tail, the source would lie under that node's
-        band. Grid import comes from the north when a PV or another node feeds the tail, else into the tail; grid
-        export goes north from the chain's root, else to the head;
+        hangs from another node or a larger source stands in front of it (:meth:`tail_source`), whose band holds the
+        tail: both at the tail, the source would lie under that band. Grid import comes from the north when a PV or
+        another node feeds the tail, else into the tail; grid export goes north from the chain's root, else to the head;
         electricity to a collector or a cooler (both above the chain) goes north, to a generator or converter on the
         chain to the head.
         """
@@ -304,7 +317,8 @@ class Orientation:
         if flow.is_input and is_link:
             source = graph.node(flow.other_end)
             feeds_alone = not source.flows_where(is_input=True, kind=FlowKind.LINK) and other_role is not Role.SOLAR_COLLECTOR
-            entry = "N" if Orientation.has_anchor(graph, flow.node) else "tail"
+            holds_tail = Orientation.tail_source(graph, flow.node) in (None, flow.other_end) and not Orientation.has_anchor(graph, flow.node)
+            entry = "tail" if holds_tail else "N"
             return entry if other_role is Role.PV or feeds_alone else None
         if flow.is_input and flow.kind is FlowKind.BOUNDARY:
             has_pv = any(f.kind is FlowKind.LINK and graph.roles.get(f.other_end) is Role.PV for f in graph.node(flow.node).flows)

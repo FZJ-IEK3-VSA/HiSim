@@ -784,7 +784,7 @@
         "request_stage": null
       },
       {
-        "id": 254,
+        "id": 255,
         "parameter": "hot_water_tank_and_pipe_insulation.quoted_purchase_in_euro",
         "label": "Hot water tank and pipe insulation, quoted price",
         "value": 450.0,
@@ -803,7 +803,7 @@
         "request_stage": null
       },
       {
-        "id": 255,
+        "id": 256,
         "parameter": "simulation.ELECTRICITY.energy_bought",
         "label": "Electricity bought per year",
         "value": 13337.492740803527,
@@ -822,7 +822,7 @@
         "request_stage": null
       },
       {
-        "id": 256,
+        "id": 257,
         "parameter": "simulation.ELECTRICITY.energy_sold",
         "label": "Electricity sold per year",
         "value": 982.707701481465,
@@ -1074,7 +1074,7 @@
         242
       ],
       "/plan/by_subject/18/investment_in_euro": [
-        254
+        255
       ],
       "/plan/by_subject/9/npv_in_euro": [],
       "/plan/subsidies/0": [
@@ -1112,17 +1112,17 @@
         170,
         171,
         173,
-        255,
-        256
+        256,
+        257
       ],
       "/plan/co2/operational_year1_in_kg": [
         174,
-        255
+        256
       ],
       "/plan/co2/by_year_in_kg/0": [],
       "/plan/co2/by_year_in_kg/12": [
         174,
-        255
+        256
       ],
       "/reference/annual/0": []
     }

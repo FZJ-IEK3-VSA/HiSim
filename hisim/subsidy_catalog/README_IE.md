@@ -72,6 +72,14 @@ from them.
    measure at a time, so two fixed-amount grants on different asset classes never interfere.
    `excludes` is used for the standard/enhanced attic pairs, the standard/welfare cavity pairs
    and for Warmer Homes, which excludes every other scheme in the file.
+8. **Technical minimums.** SEAI pays for insulation and doors only if the element reaches a U-value
+   (Domestic Technical Standards and Specifications, version 4.0, July 2026): cavity wall 0.35,
+   external and internal wall insulation 0.27, ceiling level 0.16, rafter level 0.20, floors 0.36
+   or 0.15 when the same package installs underfloor heating, doors 1.4 W/(m²K). The conditions read
+   the U-value the simulation runs with. A layer whose element has no simulated U-value (insulation
+   of the foundation's edge) leaves the floor grant undetermined. The loan and Warmer Homes have no
+   such condition: SEAI's own contractor chooses the Warmer Homes measures, and a loan covers a whole
+   upgrade.
 
 ## The approximation this file contains: the doors grant
 
@@ -115,6 +123,8 @@ Every line here is a check a reviewer has to make; none of it is in the file.
 * The windows prerequisite that attic and walls are already "Good"/"Very Good" or that the heat
   loss indicator is 2.3 W/(K·m²) or lower, and the ventilation, fall-restrictor and escape-window
   requirements.
+* The exception for dry lining where space is short: a U-value below 0.6 W/(m²K) is enough there.
+* The minimum efficiency of a heat pump, 300 % for space heating and 160 % for hot water.
 * The heat pump heat-loss requirement for homes built before 2007 (HLI ≤ 2.3 W/(K·m²), a valid
   BER or a technical assessment, the self-declaration form).
 * The One Stop Shop **outcome** condition — a post-works BER of B plus either a heat pump or a

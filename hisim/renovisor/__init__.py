@@ -153,8 +153,9 @@ the translator's own build rather than a user's request.
 #: surplus, as it does without one, so such a house buys less electricity.
 #: ``7.5.0`` an air conditioner is simulated: it cools the house outside the heating season to the cooling set point, which
 #: ``temperature_setpoints`` now sets too, and the house's windows stay shut. An evaporative cooler is priced and not
-#: simulated, as before. The unit is priced by its capacity at 35 °C instead of its largest one, and one that states no
-#: cooling point at the 2 kW it is simulated with.
+#: simulated, as before. The unit is priced by the capacity of its cooling point nearest 35 °C instead of its largest one, and
+#: one that states no cooling point at the 2 kW it is simulated with. A cooling set point outside 16 to 35 °C and a cooling
+#: point rated outside 15 to 55 °C outdoors are refused.
 #: ``7.6.0`` the measure ``optimize_behaviour_for_self_consumption_of_pv`` is simulated in a house with a heat pump and
 #: photovoltaics: a house without a battery gets an energy manager, which runs the heat pump on surplus solar power and is priced as
 #: a device. In a house without a heat pump the measure stays ``not_implemented_yet``.

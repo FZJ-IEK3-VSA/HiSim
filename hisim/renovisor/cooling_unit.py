@@ -5,10 +5,11 @@ unit that is priced is the unit that is simulated.
 """
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, List, Mapping, Optional, Sequence
+from typing import Any, ClassVar, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.request_bounds import BoundsTable
 
 
 @dataclass(frozen=True)
@@ -130,19 +131,25 @@ class CoolingUnit:
         )
         return default.rated_energy_efficiency_ratio * float(point[cls.EFFICIENCY]) / at_the_point
 
-    #: Why a cooling point is refused.
+    #: The smallest unit the assembly accepts.
+    SMALLEST_SIMULATED_IN_WATT: ClassVar[float] = 500.0
+    #: Why the capacity and the efficiency of the simulated cooling point are refused.
+    TOO_SMALL: ClassVar[str] = (
+        f"this is the cooling point HiSim simulates, and HiSim simulates no air conditioner of less than {SMALLEST_SIMULATED_IN_WATT:g} W"
+    )
     IMPOSSIBLE: ClassVar[str] = (
         f"converted to 35 °C, this efficiency is outside the {MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO:g} to "
         f"{MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO:g} HiSim can simulate for a unit with a refrigerant"
     )
 
     @classmethod
-    def impossible_efficiencies(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[str]:
-        """Return the request paths of the efficiencies HiSim cannot simulate, of the house's unit and of a planned one.
+    def refusals(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Tuple[str, str]]:
+        """Return the values HiSim cannot simulate, of the house's unit and of a planned one, as request path and reason.
 
         Only the point that is simulated is judged (:meth:`nominal_point`). Example: 14 at 35 °C is impossible, since the
         Carnot process reaches 9.6 there. 5.15 at 35 °C beside 20.3 at 20 °C is accepted: a data sheet states the efficiency
-        below 35 °C at part load, where it is higher than the conversion to 35 °C assumes.
+        below 35 °C at part load, where it is higher than the conversion to 35 °C assumes. For the same reason 450 W at
+        20 °C beside 2000 W at 35 °C is accepted, while 450 W as the only point is refused.
 
         Args:
             inventory: The home inventory.
@@ -151,28 +158,35 @@ class CoolingUnit:
         house = (inventory.get("already_performed_measures") or {}).get(cls.MEASURE)
         units = [(InventoryPaths.occurrence(cls.MEASURE), house)]
         units += [(f"package.measures[{index}].options", entry.get("options")) for index, entry in enumerate(measures) if entry.get("id") == cls.MEASURE]
-        judged = [(path, cls._impossible_point(options)) for path, options in units]
-        return [f"{path}.{cls.COOLING_POINTS}[{index}].{cls.EFFICIENCY}" for path, index in judged if index is not None]
+        return [(f"{path}.{cls.COOLING_POINTS}{field}", reason) for path, options in units for field, reason in cls._refused_fields(options)]
 
     @classmethod
-    def _impossible_point(cls, options: Any) -> Optional[int]:
-        """Return the index of one unit's simulated cooling point when its efficiency is impossible, else None.
+    def _refused_fields(cls, options: Any) -> List[Tuple[str, str]]:
+        """Return the fields of one unit's simulated cooling point that are refused, e.g. ``[1].efficiency``, each with the reason.
 
         An evaporative cooler is not judged, and neither is a unit with a point that lacks a number, which another check
-        refuses.
+        refuses. An efficiency at an outdoor temperature outside the accepted range is not judged either: the temperature is
+        refused on its own, and the conversion to 35 °C does not hold there.
 
         Args:
             options: The occurrence's options as the request states them, not checked yet.
         """
         if not isinstance(options, Mapping) or options.get(cls.TYPE) == cls.EVAPORATIVE:
-            return None
+            return []
         points = options.get(cls.COOLING_POINTS)
-        numbers = (cls.OUTDOOR_TEMPERATURE, cls.EFFICIENCY)
+        numbers = (cls.OUTDOOR_TEMPERATURE, cls.EFFICIENCY, cls.CAPACITY)
         if not isinstance(points, list) or not all(
             isinstance(point, Mapping) and all(isinstance(point.get(name), (int, float)) for name in numbers) for point in points
         ):
-            return None
+            return []
         simulated = cls.nominal_point(options)
-        if simulated is None or cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO <= cls.rated_efficiency(simulated) <= cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO:
-            return None
-        return next(index for index, point in enumerate(points) if point is simulated)
+        if simulated is None:
+            return []
+        place = next(index for index, point in enumerate(points) if point is simulated)
+        refused = []
+        if 0 < simulated[cls.CAPACITY] < cls.SMALLEST_SIMULATED_IN_WATT:
+            refused.append((f"[{place}].{cls.CAPACITY}", cls.TOO_SMALL))
+        is_convertible = BoundsTable.COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS.holds(simulated[cls.OUTDOOR_TEMPERATURE])
+        if is_convertible and not cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO <= cls.rated_efficiency(simulated) <= cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO:
+            refused.append((f"[{place}].{cls.EFFICIENCY}", cls.IMPOSSIBLE))
+        return refused

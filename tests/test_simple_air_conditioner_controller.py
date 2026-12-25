@@ -1,6 +1,6 @@
 """Tests of the simple air conditioner's controller: when it cools, and what it reads."""
 
-from typing import ClassVar, List, Tuple
+from typing import List, Tuple
 
 import pytest
 
@@ -13,15 +13,21 @@ pytestmark = pytest.mark.base
 
 
 class Room:
-    """A room with a cooling set point of 25 °C, and the controller that cools it with a dead band of 0.5 K."""
+    """A room and the controller that cools it, by default to 25 °C with a dead band of 0.5 K on either side."""
 
-    COOLING_SET_POINT_IN_CELSIUS: ClassVar[float] = 25.0
+    def __init__(self, cooling_set_point_in_celsius: float = 25.0, deadband_in_kelvin: float = 0.5) -> None:
+        """Wire the controller to an indoor temperature, a set point and a heating season.
 
-    def __init__(self) -> None:
-        """Wire the controller to an indoor temperature, a set point and a heating season."""
+        Args:
+            cooling_set_point_in_celsius: What the room thermostat gives as the cooling set point.
+            deadband_in_kelvin: The dead band of the controller's configuration.
+        """
+        self.cooling_set_point_in_celsius = cooling_set_point_in_celsius
         self.controller = SimpleAirConditionerController(
             my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
-            config=SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController"),
+            config=SimpleAirConditionerControllerConfig(
+                component_id=ComponentID(name="SimpleAirConditionerController"), deadband_k=deadband_in_kelvin
+            ),
         )
         for index, channel in enumerate(self.controller.inputs):
             channel.source_output = cp.ComponentOutput(
@@ -35,7 +41,7 @@ class Room:
         stsv = cp.SingleTimeStepValues(len(self.controller.inputs) + 1)
         values = {
             SimpleAirConditionerController.TemperatureIndoorAir: indoor_in_celsius,
-            SimpleAirConditionerController.EffectiveSetCoolingTemperatureInCelsius: self.COOLING_SET_POINT_IN_CELSIUS,
+            SimpleAirConditionerController.EffectiveSetCoolingTemperatureInCelsius: self.cooling_set_point_in_celsius,
             SimpleAirConditionerController.HeatingSeason: float(is_heating_season),
         }
         for index, channel in enumerate(self.controller.inputs):
@@ -57,6 +63,20 @@ def test_it_cools_around_the_set_point_of_the_room_thermostat() -> None:
     """It starts above 25.5 °C, stays on inside the band, stops below 24.5 °C and stays off inside the band."""
     steps = ((25.5, False), (25.6, False), (24.5, False), (24.4, False), (25.5, False))
     assert Room().signals_of_steps(*steps) == [0.0, -1.0, -1.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    "cooling_set_point_in_celsius, deadband_in_kelvin, starts_above_in_celsius, stops_below_in_celsius",
+    [(23.0, 0.5, 23.5, 22.5), (25.0, 1.5, 26.5, 23.5)],
+    ids=["another set point", "another dead band"],
+)
+def test_the_set_point_and_the_dead_band_decide_when_it_switches(
+    cooling_set_point_in_celsius: float, deadband_in_kelvin: float, starts_above_in_celsius: float, stops_below_in_celsius: float
+) -> None:
+    """Catches a controller that works with the default set point or the default dead band whatever it is given."""
+    temperatures = (starts_above_in_celsius, starts_above_in_celsius + 0.1, stops_below_in_celsius, stops_below_in_celsius - 0.1)
+    signals = Room(cooling_set_point_in_celsius, deadband_in_kelvin).signals_of_steps(*((value, False) for value in temperatures))
+    assert signals == [0.0, -1.0, -1.0, 0.0]
 
 
 def test_it_does_not_cool_in_the_heating_season() -> None:

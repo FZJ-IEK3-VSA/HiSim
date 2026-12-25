@@ -216,7 +216,7 @@ class Translator:
     )
 
     def __init__(self, whitelist: Optional[Whitelist] = None) -> None:
-        """Store the list; nothing is read until :meth:`translate`."""
+        """Store the list of what is accepted and not simulated; without one, the committed list is read here."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
 
     def translate(self, request: Request, applied: AppliedPackage) -> TranslatedSystem:
@@ -334,7 +334,7 @@ class Translator:
                 measure and its house is its own base case.
 
         Returns:
-            The recorded twin, the editor holding the written house, the report, the edit log, the
+            The energy system the composer put together, the editor holding the written house, the report, the edit log, the
             house's heating load, whether the twin has a water circuit (``has_water_circuit``) and the
             house's heat generator.
         """

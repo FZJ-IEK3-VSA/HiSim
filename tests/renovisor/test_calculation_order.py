@@ -15,20 +15,8 @@ calculation logs: price-basis-year warnings (such as "No device cost data valid 
 calculation emits its own warnings once. The four contract files alone carry no warn-once line, so
 they cannot detect a cross-calculation warning leak.
 
-Known gaps, both outside this bead and tracked in ``.beads/issues.jsonl``:
-
-* ``hisim-wec7`` (*The Netherlands has no cost database: NL requests translate but cannot be
-  priced*): ``NL`` has a weather station and a TABULA typology, but ships no cost database rows
-  and no legacy emission factors. The test supplies an ``NL`` copy of the shipped ``IE`` cost
-  rows in a temporary cost database and registers ``NL`` as a legacy placeholder country for the
-  duration of the test; neither is production data and both are restored afterwards.
-* ``hisim-placeholder-country-factors-leak-6f2b`` (*A runtime call to
-  PlaceholderCountryFactors.register leaks into process-wide legacy cost tables across
-  calculations*): ``PlaceholderCountryFactors.register`` mutates two module-level tables and
-  a class registry; the test restores them with ``monkeypatch`` rather than calling that production
-  registration, so this test does not add the state it is checking for.
-
-Both gaps are listed here rather than silently worked around; the test has no known failure.
+A runtime call to ``PlaceholderCountryFactors.register`` changes process-wide legacy cost tables for every later
+calculation. This test makes no such call, so it does not catch that.
 """
 
 from __future__ import annotations
@@ -37,7 +25,6 @@ import copy
 import json
 import random
 import re
-import shutil
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
@@ -46,21 +33,18 @@ import yaml
 
 from hisim import log
 from hisim.caching import CacheSettings
-from hisim.components import configuration
 from hisim.energy_system.audit import AuditWriter
 from hisim.energy_system.comments import AnnotatedEmitter
 from hisim.energy_system.executor import PARAMETERS_FILENAME, run_energy_system
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.renovisor.contract import ContractFiles
-from hisim.simulationparameters import SimulationParameters
-from hisim.renovisor.run import Calculation, EnergySystemSimulationRunner, ExitCode, Outputs
+from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import Period
 
 pytestmark = pytest.mark.system_setups
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 BASE_FILES = REPOSITORY_ROOT / "energy_systems"
-COST_DATABASE = REPOSITORY_ROOT / "hisim" / "cost_database"
 PLAIN_PARAMETERS = REPOSITORY_ROOT / "simulation_parameters" / "one_day_15min_plain.simulation.yaml"
 PLAIN_SYSTEMS = (
     REPOSITORY_ROOT / "energy_systems" / "simple_system_setup_one.energy_system.yaml",
@@ -156,52 +140,6 @@ def requests() -> Mapping[str, Dict[str, Any]]:
     }
 
 
-class RunnerWithNlCosts:
-    """Runs the real energy system after pointing the cost engine at the test's NL rows.
-
-    The backend's ``Calculation`` builds the economic parameters from the request's country, and the
-    shipped database has no ``NL`` rows. The injected runner is an explicit collaborator of
-    :class:`~hisim.renovisor.run.Calculation`, not a patch of production code: the simulation, its
-    physics and its post-processing are the real ones.
-    """
-
-    def __init__(self, cost_database_path: Path) -> None:
-        """Store the temporary cost database path."""
-        self._cost_database_path = cost_database_path
-        self._real = EnergySystemSimulationRunner()
-
-    def run(self, energy_system_path: Path, parameters: SimulationParameters, record_directory: Path) -> None:
-        """Attach the NL rows and run the translated file."""
-        assert parameters.economic_parameters is not None, "the calculation attached no economic parameters"
-        parameters.economic_parameters.cost_database_path = str(self._cost_database_path)
-        self._real.run(energy_system_path, parameters, record_directory)
-
-
-def cost_database_with_nl(directory: Path) -> Path:
-    """Return a temporary copy of the shipped cost database with NL rows copied from IE.
-
-    The copy keeps ``sources.json`` and the shared price paths, so the cost engine loads exactly the
-    same database it loads in production apart from the country suffix of three files and the NL
-    entry of the CO2 price paths.
-    """
-    target = directory / "cost_database"
-    shutil.copytree(COST_DATABASE, target)
-    for stem in ("devices", "energy_prices", "escalation_defaults"):
-        shutil.copyfile(target / f"{stem}_IE.json", target / f"{stem}_NL.json")
-    co2 = json.loads((target / "co2_price_paths.json").read_text(encoding="utf-8"))
-    co2["countries"]["NL"] = copy.deepcopy(co2["countries"]["IE"])
-    (target / "co2_price_paths.json").write_text(json.dumps(co2, indent=2), encoding="utf-8")
-    return target
-
-
-def enable_nl_legacy_factors(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Register NL as a legacy placeholder country for this test only; monkeypatch restores the tables."""
-    factors = configuration.PlaceholderCountryFactors
-    monkeypatch.setitem(configuration.opex_techno_economic_parameters, "NL", factors.like(configuration.opex_techno_economic_parameters["DE"]))
-    monkeypatch.setitem(configuration.capex_techno_economic_parameters, "NL", factors.like(configuration.capex_techno_economic_parameters["DE"]))
-    monkeypatch.setattr(factors, "REGISTERED", factors.REGISTERED + ("NL",))
-
-
 def without_volatile_fields(value: Any) -> Any:
     """Return a JSON value with the fields that describe the machine and the moment removed."""
     if isinstance(value, dict):
@@ -247,8 +185,6 @@ def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: 
     # only into ``cold_forward:A``'s log.
     log.logger.reset()
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "environment_cache"))
-    enable_nl_legacy_factors(monkeypatch)
-    cost_database = cost_database_with_nl(tmp_path)
     documents = requests()
 
     results: Dict[str, Dict[str, bytes]] = {}
@@ -266,7 +202,6 @@ def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: 
                 period=Period.ONE_DAY_15MIN,
                 base_files_directory=BASE_FILES,
                 cache_directory=cache,
-                simulation_runner=RunnerWithNlCosts(cost_database),
             ).run()
             assert code == ExitCode.FINISHED, f"{label}/{name} exited {code!r}: {sorted(path.name for path in directory.iterdir())}"
             if collect:

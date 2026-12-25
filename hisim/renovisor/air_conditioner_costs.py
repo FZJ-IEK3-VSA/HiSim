@@ -13,6 +13,7 @@ from hisim.renovisor.cost_origins import RequestCostOrigins
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import Measure, Request
+from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.simulated_purchases import SimulatedPurchases
 
 
@@ -26,7 +27,6 @@ class AirConditionerCosts:
 
     Args:
         request: The validated request.
-        component: The name of the air conditioner's component.
         before: The marks of the house before the package.
         after: The marks of the package.
         planned: The planned occurrence, simulated or not; None when the package has no such measure.
@@ -41,11 +41,10 @@ class AirConditionerCosts:
     ASSUMED_CAPACITY_NOTE: ClassVar[str] = "the request states no {option}, so the unit is of {size:g} kW, sized for the house, which is also simulated"
 
     def __init__(
-        self, request: Request, component: str, before: SimulatedPurchases, after: SimulatedPurchases, planned: Optional[Measure],
+        self, request: Request, before: SimulatedPurchases, after: SimulatedPurchases, planned: Optional[Measure],
     ) -> None:
         """Read the two units; either may be missing."""
         self._request = request
-        self._component = component
         self._planned = planned
         self._old = before.facts_of(self.MEASURE)
         self._new = after.facts_of(self.MEASURE)
@@ -62,7 +61,7 @@ class AirConditionerCosts:
             subject, origin = self.EXISTING_SUBJECT, self._size_origin(self._house, path, self._old)
         else:
             return {}
-        return {self._component: SubjectCostOverride(own_register_entry=True, subject=subject, size_origin=origin)}
+        return {ComposedNames.SHARED.cooling: SubjectCostOverride(own_register_entry=True, subject=subject, size_origin=origin)}
 
     def record(self, only_costs: EconomicsOnlyCosts, result: Any) -> List[ExistingAsset]:
         """Enter the simulated units on *result*, and return the register entry of the one the house has, if it has one.

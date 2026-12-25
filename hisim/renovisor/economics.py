@@ -74,7 +74,6 @@ from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
-from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.simulated_purchases import PurchasePlace, PurchasePlaces, SimulatedPurchases
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
@@ -848,13 +847,13 @@ class EconomicContextBuilder:
         # element areas size the envelope subjects -- the one rule the result payload uses too.
         self._envelope = SimulatedEnvelope(self._building, heating_reference_temperature_in_celsius)
         self._simulated = SimulatedPurchases.of_house(
-            self._measure_ids, self._plan_twin, ComposedNames.SHARED, self._generator_component, self._arrays.subjects(), applied.house,
+            self._measure_ids, self._plan_twin, self._generator_component, self._arrays.subjects(), applied.house,
             self._controls(with_plan=True),
         )
         performed = request.document[InventoryPaths.ROOT].get("already_performed_measures") or {}
         self._simulated_before = SimulatedPurchases.of_house(
             {measure_id for measure_id, stated in performed.items() if isinstance(stated, Mapping)}, self._baseline_twin,
-            ComposedNames.SHARED, None, (), self._raw_original, self._controls(with_plan=False),
+            None, (), self._raw_original, self._controls(with_plan=False),
         )
 
     # ------------------------------------------------------------------ the whole context
@@ -873,7 +872,7 @@ class EconomicContextBuilder:
         )
         only_facts, only_assets = only_costs.build(result)
         planned_cooling = next((measure for measure in self._applied.occurrences if measure.id == AirConditionerCosts.MEASURE), None)
-        cooling = AirConditionerCosts(self._request, ComposedNames.SHARED.cooling, self._simulated_before, self._simulated, planned_cooling)
+        cooling = AirConditionerCosts(self._request, self._simulated_before, self._simulated, planned_cooling)
         cooling_assets = cooling.record(only_costs, result)
         register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets, *cooling_assets])
         facts = self._envelope_cost_facts(result)

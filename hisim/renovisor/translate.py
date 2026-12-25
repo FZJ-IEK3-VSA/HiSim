@@ -1330,7 +1330,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: lt.HeatDistributionS
         WriteRole.SITE_EMITTER_DESIGN_SUPPLY_CLASS, design_point.design_supply_class.name,
         source=f"the design-supply class of the emitters, {design_point.source()}", note=design_point.note(),
         provenance=write_provenance.emitter_design_supply_class(
-            state.stated, design_point.design_supply_class.name, design_point.source()
+            state.stated, state.planned_options("heating_system") if origin.is_new() else None, design_point.design_supply_class.name, design_point.source()
         ),
     )
     state.report.defaulted(

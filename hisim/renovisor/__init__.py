@@ -160,7 +160,7 @@ the translator's own build rather than a user's request.
 #: photovoltaics: a house without a battery gets an energy manager, which runs the heat pump on surplus solar power and is priced as
 #: a device. In a house without a heat pump the measure stays ``not_implemented_yet``.
 #: ``7.7.0`` an air conditioner that states no cooling point is sized for its house instead of always having 2 kW: the cooling
-#: the house needs at its cooling set point on all but the three hottest days of the weather year, rounded up to 2.0, 2.5, 3.5, 5.0
+#: the house needs at its cooling set point on all but the three days with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0
 #: or 7.1 kW, above that to the next 0.5 kW. A planned unit is sized for the house after the package, one the house has for the
 #: house before it. The simulation and the price use the same size.
 TRANSLATOR_VERSION: str = "7.7.0"

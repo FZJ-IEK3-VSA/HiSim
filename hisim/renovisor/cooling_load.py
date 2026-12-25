@@ -25,7 +25,7 @@ class HouseCoolingLoad:
 
     @classmethod
     def in_watt(cls, editor: SystemEditor, names: SystemNames, number_of_residents: int) -> float:
-        """Return the cooling power the house needs on its fourth hottest day, in W (:meth:`DesignCoolingLoad.in_watt`).
+        """Return the cooling power the house needs on the day with the fourth highest load, in W (:meth:`DesignCoolingLoad.in_watt`).
 
         The weather and the sun through the windows are the series the simulation prepares, at one value per hour. They are
         kept in the cache directories the running calculation was given, for example with ``--cache-dir``.

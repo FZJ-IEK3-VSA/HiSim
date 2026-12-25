@@ -632,7 +632,8 @@ class EconomicContextBuilder:
             measures it is the baseline twin itself. It says what a replacing measure installs --
             the new emitters' class -- and which of the equipment components the run has, so a
             subject is stamped with its measure only where it exists. ``None`` stands for the
-            baseline twin.
+            baseline twin. An air conditioner without a cooling point is priced at the size its twin has,
+            so a request with one needs the twins.
         whitelist: The parsed ``not_implemented_yet.yaml`` *applied* was made with; the committed one
             when omitted. A part of the house whose measure it lists stays out of the economics.
     """

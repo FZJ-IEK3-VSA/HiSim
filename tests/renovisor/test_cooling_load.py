@@ -100,6 +100,11 @@ class TestTheSizeOfAUnit:
         assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, 3500.0)
         assert "sized for the house before the package" in str(line.note) and "It needs 2986 W and gets 3500 W" in str(line.note)
 
+    def test_a_house_without_a_package_is_named_so(self) -> None:
+        """A request without measures has no house before the package, so the note says just "the house"."""
+        line = translate(Dutch.house({})).report.line(f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points")
+        assert line is not None and "so the unit is sized for the house: the smallest usual size" in str(line.note)
+
     def test_a_replaced_unit_keeps_its_own_size_in_the_costs(self) -> None:
         """The old unit was sized for the house before the package, the new one for the house after it."""
         system = translate(Units.planned({}, Dutch.insulated(Dutch.house({}, self.SMALL_IN_M2))))
@@ -115,7 +120,7 @@ class TestTheSizeOfAUnit:
 
         assert (Sizes.simulated(system), Sizes.priced(system, "air_conditioners")) == (9.5, [9.5])
         note = Units.option_line(system, "cooling_rating_points")[1]
-        assert "9500 W (the load rounded up to a multiple of 500 W, because the largest single unit has 7100 W)" in str(note)
+        assert "9500 W (the load rounded up to a multiple of 500 W, because the largest usual unit has 7100 W)" in str(note)
 
     @pytest.mark.parametrize("is_planned", [True, False])
     def test_a_stated_capacity_applies_unchanged(self, is_planned: bool) -> None:
@@ -126,13 +131,13 @@ class TestTheSizeOfAUnit:
 
     def test_the_note_of_a_unit_within_the_sizes(self) -> None:
         """Only a unit above the largest size gets the sentence on the rounding."""
-        assert "rounded up" not in AirConditioning.sized_note(CoolingUnit.for_load(7100.0), is_planned=True)
-        assert "rounded up" in AirConditioning.sized_note(CoolingUnit.for_load(7101.0), is_planned=True)
+        assert "rounded up" not in AirConditioning.sized_note(CoolingUnit.for_load(7100.0), AirConditioning.HOUSE_AFTER_THE_PACKAGE)
+        assert "rounded up" in AirConditioning.sized_note(CoolingUnit.for_load(7101.0), AirConditioning.HOUSE_AFTER_THE_PACKAGE)
 
     def test_the_note_of_a_house_that_needs_more_than_hisim_simulates(self) -> None:
         """A load of 55 kW gets the 50 kW the assembly takes, and the note says that this is less than the load."""
         assert "50000 W (less than the load, because it is the largest unit HiSim simulates)" in AirConditioning.sized_note(
-            CoolingUnit.for_load(55000.0), is_planned=False
+            CoolingUnit.for_load(55000.0), AirConditioning.HOUSE_BEFORE_THE_PACKAGE
         )
 
     def test_a_house_without_a_unit_has_no_capacity(self) -> None:
@@ -161,7 +166,12 @@ def test_the_capability_document_says_how_the_size_is_chosen(capability_document
         for option in entry["options"]
     }
     for name, status, note in (
-        ("cooling_rating_points", ReportStatus.DEFAULTED, AirConditioning.sized_note(CoolingUnit.for_load(0.0), is_planned=True)),
+        (
+            "cooling_rating_points", ReportStatus.DEFAULTED,
+            "no cooling point stated, so the unit is sized for the house after the package: the smallest usual size that covers the cooling it "
+            "needs at its set point on all but the three days of the weather year with the highest load. It needs 0 W and gets 2000 W, with "
+            "HiSim's default efficiency of 3.75 at 35 °C; heating points do not say how much a unit cools",
+        ),
         (
             "heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET,
             "HiSim simulates no heating with an air conditioner; the price is per kW of cooling.",

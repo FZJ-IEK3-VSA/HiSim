@@ -607,7 +607,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   only, to the cooling set point of `temperature_setpoints`. Its size and its efficiency at 35 °C come from the cooling
   point nearest 35 °C. Example: 3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. A unit without
   cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
-  house needs at its set point on all but the three hottest days of the weather year, rounded up to 2.0, 2.5, 3.5, 5.0 or
+  house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
   7.1 kW, above that to the next 0.5 kW up to 50 kW, with an efficiency of 3.75 at 35 °C. Example: a Dutch terraced house of 110 m2 as
   built needs 3430 W at 25 °C and gets 3.5 kW. A planned unit is sized for the house after the package, one the house has
   already for the house before it. The price is that of the same size, and it does not depend on the simulated period. A
@@ -902,7 +902,7 @@ value, else a default the mapping report calls `approximated`), a size basis and
   ceiling divided by the cosine of the largest stated roof face's pitch, else of 30 degrees), the conditioned floor
   area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
   the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
-  the capacity of its cooling point nearest 35 °C, a wind or hydro generator), one unit (a consumer unit, a chimney, a
+  the capacity of its cooling point nearest 35 °C, or without one by the size its house needs, a wind or hydro generator), one unit (a consumer unit, a chimney, a
   ventilation system), one home charger per electric car charged at home or mixed beyond those the
   household already charges there (`vehicles`, never the car; an inventory that states no cars counts as
   none, and the row's note says so), or one flat job (an assessment);

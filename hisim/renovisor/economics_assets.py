@@ -311,7 +311,8 @@ class TwinEquipment:
     a new one -- and it carries the battery's measure where the package installs the battery. It
     follows the battery's life: dated with the battery's installation year, renewed on the
     battery's service life and replaced when the battery is, so it has no due years of its own.
-    Without a battery it is a device of its own, bought by the measure
+    A heating control that is an energy management system (``temperature_control_system``) brings the controller too.
+    Without either it is a device of its own, bought by the measure
     ``optimize_behaviour_for_self_consumption_of_pv`` at the price of the class ``ENERGY_MANAGEMENT_SYSTEM``.
     """
 

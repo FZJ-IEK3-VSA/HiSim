@@ -636,7 +636,7 @@ class DesignDaySupply:
 
         For example, a heat pump on the 70/55 °C radiators of the mockup's unrenovated house at -3 °C needs 75.03 °C
         on the design day and its configured maximal space-heating supply is 75 °C, so it cannot reach the supply. After an
-        insulation the same radiators need 61.6 °C, which the compressor reaches alone.
+        insulation the same radiators need 61.2 °C, which the compressor reaches alone.
 
         Args:
             realized: The realized record's model (``realized.energy_system.yaml``), every sized value resolved.

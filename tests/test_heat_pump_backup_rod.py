@@ -201,6 +201,15 @@ class TestTheShareBetweenCompressorAndRod:
         assert heating.mass_flow_in_kg_per_second == pytest.approx(part_load_ratio * 0.4)
         assert heating.outlet_temperature_in_celsius == 65.0
 
+    def test_a_part_loaded_step_at_the_limit_books_the_requested_share_as_running_time(self) -> None:
+        """Catches a running share taken from the step's own share of the heat, which would book a full step.
+
+        At a ratio of 0.4 the compressor gives 1337.6 W of the 3344 W with which it lifts the full flow to 62 °C, so it
+        runs for 0.4 of the step.
+        """
+        heating = RodCase.heating(part_load_ratio=0.4, maximal_outlet_in_celsius=62.0)
+        assert heating.compressor_running_share == pytest.approx(0.4)
+
     def test_a_rod_rated_above_the_shortfall_adds_no_more_than_the_shortfall(self) -> None:
         """The rod is capped by the lift beyond the maximal outlet, not run at its rating: 9 kW rated, 5016 W drawn."""
         assert RodCase.heating(maximal_outlet_in_celsius=62.0).heating_rod_electrical_power_in_watt == pytest.approx(5016.0)

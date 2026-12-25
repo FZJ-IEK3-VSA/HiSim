@@ -358,7 +358,7 @@ def test_the_lpg_source_of_the_command_line_reaches_the_runs(tmp_path: Path, mon
         sources.extend(parameter_set.lpg_source for parameter_set in config.parameter_sets)
         return [RunResult("setup_a", "one_week_60s", "rd", kpis=general({"a": 1.0}))]
 
-    monkeypatch.setattr("runner.run_all", run_all)
+    monkeypatch.setattr("scripts.runner.run_all", run_all)
     monkeypatch.setattr(sys, "argv", [
         "golden_update.py", "--lpg-source", source, "--config", str(_write_config(tmp_path)),
         "--golden-dir", str(tmp_path / "golden_references"), "--results-root", str(tmp_path), "--repo-root", str(tmp_path),

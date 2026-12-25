@@ -1,15 +1,15 @@
 """T-XLATE and T-DET: the file the translator writes, and that it writes the same one twice.
 
 For every heat generator the dumped file loads back through ``load_energy_system``, the
-generator entry is the twin's, and the diff against the twin carries nothing the rule forbids.
+generator entry is the base file's, and the diff against the base file carries nothing the rule
+forbids.
 Every target of §3 of the contract receives its value, asserted on the model rather than on the
 text. The report accounts for every leaf of the request exactly once. And two runs of the same
 request produce identical bytes, whatever order the request's keys arrived in.
 
-Decision D-D is under test here as much as the code is: the base files are the recorded grouped
-twins, "no photovoltaics" is a zero-power pin on the array every twin carries, and a house
-without a battery selects ``metered_directly`` rather than keeping the twin's default energy
-management system, whose battery would size itself from an array producing nothing.
+The base files are the composed households of ``energy_systems/``, and what a house does not have
+is left out of its file: without photovoltaics the import ``pv``, without a battery the imports
+``battery`` and ``control``, whose energy manager would otherwise run a battery nobody owns.
 """
 
 import copy
@@ -361,11 +361,11 @@ class TestEveryTargetReceivesItsValue:
 
 
 @pytest.mark.base
-class TestTheSwitchesOfDecisionDD:
-    """No ``pv`` group and no third EMS option: the twins as they stand, and what that means."""
+class TestTheImportsAHouseMayBeWithout:
+    """The solar array and the battery with its energy manager: present, sized by HiSim, or left out of the file."""
 
-    def test_a_house_without_photovoltaics_pins_the_array_to_zero(self) -> None:
-        """D36: a house without PV drops the pv import rather than pinning a zero-power array."""
+    def test_a_house_without_photovoltaics_has_no_array(self) -> None:
+        """The import ``pv`` is left out, so nothing of an array is simulated or priced, not even one of 0 W."""
         system = translate(baseline())
 
         assert "pv" not in system.model.imports

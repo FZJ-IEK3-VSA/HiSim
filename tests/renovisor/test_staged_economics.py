@@ -721,9 +721,13 @@ class TestTheEquipmentTheHouseAlreadyHas:
         assert "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE" not in schemes
 
     def test_the_new_emitters_are_the_heating_installations_and_so_is_their_grant(self, document) -> None:
-        """The mockup's heat_distribution_system replaces the radiators; the grant follows the measure."""
+        """The mockup's low-temperature radiators replace radiators of another kind: a row of their own, which gets the grant."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        assert rows["HeatDistributionSystem"]["measure_id"] == "heat_distribution_system"
+        assert "HeatDistributionSystem" not in rows
+        emitters = rows["HeatDistributionSystem#exchange_stage1"]
+        assert emitters["measure_id"] == "heat_distribution_system"
+        assert emitters["replaces_subjects"] == ["HeatDistributionSystem"]
+        assert emitters["subsidy_in_euro"]["best"] == pytest.approx(-2000.0)
         grants = [
             row for row in document["plan"]["subsidies"] if row["scheme"] == "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE"
         ]

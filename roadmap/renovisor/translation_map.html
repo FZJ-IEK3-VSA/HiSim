@@ -942,7 +942,8 @@ imports:
       &quot;value&quot;: &quot;LOW_TEMPERATURE&quot;,
       &quot;origin&quot;: &quot;translator_choice&quot;,
       &quot;sources&quot;: {
-        &quot;home_inventory.already_performed_measures.heating_system.type_of_system&quot;: &quot;conventional_gas_heating&quot;
+        &quot;home_inventory.already_performed_measures.heating_system.type_of_system&quot;: &quot;conventional_gas_heating&quot;,
+        &quot;package.measures[heating_system].options.type_of_system&quot;: &quot;air_source_heat_pump&quot;
       },
       &quot;rule&quot;: &quot;Selected emitter design-supply class LOW_TEMPERATURE (designed for the house&#x27;s air_source_heat_pump after the package).&quot;
     },
@@ -989,7 +990,7 @@ imports:
     {
       &quot;field&quot;: &quot;Weather.constructor.for_location.heating_reference_temperature_in_celsius&quot;,
       &quot;value&quot;: -3.0,
-      &quot;origin&quot;: &quot;request_default&quot;,
+      &quot;origin&quot;: &quot;request_converted&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.location.country_code&quot;: &quot;IE&quot;
       },

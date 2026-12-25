@@ -84,6 +84,9 @@ class StageMapping:
             row carries as ``replaces_subjects``.
         energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating
             it.
+        records: Per stage, its own record, with the subjects under their names in the plan. A quote is placed with
+            the record of its stage, since the merged fields describe a subject as the last stage does. Example: an
+            energy manager bought in stage 1 is part of the battery that stage 2 installs.
     """
 
     measure_ids: Dict[str, Optional[str]]
@@ -94,6 +97,7 @@ class StageMapping:
     catalogue: StageCatalogue
     replaces: Dict[str, List[str]] = field(default_factory=dict)
     energy_effect_not_simulated: List[Tuple[str, ...]] = field(default_factory=list)
+    records: List[EconomicsStageRecord] = field(default_factory=list)
 
     def with_priced(self, notes: Mapping[str, str]) -> "StageMapping":
         """Return the mapping with the given subjects no longer unpriced, each with its new note.
@@ -396,6 +400,7 @@ class StagedCli:
         notes: Dict[str, str] = {}
         replaces: Dict[str, List[str]] = {}
         not_simulated: List[Tuple[str, ...]] = []
+        records: List[EconomicsStageRecord] = []
         catalogue: Optional[StageCatalogue] = None
         for index, directory in enumerate(directories):
             record = cls.read_record(directory, index, spelled[index])
@@ -423,6 +428,7 @@ class StagedCli:
                 raise StagedEvaluationError(
                     message, [{"path": "stages", "code": cls.STAGE_CATALOGUE_MISMATCH_CODE, "message": message}]
                 )
+            records.append(record)
             measures.update(record.subjects)
             for subject in record.unpriced_subjects:
                 if subject not in unpriced:
@@ -448,6 +454,7 @@ class StagedCli:
             catalogue=catalogue,
             replaces=replaces,
             energy_effect_not_simulated=not_simulated,
+            records=records,
         )
 
     @classmethod
@@ -742,8 +749,10 @@ class StagedCli:
 
         Each quote must name a stage of the plan and a catalogue measure that costs something, that the stage carries
         out (`carried_out_by_stage`) and whose main subject the stage pays for rather than carries over; every fault is
-        a problem row (exit 2), reported together. The main subject is resolved by the measure's `MainSubjectRule` from
-        the stages' measure tables, over the subjects the translator assigned to the measure in that stage.
+        a problem row (exit 2), reported together. A measure can cost something in one house and nothing in another:
+        one whose every subject the stage's record calls costless is refused like one that never costs anything. The main
+        subject is resolved by the measure's `MainSubjectRule` from the stages' measure tables, over the subjects the
+        translator assigned to the measure in that stage.
 
         Args:
             parsed: The parsed parameter block.
@@ -770,13 +779,26 @@ class StagedCli:
             entry_path = f"{StagedParameters.OVERRIDE_ENTRY_PATH}[{quote.position}]"
             if any(problem.path.startswith(entry_path) for problem in problems):
                 continue
+            record = mapping.records[quote.stage]
             subjects: Dict[str, Optional[ComponentType]] = {
                 facts.subject: facts.facts.asset_class
                 for facts in stages[quote.stage].inputs.cost_facts
-                if mapping.measure_ids.get(facts.subject) == quote.measure_id
+                if record.subjects.get(facts.subject) == quote.measure_id
             }
-            if mapping.measure_ids.get(quote.measure_id) == quote.measure_id and quote.measure_id not in subjects:
-                subjects[quote.measure_id] = None  # a measure-only subject: no cost facts in any stage
+            if record.subjects.get(quote.measure_id) == quote.measure_id and quote.measure_id not in subjects:
+                subjects[quote.measure_id] = None  # a measure-only subject: no cost facts in the stage
+            if subjects and set(subjects) <= set(record.costless_subjects):
+                code_path = f"{StagedParameters.OVERRIDE_ENTRY_PATH}.{ParameterKeys.OVERRIDE_MEASURE_ID}"
+                reasons = "; ".join(record.subject_notes[subject] for subject in sorted(subjects) if subject in record.subject_notes)
+                problems.append(
+                    ParameterProblem(
+                        path=f"{entry_path}.{ParameterKeys.OVERRIDE_MEASURE_ID}",
+                        code=ParameterProblemCodes.COSTLESS.format(path=code_path),
+                        message=f"{quote.measure_id!r} costs nothing in stage {quote.stage}, so there is no price a quote could "
+                        f"replace ({reasons}).",
+                    )
+                )
+                continue
             rule: Optional[MainSubjectRule] = catalogue.main_subjects.get(quote.measure_id)
             if rule is None:
                 raise MainSubjectRule.undeclared(quote.measure_id, quote.stage)

@@ -1,4 +1,4 @@
-"""The cooling a house needs on its hottest days, from which an air conditioner is sized.
+"""The cooling a house needs on the days with the highest cooling load, from which an air conditioner is sized.
 
 The house is computed hour by hour over a whole weather year with the 5R1C network of EN ISO 13790 that the ``Building``
 component simulates. A house warms up over several days and gets much of its heat through the windows, so one hour's outside
@@ -30,7 +30,7 @@ class CoolingLoadYear:
 
 
 class DesignCoolingLoad(BuildingRcNetwork):
-    """The cooling power that keeps one house at its cooling set point on all but its three hottest days."""
+    """The cooling power that keeps one house at its cooling set point on all but the three days with the highest load."""
 
     SECONDS_PER_HOUR: ClassVar[int] = 3600
     HOURS_PER_DAY: ClassVar[int] = 24
@@ -70,10 +70,11 @@ class DesignCoolingLoad(BuildingRcNetwork):
     def in_watt(
         cls, information: BuildingInformation, year: CoolingLoadYear, *, set_point_in_celsius: float, number_of_residents: int
     ) -> float:
-        """Return the cooling power a house needs in the hottest hour of its fourth hottest day of the year, in W.
+        """Return the cooling power a house needs in the highest hour of the day with the fourth highest load, in W.
 
+        The days are ranked by their load, not by the outside temperature: a cooler day with more sun can need more cooling.
         Days in the heating season count as days without a load. Example: a Dutch terraced house of 110 m2 as built needs
-        3430 W at 25 °C, and a detached house in Dublin 0 W, because it never gets that warm.
+        3430 W at 25 °C, and a detached house in Dublin as built 0 W, because it never gets that warm.
 
         Args:
             information: The house.

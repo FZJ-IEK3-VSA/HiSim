@@ -50,8 +50,7 @@ Execution flow
    (:meth:`~hisim.postprocessing.reportgenerator.ReportGenerator.build`).
 6. **Database and scenario evaluation** -- CSV generation for the housing database and
    pyam-style output preparation for scenario evaluation.
-7. **JSON outputs** -- component configurations, scenario-evaluation configs, and KPIs
-   are written to JSON files.
+7. **JSON output** -- the KPIs are written to ``all_kpis.json``.
 8. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged

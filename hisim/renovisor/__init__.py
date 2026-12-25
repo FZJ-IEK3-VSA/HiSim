@@ -157,10 +157,10 @@ the translator's own build rather than a user's request.
 #: one that states no cooling point at the 2 kW it is simulated with. A cooling set point outside 16 to 35 °C and a cooling
 #: point rated outside 15 to 55 °C outdoors are refused.
 #: ``7.6.0`` the measure ``optimize_behaviour_for_self_consumption_of_pv`` is simulated in a house with a heat pump and
-#: photovoltaics: a house without a battery gets an energy manager, which runs the heat pump on surplus solar power and is priced as
+#: photovoltaics: a house without a battery gets an energy manager, which uses surplus solar power for the heat pump and, unless the heating control is one, is priced as
 #: a device. In a house without a heat pump the measure stays ``not_implemented_yet``.
 #: ``7.7.0`` an air conditioner that states no cooling point is sized for its house instead of always having 2 kW: the cooling
-#: the house needs at its cooling set point on all but the three hottest days of the weather year, rounded up to 2.0, 2.5, 3.5, 5.0
+#: the house needs at its cooling set point on all but the three days with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0
 #: or 7.1 kW, above that to the next 0.5 kW. A planned unit is sized for the house after the package, one the house has for the
 #: house before it. The simulation and the price use the same size.
 #: ``7.8.0`` the occupants also open the windows in the heating season when it is too warm inside and cooler outside. In a

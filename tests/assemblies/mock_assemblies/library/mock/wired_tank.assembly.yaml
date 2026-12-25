@@ -2,7 +2,7 @@
 # import's provided output (`bind: {heat: heater.heat}`), so the binding names an output the wires must read. No real
 # need is bound to a provided output. A hot-water tank the residents draw from, heated by whatever the importer binds
 # to its heat port.
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: mock/wired_tank
 description: A mock hot-water tank.

@@ -8,7 +8,7 @@
 # "More than 1500 passes in time step 3496".
 #   hisim energy-system run tests/renovisor/issue126_rob_s00821/reproducer/hot_water_cycle.energy_system.yaml \
 #       tests/renovisor/issue126_rob_s00821/reproducer/to_feb8.simulation.yaml
-schema_version: 5
+schema_version: 6
 name: B_old
 setup_kind: residential
 description: RenoVisor translator 4.0.0 from base household_heatpump_solar_thermal_building_sizer.grouped.energy_system.yaml

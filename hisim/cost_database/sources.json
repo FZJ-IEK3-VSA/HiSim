@@ -6245,7 +6245,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators, 2026-12-22_nl_heat_distribution, 2026-12-22_nl_storage_and_solar_heat, 2026-12-22_nl_meters_and_controls, 2026-12-22_nl_envelope, 2026-12-22_nl_basement_foundation_air_sealing, 2026-12-22_nl_ventilation. Excerpt: \"Het algemene btw-tarief is 21%. Voor som\" Excerpt: \"Het 21%-tarief geldt voor alle goederen en diensten die niet vrijgesteld zijn, en die niet onder het 9%-tarief of het 0%-tarief vallen.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators, 2026-12-22_nl_heat_distribution, 2026-12-22_nl_storage_and_solar_heat, 2026-12-22_nl_meters_and_controls, 2026-12-22_nl_envelope, 2026-12-22_nl_basement_foundation_air_sealing, 2026-12-22_nl_ventilation, 2026-12-22_nl_assessments. Excerpt: \"Het algemene btw-tarief is 21%. Voor som\" Excerpt: \"Het 21%-tarief geldt voor alle goederen en diensten die niet vrijgesteld zijn, en die niet onder het 9%-tarief of het 0%-tarief vallen.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_fuel_prices_heating_oil_belgium",
@@ -6536,7 +6536,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators, 2026-12-22_nl_heat_distribution, 2026-12-22_nl_storage_and_solar_heat, 2026-12-22_nl_meters_and_controls, 2026-12-22_nl_envelope, 2026-12-22_nl_basement_foundation_air_sealing, 2026-12-22_nl_ventilation. Excerpt: \"Het isoleren, schilderen, stukadoren en behangen van woningen die ouder zijn dan twee jaar valt onder het lage 9% btw-tarief.\" Excerpt: \"dan vallen de arbeidskosten voor het aanbrengen van het isolatiemateriaal onder het 9%-tarief. Dit geldt enkel\" Excerpt: \"De (isolatie-)materialen vallen onder het hoge btw-tarief van 21%. Dit geld\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators, 2026-12-22_nl_heat_distribution, 2026-12-22_nl_storage_and_solar_heat, 2026-12-22_nl_meters_and_controls, 2026-12-22_nl_envelope, 2026-12-22_nl_basement_foundation_air_sealing, 2026-12-22_nl_ventilation, 2026-12-22_nl_assessments. Excerpt: \"Het isoleren, schilderen, stukadoren en behangen van woningen die ouder zijn dan twee jaar valt onder het lage 9% btw-tarief.\" Excerpt: \"dan vallen de arbeidskosten voor het aanbrengen van het isolatiemateriaal onder het 9%-tarief. Dit geldt enkel\" Excerpt: \"De (isolatie-)materialen vallen onder het hoge btw-tarief van 21%. Dit geld\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_nn_inspiratie_kosten_verduurzamen_woning_htm",
@@ -6596,7 +6596,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"Zonnepanelen (10 panelen) \u20ac 4.000\u2013\u20ac 8.000 (inclusief 0% BTW)\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_assessments. Excerpt: \"Zonnepanelen (10 panelen) \u20ac 4.000\u2013\u20ac 8.000 (inclusief 0% BTW)\" Excerpt: \"Dit kost \u20ac 200\u2013\u20ac 400, maar kan je helpen de juiste prioriteiten te stellen.\""
     },
     {
       "id": "src_web_fraunhofer_content_dam_ise_de_documents_presseinformationen",
@@ -7245,6 +7245,97 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is committed only where the project owner decided that value. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_nl_ventilation"
+    },
+    {
+      "id": "src_web_bobex_nl_be_epc_certificaat_blowerdoortest",
+      "citation": "Blowerdoortest: Normen, Verloop & Prijzen 2026-2027 | Bobex.be",
+      "url": "https://www.bobex.be/nl-be/epc-certificaat/blowerdoortest",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_nl_assessments. Excerpt: \"Een test kost gemiddeld 300 tot 400 euro. Hoeveel de test je exact kost, is afhankelijk van een aanta\" Excerpt: \"Een test kost gemiddeld 300 tot 400 euro. Hoe\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_homedeal_verbouwing_bouwkundige_keuring_kosten",
+      "citation": "homedeal.nl: Wat kost een bouwkundige keuring? 2026 prijzen | Homedeal",
+      "url": "https://www.homedeal.nl/verbouwing/bouwkundige-keuring-kosten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_assessments. Excerpt: \"Hoekwoning / 2-onder-1-kap \u20ac 320 \u2013 \u20ac 430\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_avrotros_artikel_via_kieren_ontsnapt_warmte_uit_je_huis_ontd",
+      "citation": "radar.avrotros.nl: Via kieren ontsnapt warmte uit je huis: ontdek waar ze zitten, en wat je eraan kan doen | Radar",
+      "url": "https://radar.avrotros.nl/artikel/via-kieren-ontsnapt-warmte-uit-je-huis-ontdek-waar-ze-zitten-en-wat-je-eraan-kan-doen-53459",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_assessments. Excerpt: \"maar het begint vaak bij een bedrag van rond de 350 euro.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_handelbouwadvies_prijslijst",
+      "citation": "handelbouwadvies.nl: Onze prijslijst | HBA B.V.",
+      "url": "https://www.handelbouwadvies.nl/prijslijst/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_assessments. Excerpt: \"GTO Berekening \u20ac 475\" Excerpt: \"Koellastberekening (KL) \u20ac 370\" Excerpt: \"Optioneel advies uur klant (1 uur) \u20ac 110\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_expert_zoom_nl_tijdschrift_huisverbetering_elektricien_koste",
+      "citation": "expert-zoom.com: Elektricien kosten per klus 2026 | Expert Zoom",
+      "url": "https://expert-zoom.com/nl/tijdschrift/huisverbetering/elektricien-kosten",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_assessments. Excerpt: \"gemiddeld \u20ac40\u2013\u20ac60 per uur exclusief btw [Techniek Nederland, 2025]. Dat uurtarief varieert op basis\" Excerpt: \"Periodieke keuring (NEN 1010) \u20ac150\u2013\u20ac350 2\u20133 uur\""
+    },
+    {
+      "id": "src_web_werkspot_groepenkast_plaatsen_vervangen_uitbreiden_prijzen_k",
+      "citation": "werkspot.nl: Kosten voor een groepenkast vervangen - Werkspot",
+      "url": "https://www.werkspot.nl/groepenkast-plaatsen-vervangen-uitbreiden/prijzen-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_assessments. Excerpt: \"wat rond de \u20ac100 tot \u20ac150 kan kosten.\""
+    },
+    {
+      "id": "src_web_homedeal_elektricien_kosten_elektricien",
+      "citation": "homedeal.nl: Wat kost een elektricien? 2026 uurtarief - Homedeal",
+      "url": "https://www.homedeal.nl/elektricien/kosten-elektricien",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_assessments. Excerpt: \"Specialist (domotica, laadpalen, warmtepomp) \u20ac 80 \u2013 \u20ac 120 Ho\" Excerpt: \"Vaak liggen de voorrijkosten tussen \u20ac 20 en \u20ac 70.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bobex_nl_be_elektrische_keuring",
+      "citation": "Elektrische Keuring: Verplicht? + Prijs & Verloop | Bobex.be",
+      "url": "https://www.bobex.be/nl-be/elektrische-keuring/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_assessments. Excerpt: \"kost een keuring 150 tot 200 euro.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_nl_assessments",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): prices of building assessments in the Netherlands",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is committed only where the project owner decided that value. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.bobex.be/nl-be/wp-json/wp/v2/content/219470.",
+      "estimate_batch": "2026-12-22_nl_assessments"
     }
   ]
 }

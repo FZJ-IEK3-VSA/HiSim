@@ -4,11 +4,12 @@ from typing import Any, Dict, Optional
 
 import pytest
 
+from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import MeasureRegistry, apply
 from hisim.renovisor.constants import LayerDefaults
 from hisim.renovisor.economics_assets import EnvelopeAssets
 from hisim.renovisor.envelope import LayerAttributes
-from hisim.renovisor.grant_thickness import GrantMinimums, GrantThickness, LayerLimits
+from hisim.renovisor.grant_thickness import GrantDoor, GrantMinimums, GrantThickness, LayerLimits
 from hisim.renovisor.report import ReportStatus
 from hisim.renovisor.request import Material, Request
 from hisim.renovisor.vocabulary import Country, ThermalElement
@@ -135,6 +136,32 @@ class TestTheThickness:
     def test_no_limit_is_known_for_foam_boards(self) -> None:
         """A row without a largest thickness refuses nothing."""
         assert LayerLimits.refusal("external_insulation", "eps_rigid_board", 300) is None
+
+
+class TestTheDoor:
+    """A new door whose U-value the request leaves open."""
+
+    @pytest.mark.parametrize(
+        "country, glazing_panes, expected",
+        [
+            (Country.IE, 0, 1.4), (Country.IE, 1, 4.8), (Country.IE, 2, 1.4), (Country.IE, 3, 1.2),
+            (Country.NL, 0, 1.4), (Country.NL, 1, 4.8), (Country.NL, 2, 1.8), (Country.NL, 3, 1.2),
+        ],
+    )
+    def test_only_the_irish_door_with_two_panes_changes(self, country: Country, glazing_panes: int, expected: float) -> None:
+        """Two panes get SEAI's value; a single pane cannot, and the others are good enough."""
+        assert GrantDoor.u_value_of(country, glazing_panes)[0] == expected
+
+    def test_the_sentence_names_the_usual_value_and_the_grants(self) -> None:
+        """The reader sees both; elsewhere the table stands alone."""
+        table = "the whole-door U-value of a 2-pane door, 1.8 W/(m2K), comes from the translator's table"
+        assert GrantDoor.u_value_of(Country.IE, 2)[1] == f"{table}, but SEAI's grant asks for 1.4 W/(m2K), which is assumed"
+        assert GrantDoor.u_value_of(Country.NL, 2)[1] == table
+
+    def test_the_grant_is_paid_at_the_assumed_value(self) -> None:
+        """The rule and the shipped catalogue ask for the same."""
+        decision = GrantCase.decision("IE", ComponentType.EXTERIOR_DOOR, {GrantCase.U_VALUE: GrantDoor.HIGHEST_U_VALUE_IRELAND})
+        assert GrantCase.status(decision, "IE_SEAI_EXTERNAL_DOORS") == "awarded"
 
 
 class TestThePackage:

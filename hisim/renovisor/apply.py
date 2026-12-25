@@ -50,7 +50,7 @@ from hisim.renovisor.constants import (
 )
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.envelope import LayerNote, UValueComposer
-from hisim.renovisor.grant_thickness import GrantThickness
+from hisim.renovisor.grant_thickness import GrantDoor, GrantThickness
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
     AccessLevel,
@@ -707,7 +707,8 @@ class MeasureRegistry:
         """Replace the door: panes, frame, and the U-value the panes imply.
 
         Every pane count the catalogue offers has a row in :class:`OpeningUValues`, the single-glazed
-        door (``glazing_panes`` 1, a value of contract ``12da9bb``) included. Example:
+        door (``glazing_panes`` 1, a value of contract ``12da9bb``) included; in Ireland a new door is no worse than its
+        grant needs (:class:`GrantDoor`). Example:
         ``glazing_panes: 1`` writes the door U-value 4.8 W/(m2K), approximated.
         """
         if context.stage_zero:
@@ -723,13 +724,11 @@ class MeasureRegistry:
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), float(expert))
             context.record("u_value_in_watt_per_m2_per_kelvin", ReportStatus.USED)
         else:
-            value = OpeningUValues.door(panes)
+            assert context.open_layers is not None, f"{context.measure.id} is planned, so apply() has to state the country's rules"
+            value, origin = GrantDoor.u_value_of(context.open_layers.country, panes)
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), value)
             context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
-            context.line.note = (
-                f"no expert U-value was given, so the whole-door U-value of a {panes}-pane door, "
-                f"{value:g} W/(m2K), comes from the translator's table"
-            )
+            context.line.note = f"no expert U-value was given, so {origin}"
         context.target("Building.config.door_u_value_in_watt_per_m2_per_kelvin")
 
     @classmethod

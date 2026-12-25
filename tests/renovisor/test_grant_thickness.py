@@ -196,6 +196,16 @@ class TestTheDoor:
         assert GrantDoor.u_value_of(Country.IE, 2)[1] == f"{table}, but SEAI's grant asks for 1.4 W/(m2K), which is assumed"
         assert GrantDoor.u_value_of(Country.NL, 2)[1] == table
 
+    @pytest.mark.parametrize("country, u_value_in_watt_per_m2_per_kelvin", [("IE", 1.4), ("NL", 1.8)])
+    def test_a_package_gives_the_door_the_value_of_the_houses_country(self, country: str, u_value_in_watt_per_m2_per_kelvin: float) -> None:
+        """A Dutch house with the Irish value would lose less heat through its door than the door that is bought."""
+        document = _mockup()
+        document["home_inventory"]["location"]["country_code"] = country
+        document["package"]["measures"] = [{"id": "external_doors", "options": {"glazing_panes": 2, "frame_material": "wood"}}]
+        request = Request.parse(document)
+        applied = apply(request, request.measures, Whitelist.load())
+        assert applied.house["building"]["door"]["u_value_in_watt_per_m2_per_kelvin"] == u_value_in_watt_per_m2_per_kelvin
+
     def test_the_grant_is_paid_at_the_assumed_value(self) -> None:
         """The rule and the shipped catalogue ask for the same."""
         decision = GrantCase.decision("IE", ComponentType.EXTERIOR_DOOR, {GrantCase.U_VALUE: GrantDoor.HIGHEST_U_VALUE_IRELAND})

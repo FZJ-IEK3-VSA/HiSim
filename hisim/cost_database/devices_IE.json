@@ -5971,9 +5971,10 @@
           "best_estimate": 1725,
           "max": 2400
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.482,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -6063,7 +6064,8 @@
           "evidence_class": "judgement",
           "author": "human",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves",
+            "src_owner_decision_2026_12_22"
           ]
         },
         "energy_related_cost_share": {
@@ -6081,7 +6083,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW, without cylinder, buffer and radiators. Both estimates start from SEAI's median cost of a semi-detached house, January to June 2026, and take out about 2,950 EUR for a cylinder and some radiators; how many jobs held these is not published."
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW, without cylinder, buffer and radiators. Both estimates start from SEAI's median cost of a semi-detached house, January to June 2026, and take out about 2,950 EUR for a cylinder and some radiators; how many jobs held these is not published. The price per kW holds at 8; another size costs that job's price times (size / 8)^0.482. Offers and bills up to 14 kW grow more slowly, so a small heat pump comes out too cheap. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves, decided by the project owner."
     },
     {
       "component_type": "GAS_HEATER",
@@ -6092,9 +6094,10 @@
           "best_estimate": 438,
           "max": 625
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.217,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -6182,9 +6185,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -6202,7 +6205,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW. The price hardly grows with the size, so it is too high for a larger boiler."
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW. The price hardly grows with the size, so it is too high for a larger boiler. The price per kW holds at 8; another size costs that job's price times (size / 8)^0.217. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "OIL_HEATER",
@@ -6213,9 +6216,10 @@
           "best_estimate": 506,
           "max": 675
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.243,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -6303,9 +6307,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -6323,7 +6327,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW; the tank stays. The price hardly grows with the size, so it is too high for a larger boiler."
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW; the tank stays. The price hardly grows with the size, so it is too high for a larger boiler. The price per kW holds at 8; another size costs that job's price times (size / 8)^0.243. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "PELLET_HEATER",
@@ -6334,9 +6338,10 @@
           "best_estimate": 1940,
           "max": 3000
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.307,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -6424,9 +6429,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -6444,7 +6449,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW, with a small store."
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW, with a small store. The price per kW holds at 8; another size costs that job's price times (size / 8)^0.307. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "WOOD_CHIP_HEATER",
@@ -6455,9 +6460,10 @@
           "best_estimate": 3200,
           "max": 5000
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.2,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -6547,7 +6553,8 @@
           "evidence_class": "judgement",
           "author": "human",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves",
+            "src_owner_decision_2026_12_22"
           ]
         },
         "energy_related_cost_share": {
@@ -6565,7 +6572,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW, with a store. Hardly sold for houses this small."
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW, with a store. Hardly sold for houses this small. The price per kW holds at 8; another size costs that job's price times (size / 8)^0.2. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves, decided by the project owner."
     },
     {
       "component_type": "DISTRICT_HEATING",
@@ -6576,9 +6583,10 @@
           "best_estimate": 720,
           "max": 1250
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.263,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -6667,9 +6675,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -6687,7 +6695,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW: the heat interface unit and the connection to an existing network. Decided by the project owner, without a check of the sources: maintenance_rate_per_year; the batch file holds both estimates, and the band covers both."
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW: the heat interface unit and the connection to an existing network. Decided by the project owner, without a check of the sources: maintenance_rate_per_year; the batch file holds both estimates, and the band covers both. The price per kW holds at 8; another size costs that job's price times (size / 8)^0.263. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "ELECTRIC_HEATER",
@@ -6819,9 +6827,10 @@
           "best_estimate": 460,
           "max": 750
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.214,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -6910,9 +6919,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -6930,7 +6939,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW. Not on sale to households: the price is that of a gas boiler with the surcharge a study expects. Decided by the project owner, without a check of the sources: maintenance_rate_per_year; the batch file holds both estimates, and the band covers both."
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_generators.json). Final household price incl. VAT, before grants, per kW of design heat load, for a house of 8 kW. Not on sale to households: the price is that of a gas boiler with the surcharge a study expects. Decided by the project owner, without a check of the sources: maintenance_rate_per_year; the batch file holds both estimates, and the band covers both. The price per kW holds at 8; another size costs that job's price times (size / 8)^0.214. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "SPACE_HEATING_STORAGE",
@@ -6941,9 +6950,10 @@
           "best_estimate": 6.2,
           "max": 9.5
         },
-        "per_unit": "liter"
+        "per_unit": "liter",
+        "at_size": 300
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.522,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -7031,9 +7041,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -7051,7 +7061,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_storages_and_control (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_storages_and_control.json). Final household price incl. VAT, before grants, per litre, for a buffer tank of 300 litres."
+      "notes": "AI estimate of batch 2026-12-22_ie_storages_and_control (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_storages_and_control.json). Final household price incl. VAT, before grants, per litre, for a buffer tank of 300 litres. The price per litre holds at 300; another size costs that job's price times (size / 300)^0.522. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "DOMESTIC_HOT_WATER_STORAGE",
@@ -7062,9 +7072,10 @@
           "best_estimate": 7.3,
           "max": 11.0
         },
-        "per_unit": "liter"
+        "per_unit": "liter",
+        "at_size": 250
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.522,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -7152,9 +7163,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -7172,7 +7183,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_storages_and_control (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_storages_and_control.json). Final household price incl. VAT, before grants, per litre, for a cylinder of 250 litres with a heat exchanger."
+      "notes": "AI estimate of batch 2026-12-22_ie_storages_and_control (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_storages_and_control.json). Final household price incl. VAT, before grants, per litre, for a cylinder of 250 litres with a heat exchanger. The price per litre holds at 250; another size costs that job's price times (size / 250)^0.522. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "ELECTRICITY_METER",
@@ -7654,9 +7665,10 @@
           "best_estimate": 1750,
           "max": 2300
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 4
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.583,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -7744,9 +7756,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -7764,7 +7776,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per kW of peak power, for a system of 4 kW without battery. Both estimates start from SEAI's median cost of a semi-detached house, January to June 2026, which covers systems of about 6 kW, half of them with a battery, and raise the price per kW for the smaller system. It is too high for a much larger one."
+      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per kW of peak power, for a system of 4 kW without battery. Both estimates start from SEAI's median cost of a semi-detached house, January to June 2026, which covers systems of about 6 kW, half of them with a battery, and raise the price per kW for the smaller system. It is too high for a much larger one. The price per kW holds at 4; another size costs that job's price times (size / 4)^0.583. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "BATTERY",
@@ -7775,9 +7787,10 @@
           "best_estimate": 525,
           "max": 720
         },
-        "per_unit": "kWh"
+        "per_unit": "kWh",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.926,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -7865,9 +7878,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -7885,7 +7898,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per kWh of usable capacity, for 8 kWh installed in the same contract as solar panels, which makes it free of VAT; added later on its own it carries VAT."
+      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per kWh of usable capacity, for 8 kWh installed in the same contract as solar panels, which makes it free of VAT; added later on its own it carries VAT. The price per kWh holds at 8; another size costs that job's price times (size / 8)^0.926. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "SOLAR_THERMAL_SYSTEM",
@@ -7896,9 +7909,10 @@
           "best_estimate": 980,
           "max": 1350
         },
-        "per_unit": "m2"
+        "per_unit": "m2",
+        "at_size": 5
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.723,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -7986,9 +8000,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_ie_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -8006,7 +8020,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per m2 of collector, for 5 m2, without the cylinder."
+      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per m2 of collector, for 5 m2, without the cylinder. The price per m2 holds at 5; another size costs that job's price times (size / 5)^0.723. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
     },
     {
       "component_type": "FACADE_HYDROPHOBIC_COATING",

@@ -9,9 +9,10 @@
           "best_estimate": 1550.0,
           "max": 2000.0
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 10
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.426,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -101,7 +102,8 @@
           "evidence_class": "judgement",
           "author": "human",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves",
+            "src_owner_decision_2026_12_22"
           ]
         },
         "energy_related_cost_share": {
@@ -119,7 +121,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Without hot-water store and new radiators, which are taken out of RVO's measures by judgement. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB045b, WB420), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers."
+      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Without hot-water store and new radiators, which are taken out of RVO's measures by judgement. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB045b, WB420), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.426. Offers and bills up to 14 kW grow more slowly, so a small heat pump comes out too cheap. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves, decided by the project owner."
     },
     {
       "component_type": "PV",
@@ -130,9 +132,10 @@
           "best_estimate": 899.0,
           "max": 1500.0
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 4
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.834,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -221,9 +224,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -241,7 +244,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kW peak, at 4 kWp, with inverter and mounting, 0 % VAT. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB234, WB419), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: embodied_co2; the batch file holds both estimates."
+      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kW peak, at 4 kWp, with inverter and mounting, 0 % VAT. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB234, WB419), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: embodied_co2; the batch file holds both estimates. The price per kW holds at 4; another size costs that job's price times (size / 4)^0.834. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "BATTERY",
@@ -252,9 +255,10 @@
           "best_estimate": 1000.0,
           "max": 1250.0
         },
-        "per_unit": "kWh"
+        "per_unit": "kWh",
+        "at_size": 8
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.531,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -342,9 +346,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -362,7 +366,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kWh of usable capacity, at 8 kWh. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB439, WB441), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers."
+      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kWh of usable capacity, at 8 kWh. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB439, WB441), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price per kWh holds at 8; another size costs that job's price times (size / 8)^0.531. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "ELECTRICITY_METER",
@@ -494,9 +498,10 @@
           "best_estimate": 314.0,
           "max": 465.0
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 10
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.151,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -584,9 +589,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -604,7 +609,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB042b), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers."
+      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB042b), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.151. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "OIL_HEATER",
@@ -615,9 +620,10 @@
           "best_estimate": 730.0,
           "max": 1050.0
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 10
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.322,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -705,9 +711,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -725,7 +731,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. No Dutch price was found; it rests on Belgian prices."
+      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. No Dutch price was found; it rests on Belgian prices. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.322. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "PELLET_HEATER",
@@ -736,9 +742,10 @@
           "best_estimate": 2740.0,
           "max": 3500.0
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 10
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.269,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -826,9 +833,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -846,7 +853,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB160, WB196), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers."
+      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB160, WB196), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.269. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "WOOD_CHIP_HEATER",
@@ -857,9 +864,10 @@
           "best_estimate": 3000.0,
           "max": 4300.0
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 10
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.2,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -949,7 +957,8 @@
           "evidence_class": "judgement",
           "author": "human",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves",
+            "src_owner_decision_2026_12_22"
           ]
         },
         "energy_related_cost_share": {
@@ -967,7 +976,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. No Dutch price was found; it rests on German guides."
+      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. No Dutch price was found; it rests on German guides. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.2. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves, decided by the project owner."
     },
     {
       "component_type": "DISTRICT_HEATING",
@@ -978,9 +987,10 @@
           "best_estimate": 780.0,
           "max": 1250.0
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 10
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.226,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -1068,9 +1078,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -1088,7 +1098,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW: the connection and the household's own pipework. The delivery set is usually rented and its rent belongs to the standing charge. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB046), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers."
+      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW: the connection and the household's own pipework. The delivery set is usually rented and its rent belongs to the standing charge. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB046), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.226. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "ELECTRIC_HEATER",
@@ -1220,9 +1230,10 @@
           "best_estimate": 600,
           "max": 1000
         },
-        "per_unit": "kW"
+        "per_unit": "kW",
+        "at_size": 10
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.162,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -1312,9 +1323,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -1332,7 +1343,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Not on sale: boilers for pure hydrogen run in pilots only. The price is that of a gas boiler with an assumed surcharge for the boiler, gas detection and the check of the pipes. Decided by the project owner, without a check of the sources: specific_investment, maintenance_rate_per_year; the batch file holds both estimates."
+      "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Not on sale: boilers for pure hydrogen run in pilots only. The price is that of a gas boiler with an assumed surcharge for the boiler, gas detection and the check of the pipes. Decided by the project owner, without a check of the sources: specific_investment, maintenance_rate_per_year; the batch file holds both estimates. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.162. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "HEAT_DISTRIBUTION_SYSTEM_RADIATOR",
@@ -1587,9 +1598,10 @@
           "best_estimate": 6.8,
           "max": 10.0
         },
-        "per_unit": "liter"
+        "per_unit": "liter",
+        "at_size": 500
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.545,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -1677,9 +1689,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -1697,7 +1709,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_storage_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_storage_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 500 litres. Installation is added by judgement."
+      "notes": "AI estimate of batch 2026-12-22_nl_storage_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_storage_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 500 litres. Installation is added by judgement. The price per litre holds at 500; another size costs that job's price times (size / 500)^0.545. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "SPACE_HEATING_STORAGE",
@@ -1708,9 +1720,10 @@
           "best_estimate": 5.2,
           "max": 7.5
         },
-        "per_unit": "liter"
+        "per_unit": "liter",
+        "at_size": 500
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.678,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -1798,9 +1811,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -1818,7 +1831,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_storage_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_storage_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 500 litres. Installation is added by judgement."
+      "notes": "AI estimate of batch 2026-12-22_nl_storage_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_storage_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 500 litres. Installation is added by judgement. The price per litre holds at 500; another size costs that job's price times (size / 500)^0.678. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "DOMESTIC_HOT_WATER_STORAGE",
@@ -1829,9 +1842,10 @@
           "best_estimate": 14.5,
           "max": 21.0
         },
-        "per_unit": "liter"
+        "per_unit": "liter",
+        "at_size": 250
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.401,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -1919,9 +1933,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -1939,7 +1953,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_storage_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_storage_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 250 litres. Scaled from RVO's 200 litre cylinder, less the work that belongs to replacing a kitchen heater. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB428), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers."
+      "notes": "AI estimate of batch 2026-12-22_nl_storage_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_storage_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 250 litres. Scaled from RVO's 200 litre cylinder, less the work that belongs to replacing a kitchen heater. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB428), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price per litre holds at 250; another size costs that job's price times (size / 250)^0.401. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "SOLAR_THERMAL_SYSTEM",
@@ -1950,9 +1964,10 @@
           "best_estimate": 940.0,
           "max": 1400.0
         },
-        "per_unit": "m2"
+        "per_unit": "m2",
+        "at_size": 5
       },
-      "scaling_exponent": null,
+      "scaling_exponent": 0.766,
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
@@ -2040,9 +2055,9 @@
         },
         "scaling_exponent": {
           "evidence_class": "judgement",
-          "author": "human",
+          "author": "ai",
           "source_ids": [
-            "src_expert_engine_defaults"
+            "src_ai_2026_12_22_nl_size_curves"
           ]
         },
         "energy_related_cost_share": {
@@ -2060,7 +2075,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_storage_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_storage_and_solar_heat.json). Final household price incl. VAT, before subsidies, per m2 of collector, at 5 m2, without the store, which is taken out of RVO's measure by judgement. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB133c), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers."
+      "notes": "AI estimate of batch 2026-12-22_nl_storage_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_storage_and_solar_heat.json). Final household price incl. VAT, before subsidies, per m2 of collector, at 5 m2, without the store, which is taken out of RVO's measure by judgement. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB133c), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. The price per m2 holds at 5; another size costs that job's price times (size / 5)^0.766. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
     },
     {
       "component_type": "GAS_METER",

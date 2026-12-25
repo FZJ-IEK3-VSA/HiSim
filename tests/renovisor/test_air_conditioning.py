@@ -68,25 +68,42 @@ class TestCoolingUnit:
     """What HiSim reads out of an occurrence's options."""
 
     @pytest.mark.parametrize(
-        "options, expected_in_watt",
+        "options, expected",
         [
-            (None, None),
-            ({"type_of_system": "evaporative_cooling"}, None),
-            ({"type_of_system": "evaporative_cooling", "cooling_rating_points": [Units.point(35, 12.0, 4000)]}, None),
-            ({"type_of_system": "split", "heating_rating_points": [Units.point(7, 4.0, 4000)]}, 2000.0),
-            ({}, 2000.0),
-            ({"type_of_system": "vrf", "cooling_rating_points": [Units.point(35, 3.0, 7000)]}, 7000.0),
-            ({"cooling_rating_points": [Units.point(35, 3.0, 3500)], "heating_rating_points": [Units.point(7, 4.0, 4000)]}, 3500.0),
+            (None, (False, False)),
+            ({"type_of_system": "evaporative_cooling"}, (False, False)),
+            ({"type_of_system": "evaporative_cooling", "cooling_rating_points": [Units.point(35, 12.0, 4000)]}, (False, False)),
+            ({"type_of_system": "split", "heating_rating_points": [Units.point(7, 4.0, 4000)]}, (True, True)),
+            ({}, (True, True)),
+            ({"type_of_system": "vrf", "cooling_rating_points": [Units.point(35, 3.0, 7000)]}, (True, False)),
+            ({"cooling_rating_points": [Units.point(35, 3.0, 3500)], "heating_rating_points": [Units.point(7, 4.0, 4000)]}, (True, False)),
         ],
         ids=["no unit", "evaporative", "evaporative with a point", "heating points only", "nothing stated", "vrf", "cools and heats"],
     )
-    def test_every_unit_with_a_refrigerant_is_simulated(
-        self, options: Optional[Mapping[str, Any]], expected_in_watt: Optional[float]
-    ) -> None:
-        """None stands for a unit that is not simulated; heating points do not say how much a unit cools, so its size is assumed."""
-        unit = CoolingUnit.of(options)
-        assert (unit.nominal_cooling_power_in_watt if unit is not None else None) == expected_in_watt
-        assert unit is None or unit.is_assumed == ("cooling_rating_points" not in (options or {}))
+    def test_every_unit_with_a_refrigerant_is_simulated(self, options: Optional[Mapping[str, Any]], expected: Tuple[bool, bool]) -> None:
+        """Whether the unit is simulated and whether it is sized for the house: heating points do not say how much a unit cools."""
+        assert (CoolingUnit.is_simulated(options), CoolingUnit.is_sized_for_the_house(options)) == expected
+
+    def test_a_stated_point_is_the_unit(self) -> None:
+        """Its capacity and efficiency at 35 °C are taken unchanged; without a point there is no stated unit."""
+        options = {"cooling_rating_points": [Units.point(35, 3.2, 3300)]}
+        unit = CoolingUnit.stated(options)
+        assert (unit.nominal_cooling_power_in_watt, unit.rated_energy_efficiency_ratio, unit.design_load_in_watt) == (3300.0, pytest.approx(3.2), None)
+        assert (CoolingUnit.stated_capacity_in_watt(options), CoolingUnit.stated_capacity_in_watt({})) == (3300.0, None)
+        with pytest.raises(ValueError, match="states no cooling_rating_points"):
+            CoolingUnit.stated({})
+
+    @pytest.mark.parametrize(
+        "load_in_watt, expected_in_watt",
+        [
+            (0.0, 2000.0), (2000.0, 2000.0), (2000.1, 2500.0), (3430.0, 3500.0), (4254.0, 5000.0), (5000.1, 7100.0), (7100.0, 7100.0),
+            (7100.1, 7500.0), (7500.0, 7500.0), (7500.1, 8000.0), (49800.0, 50000.0), (65210.0, 50000.0),
+        ],
+    )
+    def test_the_smallest_size_that_covers_the_load_is_taken(self, load_in_watt: float, expected_in_watt: float) -> None:
+        """Above 7.1 kW the sizes go in steps of 0.5 kW, up to the 50 kW HiSim simulates."""
+        unit = CoolingUnit.for_load(load_in_watt)
+        assert (unit.nominal_cooling_power_in_watt, unit.design_load_in_watt) == (expected_in_watt, load_in_watt)
 
     @pytest.mark.parametrize("temperatures, chosen", [((20, 30, 40), 40), ((20, 33, 40), 33), ((25,), 25), ((46, 35), 35)])
     def test_the_point_nearest_35_degrees_counts(self, temperatures: Tuple[int, ...], chosen: int) -> None:
@@ -99,17 +116,16 @@ class TestCoolingUnit:
         """The refrigerant is lifted by 20 K at 25 °C, 30 K at 35 °C and 40 K at 45 °C; the efficiency is inversely proportional to that."""
         assert CoolingUnit.rated_efficiency(Units.point(outdoor_in_celsius, efficiency, 2000)) == pytest.approx(expected)
 
-    def test_the_default_unit_and_the_efficiencies_are_those_of_the_assembly(self) -> None:
+    def test_the_smallest_unit_and_the_efficiencies_are_those_of_the_assembly(self) -> None:
         """The assembly refuses a value outside its range, so the check of the request must know the same range."""
         parameters = default_assembly_resolver().resolve("cooling/simple_air_conditioner", "test").model.parameters
         power, efficiency = parameters["nominal_cooling_power_in_watt"], parameters["rated_energy_efficiency_ratio"]
-        unit = CoolingUnit.of({})
-        assert unit is not None
+        unit = CoolingUnit.for_load(0.0)
         assert (power.default, efficiency.default) == (unit.nominal_cooling_power_in_watt, unit.rated_energy_efficiency_ratio)
         assert efficiency.range == (
             CoolingUnit.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO, CoolingUnit.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO
         )
-        assert power.range == (500, 50000)
+        assert power.range == (500, CoolingUnit.LARGEST_SIMULATED_IN_WATT)
 
 
 @pytest.mark.base
@@ -202,7 +218,7 @@ class TestTheTranslatedHouse:
         ids=["no points", "heating points only"],
     )
     def test_a_planned_unit_takes_nothing_over_from_the_old_one(self, old_unit: Mapping[str, Any], plan: Mapping[str, Any]) -> None:
-        """A plan without cooling points is the 2 kW unit HiSim assumes, simulated and priced, whatever unit it replaces."""
+        """A plan without cooling points is sized for the house, 2 kW in Dublin, simulated and priced, whatever unit it replaces."""
         system = translate(Units.planned(plan, Units.house(old_unit)))
 
         parameters = system.model.imports["cooling"].parameters
@@ -220,7 +236,7 @@ class TestTheTranslatedHouse:
         assert Units.option_line(system, "type_of_system") == (ReportStatus.APPROXIMATED, AirConditioning.SEVERAL_ROOMS_NOTE)
 
     def test_the_assumed_size_is_reported(self) -> None:
-        """A plan without points for a house without a unit gets HiSim's default unit, and the report states it."""
+        """A plan without points for a house without a unit gets the size the house needs, and the report states it."""
         system = translate(Units.planned({"type_of_system": "split"}, Units.house(None)))
 
         assert system.model.imports["cooling"].parameters["nominal_cooling_power_in_watt"] == 2000.0
@@ -228,7 +244,7 @@ class TestTheTranslatedHouse:
         assert status is ReportStatus.DEFAULTED and "2000 W" in str(note) and "3.75" in str(note)
 
     def test_the_assumed_size_of_the_house_s_own_unit_is_reported(self) -> None:
-        """A unit of the house that states only heating points is simulated with the assumed 2 kW, and the report says why."""
+        """A unit of the house that states only heating points is sized for the house, and the report says why."""
         document = Units.house({"type_of_system": "split", "heating_rating_points": [Units.point(7, 4.0, 4000)]})
         system = translate(document)
 

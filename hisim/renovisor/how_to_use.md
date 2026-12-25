@@ -606,8 +606,12 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
 - **Air conditioner** (`air_conditioners`): simulated as one unit that cools the whole house, outside the heating season
   only, to the cooling set point of `temperature_setpoints`. Its size and its efficiency at 35 °C come from the cooling
   point nearest 35 °C. Example: 3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. A unit without
-  cooling points is taken to be of 2000 W with 3.75, reported `defaulted` and priced at that size, also when it states
-  heating points. A planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
+  cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
+  house needs at its set point on all but the three hottest days of the weather year, rounded up to 2.0, 2.5, 3.5, 5.0 or
+  7.1 kW, above that to the next 0.5 kW up to 50 kW, with an efficiency of 3.75 at 35 °C. Example: a Dutch terraced house of 110 m2 as
+  built needs 3430 W at 25 °C and gets 3.5 kW. A planned unit is sized for the house after the package, one the house has
+  already for the house before it. The price is that of the same size, and it does not depend on the simulated period. A
+  planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
   simulated. The occupants of a house with a
   simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose

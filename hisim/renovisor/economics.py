@@ -879,7 +879,9 @@ class EconomicContextBuilder:
         """
         result = EconomicContextResult(context=EconomicContext())
         existing_heating = self._generator_asset(result)
-        only_facts, only_assets = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist).build(result)
+        cooling = AirConditioning.capacities(self._baseline_twin, self._plan_twin)
+        only_costs = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist, cooling=cooling)
+        only_facts, only_assets = only_costs.build(result)
         register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets])
         facts = self._envelope_cost_facts(result)
         facts, only_facts = CoveredFinish.done_together(facts, only_facts, self._request.country.value, UnknownAge.database(), result.subject_notes)
@@ -1160,11 +1162,8 @@ class EconomicContextBuilder:
         stated = {option: float(getattr(heating, option)) for option in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, option) is not None}
         if not stated:
             return None
-        heat_pump = next(
-            (config for _name, class_name, config in (self._baseline_twin.components if self._baseline_twin is not None else ())
-             if class_name == self.HEAT_PUMP_CLASS),
-            None,
-        )
+        components = self._baseline_twin.components if self._baseline_twin is not None else ()
+        heat_pump = next((config for _name, class_name, config in components if class_name == self.HEAT_PUMP_CLASS), None)
         if heat_pump is None:
             raise TranslatorError(
                 "the existing heat pump's stated rated output is sized as the run takes it, at the flow temperature "

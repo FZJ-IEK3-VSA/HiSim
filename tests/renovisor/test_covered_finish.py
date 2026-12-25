@@ -159,7 +159,7 @@ class TestThePackage:
         database, notes = UnknownAge.database(), {}  # type: Any, Dict[str, str]
         monkeypatch.setattr(database, "has_device_entry", lambda asset_class, country: has_a_row)
 
-        (kept,) = CoveredFinish.without_upkeep_of_the_finish([insulation], [covering], "NL", database, notes)
+        kept = CoveredFinish.without_upkeep_of_the_finish([insulation], [covering], "NL", database, notes)[0]
 
         is_left_out = insulation_is_priced and covering_is_priced and has_a_row
         assert (kept.facts.maintenance_rate_override is not None) is is_left_out and bool(notes) is is_left_out

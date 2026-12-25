@@ -1367,7 +1367,7 @@ class TestAValueThatSelectsNothingIsNotUsed:
         assert line.note == SelectsNothing.HOT_WATER_SEPARATE_HEAT_PUMP
 
     def test_a_supply_the_plan_removed_explains_the_new_system_not_the_old(self) -> None:
-        """A planned type with no supply value replaces the building's; the line explains the planned one.
+        """A planned type with no supply value replaces the building's; the line keeps the type sent and explains the planned one.
 
         Example: the air-source heat-pump house with an outdoor-air heat-pump water heater installs a
         ``gas_storage_water_heater``. The line no longer explains the removed heat pump water heater but carries the
@@ -1383,7 +1383,7 @@ class TestAValueThatSelectsNothingIsNotUsed:
 
         line = system.report.line(InventoryPaths.occurrence_option("hot_water_system", "type_of_system"))
         assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert line.value == "gas_storage_water_heater"
+        assert line.value == "outdoor_air_heat_pump_water_heater"
         assert line.note is not None and "heat pump" not in line.note
         unstated = translate(baseline(heat_pump))
         assert system.model.components == unstated.model.components

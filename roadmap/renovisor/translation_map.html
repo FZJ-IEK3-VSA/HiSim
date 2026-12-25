@@ -1169,12 +1169,12 @@ variants:
       &quot;origin&quot;: &quot;request_converted&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin&quot;: 1.78,
-        &quot;package.measures[external_insulation]&quot;: {
+        &quot;package.measures[id=external_insulation].options&quot;: {
           &quot;thickness_in_mm&quot;: 120,
-          &quot;thermal_conductivity_w_mk&quot;: 0.0355
+          &quot;material&quot;: &quot;eps_rigid_board&quot;
         }
       },
-      &quot;rule&quot;: &quot;Combined the stated inventory U-value with package insulation measure(s) (external_insulation) in thermal resistance series.&quot;
+      &quot;rule&quot;: &quot;Combined the stated inventory U-value with package insulation measure(s) (external_insulation: 120 mm at 0.0355 W/(m K)) in thermal resistance series.&quot;
     },
     {
       &quot;field&quot;: &quot;Building.config.floor_u_value_in_watt_per_m2_per_kelvin&quot;,
@@ -1239,7 +1239,7 @@ variants:
       &quot;origin&quot;: &quot;request_converted&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.already_performed_measures.hot_water_tank_and_pipe_insulation&quot;: &quot;none&quot;,
-        &quot;package.measures[hot_water_tank_and_pipe_insulation]&quot;: {}
+        &quot;package.measures[id=hot_water_tank_and_pipe_insulation]&quot;: {}
       },
       &quot;rule&quot;: &quot;Halved the DHW storage heat-transfer coefficient for an insulated tank.&quot;
     },
@@ -1249,7 +1249,7 @@ variants:
       &quot;origin&quot;: &quot;translator_choice&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.already_performed_measures.heating_system.type_of_system&quot;: &quot;conventional_gas_heating&quot;,
-        &quot;package.measures[heating_system].options.type_of_system&quot;: &quot;air_source_heat_pump&quot;
+        &quot;package.measures[id=heating_system].options.type_of_system&quot;: &quot;air_source_heat_pump&quot;
       },
       &quot;rule&quot;: &quot;Selected emitter design-supply class LOW_TEMPERATURE (designed for the house&#x27;s air_source_heat_pump after the package).&quot;
     },
@@ -1259,7 +1259,7 @@ variants:
       &quot;origin&quot;: &quot;request_converted&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.already_performed_measures.heat_distribution_system.type_of_system&quot;: &quot;conventional_radiator&quot;,
-        &quot;package.measures[heat_distribution_system].options.type_of_system&quot;: &quot;low_temperature_radiator&quot;
+        &quot;package.measures[id=heat_distribution_system].options.type_of_system&quot;: &quot;low_temperature_radiator&quot;
       },
       &quot;rule&quot;: &quot;Mapped planned heat_distribution_system emitter type &#x27;low_temperature_radiator&#x27; to HiSim member LOW_TEMPERATURE_RADIATOR.&quot;
     },
@@ -1288,9 +1288,7 @@ variants:
       &quot;field&quot;: &quot;MoreAdvancedHeatPumpHPLib.config.flow_temperature_in_celsius&quot;,
       &quot;value&quot;: 45.0,
       &quot;origin&quot;: &quot;translator_choice&quot;,
-      &quot;sources&quot;: {
-        &quot;home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius&quot;: null
-      },
+      &quot;sources&quot;: {},
       &quot;rule&quot;: &quot;Rated the heat pump at the supply temperature its emitters need on the design day.&quot;
     },
     {
@@ -1299,7 +1297,7 @@ variants:
       &quot;origin&quot;: &quot;request_direct&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.already_performed_measures.photovoltaic_system.faces&quot;: null,
-        &quot;package.measures[photovoltaic_system].options.faces&quot;: [
+        &quot;package.measures[id=photovoltaic_system].options.faces&quot;: [
           {
             &quot;azimuth_in_degree&quot;: 180,
             &quot;tilt_in_degree&quot;: 30,
@@ -1325,7 +1323,7 @@ variants:
       &quot;origin&quot;: &quot;request_direct&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.already_performed_measures.photovoltaic_system.faces&quot;: null,
-        &quot;package.measures[photovoltaic_system].options.faces&quot;: [
+        &quot;package.measures[id=photovoltaic_system].options.faces&quot;: [
           {
             &quot;azimuth_in_degree&quot;: 180,
             &quot;tilt_in_degree&quot;: 30,
@@ -1342,7 +1340,7 @@ variants:
       &quot;origin&quot;: &quot;request_direct&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.already_performed_measures.photovoltaic_system.faces&quot;: null,
-        &quot;package.measures[photovoltaic_system].options.faces&quot;: [
+        &quot;package.measures[id=photovoltaic_system].options.faces&quot;: [
           {
             &quot;azimuth_in_degree&quot;: 180,
             &quot;tilt_in_degree&quot;: 30,

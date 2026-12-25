@@ -17,6 +17,7 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "base_file": "household_gas_building_sizer.grouped.energy_system.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
       "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
+      "writes": [{"field", "value", "origin", "sources": {"<request path>": "<value as sent>"}, "rule"}],
       "measures": [{"id", "status", "options": [{"name", "status", "note?"}], "targets"}],
       "subjects": {"<cost subject>": "<measure id or null>"},
       "unpriced_subjects": ["<cost subject>"],
@@ -184,7 +185,7 @@ class MappingReport:
             path: The leaf's dotted path.
             status: What the translator did with it.
             target: The HiSim component and field it reached, when it reached one.
-            value: The value written, which a default always names.
+            value: The value as sent in the request, or the default simulated, which a ``defaulted`` line always names.
             note: The sentence a person reads.
 
         Raises:

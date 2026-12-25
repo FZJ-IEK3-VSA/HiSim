@@ -115,9 +115,6 @@ class BaseFiles:
         HeatGenerator.CONDENSING_OIL_HEATING: "CONDENSING",
     }
 
-    #: base stem -> the expanded address of its heat generator.
-    GENERATOR_COMPONENT: ClassVar[Mapping[str, str]] = SystemNames.COMPOSED_GENERATOR_BY_STEM
-
     #: The generators whose twin is a heat pump, which alone has a flow temperature to write.
     HEAT_PUMPS: ClassVar[Tuple[HeatGenerator, ...]] = HeatGenerator.heat_pumps()
 
@@ -147,11 +144,6 @@ class BaseFiles:
         if generator not in cls.BY_GENERATOR:
             raise TranslatorError(SemanticChecks.missing_row_message(generator, "no base twin"))
         return cls.BY_GENERATOR[generator] + cls.SUFFIX
-
-    @classmethod
-    def stem(cls, file_name: str) -> str:
-        """Return a file name without the format's suffix, for the generator lookup."""
-        return file_name[: -len(cls.SUFFIX)] if file_name.endswith(cls.SUFFIX) else file_name
 
     @classmethod
     def generator_component(cls, file_name: str) -> str:
@@ -333,12 +325,12 @@ class Translator:
             applied: What the package came to, from :func:`hisim.renovisor.apply.apply`.
 
         Returns:
-            The translated system, its diff rule already asserted and its text already loaded
+            The translated system, already compared with its base file and its text already loaded
             back as a structural self-check.
 
         Raises:
             TranslatorError: When a request leaf has no target and ``not_implemented_yet.yaml``
-                does not list it, when the diff rule is broken, or when the dumped text does not
+                does not list it, when the file changes what no translation may, or when the dumped text does not
                 load. All three are exit 3.
         """
         # The house before any measure is written first: its heating load rates the emitters a
@@ -383,7 +375,7 @@ class Translator:
             generator_component=names.generator,
             heating_reference_temperature_in_celsius=_design_temperature(model, names),
             baseline_twin=plan_twin if base_case is None else RealizedTwin.of(base_case.editor.build()),
-            plan_twin=plan_twin, whitelist=self._whitelist, names=names,
+            plan_twin=plan_twin, whitelist=self._whitelist,
         ).build()
         # Every measure the package acts on stands for a cost subject, or the result document would
         # have no row for it (renovisorissues #58).
@@ -622,7 +614,7 @@ class _Stages:
     """What :meth:`Translator._run_stages` leaves behind: the twin chosen and the house written.
 
     Args:
-        base: The recorded twin as it was loaded, for the diff rule.
+        base: The recorded twin as it was loaded, for the comparison with the file written.
         base_file_name: Its file name.
         editor: The working copy the stages wrote the house into.
         report: The mapping report the stages filled in.
@@ -2581,7 +2573,7 @@ def translate(
         The translated system.
 
     Raises:
-        TranslatorError: For an unmapped and unlisted leaf, a broken diff rule or a file that
+        TranslatorError: For an unmapped and unlisted leaf, a change no translation may make or a file that
             does not load back.
     """
     return Translator(base_files_directory, whitelist).translate(request, applied)

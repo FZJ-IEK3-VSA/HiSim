@@ -1556,7 +1556,7 @@ and cannot name the per-array subjects D38 needs.
 
 ### 15.1 Bead table: the RenoVisor switch series (§13 step 5, decided 2026-12-11)
 
-| # | Bead | Covers | PR |
+| # | Bead | Covers | Status |
 |---|---|---|---|
 | 0 | hisim-emitter-design-point-by-generator-f3c5, hisim-renovisor-kept-emitter-design-point-f080, hisim-renovisor-translator-epc.32, hisim-battery-sizing-plausible-c0e1, hisim-ems-off-mode-9c93 | the result-moving work that lands first (D41) | theirs |
 | 1 | hisim-boiler-type-assemblies-a7a8 | `heating/gas_conventional_boiler`, `heating/oil_condensing_boiler`, `buffer_volume_in_liter` on the five boilers (D21) | built |

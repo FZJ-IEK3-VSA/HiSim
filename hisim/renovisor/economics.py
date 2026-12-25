@@ -64,7 +64,6 @@ from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostB
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
-from hisim.renovisor.roles import ComposedNames, SystemNames
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice, PricedLayer
@@ -839,7 +838,6 @@ class EconomicContextBuilder:
         plan_twin: Optional[RealizedTwin] = None,
         whitelist: Optional[Whitelist] = None,
         overlay: Optional[EnvelopeCostOverlay] = None,
-        names: Optional[SystemNames] = None,
     ) -> None:
         """Store the inputs; nothing is read until :meth:`build`. `overlay` is the shipped envelope cost overlay when None."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
@@ -849,9 +847,7 @@ class EconomicContextBuilder:
         self._request = request
         self._applied = applied
         self._building = dict(building_config or {})
-        shared = ComposedNames.SHARED if generator_component is None else ComposedNames.SHARED.with_generator(generator_component)
-        self._names = names if names is not None else shared
-        self._generator_component = names.generator if names is not None else generator_component
+        self._generator_component = generator_component
         self._heating_reference_temperature = heating_reference_temperature_in_celsius
         self._house = House.from_dict(applied.house)
         self._original = House.from_dict(dict(request.house_document))

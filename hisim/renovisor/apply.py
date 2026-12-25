@@ -1305,7 +1305,7 @@ class MeasureRegistry:
         if setpoint is not None:
             context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
             context.record(option, ReportStatus.USED)
-        context.target("RoomThermostat.config.set_heating_temperature_in_celsius")
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.SITE_ROOM_SET_TEMPERATURE))
 
     #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
     SETPOINT_KEPT_NOTE: ClassVar[str] = (

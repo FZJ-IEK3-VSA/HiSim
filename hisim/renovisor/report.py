@@ -339,10 +339,6 @@ class MappingReport:
         """Store the write provenance entries recorded by the role writer, sorted by target field."""
         self._writes = tuple(sorted(writes, key=lambda entry: entry.field))
 
-    def writes(self) -> Tuple[WriteProvenance, ...]:
-        """Return one :class:`WriteProvenance` per written energy-system field, sorted by field."""
-        return self._writes
-
     def write_entry(self, field: str) -> Optional[WriteProvenance]:
         """Return the write provenance entry for one target field, or ``None``."""
         for entry in self._writes:

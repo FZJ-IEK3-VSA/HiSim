@@ -113,7 +113,7 @@ class TestEveryGenerator:
     def test_the_file_carries_no_placeholder_and_changes_nothing_forbidden(
         self, generator: HeatGenerator
     ) -> None:
-        """The diff rule runs inside ``translate``; this is the claim it makes, written down."""
+        """``ImportRule`` compares the two files inside ``translate``; this is the claim it makes, written down."""
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": generator.value}))
 
         assert "RENOVISOR_PLACEHOLDER" not in system.yaml_text

@@ -930,7 +930,7 @@ imports:
       &quot;sources&quot;: {
         &quot;home_inventory.building_config.general.number_of_apartments&quot;: null
       },
-      &quot;rule&quot;: &quot;Fixed to 1 dwelling by the translator for every building type.&quot;
+      &quot;rule&quot;: &quot;Fixed to 1 dwelling by the translator for every building type, whatever number the request states.&quot;
     },
     {
       &quot;field&quot;: &quot;HeatDistributionController.config.emitter_design_supply_class&quot;,
@@ -971,7 +971,7 @@ imports:
       &quot;sources&quot;: {
         &quot;home_inventory.occupancy_config.residents_count&quot;: 3
       },
-      &quot;rule&quot;: &quot;Selected the precomputed CHR01 Couple both at Work occupancy profile for every dwelling.&quot;
+      &quot;rule&quot;: &quot;Selected the precomputed CHR01 Couple both at Work occupancy profile for every dwelling, whatever number of residents the request states.&quot;
     },
     {
       &quot;field&quot;: &quot;RoomThermostat.config.set_heating_temperature_in_celsius&quot;,
@@ -1015,9 +1015,9 @@ imports:
       &quot;origin&quot;: &quot;request_converted&quot;,
       &quot;sources&quot;: {
         &quot;home_inventory.already_performed_measures.hot_water_tank_and_pipe_insulation&quot;: &quot;none&quot;,
-        &quot;package.measures[id=hot_water_tank_and_pipe_insulation]&quot;: {}
+        &quot;package.measures[id=hot_water_tank_and_pipe_insulation].options&quot;: {}
       },
-      &quot;rule&quot;: &quot;Halved the DHW storage heat-transfer coefficient for an insulated tank.&quot;
+      &quot;rule&quot;: &quot;Halved the DHW storage heat-transfer coefficient, because the planned hot_water_tank_and_pipe_insulation insulates the tank, overriding the building inventory.&quot;
     },
     {
       &quot;field&quot;: &quot;imports.heating.parameters.flow_temperature_in_celsius&quot;,

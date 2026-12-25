@@ -183,7 +183,10 @@ the stage's per-unit figure times its size), escalated to the stage's year, repl
 and replaced exactly by a reader's quote for the stage's measure; the unit it enlarges keeps ageing
 on its own schedule at the price its own stage paid. Per-kWh subsidies pay each piece on its size
 share of the energy sold (5/8 and 3/8), each at its own scheme's terms. The document gives the increment a `by_subject` row of its
-own under the enlarged subject's measure. `escalation.energy` names a
+own under the enlarged subject's measure. A device of another kind in the place of the old one (a pellet boiler
+for the gas boiler, both `heating-Boiler` in the composed files) is a subject of its own too,
+`<subject>#exchange_stage<k>` (`staged_exchanges.ExchangedSubjects`), named so before anything is priced; a new
+device of the same kind keeps the name and the row. `escalation.energy` names a
 per-carrier rate (`ELECTRICITY_FEED_IN` is refused: a fixed tariff is held for 20 years and
 then follows `escalation.feed_in`, and a market-linked one follows `ELECTRICITY`). `energy_prices` states what the household pays in year 1
 (renovisorissues #52), per carrier —
@@ -425,6 +428,7 @@ simulation in shadow mode).
 | `staged_levy.py` | `StagedLevy`: the rent increases of a staged plan. Each stage's purchases raise the rent from the year after the stage's start, for good or for the rule's duration, whatever stage is active later; the statutory caps hold for all increases that begin within the rule's `cap_window_in_years`. |
 | `staged_renewal_prices.py` | `RenewalPrices`: an old part whose renewal has no price (windows, doors, a roof covering, the external foundation insulation a house already has; not the insulation of a facade, a roof or a floor) is renewed at the price per unit of size the plan pays for the part that replaces it: the reader's quote, else the price the part states. |
 | `staged_years.py` | `StageYears`: which stage of a plan is installed (from its start year) and which is active (from the year after) in each year of the horizon. |
+| `staged_exchanges.py` | `ExchangedSubjects`: a subject of its own for a device that takes the place of another kind of device in a later stage, e.g. a pellet boiler for the gas boiler. |
 | `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `staged_inputs.py` | The inputs of every figure of `economics_result.json` (schema 14): `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |

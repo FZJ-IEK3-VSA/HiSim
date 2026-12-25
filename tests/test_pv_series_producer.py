@@ -363,7 +363,6 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
     assert not fields & {
         "power_in_watt",
         "share_of_maximum_pv_potential",
-        "source_weight",
         "time",
         "component_id",
         "device_co2_footprint_in_kg",

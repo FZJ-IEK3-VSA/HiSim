@@ -472,7 +472,7 @@ class EnergySystemFile(BaseModel):
     #: The one schema version this package reads and writes, for a file with imports, a file without
     #: them and an assembly file alike. A file naming another version is refused, not interpreted. The
     #: number rises with every change after which stored files can no longer be read.
-    SCHEMA_VERSION: ClassVar[int] = 5
+    SCHEMA_VERSION: ClassVar[int] = 6
 
     #: The keys the document may carry, in the canonical order the emitter writes them.
     TOP_LEVEL_KEYS: ClassVar[Tuple[str, ...]] = (

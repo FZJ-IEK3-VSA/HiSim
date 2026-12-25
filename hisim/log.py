@@ -167,8 +167,9 @@ def scoped_logger(logging_level: int | None = None, *, inherit_ambient: bool = F
 
     Args:
         logging_level: The new logger's level; the default level when omitted.
-        inherit_ambient: Take over the level and the waiting messages of the logger outside every calculation. One that
-            already writes into a directory belongs to somebody else and is left alone.
+        inherit_ambient: Take over the level and the waiting messages of the logger outside every calculation. The logger
+            outside starts anew then, with the default level. One that writes into a directory was used by an earlier run:
+            nothing is taken over from it, and it lets go of that directory.
 
     Yields:
         The new logger.
@@ -177,8 +178,10 @@ def scoped_logger(logging_level: int | None = None, *, inherit_ambient: bool = F
     outside = Logger.ambient()
     if inherit_ambient and outside.before_result_dir_created:
         fresh.logging_level = outside.logging_level
-        fresh.log_buffer, outside.log_buffer = outside.log_buffer, ""
-        fresh.profile_buffer, outside.profile_buffer = outside.profile_buffer, ""
+        fresh.log_buffer = outside.log_buffer
+        fresh.profile_buffer = outside.profile_buffer
+    if inherit_ambient:
+        outside.reset()
     if logging_level is not None:
         fresh.logging_level = logging_level
     token = Logger._active.set(fresh)

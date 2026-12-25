@@ -8,7 +8,7 @@
 # The meter reads its fuel, heating value and density from the burner bound to it, through the law of its preset. A file with one burner states
 # nothing for it; in a file with several, the expansion writes the bound one into the meter's `sizing_sources`.
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: supply/wood_chip_store
 description: Wood-chip store with its fuel meter.

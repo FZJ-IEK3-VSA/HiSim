@@ -63,10 +63,7 @@ The example uses the `SYNTHETIC_TEST` contract, whose spot profile is a closed f
 day-ahead series cannot be shipped for licensing reasons. Swap `tariff_contract_id` for a
 contract in `hisim/cost_database/tariffs/` to price against a shipped one.
 
-The `TariffProvider` is now the only price source in the library. The older
-`generic_price_signal.PriceSignal`, which published the same two repository forecast keys and
-so could never have shared a setup with it — the repository holds one value per key — moved to
-`obsolete/` with the MPC controller that read them (decision D-16, 2026-09-10).
+The `TariffProvider` is the only price source in the library.
 
 ## The two clocks
 

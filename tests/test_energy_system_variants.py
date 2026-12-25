@@ -57,7 +57,7 @@ class Documents:
 
     #: A well-formed building entry, so that every document below is a system rather than an
     #: empty file, and the rejections cannot be caused by a missing components block.
-    BUILDING: str = """schema_version: 5
+    BUILDING: str = """schema_version: 6
 name: variant rule under test
 setup_kind: demo
 components:

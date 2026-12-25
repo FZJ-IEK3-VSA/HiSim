@@ -52,7 +52,7 @@ class TestTheReader:
     """The top-level key ``setup_kind``: mandatory, one of four words, written after the name."""
 
     DOCUMENT: ClassVar[str] = (
-        "schema_version: 5\nname: kinds\n{kind}components:\n"
+        "schema_version: 6\nname: kinds\n{kind}components:\n"
         "  meter:\n    class: hisim.components.electricity_meter.ElectricityMeter\n    preset: default\n"
     )
 

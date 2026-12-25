@@ -4,7 +4,7 @@
 # so the energy manager's DHW modifier is the heating import's `ems_modifier_dhw`, not a port of this assembly.
 # The volume law reads the number of apartments from the site by the engine's bare-fact rule, as in the twin.
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: dhw/indirect_cylinder
 description: Indirectly heated DHW cylinder charged by the heating assembly's dhw circuit.

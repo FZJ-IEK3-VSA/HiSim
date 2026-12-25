@@ -1,96 +1,6 @@
 {
   "entries": [
     {
-      "component_type": "PV",
-      "valid_from_year": 2026,
-      "specific_investment": {
-        "value": {
-          "min": 750,
-          "best_estimate": 900,
-          "max": 1150
-        },
-        "per_unit": "kW"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.015
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 25,
-      "embodied_co2": {
-        "value": 300.0,
-        "per_unit": "kW"
-      },
-      "vat_rate": 0.0,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
-      "component_type": "BATTERY",
-      "valid_from_year": 2026,
-      "specific_investment": {
-        "value": {
-          "min": 350,
-          "best_estimate": 450,
-          "max": 600
-        },
-        "per_unit": "kWh"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.02
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 12,
-      "embodied_co2": {
-        "value": 100.0,
-        "per_unit": "kWh"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
       "component_type": "THERMAL_ENERGY_STORAGE",
       "valid_from_year": 2026,
       "specific_investment": {
@@ -136,141 +46,6 @@
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
-      "component_type": "SOLAR_THERMAL_SYSTEM",
-      "valid_from_year": 2026,
-      "specific_investment": {
-        "value": {
-          "min": 700,
-          "best_estimate": 900,
-          "max": 1150
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.015
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 20,
-      "embodied_co2": {
-        "value": 92.0,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
-      "component_type": "PV",
-      "valid_from_year": 2035,
-      "specific_investment": {
-        "value": {
-          "min": 500,
-          "best_estimate": 620,
-          "max": 800
-        },
-        "per_unit": "kW"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.015
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 30,
-      "embodied_co2": {
-        "value": 200.0,
-        "per_unit": "kW"
-      },
-      "vat_rate": 0.0,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
-      "component_type": "BATTERY",
-      "valid_from_year": 2035,
-      "specific_investment": {
-        "value": {
-          "min": 200,
-          "best_estimate": 280,
-          "max": 400
-        },
-        "per_unit": "kWh"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.02
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 15,
-      "embodied_co2": {
-        "value": 70.0,
-        "per_unit": "kWh"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
       "component_type": "THERMAL_ENERGY_STORAGE",
       "valid_from_year": 2035,
       "specific_investment": {
@@ -295,51 +70,6 @@
       "embodied_co2": {
         "value": 0.5,
         "per_unit": "liter"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
-      "component_type": "SOLAR_THERMAL_SYSTEM",
-      "valid_from_year": 2035,
-      "specific_investment": {
-        "value": {
-          "min": 750,
-          "best_estimate": 950,
-          "max": 1250
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.015
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 20,
-      "embodied_co2": {
-        "value": 80.0,
-        "per_unit": "m2"
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
@@ -7901,6 +7631,369 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_ie_balanced_ventilation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_balanced_ventilation.json). Final household price incl. VAT, before grants, for one house of 110 m2, fitted into the existing house; filters and servicing are in the maintenance. Decided by the project owner, without a check of the sources: service_life_in_years; the batch file holds both estimates, and the band covers both."
+    },
+    {
+      "component_type": "PV",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 1400,
+          "best_estimate": 1750,
+          "max": 2300
+        },
+        "per_unit": "kW"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.004,
+        "best_estimate": 0.01,
+        "max": 0.018
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 25,
+      "embodied_co2": {
+        "value": 720,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per kW of peak power, for a system of 4 kW without battery. Both estimates start from SEAI's median cost of a semi-detached house, January to June 2026, which covers systems of about 6 kW, half of them with a battery, and raise the price per kW for the smaller system. It is too high for a much larger one."
+    },
+    {
+      "component_type": "BATTERY",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 390,
+          "best_estimate": 525,
+          "max": 720
+        },
+        "per_unit": "kWh"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.001,
+        "best_estimate": 0.006,
+        "max": 0.015
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 13,
+      "embodied_co2": {
+        "value": 115,
+        "per_unit": "kWh"
+      },
+      "vat_rate": 0,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per kWh of usable capacity, for 8 kWh installed in the same contract as solar panels, which makes it free of VAT; added later on its own it carries VAT."
+    },
+    {
+      "component_type": "SOLAR_THERMAL_SYSTEM",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 700,
+          "best_estimate": 980,
+          "max": 1350
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.008,
+        "best_estimate": 0.018,
+        "max": 0.035
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 22,
+      "embodied_co2": {
+        "value": 190,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_solar_and_battery"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per m2 of collector, for 5 m2, without the cylinder."
     }
   ]
 }

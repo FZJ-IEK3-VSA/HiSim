@@ -34,7 +34,7 @@ name tables:** [`cost-input-names.json`](./cost-input-names.json) · **A worked 
 - **Figure** — one published number or band of a document, e.g. the plan's net present
   value, a cost item's investment, the operational CO2 KPI.
 - **Input** — one resolved number or categorical choice that entered the calculation.
-  Example: `devices_IE.PV@2026.specific_investment` = 750 / 900 / 1150 EUR/kW, the price of
+  Example: `devices_IE.PV@2026.specific_investment` = 1400 / 1750 / 2300 EUR/kW, the price of
   photovoltaics per kilowatt in the Irish table of HiSim's cost database, in the row valid
   from 2026. An input is not a figure: it is what figures are computed from.
 - **Cost item** — one thing that costs money over the horizon: a component (`PVSystem`), an
@@ -207,14 +207,14 @@ nothing to say is null or an empty list, never absent.
   "id": 129,
   "parameter": "devices_IE.PV@2026.specific_investment",
   "label": "Photovoltaics, price per kW",
-  "value": {"min": 750.0, "best_estimate": 900.0, "max": 1150.0},
+  "value": {"min": 1400.0, "best_estimate": 1750.0, "max": 2300.0},
   "unit": "EUR/kW",
   "origin": "DATABASE_ENTRY",
   "evidence_class": "judgement",
   "author": "ai",
   "band_basis": "judgement",
   "price_scope": "installed",
-  "source_ids": ["src_ai_estimates"],
+  "source_ids": ["src_ai_2026_12_22_ie_solar_and_battery"],
   "source_text": null,
   "detail": null,
   "derivation": null,
@@ -350,14 +350,14 @@ inputs with one label, told apart by `id` and `value`).
 
 ```jsonc
 {
-  "id": "src_ai_estimates",
+  "id": "src_ai_2026_12_22_ie_solar_and_battery",
   "kind": "EXPERT_ESTIMATE",
-  "citation": "AI Estimates (Claude, July 2026): placeholder techno-economic estimates for DE and IE, 2026 and 2035, for testing",
+  "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of solar panels, a battery and solar thermal collectors in Ireland",
   "url": null,
   "publication_year": 2026,
-  "retrieved": "2026-07-07",
+  "retrieved": "2026-12-22",
   "author": "ai",
-  "notes": "Placeholder values so every carrier/asset class has DE/IE data for 2026 and 2035. ...",
+  "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. ...",
   "excerpts": [],
   "field_data": null
 }

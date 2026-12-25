@@ -301,7 +301,7 @@ class ResultBuilder:
             lifecycle_co2=LifecycleCo2.load(results),
             country=country,
             design_day_supply=(
-                DesignDaySupply.of_realized(realized, names.generator, names=names)
+                DesignDaySupply.of_realized(realized, names.generator)
                 if realized is not None
                 else None
             ),

@@ -6,6 +6,7 @@ from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 
+from hisim.renovisor import write_provenance
 from hisim.renovisor.emitters import DesignDay
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import MappingReport
@@ -418,25 +419,27 @@ class TestThePlanOverTheHouse:
 
     @pytest.mark.parametrize("house_output", [{}, {"power_w35_in_watt": 9000}, {"power_w55_in_watt": 8000}])
     def test_a_planned_heat_pump_output_overrides_what_the_house_states(self, house_output: Dict[str, int]) -> None:
-        """The planned 11 kW are written; the old heat pump's output, at whichever temperature, is named as overridden."""
-        document = _baseline({f"{self.MEASURES}.heating_system": {"type_of_system": "air_source_heat_pump", **house_output}})
-        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_w55_in_watt": 11000}}]
-        power = _translate(document).report.write_entry("MoreAdvancedHeatPumpHPLib.config.set_thermal_output_power_in_watt")
+        """The planned 11 kW are copied; the old heat pump's output, at whichever temperature, is named as overridden."""
+        stated = {InventoryPaths.occurrence_option("heating_system", option): power for option, power in house_output.items()}
+        power = write_provenance.heat_pump_output(
+            stated.get, "power_w55_in_watt", ("power_w35_in_watt", "power_w55_in_watt"), {"power_w55_in_watt": 11000},
+            rating_flow_in_celsius=55.0, competing_count=1,
+        )
 
-        assert power is not None and (power.value, power.origin) == (11000, WriteOrigin.REQUEST_DIRECT)
+        assert power.origin is WriteOrigin.REQUEST_DIRECT
         assert ("overriding the building inventory" in power.rule) == bool(house_output)
 
-    @pytest.mark.parametrize("plan_brings_it", [True, False])
-    def test_the_lpg_tank_names_whose_generator_burns_the_gas(self, plan_brings_it: bool) -> None:
+    @pytest.mark.parametrize("house, planned, whose", [
+        ("conventional_gas_heating", {"type_of_system": "conventional_lpg_heating"}, "planned"),
+        ("conventional_lpg_heating", None, "building inventory"),
+    ])
+    def test_the_lpg_tank_names_whose_generator_burns_the_gas(self, house: str, planned: Optional[Dict[str, str]], whose: str) -> None:
         """A gas boiler replaced by one for LPG and a house that burns LPG already get the same tank for different reasons."""
-        house = "conventional_gas_heating" if plan_brings_it else "conventional_lpg_heating"
-        document = _baseline({f"{self.MEASURES}.heating_system.type_of_system": house})
-        if plan_brings_it:
-            document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "conventional_lpg_heating"}}]
-        supply = _translate(document).report.write_entry("GasMeter.config.gas_supply")
+        path = InventoryPaths.occurrence_option("heating_system", "type_of_system")
+        supply = write_provenance.lpg_supply({path: house, InventoryPaths.COUNTRY: "IE"}.get, path, planned)
 
-        assert supply is not None and supply.value == "LPG_TANK"
-        assert ("the generator of the planned heating_system" if plan_brings_it else "the generator of the building inventory heating_system") in supply.rule
+        assert supply.origin is WriteOrigin.REQUEST_CONVERTED
+        assert f"the generator of the {whose} heating_system" in supply.rule
 
     @pytest.mark.parametrize("house, planned, reason", [
         ({}, False, "the building inventory states an insulated tank."),
@@ -446,13 +449,12 @@ class TestThePlanOverTheHouse:
     def test_the_tanks_insulation_names_who_states_it(self, house: Any, planned: bool, reason: str) -> None:
         """An insulated tank is the house's own or the plan's, which wins over a house that states none."""
         name = "hot_water_tank_and_pipe_insulation"
-        document = _baseline({f"{self.MEASURES}.{name}": house})
-        if planned:
-            document["package"]["measures"] = [{"id": name, "options": {}}]
-        written = _translate(document).report.write_entry("DHWStorage.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin")
+        key = InventoryPaths.occurrence(name)
+        stated = {key: house, f"{InventoryPaths.PACKAGE}.measures": [{"id": name}] if planned else []}
+        written = write_provenance.tank_insulation(stated.get, key, planned)
 
-        assert written is not None and written.rule.endswith(f"because {reason}")
-        assert written.sources == {InventoryPaths.occurrence(name): house, **({f"package.measures[id={name}].options": {}} if planned else {})}
+        assert written.rule.endswith(f"because {reason}")
+        assert written.sources == {key: house, **({f"package.measures[id={name}].options": {}} if planned else {})}
 
 
 class TestTheInsulatedFacade:

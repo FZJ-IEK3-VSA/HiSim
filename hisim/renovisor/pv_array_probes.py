@@ -15,6 +15,10 @@ class SolarArrayProbes:
     the array's surplus instead.
     """
 
+    #: The name of the probe of one kind of heat pump, and the array its house has, whose surplus the measure uses.
+    SELF_CONSUMPTION_PROBE: ClassVar[str] = "pair:self_consumption_measure_on_{generator}"
+    SURPLUS_ARRAY: ClassVar[Dict[str, Any]] = {"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 8000}]}}
+
     ROOF: ClassVar[Tuple[Dict[str, Any], ...]] = (
         {"azimuth_in_degree": 180, "tilt_in_degree": 30, "area_in_m2": 60},
         {"azimuth_in_degree": 90, "tilt_in_degree": 30, "area_in_m2": 50},
@@ -53,11 +57,24 @@ class SolarArrayProbes:
             pairs[f"pair:{name}"] = (inventory, [{"id": "photovoltaic_system", "options": {"faces": [dict(record) for record in plan]}}])
         return {**pairs, **cls.self_consumption_pairs()}
 
-    @staticmethod
-    def self_consumption_pairs() -> Dict[str, Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]]:
+    @classmethod
+    def setup_of(cls, name: str) -> Dict[str, Any]:
+        """Return what a probe's house has beside what the probe is about, which no condition of the capability document names.
+
+        The measure that uses surplus solar power acts beside every heat pump, but buys and simulates its energy manager only
+        with an array. So its probes have one; the other probes state everything themselves.
+
+        Args:
+            name: The probe's name.
+        """
+        names = {cls.SELF_CONSUMPTION_PROBE.format(generator=generator.value) for generator in HeatGenerator.heat_pumps()}
+        return dict(cls.SURPLUS_ARRAY) if name in names else {}
+
+    @classmethod
+    def self_consumption_pairs(cls) -> Dict[str, Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]]:
         """Return the probes of the measure that runs a heat pump on surplus solar power, one for each kind of heat pump."""
         path = "already_performed_measures.heating_system.type_of_system"
         return {
-            f"pair:self_consumption_measure_on_{generator.value}": ({path: generator.value}, [{"id": EnergyManagement.MEASURE}])
+            cls.SELF_CONSUMPTION_PROBE.format(generator=generator.value): ({path: generator.value}, [{"id": EnergyManagement.MEASURE}])
             for generator in HeatGenerator.heat_pumps()
         }

@@ -978,7 +978,7 @@ class ProbeSet:
         probes.extend(cls._measure_probes())
         probes.extend(cls._field_probes())
         for name, (inventory, measures) in cls.PAIRS.items():
-            setup: Dict[str, Any] = {}
+            setup: Dict[str, Any] = SolarArrayProbes.setup_of(name)
             for key, value in inventory.items():
                 if isinstance(value, (str, int, float, bool)):
                     setup.update(cls.VALUE_PRELUDE.get((key, value), {}))

@@ -6,7 +6,9 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
-from hisim.loadtypes import ComponentType
+from hisim.economics.bridge import CostlessPart
+from hisim.loadtypes import ComponentType, Units
+from hisim.renovisor.capabilities import Probe, ProbeSet
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.translate import TranslatedSystem
@@ -114,7 +116,10 @@ class TestWhichHousesHaveOne:
             {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
             {"id": "photovoltaic_system", "options": {"faces": [dict(Houses.EIGHT_KILOWATT[0])]}},
         )
-        assert Houses.imports(translate(Houses.planned(gas, *others))) == ["pv", "control"]
+        document = Houses.planned(gas, *others)
+        assert Houses.imports(translate(document)) == ["pv", "control"]
+        document["package"]["measures"].reverse()
+        assert Houses.imports(translate(document)) == ["pv", "control"]
         assert Houses.imports(translate(Houses.planned(gas, others[1]))) == ["pv"]
 
     @pytest.mark.parametrize("battery", [None, Houses.BATTERY], ids=["no battery", "battery"])
@@ -125,9 +130,17 @@ class TestWhichHousesHaveOne:
         report = planned.report.to_json()
 
         assert (planned.model.components, planned.model.imports) == (without.model.components, without.model.imports)
+        assert [line["status"] for line in report["measures"]] == [ReportStatus.APPROXIMATED.value]
         assert EnergyManagement.MEASURE in report["costless_subjects"]
         note = EnergyManagement.NO_SURPLUS_NOTE if battery is None else EnergyManagement.NOTHING_BOUGHT_NOTE.format(system="battery_system")
         assert report["subject_notes"][EnergyManagement.MEASURE] == note
+
+    @pytest.mark.parametrize(
+        "probe", [probe for probe in ProbeSet.build() if probe.name.startswith("pair:self_consumption_measure_on_")], ids=lambda probe: probe.name
+    )
+    def test_the_capability_probes_have_a_surplus_to_use(self, probe: Probe) -> None:
+        """Without an array the probe would announce the measure from a house in which it does nothing."""
+        assert Houses.imports(translate(probe.document(ProbeSet.anchor()))) == ["pv", "control"]
 
 
 @pytest.mark.base
@@ -145,6 +158,7 @@ class TestTheCosts:
         assert Houses.MANAGER not in report["costless_subjects"] and EnergyManagement.MEASURE not in report["subjects"]
         facts = RealizedTwin.of(system.model).facts_of_component(Houses.MANAGER)
         assert facts is not None and facts.asset_class is ComponentType.ENERGY_MANAGEMENT_SYSTEM
+        assert (facts.size, facts.size_unit, facts.count, facts.one_off) == (1.0, Units.ANY, 1, False)
         assert system.economic_context is not None
         assert Houses.MANAGER not in system.economic_context.costless_subjects
 
@@ -182,13 +196,32 @@ class TestTheCosts:
         """The measure buys nothing in a house whose heating control already is an energy management system."""
         house = Houses.house(self.HEAT_PUMP)
         house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = {"type_of_system": EnergyManagement.MANAGING_CONTROLS}
-        report = translate(Houses.planned(house)).report.to_json()
+        system = translate(Houses.planned(house))
+        report = system.report.to_json()
 
-        assert set(report["costless_subjects"]) >= {Houses.MANAGER, EnergyManagement.MEASURE}
+        assert set(report["costless_subjects"]) == {Houses.MANAGER, EnergyManagement.MEASURE}
+        assert system.economic_context is not None and system.economic_context.costless_subjects == {
+            Houses.MANAGER: CostlessPart(reason=EnergyManagement.CONTROLS.note, lifetime_of_asset_class=ComponentType.ENERGY_MANAGEMENT_SYSTEM)
+        }
         assert report["subject_notes"][EnergyManagement.MEASURE] == EnergyManagement.NOTHING_BOUGHT_NOTE.format(system=EnergyManagement.CONTROLS_MEASURE)
 
+    @pytest.mark.parametrize(
+        "own, plan, is_bought_by_the_measure",
+        [("energy_management_system", "smart_heating_control_system", True), ("smart_heating_control_system", "energy_management_system", False)],
+    )
+    def test_a_planned_heating_control_counts_and_not_the_one_it_replaces(self, own: str, plan: str, is_bought_by_the_measure: bool) -> None:
+        """A smart thermostat in the place of an energy management system leaves the house without one, so the measure buys it."""
+        house = Houses.house(self.HEAT_PUMP)
+        house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = {"type_of_system": own}
+        control = {"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": plan}}
+        report = translate(Houses.planned(house, control)).report.to_json()
+        assert (Houses.MANAGER not in report["costless_subjects"]) is is_bought_by_the_measure
+
     def test_a_planned_battery_does_not_make_the_building_s_energy_manager_free(self) -> None:
-        """The house without the plan has an energy manager and no battery, so it pays for the renewal of the manager."""
+        """The house without the plan has an energy manager and no battery, so it pays for the renewal of the manager.
+
+        In the renovated house the manager is the battery's: it is renewed with the battery and costs nothing of its own.
+        """
         document = Houses.planned(Houses.house(self.HEAT_PUMP, own={}), {"id": "battery_system", "options": Houses.BATTERY})
         del document["package"]["measures"][0]
         system = translate(document)
@@ -196,6 +229,7 @@ class TestTheCosts:
         assert system.economic_context is not None and system.economic_context.existing_assets is not None
         entry = system.economic_context.existing_assets.find(ComponentType.ENERGY_MANAGEMENT_SYSTEM)
         assert entry is not None and entry.replacement_cost_override_in_euro is None
+        assert set(system.economic_context.costless_subjects) == {Houses.MANAGER}
 
 
 @pytest.mark.system_setups

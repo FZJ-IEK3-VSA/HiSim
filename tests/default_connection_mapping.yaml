@@ -320,8 +320,8 @@ static:
   HeatDistribution:
     building_derived:
       - [HeatDistributionController, State, State]
+      - [HeatDistributionController, ValveOpening, ValveOpening]
       - [HeatDistributionController, RequestedPartLoadRatio, RequestedPartLoadRatio]
-      - [Building, TheoreticalThermalBuildingDemand, TheoreticalThermalBuildingDemand]
       - [Building, TemperatureIndoorAirAtStartOfStepInCelsius, ResidenceTemperatureIndoorAir]
       - [DistrictHeating, WaterOutputShTemperature, WaterTemperatureInput]
       - [DistrictHeating, WaterOutputShMassFlowRate, WaterMassFlowInput]
@@ -329,8 +329,10 @@ static:
       - [SimpleHotWaterStorage, WaterMassFlowRateToHeatDistributionSystem, WaterMassFlowInput]
   HeatDistributionController:
     building_derived:
-      - [Building, TheoreticalThermalBuildingDemand, TheoreticalThermalBuildingDemand]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [Building, TemperatureIndoorAirAtStartOfStepInCelsius, TemperatureIndoorAirAtStartOfStepInCelsius]
+      - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
+      - [RoomThermostat, EffectiveSetCoolingTemperatureInCelsius, EffectiveSetCoolingTemperatureInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [SimpleHotWaterStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromWaterStorageInCelsius]
       - [SimpleHotWaterStorage, WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius, WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius]

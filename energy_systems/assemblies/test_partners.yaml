@@ -88,7 +88,7 @@ partners:
         inputs: [Weather, RoomThermostat]
   HeatDistributionController:
     serves: [{partner: HeatDistributionController}, {fact: heat_distribution_system_type}]
-    requires: [Building, HeatingCurveController]
+    requires: [Building, RoomThermostat, HeatingCurveController]
     component:
       class: hisim.components.heat_distribution_system.HeatDistributionController
       preset: building_derived
@@ -96,7 +96,7 @@ partners:
       # Both are optional ports: the buffer sits in the subject of a heating assembly, among the partners of a
       # hot-water or supply assembly and nowhere beside district heating, so the harness writes their verbs per
       # isolation system (isolation.py, bind_optional_partner_ports).
-      inputs: [Building, HeatingCurveController, {$port: distribution}, {$port: buffer}]
+      inputs: [Building, RoomThermostat, HeatingCurveController, {$port: distribution}, {$port: buffer}]
       ports:
         distribution: {partner: HeatDistribution, optional: true}
         buffer: {partner: SimpleHotWaterStorage, optional: true}

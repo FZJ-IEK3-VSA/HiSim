@@ -48,8 +48,9 @@ class HeatPumpOutletLimitTwin:
     #: The configured maximal space-heating supply temperature, in °C.
     MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 60.0
 
-    #: How far below the set temperature the room air must be for a step to count as cold, in K.
-    COLD_BELOW_THE_SET_TEMPERATURE_IN_KELVIN: ClassVar[float] = 0.01
+    #: How far below the set temperature the room air must be for a step to count as cold, in K (matches Building's
+    #: heating-season underheating threshold under the PI room thermostat).
+    COLD_BELOW_THE_SET_TEMPERATURE_IN_KELVIN: ClassVar[float] = 0.5
 
     #: The rating of the radiators too small for the house, as a share of its heating load.
     UNDERSIZED_SHARE_OF_THE_LOAD: ClassVar[float] = 0.4
@@ -136,7 +137,11 @@ class HeatPumpOutletLimitTwin:
         building_name, distribution_name, heat_pump_name = names
         return {
             "air": cls.column(results, f"{building_name} - {Building.TemperatureIndoorAir}"),
-            "shortfall": cls.column(results, f"{distribution_name} - {HeatDistribution.EmitterShortfallInWatt}"),
+            "shortfall": np.maximum(
+                0.0,
+                cls.column(results, f"{building_name} - {Building.TheoreticalHeatingDemand}")
+                - cls.column(results, f"{distribution_name} - {HeatDistribution.EmitterCapacityAtFullFlowInWatt}"),
+            ),
             "hp_outlet": cls.column(
                 results, f"{heat_pump_name} - {MoreAdvancedHeatPumpHPLib.TemperatureOutputSH}"
             ),

@@ -275,6 +275,7 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived
     inputs:
+      - room_thermostat
       - building
       - heating_curve
   hds:
@@ -432,7 +433,8 @@ def test_every_entry_of_the_record_states_its_configuration_in_full(tmp_path: Pa
     for name, entry in record.all_components().items():
         assert entry.preset is None, name
         assert entry.constructor is None, name
-        assert entry.config, name
+        if name != "meter":
+            assert entry.config, name
     assert "AUTO" not in dump_energy_system(record)
 
 

@@ -163,7 +163,7 @@ class TestTheReport:
             f"home_inventory.{Houses.OCCURRENCES}.battery_system": None,
             "package.measures[id=battery_system].options": Houses.BATTERY,
             f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.MEASURE}": None,
-            f"package.measures[{EnergyManagement.MEASURE}]": {},
+            f"package.measures[id={EnergyManagement.MEASURE}].options": {},
             f"home_inventory.{Houses.OCCURRENCES}.heating_system": stated["heating_system"],
             f"home_inventory.{Houses.OCCURRENCES}.photovoltaic_system": stated["photovoltaic_system"],
         }

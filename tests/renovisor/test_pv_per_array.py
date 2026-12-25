@@ -21,7 +21,7 @@ from hisim.economics.staged import Stage, StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_cli import StagedCli, StageMapping
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
-from hisim.economics.staged_record import MainSubjectError, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
+from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectError, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -444,6 +444,18 @@ class StagedArrays:
         _merge_context(inputs, EconomicContext(existing_assets=ExistingAssetRegister(arrays), subject_cost_overrides=context.subject_cost_overrides))
         return Stage(inputs=inputs, from_year=2 * index, label=f"stage {index}", measures=("photovoltaic_system",) if index else ())
 
+    @staticmethod
+    def mapping(stages: Sequence[Stage]) -> StageMapping:
+        """Return what the stages' records say about the arrays: every array of a stage belongs to the measure."""
+        measure = "photovoltaic_system"
+        catalogue = StageCatalogue((measure,), (), {measure: MainSubjects.rules()[measure]})
+        records = [
+            EconomicsStageRecord(stage.measures, {facts.subject: measure for facts in stage.inputs.cost_facts}, (), (), {}, {}, (), catalogue)
+            for stage in stages
+        ]
+        subjects: Dict[str, Optional[str]] = {subject: measure for record in records for subject in record.subjects}
+        return StageMapping(subjects, [], [], {}, {}, catalogue, records)
+
     @classmethod
     def purchases_in_euro(cls, building: Sequence[Mapping[str, Any]], plans: Sequence[Sequence[Mapping[str, Any]]]) -> Dict[str, float]:
         """Return what each array costs over the plan's stages, at 1,200 EUR per kWp, by the array's name."""
@@ -519,24 +531,20 @@ class TestAReadersQuote:
         """The south array of stage 1 is still on the roof in stage 2, and the quote for stage 2 passes over it to the east one."""
         stages = [StagedArrays.stage(Roof.translated([], plan), index) for index, plan in enumerate((None, [Roof.SOUTH], [Roof.SOUTH, Roof.EAST]))]
         east, south = "pv-azimuth_90_tilt_30-PVSystem", "pv-azimuth_180_tilt_30-PVSystem"
-        catalogue = StageCatalogue(("photovoltaic_system",), (), {"photovoltaic_system": MainSubjects.rules()["photovoltaic_system"]})
-        mapping = StageMapping({east: "photovoltaic_system", south: "photovoltaic_system"}, [], [], {}, {}, catalogue)
         parsed = StagedParameters(None, investment_overrides=(StatedQuote(2, "photovoltaic_system", 5000.0, "a quote"),))
         stages[1] = replace(stages[1], measures=())  # a quote is taken for the stage that begins the measure, here stage 2
 
-        (quote,) = StagedCli.investment_overrides(parsed, stages, mapping)
+        (quote,) = StagedCli.investment_overrides(parsed, stages, StagedArrays.mapping(stages))
 
         assert (quote.main_subject, quote.other_subjects) == (east, (south,))
 
     def test_a_quote_for_a_stage_that_keeps_every_array_is_refused_as_a_wrong_parameter(self) -> None:
         """The plan restates the building's array and buys none: the reader is told so, and it is no fault of the translator."""
         stages = [StagedArrays.stage(Roof.translated([Roof.SOUTH], plan), index) for index, plan in enumerate((None, [Roof.SOUTH]))]
-        catalogue = StageCatalogue(("photovoltaic_system",), (), {"photovoltaic_system": MainSubjects.rules()["photovoltaic_system"]})
-        mapping = StageMapping({"pv-azimuth_180_tilt_30-PVSystem": "photovoltaic_system"}, [], [], {}, {}, catalogue)
         parsed = StagedParameters(None, investment_overrides=(StatedQuote(1, "photovoltaic_system", 5000.0, "a quote"),))
 
         with pytest.raises(StagedEvaluationError) as refused:
-            StagedCli.investment_overrides(parsed, stages, mapping)
+            StagedCli.investment_overrides(parsed, stages, StagedArrays.mapping(stages))
 
         assert ["buys nothing for 'photovoltaic_system'" in problem["message"] for problem in refused.value.problems] == [True]
 

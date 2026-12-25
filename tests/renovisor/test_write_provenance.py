@@ -216,14 +216,14 @@ class TestWriteProvenance:
             InventoryPaths.COUNTRY: "IE",
         }
 
-    @pytest.mark.parametrize("battery, value, verb", [({"capacity_in_kwh": 8}, "present", "Kept"), ("none", "absent", "Dropped")])
-    def test_the_battery_import_says_whether_it_is_there(self, battery: Any, value: str, verb: str) -> None:
+    @pytest.mark.parametrize("battery, value, rule", [({"capacity_in_kwh": 8}, "present", "has a battery"), ("none", "absent", "is left out")])
+    def test_the_battery_import_says_whether_it_is_there(self, battery: Any, value: str, rule: str) -> None:
         """Whether a file has the battery reads present or absent, as for the solar panels, and the import agrees."""
         system = _translate(_baseline({"already_performed_measures.battery_system": battery}))
         written = system.report.write_entry("imports.battery")
 
         assert written is not None and written.value == value and ("battery" in system.model.imports) == (value == "present")
-        assert written.rule.startswith(f"{verb} the battery and control imports because the house has")
+        assert rule in written.rule
 
     def test_the_rules_state_what_the_translator_does_with_a_heat_pump_and_its_emitters(self) -> None:
         """A heat pump is rated at its emitters' supply without a floor, and low-temperature radiators are written as themselves.

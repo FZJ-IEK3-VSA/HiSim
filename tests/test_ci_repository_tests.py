@@ -30,7 +30,7 @@ def test_only_the_files_with_the_tag_are_listed(tmp_path: Path) -> None:
         "tests",
         'python_sources()\npython_tests(name="tests", overrides={\n'
         '    "test_sizes.py": {"dependencies": ["scripts:data"], "tags": ["slow", "repo_lint"]},\n'
-        '    "test_other.py": {"tags": ["excluded_from_pr"]},\n'
+        '    "test_other.py": {"tags": ["golden_year"]},\n'
         '    "test_plain.py": {"dependencies": ["scripts:data"]},\n'
         '    "test_lint.py": {"tags": ["repo_lint"]},\n})\n',
         "test_sizes.py", "test_other.py", "test_plain.py", "test_lint.py",
@@ -93,10 +93,10 @@ class TestTheWorkflow:
         """Return the shell lines of a job, a continued line as one."""
         return "\n".join(step.get("run", "") for step in cls.jobs()[job]["steps"]).replace("\\\n", " ")
 
-    def test_pants_runs_every_target_but_those_of_three_tags(self) -> None:
+    def test_pants_runs_every_target_but_those_of_two_tags(self) -> None:
         """Catches a Pants command that runs only a part of the targets, or leaves out another tag."""
         [command] = re.findall(r"^ *pants .* test .*$", self.lines("pants-test"), flags=re.MULTILINE)
-        assert set(re.findall(r"--tag=(\S+)", command)) == {"-excluded_from_pr", f"-{RepositoryTests.TAG}", "-golden_year"}
+        assert set(re.findall(r"--tag=(\S+)", command)) == {f"-{RepositoryTests.TAG}", "-golden_year"}
         assert " :: -- " in command and "--changed" not in command
         assert '-m "$MARKER_EXPR" ' in command and "--report " in command
 

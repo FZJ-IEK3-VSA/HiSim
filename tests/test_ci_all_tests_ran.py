@@ -117,4 +117,4 @@ def test_no_report_is_an_error(tmp_path: Path) -> None:
 def test_the_exceptions_name_files_that_exist() -> None:
     """Catches an exception left behind by a renamed test file."""
     root = Path(__file__).resolve().parent.parent
-    assert not [name for name in (*Exceptions.FILES, *Exceptions.SKIPS) if not (root / name).is_file()]
+    assert not [name for name in Exceptions.SKIPS if not (root / name).is_file()]

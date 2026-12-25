@@ -46,7 +46,7 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `nightly` | The Latin hypercube tier of the assembly test contracts, their `monotone` sweeps except one per entry, which runs in `assemblies`, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
 | `renovisor_probes` | The RenoVisor tests that read the capability document, translation map or path-verification report (the session fixtures of `tests/renovisor/conftest.py`, which translate the whole probe set once through one `ArtefactCache`, about 250 s measured). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
 | `postprocessingoptions` | One named test per `PostProcessingOptions` value. | `pytest (postprocessingoptions)` |
-| `local_lpg` | The one test that computes a household with the local LoadProfileGenerator, `tests/test_lpg_local_smoke.py`; about two minutes and 5 GB of disk. The session refuses a second test with this marker. | `pytest (local-lpg)` |
+| `local_lpg` | The one test that computes a household with the local LoadProfileGenerator, `tests/test_lpg_local_smoke.py`; about two minutes and 5 GB of disk. The session refuses a second test with this marker. | `pytest (local-lpg)`, `repository tests` |
 | `mpc` | Model-predictive-control system tests. | `pytest (others)`; no test carries it today |
 | `hpcharness` | The HPC-harness tests. | `pytest (others)` |
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
@@ -84,11 +84,13 @@ Rules:
   runs mypy cannot run there. The job `repository tests` of `tests (pants)` runs these files with plain pytest;
   `scripts/ci_repository_tests.py` reads from the BUILD files which ones they are.
   Without the tag, a test that lists a folder stays green in Pants and checks only the files it happens to get there.
+  Two tests of the LoadProfileGenerator carry the tag too (`tests/test_lpg_local_smoke.py`,
+  `tests/test_lpg_households_of_the_service.py`): one needs the program of the job's image, the other asks the real
+  service, and a result from Pants' cache would prove nothing about either.
 - **Every run of `tests (pants)` proves that all tests ran.** Its closing job `all tests ran`
   (`scripts/ci_all_tests_ran.py`) compares pytest's list of all tests with the reports of the jobs, which Pants writes
   for cached results too. It fails for a test that is in no report, and for one that skipped itself unless the script
-  names the file and the reason. Not in the list are the tests marked `nightly`, `local_lpg`, `verification` and
-  `golden_year`.
+  names the file and the reason. Not in the list are the tests marked `nightly`, `verification` and `golden_year`.
 - **`system_setups` is only for the Python setup files.** A test that runs an energy-system file, a twin or a rig
   of a few components is `extendedbase` or `extendedbase2`. Some older modules carry `system_setups` for other
   runs (for example `tests/test_water_storage_temperature_check.py`, which runs an energy-system file, and

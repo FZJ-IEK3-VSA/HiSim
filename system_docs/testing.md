@@ -78,6 +78,10 @@ Rules:
   available` (exit 3) without naming a test. This holds for this hook and for the assemblies and probe guards
   (`AssemblyTier`, `ProbeTier`). That error during collection means a guard refused; run the same selection
   without `-n` to see which tests and why (owner decision 2026-10-16, hisim-x7dq).
+- **A test that reads the repository itself carries the tag `repo_lint` in its BUILD file.** Pants runs a test in a
+  sandbox with its declared files only and without `.git`, so a test that scans all files or asks git cannot run
+  there. The job `repository tests` of `tests (pants)` runs these files with plain pytest;
+  `scripts/ci_repository_tests.py` reads from the BUILD files which ones they are.
 - **`system_setups` is only for the Python setup files.** A test that runs an energy-system file, a twin or a rig
   of a few components is `extendedbase` or `extendedbase2`. Some older modules carry `system_setups` for other
   runs (for example `tests/test_water_storage_temperature_check.py`, which runs an energy-system file, and

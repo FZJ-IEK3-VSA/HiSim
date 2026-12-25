@@ -7,6 +7,7 @@
 # - Pushes to `main` run all targets (`::`) to keep `bazel-remote` warm for every PR.
 # - Pull requests targeting main run it, and stacked ones once labeled 'run-ci', like the other workflows. They run
 #   only the targets that what they change can affect, compared with their base branch, and hit `bazel-remote` for the rest.
+# - Tests that read the repository itself carry the tag `repo_lint` and run with plain pytest in the job `repository tests`.
 # - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-year-in-pants.yml.
 # - Pants keeps the environment of a test beside its cached result, so the key of the pylpg service lies readable in
 #   `bazel-remote`. That is accepted: the key only allows asking for household profiles.
@@ -119,11 +120,78 @@ jobs:
           mode: upload-counts
           scope: tests-pants-${{ matrix.shard }}
 
+  # The test files with the tag repo_lint read the repository itself, some of them its .git directory, which the sandbox of
+  # Pants does not hold. They run here with plain pytest; the BUILD files say which ones they are.
+  repository-tests:
+    name: repository tests
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Wall time, CPU time and peak memory for this job; see the action.
+      - name: Start the resource monitor
+        uses: ./.github/actions/resource-monitor
+        with:
+          mode: start
+          scope: repository-tests
+      - name: Mark workspace as safe for git
+        # The container runs as another user than the one that owns the checked-out workspace.
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install HiSim package
+        run: uv pip install --system -e .
+      # Two of the files simulate houses. Their weather series and household profiles come from the shared cache.
+      - name: Restore the HiSim inputs cache
+        uses: ./.github/actions/hisim-cache
+        with:
+          mode: restore
+      - name: Check that this job can ask the pylpg service
+        id: lpg
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
+      - name: Run the tests that read the repository
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+          LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
+        run: |
+          # An assignment of its own, so that a failing script ends the step instead of leaving pytest without file names.
+          files="$(python scripts/ci_repository_tests.py)"
+          echo "$files"
+          pytest -m "not nightly and not local_lpg and not verification" -n 4 --dist loadfile --durations=10 \
+            $LPG_PYTEST_ARGS --lpg-counts-out results/lpg_newly_computed $files
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: tests-pants-repository-tests
+      - name: Report the resource usage
+        if: always()
+        uses: ./.github/actions/resource-monitor
+        with:
+          mode: report
+          scope: repository-tests
+
   # One cap for the whole workflow run: fails when the pylpg service had to compute more than
   # 5 households anew for all jobs together, or when a household was computed on a runner.
   lpg-profile-cap:
     name: lpg-profile-cap
-    needs: [pants-test]
+    needs: [pants-test, repository-tests]
     if: always() && needs.pants-test.result != 'skipped'
     runs-on: [self-hosted, hisim-local]
     steps:

@@ -94,5 +94,6 @@ def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_i
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))
 
+    assert drawn[0] > 10.0, "the unit has to run for the comparison to say anything"
     assert drawn[1] == pytest.approx(drawn[0], rel=1e-6)
     assert electricity[1] == pytest.approx(electricity[0] / 2, rel=1e-6)

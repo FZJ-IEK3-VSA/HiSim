@@ -752,11 +752,16 @@ class TestContextMerge:
 
         assert [(item.subject, item.facts.size) for item in inputs.cost_facts] == [("solar_roof", 6.0)]
 
-    @pytest.mark.parametrize("purchased_as", [{"PVSystem": "solar_roof"}, {"NoSuchComponent": "PVSystem"}])
-    def test_a_purchase_that_names_nothing_is_refused(self, purchased_as):
+    @pytest.mark.parametrize("component, subject", [("PVSystem", "misspelled_roof"), ("MisspelledComponent", "solar_roof")])
+    def test_a_purchase_that_names_nothing_is_refused(self, component, subject):
         """A misspelled component would be priced twice, and one whose purchase is not declared not at all."""
-        with pytest.raises(ValueError, match="purchased_as names"):
-            bridge._merge_context(self._inputs(), EconomicContext(purchased_as=purchased_as))  # pylint: disable=protected-access
+        purchase = SubjectCostFacts(
+            subject="solar_roof",
+            facts=ComponentCostFacts(asset_class=loadtypes.ComponentType.PV, size=6.0, size_unit=loadtypes.Units.KILOWATT),
+        )
+        context = EconomicContext(extra_cost_facts=[purchase], purchased_as={component: subject})
+        with pytest.raises(ValueError, match=f"purchased_as names {component} as {subject}"):
+            bridge._merge_context(self._inputs(), context)  # pylint: disable=protected-access
 
     def test_a_costless_subject_keeps_its_facts_but_costs_nothing(self):
         """Part of another purchase (renovisorissues #77), so every amount of its own is zero.

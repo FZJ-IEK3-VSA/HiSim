@@ -1318,8 +1318,8 @@ class TestNumericOptions:
             measure_id, name = qualified.split(".")
             return dict(next(entry for entry in measures[measure_id]["options"] if entry["name"] == name))
 
-        for qualified in ("temperature_setpoints.cooling_setpoint_in_celsius", "window_shading.area_in_m2"):
-            assert not {"minimum", "maximum"} & set(option(qualified)), qualified
+        assert not {"minimum", "maximum"} & set(option("window_shading.area_in_m2"))
+        assert {"minimum": 16, "maximum": 35}.items() <= option("temperature_setpoints.cooling_setpoint_in_celsius").items()
 
 
 class TestNumericFields:

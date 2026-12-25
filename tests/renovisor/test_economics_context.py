@@ -211,7 +211,7 @@ class TestTheRegister:
         assert all(path != "home_inventory.already_performed_measures.heating_system.installation_year" for path, _value, _note in built.defaults)
 
     def test_an_undated_array_is_at_its_own_mid_life(self) -> None:
-        """The devices of ``DeviceAssets`` follow the same rule, with their own service life."""
+        """The solar arrays follow the same rule, with their own service life."""
         document = _mockup()
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         built = _built(document)
@@ -1668,13 +1668,16 @@ class TestEveryMeasureHasASubject:
 
     @staticmethod
     def _priced_subjects(translated: Any) -> Dict[str, str]:
-        """Every subject the engine will price for this translation, and what prices it."""
+        """Every subject the engine will price for this translation, and what prices it.
+
+        A component counts under the subject it is filed under, which for an air conditioner is not its own name.
+        """
+        overrides = translated.economic_context.subject_cost_overrides
         priced = {facts.subject: "envelope" for facts in translated.economic_context.extra_cost_facts}
-        for name, class_name, config in RealizedTwin.of(translated.model).components:
-            extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
-            facts = extractor(config) if extractor is not None else None
-            if facts is not None and not facts.is_not_installed():
-                priced[name] = facts.asset_class.name
+        twin = RealizedTwin.of(translated.model)
+        for name, _, _ in twin.components:
+            if (facts := twin.facts_of_component(name)) is not None:
+                priced[(overrides[name].subject if name in overrides else None) or name] = facts.asset_class.name
         return priced
 
     @pytest.mark.extendedbase  # one translation per catalogue measure, ~12 s: not unit-scale

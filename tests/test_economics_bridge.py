@@ -754,6 +754,15 @@ class TestContextMerge:
         assert (facts.asset_class, facts.size, facts.own_register_entry) == (before.asset_class, before.size, True)
         assert facts.stated_provenance["size"] == origin
 
+    def test_a_subject_that_exists_already_is_refused(self):
+        """Two rows of one name could not be told apart in the result."""
+        inputs = self._inputs()
+        other = bridge.SubjectCostFacts("solar_roof", inputs.cost_facts[0].facts)
+        context = EconomicContext(extra_cost_facts=[other], subject_cost_overrides={"PVSystem": SubjectCostOverride(subject="solar_roof")})
+
+        with pytest.raises(ValueError, match="files a component under solar_roof"):
+            bridge._merge_context(inputs, context)  # pylint: disable=protected-access
+
     def test_a_costless_subject_keeps_its_facts_but_costs_nothing(self):
         """Part of another purchase (renovisorissues #77), so every amount of its own is zero.
 

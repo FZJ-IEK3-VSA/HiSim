@@ -17,7 +17,7 @@
 # reusable workflows (workflow_call) with cold_cache: true, which skips each job's cache restore and
 # each workflow's own merge job, and this workflow's merge job saves once, over all three. A schedule
 # in each would leave three merges, each saving only its own workflow's share as the newest entry.
-# The other workflow that uses the cache (quality's basic-execution) is not called: it is one job that
+# The other workflow that uses the cache (assemblies-nightly) is not called: it is one job that
 # adds what it misses to the new entry on its next run.
 #
 # THE RESULT becomes the new shared cache. Each job uploads everything it computed; the merge job

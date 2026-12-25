@@ -176,7 +176,8 @@ class EconomicContext:
       (SCOP, refrigerant, achieved U-value).
     - `costless_subjects`: components that are part of another's purchase (`CostlessPart`).
     - `subject_cost_overrides`: what the caller states about the purchase of a component, by component name
-      (`SubjectCostOverride`): a quoted price, or the subject it is filed under.
+      (`SubjectCostOverride`): a quoted price, or the subject it is filed under. The other maps name a component that is
+      filed under another subject by its component name too.
     - `purchased_sizes_by_subject`: the size a component is bought and priced at, where the simulation runs it at
       another, by subject name. Example: a battery with a state of health of 80 % is simulated with 8 of its rated
       10 kWh, but a replacement buys, and the database prices, 10 kWh; `{"Battery": 10.0}` replaces the extracted
@@ -942,6 +943,10 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         if override is not None:
             subject_facts.facts = override.applied_to(subject_facts.facts)
             subject_facts.subject = override.subject or subject_facts.subject
+    names = [item.subject for item in inputs.cost_facts]
+    taken = [name for name in (override.subject for override in context.subject_cost_overrides.values()) if name and names.count(name) > 1]
+    if taken:
+        raise ValueError(f"EconomicContext.subject_cost_overrides files a component under {taken[0]}, a name another cost subject has already.")
     if unmatched_overrides:
         raise ValueError(
             f"EconomicContext.subject_cost_overrides names {', '.join(unmatched_overrides)}, which no extracted cost subject "

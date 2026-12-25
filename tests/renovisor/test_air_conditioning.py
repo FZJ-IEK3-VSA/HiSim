@@ -309,9 +309,9 @@ class TestTheTranslatedHouse:
         assert config["nominal_cooling_power_w"] == 3500.0
         assert config["rated_energy_efficiency_ratio"] == pytest.approx(10.0 / 3.0)
         assert config_of(system, "Building")["enable_opening_windows"] is True
-        for option in ("type_of_system", "cooling_rating_points"):
+        for option, parameter in (("type_of_system", "air_conditioner_type"), ("cooling_rating_points", "nominal_cooling_power")):
             line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.{option}")
-            assert line is not None and line.status is ReportStatus.USED and "imports.cooling" in str(line.target), option
+            assert line is not None and line.status is ReportStatus.USED and parameter in str(line.target), option
 
     def test_an_evaporative_cooler_changes_no_component(self) -> None:
         """The energy system is that of the house without a unit, and the report says that the unit is priced and not simulated."""
@@ -340,6 +340,7 @@ class TestTheTranslatedHouse:
         assert stated_null.model.imports == unstated.model.imports
         line = stated_null.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
         assert line is not None and (line.status, line.value, line.note) == (ReportStatus.DEFAULTED, "split", AirConditioning.DEFAULT_TYPE_NOTE)
+        assert unstated.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system") == line
 
     @pytest.mark.parametrize("kind", [{}, {"type_of_system": None}], ids=["left out", "null"])
     def test_an_unstated_type_of_the_simulated_unit_is_reported_with_the_unit(self, kind: Mapping[str, Any]) -> None:

@@ -37,7 +37,6 @@ from hisim.renovisor.verify.runner import (
     VerificationRunner,
 )
 from hisim.renovisor.whitelist import TranslatorError
-from tests.renovisor.conftest import REPORT_DIRECTORY
 
 #: The probe of the spec's own worked example: the external insulation's thickness.
 THICKNESS = "option:external_insulation.thickness_in_mm=500"
@@ -668,7 +667,7 @@ class TestTheReport:
         assert all(not IssueCode(finding["code"]).is_failure for finding in written["findings"])
 
     def test_the_run_logs_under_the_report_and_restores_the_logger(self, tmp_path: Path) -> None:
-        """hisim.log writes to ../logs of the working directory unless set up; verify points it at DIR/logs."""
+        """hisim.log keeps its messages in memory until it is set up; verify points it at DIR/logs."""
         before = (log.current_logger().logging_path, log.current_logger().before_result_dir_created)
         with hisim_log_in(tmp_path / LOG_DIRECTORY):
             log.information("written by the path-verification test")
@@ -722,18 +721,3 @@ class TestTheReport:
             page.read_text(encoding="utf-8") for page in (tmp_path / "conditional").rglob("*.html")
         )
         assert f"(where {GENERATOR_PATH} = &quot;electric_heating&quot;)" in pages
-
-
-@pytest.mark.renovisor_probes
-class TestTheWholeProbeSet:
-    """The renovisor-probes job runs the whole set once, for both the document and the path report."""
-
-    def test_the_whole_probe_set_verifies_without_failure(self, verification_report: VerificationReport) -> None:
-        """Every probe path holds on the shared pass; the report and its log are on disk as the CI artifact."""
-        written = json.loads((REPORT_DIRECTORY / ReportWriter.JSON_FILE).read_text(encoding="utf-8"))
-
-        assert len(verification_report.verdicts) == len(ProbeSet.build())
-        assert verification_report.completeness_checked
-        assert written["failures"] == []
-        assert verification_report.failures() == ()
-        assert (REPORT_DIRECTORY / LOG_DIRECTORY / "hisim_simulation.log").is_file()

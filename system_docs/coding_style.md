@@ -335,7 +335,8 @@ Before pushing, read each new docstring once as a newcomer would.
 - **Type hints** on every function argument and return value. The code passes the three CI mypy runs
   (`hisim`, `examples`, `tests`).
 - **Formatting**: black, line length 170 (`pyproject.toml`; ruff and pylint use the same).
-- **Before pushing**, on the changed files: `ruff check`, pylint with `pylintrc-critical-only` (the CI gate), the three
+- **Before pushing**, on the changed files: `ruff check`, `prospector` (the few checks ruff does not have, `.prospector.yml`),
+  pylint with `pylintrc-critical-only` (the CI gate), the three
   mypy runs and `semgrep --config .semgrep/ --error hisim/`.
 - **All output goes through `hisim.log`** (`log.information`, `log.warning`, `log.error`, ...); a command's
   result is written unchanged without a prefix or a log-file copy via `log.console(message)` (stdout),

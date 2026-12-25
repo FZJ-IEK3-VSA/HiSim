@@ -720,8 +720,8 @@ class ProvenanceLedger:
         ledger = cls()
         for raw in data.get("records", []):
             record = ParameterProvenance.from_json(raw)
-            ledger._index.setdefault(record, len(ledger._records))
-            ledger._records.append(record)
+            ledger._index.setdefault(record, len(ledger._records))  # controlled rehydration
+            ledger._records.append(record)  # controlled rehydration
         return ledger
 
 

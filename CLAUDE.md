@@ -70,7 +70,8 @@ the tests do. Simulation parameters are `*.simulation.yaml` in `simulation_param
 How code is designed, written and documented, and the form of commit messages and PR descriptions:
 `system_docs/coding_style.md`.
 ```bash
-flake8 hisim tests
+ruff check .                       # the rules are in pyproject.toml
+prospector hisim/ tests/           # what ruff cannot check (.prospector.yml)
 mypy hisim/                        # uses mypy.ini
 ```
 

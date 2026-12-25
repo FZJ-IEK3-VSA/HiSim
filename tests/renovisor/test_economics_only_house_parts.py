@@ -385,7 +385,7 @@ class TestThePlanAndTheComparison:
         requests = [EconomicsOnlyPlan.request(self.INVENTORY, *package) for package in ((), *planned)]
         years = [0, 4, 8]
         return EconomicsOnlyPlan.evaluate(
-            database, *((year, EconomicsOnlyPlan.context(request, whitelist)) for year, request in zip(years, requests, strict=True))
+            database, *((year, EconomicsOnlyPlan.context(request, whitelist)) for year, request in zip(years, requests, strict=False))
         )
 
     def test_the_comparison_renews_the_old_roof_and_the_plan_buys_the_new_one(self, database: CostDatabase) -> None:

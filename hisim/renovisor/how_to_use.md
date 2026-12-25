@@ -609,7 +609,8 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   cooling points is taken to be of 2000 W with 3.75, reported `defaulted` and priced at that size, also when it states
   heating points. A planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
   simulated. The occupants of a house with a
-  simulated unit keep the windows shut in summer.
+  simulated unit keep the windows shut in summer. The simulated cooling point is refused
+  (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.
 
@@ -895,7 +896,7 @@ value, else a default the mapping report calls `approximated`), a size basis and
   ceiling divided by the cosine of the largest stated roof face's pitch, else of 30 degrees), the conditioned floor
   area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
   the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
-  its cooling capacity at 35 °C, a wind or hydro generator), one unit (a consumer unit, a chimney, a
+  the capacity of its cooling point nearest 35 °C, a wind or hydro generator), one unit (a consumer unit, a chimney, a
   ventilation system), one home charger per electric car charged at home or mixed beyond those the
   household already charges there (`vehicles`, never the car; an inventory that states no cars counts as
   none, and the row's note says so), or one flat job (an assessment);

@@ -2472,7 +2472,7 @@ class SemanticChecks:
         problems.extend(cls._measures(measures))
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
-        problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, CoolingUnit.IMPOSSIBLE) for path in CoolingUnit.impossible_efficiencies(inventory, measures))
+        problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, why) for path, why in CoolingUnit.refusals(inventory, measures))
         problems.extend(cls._cost_bands(measures))
         problems.extend(cls._set_point_below_emitter_return(inventory, measures))
         problems.extend(cls._emitters_without_water_circuit(inventory, measures))

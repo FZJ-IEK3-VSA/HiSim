@@ -153,6 +153,6 @@ the translator's own build rather than a user's request.
 #: surplus, as it does without one, so such a house buys less electricity.
 #: ``7.5.0`` an air conditioner is simulated: it cools the house outside the heating season to the cooling set point, which
 #: ``temperature_setpoints`` now sets too, and the house's windows stay shut. An evaporative cooler is priced and not
-#: simulated, as before. The unit is priced by its capacity at 35 °C instead of its largest one, and one that states no
-#: cooling point at the 2 kW it is simulated with.
+#: simulated, as before. The unit is priced by the capacity of its cooling point nearest 35 °C instead of its largest one, and
+#: one that states no cooling point at the 2 kW it is simulated with.
 TRANSLATOR_VERSION: str = "7.5.0"

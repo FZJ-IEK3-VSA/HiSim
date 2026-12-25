@@ -66,8 +66,8 @@ class SizeBasis(str, Enum):
     window area. ``ROOF_COVERING_AREA`` -- the roof element's area, divided by the cosine of the roof pitch when that
     element is the ceiling under an unheated attic. ``FLOOR_AREA`` -- the conditioned floor area, in m2.
     ``PERIMETER_AREA`` -- the exposed edge of the ground floor times the height of the insulated strip, in m2. ``CAPACITY`` --
-    a rated power the occurrence states, in kW. ``COOLING_CAPACITY`` -- the capacity at 35 °C of the air conditioner the
-    simulation runs with, in kW (`CoolingUnit`). ``ONE_UNIT`` -- one unit, priced per unit: a consumer unit, a
+    a rated power the occurrence states, in kW. ``COOLING_CAPACITY`` -- the capacity of the cooling point nearest 35 °C, in kW,
+    also of an evaporative cooler; without a point the capacity of the simulated unit (`CoolingUnit`). ``ONE_UNIT`` -- one unit, priced per unit: a consumer unit, a
     chimney. ``CARS_CHARGED_AT_HOME`` -- one unit per electric car the occurrence charges at home beyond those the household
     already charges there. ``FLAT`` -- one job, priced as a whole: an assessment.
     """
@@ -834,7 +834,8 @@ class EconomicsOnlyCosts:
         if CoolingUnit.is_assumed_for(occurrence.options):
             note = self.ASSUMED_CAPACITY_NOTE.format(option=part.option, size=size)
             return SizedPart(size, Units.KILOWATT, 1, RequestCostOrigins.translator_computation(note), remarks=[note])
-        return SizedPart(size, Units.KILOWATT, 1, RequestCostOrigins.request_field(self._option_path(occurrence, str(part.option)), "the capacity at 35 °C in kW"))
+        origin = RequestCostOrigins.request_field(self._option_path(occurrence, str(part.option)), "the capacity of the cooling point nearest 35 °C in kW")
+        return SizedPart(size, Units.KILOWATT, 1, origin)
 
     def _element_size(self, measure_id: str, part: CostPart) -> SizedPart:
         """Return a part's size in m2 from the area of its envelope element: the element, the roof covering or the perimeter strip."""

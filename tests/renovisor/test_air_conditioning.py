@@ -129,6 +129,36 @@ class TestTheRequest:
             Request.parse(document)
         assert [problem.code for problem in refused.value.problems] == [ProblemCode.RANGE_EXCEEDED]
 
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"type_of_system": "split", "cooling_rating_points": [Units.point(20, 9.0, 450), Units.point(35, 3.0, 2000)]},
+            {"type_of_system": "evaporative_cooling", "cooling_rating_points": [Units.point(35, 12.0, 300)]},
+        ],
+        ids=["a small point beside the simulated one", "an evaporative cooler"],
+    )
+    @pytest.mark.parametrize("is_planned", [True, False])
+    def test_only_the_simulated_point_needs_500_watt(self, options: Mapping[str, Any], is_planned: bool) -> None:
+        """A data sheet states little cooling at 20 °C, where the unit runs at part load, and an evaporative cooler is not simulated."""
+        Request.parse(Units.planned(options, Units.house(None)) if is_planned else Units.house(options))
+
+    @pytest.mark.parametrize("points, place", [([(35, 3.0, 450)], 0), ([(20, 9.0, 2000), (35, 3.0, 450)], 1)], ids=["the only point", "the second point"])
+    def test_a_simulated_point_below_500_watt_is_refused_where_it_is_stated(self, points: List[Tuple[float, float, float]], place: int) -> None:
+        """The assembly takes no smaller unit, so the problem names the capacity of the point nearest 35 °C."""
+        with pytest.raises(RequestError) as refused:
+            Request.parse(Units.house({"cooling_rating_points": [Units.point(*point) for point in points]}))
+        assert [(problem.path, problem.code, problem.message) for problem in refused.value.problems] == [
+            (f"{InventoryPaths.occurrence('air_conditioners')}.cooling_rating_points[{place}].capacity_in_watt", ProblemCode.RANGE_EXCEEDED, CoolingUnit.TOO_SMALL)
+        ]
+
+    @pytest.mark.parametrize("efficiency, is_accepted", [(0.99, False), (1.0, True), (9.5, True), (9.51, False)])
+    def test_the_accepted_efficiencies_are_those_of_the_assembly(self, efficiency: float, is_accepted: bool) -> None:
+        """At 35 °C nothing is converted, so the limits are 1 and 9.5 themselves."""
+        options = {"cooling_rating_points": [Units.point(35, efficiency, 3000)]}
+        assert CoolingUnit.refusals({}, [{"id": "air_conditioners", "options": options}]) == (
+            [] if is_accepted else [("package.measures[0].options.cooling_rating_points[0].efficiency", CoolingUnit.IMPOSSIBLE)]
+        )
+
     def test_an_impossible_efficiency_is_refused_in_the_house_and_in_the_plan(self) -> None:
         """An efficiency of 14 at 40 °C is above the Carnot process; both statements are named by their path."""
         with pytest.raises(RequestError) as refused:
@@ -185,6 +215,22 @@ class TestTheTranslatedHouse:
         line = own.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
         assert line is not None and (line.status, line.note) == (ReportStatus.APPROXIMATED, AirConditioning.NOT_SIMULATED_NOTE)
         assert planned.report.to_json()["energy_effect_not_simulated"] == ["air_conditioners"]
+        measure = next(line for line in planned.report.measures() if line["id"] == "air_conditioners")
+        assert measure["note"] == AirConditioning.PRICED_ONLY_NOTE
+
+    @pytest.mark.parametrize("plan", [None, {"type_of_system": "vrf"}], ids=["no plan", "replaced by the plan"])
+    def test_a_type_of_null_is_a_type_that_is_not_stated(self, plan: Optional[Mapping[str, Any]]) -> None:
+        """The inventory may write null for what nobody knows; the unit is then a split unit, and the report says so."""
+        points = [Units.point(35, 3.0, 3500)]
+        with_null, without = (Units.house({**kind, "cooling_rating_points": points}) for kind in ({"type_of_system": None}, {}))
+        if plan is not None:
+            with_null, without = Units.planned(plan, with_null), Units.planned(plan, without)
+        stated_null, unstated = translate(with_null), translate(without)
+
+        stated_null.report.assert_complete(with_null)
+        assert stated_null.model.imports == unstated.model.imports
+        line = stated_null.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
+        assert line is not None and (line.status, line.value, line.note) == (ReportStatus.DEFAULTED, "split", AirConditioning.DEFAULT_TYPE_NOTE)
 
     @pytest.mark.parametrize(
         "old_unit",

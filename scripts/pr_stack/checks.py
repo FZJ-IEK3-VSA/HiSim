@@ -67,15 +67,10 @@ def parse_run_and_job_ids(details_url: str) -> Tuple[Optional[int], Optional[int
     return int(match.group(1)), int(match.group(2))
 
 
-def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
-    """Parse ``gh pr view --json ...`` JSON into a :class:`PullRequestSnapshot`."""
-    labels = tuple(
-        str(item.get("name", ""))
-        for item in (raw.get("labels") or [])
-        if isinstance(item, Mapping) and item.get("name")
-    )
+def parse_checks(rollup: Sequence[Any]) -> Tuple[CheckItem, ...]:
+    """Parse the list ``statusCheckRollup`` of ``gh pr view --json``; entries that are no objects are passed over."""
     checks: List[CheckItem] = []
-    for entry in raw.get("statusCheckRollup") or []:
+    for entry in rollup:
         if not isinstance(entry, Mapping):
             continue
         url = str(entry.get("detailsUrl") or "")
@@ -95,6 +90,16 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
                 job_id=job_id,
             )
         )
+    return tuple(checks)
+
+
+def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
+    """Parse ``gh pr view --json ...`` JSON into a :class:`PullRequestSnapshot`."""
+    labels = tuple(
+        str(item.get("name", ""))
+        for item in (raw.get("labels") or [])
+        if isinstance(item, Mapping) and item.get("name")
+    )
     return PullRequestSnapshot(
         number=int(raw["number"]),
         head_ref=str(raw["headRefName"]),
@@ -103,7 +108,7 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
         state=str(raw.get("state") or "OPEN"),
         is_draft=bool(raw.get("isDraft", False)),
         labels=labels,
-        checks=tuple(checks),
+        checks=parse_checks(raw.get("statusCheckRollup") or []),
         mergeable=str(raw.get("mergeable") or "UNKNOWN"),
     )
 
@@ -127,6 +132,12 @@ def newest_checks(checks: Sequence[CheckItem]) -> Tuple[CheckItem, ...]:
         check for check in checks
         if check.workflow != NIGHTLY_WORKFLOW and (check.run_id is None or check.run_id == newest.get(check.workflow, check.run_id))
     )
+
+
+def workflows_without_success(pull_request: PullRequestSnapshot) -> List[str]:
+    """Return the ``CI_WORKFLOWS`` that did not succeed on a pull request; all must have before a merge."""
+    succeeded = {check.workflow for check in newest_checks(pull_request.checks) if check.conclusion == "SUCCESS"}
+    return [workflow for workflow in CI_WORKFLOWS if workflow not in succeeded]
 
 
 def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:

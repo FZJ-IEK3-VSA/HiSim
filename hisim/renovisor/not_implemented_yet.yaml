@@ -281,12 +281,12 @@
   tracked: hisim-9mma
 
 # A measure's `cost` block prices the cost subject of an insulation measure, a window or door replacement,
-# air sealing and foundation insulation (EconomicContextBuilder.PRICED_FROM_REQUEST). On every other measure it is
-# accepted and not read; on the array it is in euro per kWp. The report line sits at the block's own
+# air sealing, foundation insulation and, in euro per kWp, the solar arrays (EconomicContextBuilder.PRICED_FROM_REQUEST).
+# On every other measure it is accepted and not read. The report line sits at the block's own
 # `package.measures[i].cost` path; the `[]` here stands for every measure of the package.
 - path: package.measures[].cost
   note: HiSim prices this measure from its cost database; a request's cost block is used only for insulation,
-    windows, doors and air sealing so far.
+    windows, doors, air sealing and solar panels so far.
   tracked: hisim-5j3h
 
 # --- Measures -------------------------------------------------------------------------------
@@ -497,16 +497,15 @@
 
 # --- photovoltaic_system, battery_system, solar_thermal_system
 
-# The face records give the PV system its power (summed) and its orientation (the largest record
-# that names a face), on the building and in a plan (MeasureRegistry.photovoltaic_system); their
-# other fields have no target. The building's record years date the asset (the oldest); a plan's are
-# not read.
+# Every face record gives one array its power and its orientation, on the building and in a plan
+# (pv_arrays.PvInstallation). A record of the building also gives its year; a plan's year only tells
+# whether the record is the building's. The other fields have no target.
 - measure: photovoltaic_system.faces.used_area_in_percent
-  note: Not read; the record's power_in_watt sizes the PV system, not its share of the face.
+  note: Not read; the record's power_in_watt sizes the array, not its share of the face.
   deliberate: The stated peak power is what the simulation needs; the share only checks it against the face's area, which the backend's contract validation does.
 
 - measure: photovoltaic_system.faces.remaining_performance_in_percent
-  note: Not read; the PV system is simulated at its full rated performance.
+  note: Not read; the array is simulated at its full rated performance.
   tracked: hisim-route-e-physics-options-2f38
 
 - measure: photovoltaic_system.faces.condition

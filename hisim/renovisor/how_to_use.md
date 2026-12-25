@@ -244,21 +244,33 @@ the dwelling type, ...); the other four got an inventory key when every measure 
 the input's v1 path, the default simulated and a note naming the contract file and version. A body that
 states one is refused (`key.unknown`); bead hisim-route-e-missing-inputs-db0d tracks them.
 
-**The PV system.** The records of `photovoltaic_system.faces` (contract `a2dc2f4`, one per roof face of
-`building_config.envelope_details.roof.faces`, which replaced `roof.pv_potential`; `arrays` and
-`size_in_percent_of_roof_area` are refused with no alias) — the building's or a plan's — size and orient the one
-PV system every base file carries (owner decision of 2026-12-14): their summed power, and the azimuth and tilt of the
-largest record that names a face (among equal powers the smallest azimuth, then tilt, then year), looked up in
-`roof.faces`, whose two leaves are then `used`. One record on a face is exactly v1's flat power, azimuth and tilt;
-several are `approximated`, with a note naming the faces, until each is its own PV system (bead
-hisim-pv-system-per-array-3e71). A record naming no face (an installation known only by its kWp) joins the sum
-and orients nothing; alone, the orientation is the roof's default, `defaulted`. Every record states its
-`power_in_watt`, on the building and in a plan: the catalogue requires it only on the record naming no face, HiSim
-refuses a record without it (`measure.option.missing` at the record's `power_in_watt`), because the records'
-summed power is what pins the system. A plan states `faces` (`measure.option.missing` without). A record's
-`used_area_in_percent` has no target (deliberately: the power is stated), nor has a face's
-`shading_losses_in_percent` (bead hisim-8ik8). `photovoltaic_system: {}` on the building is sized by HiSim's
-roof-area law, `approximated`.
+**The solar arrays.** Every record of `photovoltaic_system.faces` (one per roof face of
+`building_config.envelope_details.roof.faces`; `arrays` and `size_in_percent_of_roof_area` are refused with no alias)
+is simulated as an array of its own, with its power, azimuth and tilt (`pv_arrays.PvInstallation`). The array and its
+cost subject are named by the face, e.g. `pv-azimuth_180_tilt_30-PVSystem`, so an array has the same name in every
+stage of a plan. A record naming no face (an installation known only by its kWp) is the array `pv_system`, due south at
+the tilt of the roof's shape, `defaulted`.
+
+A plan's records are the installation after the measure. Each is compared with the building's record on the same face,
+as the contract's note on `faces` says:
+
+| The plan's record | What happens | Name of the array | What is paid |
+|---|---|---|---|
+| equal to the building's | the array stays | `azimuth_180_tilt_30` | nothing |
+| a larger share and a higher power, nothing else | the array stays and gets more modules | `azimuth_180_tilt_30_extension` beside it | the added power |
+| any other difference | the modules of the face are exchanged | `azimuth_180_tilt_30_renewed` | the whole new power |
+| on a face without modules | a new array | `azimuth_90_tilt_30` | its power |
+| none on a face with modules | the array is taken down | | nothing; the report says so |
+
+The measure's `cost` block, in euro per kWp, prices every array that is bought; without one the cost database does. A
+reader's quote is for the whole measure, whatever number of arrays it buys. An extension by less than 200 W, about half
+a module, is refused (`range.exceeded`).
+
+Every record states its `power_in_watt`, on the building and in a plan: the catalogue requires it only on the record
+naming no face, HiSim refuses a record without it (`measure.option.missing` at the record's `power_in_watt`). A plan
+states `faces` (`measure.option.missing` without). A record's `used_area_in_percent` has no target (deliberately: the
+power is stated), nor has a face's `shading_losses_in_percent` (bead hisim-8ik8). `photovoltaic_system: {}` on the
+building is one array sized by HiSim's roof-area law, `approximated`.
 
 **The face checks.** A record names a face by `azimuth_in_degree` and `tilt_in_degree` together; HiSim refuses what
 makes that lookup fail or a collector's area unknowable (`request.FaceRecords`), on the building's records and a
@@ -411,7 +423,7 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
 - `result.json` names in `component_addresses` where every component of an imported assembly belongs: for
-  `pv-pv_system-PVSystem` the import `pv`, its instance `pv_system`, the member `PVSystem` and the assembly `pv/array`.
+  `pv-azimuth_180_tilt_30-PVSystem` the import `pv`, its instance `azimuth_180_tilt_30`, the member `PVSystem` and the assembly `pv/array`.
   A component of the base file itself, `Building` for example, is not in it.
 - `result.json` states `schema_version: 1` (renovisorissues #145; it stated none before). Every KPI leaf carries
   `partial_reasons`, empty unless the leaf is `PARTIAL`: `short_run` (the period is shorter than a year and the

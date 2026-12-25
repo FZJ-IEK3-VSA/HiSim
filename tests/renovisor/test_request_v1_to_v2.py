@@ -59,6 +59,9 @@ class TestTheMockupUnderBothSchemaVersions:
         "emitter_design_return_temperature_in_celsius": (28.0, 35.0),
     }
 
+    #: The package's one array, by the roof face the mockup names.
+    ARRAY: ClassVar[str] = "pv-azimuth_180_tilt_30-PVSystem"
+
     #: Per file, the fields whose value differs, by component: the v1 translator's value and today's. The array's 12030 W
     #: are what v1's share of the roof came to on this house; the array's station is a label no computation reads.
     DIFFERENCES: ClassVar[Mapping[str, Mapping[str, Mapping[str, Tuple[Any, Any]]]]] = MappingProxyType(
@@ -108,7 +111,7 @@ class TestTheMockupUnderBothSchemaVersions:
         where the v1 file has one of 0 W.
         """
         system = self.translated(with_package)
-        rename = COMPOSED_TWINS[system.base_file_name.removesuffix(".composed.energy_system.yaml")].rename
+        rename = {**COMPOSED_TWINS[system.base_file_name.removesuffix(".composed.energy_system.yaml")].rename, self.ARRAY: "PVSystem"}
         today = self.fields_of((rename.get(name, name), config) for name, _, config in RealizedTwin.of(system.model).components)
         v1 = self.fields_of((name, config) for name, _, config in RealizedTwin.of(load_energy_system(self.V1_DIRECTORY / file_name)).components)
         if not with_package:

@@ -58,6 +58,7 @@ from hisim.renovisor.request_bounds import (
     as_float as _as_float,
     derived_collector_area_violations,
     is_number as _is_number,
+    photovoltaic_extension_violations,
     photovoltaic_sum_violations,
 )
 from hisim.renovisor.vocabulary import (
@@ -1488,31 +1489,20 @@ class HotWater:
 
 @dataclass(frozen=True)
 class PvSystem:
-    """A photovoltaic installation, sized by the summed power of its face records.
+    """A photovoltaic installation as its face records describe it.
 
-    Several records of ``photovoltaic_system.faces`` are one installation of their summed power, with
-    the orientation of the largest record that names a face, until the twins carry one ``PVSystem``
-    per face (calculation-request.md §3.3.6, bead hisim-pv-system-per-array-3e71).
+    :class:`~hisim.renovisor.pv_arrays.PvInstallation` turns the records into the arrays that are simulated.
 
     Args:
-        power_in_watt: The installation's rated peak power, which pins it; ``None`` for a building
-            whose occurrence states no records, which HiSim's roof-area law sizes.
-        azimuth: Degrees clockwise from north, 180 being south; ``None`` faces it south.
-        tilt: Degrees from horizontal; ``None`` lays it at the roof's tilt.
+        faces: One record per face of the roof; empty for a building that has an installation nobody has described.
     """
 
-    power_in_watt: Optional[float] = None
-    azimuth: Optional[float] = None
-    tilt: Optional[float] = None
+    faces: Tuple[Mapping[str, Any], ...] = ()
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "PvSystem":
         """Build the photovoltaic block from the renovated house."""
-        return cls(
-            power_in_watt=None if raw.get("power_in_watt") is None else float(raw["power_in_watt"]),
-            azimuth=None if raw.get("azimuth") is None else float(raw["azimuth"]),
-            tilt=None if raw.get("tilt") is None else float(raw["tilt"]),
-        )
+        return cls(faces=tuple(raw.get("faces") or ()))
 
 
 @dataclass(frozen=True)
@@ -1908,10 +1898,10 @@ class FaceRecords:
     """The face records of ``photovoltaic_system`` and ``solar_thermal_system`` against the roof's faces (contract ``a2dc2f4``).
 
     A record names a face of ``building_config.envelope_details.roof.faces`` by its azimuth and tilt,
-    or names none (an installation known only by its power). The translator orients each system by
-    the face its largest record names and takes a collector's area as its record's share of the face's
-    ``area_in_m2`` (:class:`hisim.renovisor.apply.MeasureRegistry`), so it needs the face a record
-    names to be one face it can find. Of the contract's refusals on faces this class implements the
+    or names none (an installation known only by its power). The translator puts a solar array on the face its
+    record names, orients the collector by the face its largest record names and takes a collector's area as its
+    record's share of the face's ``area_in_m2`` (:class:`hisim.renovisor.apply.MeasureRegistry`), so it needs the
+    face a record names to be one face it can find. Of the contract's refusals on faces this class implements the
     ones that make that lookup fail or the collector's area unknowable; the rest are left to the
     backend's contract validation (calculation-request.md §6, where each is listed with its reason).
     Example: a plan's ``faces: [{azimuth_in_degree: 90, tilt_in_degree: 30, ...}]`` on a roof whose
@@ -2430,9 +2420,8 @@ class SemanticChecks:
 
     #: The measure, its record option and the record field every record states, on the building and in
     #: the plan (:meth:`_record_powers`). The catalogue requires ``power_in_watt`` only on the record
-    #: whose face is unknown; HiSim refuses every record without it (owner decisions of 2026-12-05 and
-    #: 2026-12-14), because the records' summed power is what pins the simulated PV system, and a record
-    #: without one would leave that sum unknown.
+    #: whose face is unknown; HiSim refuses every record without it, because each is simulated as an array
+    #: of that power.
     PHOTOVOLTAIC_RECORD_POWER: ClassVar[Tuple[str, str, str]] = ("photovoltaic_system", "faces", "power_in_watt")
 
     #: The per-measure price block and its two pairs (§3.4): euro per square metre on every measure
@@ -3027,8 +3016,8 @@ class SemanticChecks:
     def _record_powers(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Problem]:
         """Refuse a photovoltaic face record that states no power, on the building or in the plan.
 
-        The records of ``faces`` are simulated as one PV system of their summed power
-        (:meth:`hisim.renovisor.apply.MeasureRegistry.photovoltaic_system`), so every record has to
+        Every record of ``faces`` is simulated as an array of its power
+        (:class:`~hisim.renovisor.pv_arrays.PvInstallation`), so every record has to
         state ``power_in_watt`` (:attr:`PHOTOVOLTAIC_RECORD_POWER`). Example: a plan with
         ``faces: [{power_in_watt: 4000}, {azimuth_in_degree: 180, tilt_in_degree: 30, used_area_in_percent: 50}]``
         is refused with ``measure.option.missing`` at ``package.measures[i].options.faces[1].power_in_watt``.
@@ -3041,7 +3030,8 @@ class SemanticChecks:
 
         Returns:
             One ``measure.option.missing`` problem per record without a power, and one
-            ``range.exceeded`` problem when an installation's legal record powers sum past the array range.
+            ``range.exceeded`` problem when an installation's legal record powers sum past the array range, or when a plan
+            adds less than the range's lower end to a face.
         """
         measure_id, option, field_name = cls.PHOTOVOLTAIC_RECORD_POWER
         found: List[Tuple[str, Any]] = []
@@ -3056,8 +3046,8 @@ class SemanticChecks:
                 path=f"{path}[{index}].{field_name}",
                 code=ProblemCode.MEASURE_OPTION_MISSING,
                 message=(
-                    f"every record of '{option}' of '{measure_id}' states '{field_name}': the records are simulated as one "
-                    "PV system of their summed power, which a record without one leaves unknown"
+                    f"every record of '{option}' of '{measure_id}' states '{field_name}': each is simulated as an array of "
+                    "that power, which a record without one leaves unknown"
                 ),
             )
             for path, records in found
@@ -3066,6 +3056,10 @@ class SemanticChecks:
             if isinstance(record, Mapping) and field_name not in record
         ]
         problems.extend(cls._photovoltaic_sum_problems(found, field_name))
+        for path, records in found:
+            if not problems and path.startswith(InventoryPaths.PACKAGE):
+                violations = photovoltaic_extension_violations(occurrence, records, path)
+                problems.extend(Problem(path=at, code=ProblemCode.RANGE_EXCEEDED, message=message) for at, message in violations)
         return problems
 
     @classmethod

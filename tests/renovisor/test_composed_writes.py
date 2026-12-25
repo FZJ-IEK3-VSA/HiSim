@@ -147,6 +147,7 @@ class TestWhatATranslationMayNotChange:
         "imports: it removes non-optional import(s) dhw": lambda document: document["imports"].pop("dhw"),
         "battery and control must be": lambda document: document["imports"].pop("battery"),
         "'imports.heating.assembly'": lambda document: document["imports"]["heating"].update(assembly="heating/oil_boiler"),
+        "imports.battery.instances: it adds second": lambda document: document["imports"]["battery"]["instances"].update(second={}),
         "'imports.dhw.bind'": lambda document: document["imports"]["dhw"].update(bind={"circuit": "heating.space_heating"}),
         "'imports.gas.parameters.supply': unknown": lambda document: document["imports"]["gas"].update(parameters={"supply": "LPG_TANK"}),
         "'imports.gas.parameters.gas_supply': value 'TANK' not in": lambda document: document["imports"]["gas"].update(

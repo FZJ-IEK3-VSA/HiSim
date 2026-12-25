@@ -792,6 +792,9 @@ class SubsidyScheme:
     #: The evidence statement of a catalog-loaded scheme (class, author, band basis, sources), which its ledger
     #: records carry; None for a scheme defined in Python.
     evidence: Optional[EvidenceStatement] = None
+    #: Whether everything one stage buys of the scheme's asset class shares one amount by size: the Irish solar grant is
+    #: for the dwelling, so two arrays of 2 kW get what one of 4 kW gets.
+    aggregate_over_subjects_in_stage: bool = False
 
     @property
     def label(self) -> str:
@@ -997,6 +1000,7 @@ class SubsidyCatalog:
                     display_name=item.get("display_name") or None,
                     short_name=item.get("short_name") or None,
                     evidence=evidence.statement,
+                    aggregate_over_subjects_in_stage=bool(item.get("aggregate_over_subjects_in_stage", False)),
                 )
             )
         questions = {}

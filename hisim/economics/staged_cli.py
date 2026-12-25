@@ -773,8 +773,8 @@ class StagedCli:
             rule: Optional[MainSubjectRule] = catalogue.main_subjects.get(quote.measure_id)
             if rule is None:
                 raise MainSubjectRule.undeclared(quote.measure_id, quote.stage)
-            main_subject, others = rule.resolve(quote.measure_id, quote.stage, subjects)
             charged = StagedEvaluator.charged_subjects(stages, quote.stage)
+            main_subject, others = rule.resolve(quote.measure_id, quote.stage, subjects, charged)
             if subjects.get(main_subject) is not None and main_subject not in charged:
                 code_path = f"{StagedParameters.OVERRIDE_ENTRY_PATH}.{ParameterKeys.OVERRIDE_MEASURE_ID}"
                 problems.append(

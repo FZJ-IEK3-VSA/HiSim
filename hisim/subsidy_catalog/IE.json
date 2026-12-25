@@ -3354,6 +3354,7 @@
         "size_unit": "kW",
         "cap_in_euro": 1800
       },
+      "aggregate_over_subjects_in_stage": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",

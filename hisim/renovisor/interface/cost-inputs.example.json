@@ -484,7 +484,7 @@
       },
       {
         "id": 187,
-        "parameter": "pv-pv_system-PVSystem.size",
+        "parameter": "pv-azimuth_180_tilt_30-PVSystem.size",
         "label": "Photovoltaics, size",
         "value": 12.030000000000001,
         "unit": "kW",
@@ -495,7 +495,7 @@
         "price_scope": null,
         "source_ids": [],
         "source_text": null,
-        "detail": "the size of the simulated component pv-pv_system-PVSystem",
+        "detail": "the size of the simulated component pv-azimuth_180_tilt_30-PVSystem",
         "derivation": null,
         "checked": null,
         "request_pointer": null,

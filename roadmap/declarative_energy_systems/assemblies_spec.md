@@ -1490,16 +1490,16 @@ The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.
   reader moves off them and the files and their grouping decisions go. This takes up D7's "retiring them is
   revisited when no grouped twin is read". The owner chose this over keeping both and only stopping the translator
   from reading them.
-- **D38 — PV instance keys, kept arrays and the price (owner, 2026-12-11):** the contract's array records carry no
-  id (the v2 contract has none of §10.4's `id`, `replaces` or `mounted_on`), so the building's records in canonical
-  order (the existing tie-break order) get the keys `pv_system`, `pv_system_2`, …, a single record keeping
-  `pv_system` so every one-array file stays as today. A plan's `arrays` is the whole installation after the measure;
-  a planned record equal to a building record in power, azimuth, tilt and installation year is kept under that key
-  (shading and remaining performance do not make it new), every other planned record is new under `pv_added`,
-  `pv_added_2`, …, and a building record the plan does not restate is removed. Each instance is its own cost subject
-  with its own register entry; a new array is priced at the package's per-kWp band times its kWp, with the band end
-  the envelope subjects use; the Irish `IE_SEAI_SOLAR_PV` grant is aggregated per dwelling (§10.4). Rejected:
-  content-derived keys, stable without ordering rules but unreadable.
+- **D38 — PV instance keys, kept arrays and the price (owner, 2026-12-11; keys and comparison changed 2026-12-24):** an
+  array is recognised by its roof side, as the contract does it; the request has no id (none of §10.4's `id`, `replaces`
+  or `mounted_on`). The instance key is made of the face: `azimuth_180_tilt_30`, and `pv_system` for modules whose face
+  is not known. A plan's `faces` is the whole installation after the measure, compared face by face: an equal record
+  keeps the array, one with a larger share and more power keeps it and adds `azimuth_180_tilt_30_extension` with the
+  difference, any other difference replaces it by `azimuth_180_tilt_30_renewed`, a face without modules gets a new
+  array, and an array whose face no record names is taken down. Each instance is its own cost subject, bound to its
+  register entry; a bought array is priced at the package's per-kWp band times its kWp; the Irish `IE_SEAI_SOLAR_PV`
+  grant is aggregated per dwelling (§10.4). Rejected: keys by order (`pv_system_2`, `pv_added`), which name another
+  array as soon as a stage adds or removes one, so that a plan buys the same array twice.
 - **D39 — One tag-selected input for the heat devices release into the heated zone (owner, 2026-12-11):** the
   Building reads the heat devices release into its heated zone ("heat to heated zone", the outputs
   `HeatToHeatedZoneInWatt` with the port `EnergyPort(PRODUCTION, ROOM_HEAT)`) through ONE dynamic, tag-selected

@@ -62,6 +62,7 @@ from hisim.economics.calculators.reserve import build_replacement_reserve_entrie
 from hisim.economics.calculators.subsidy_application import (
     build_subsidy_flows,
     nominal_support_from_entries,
+    stage_purchases_of,
 )
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics import heat_flows
@@ -693,6 +694,7 @@ class EconomicEvaluator:
         replacement_flows_by_subject: List[Tuple[str, int, UncertainValue]] = []
         replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = {}
         subsidy_context = self._with_package(inputs, context)
+        purchases = stage_purchases_of(inputs.cost_facts, context, inputs.existing_assets)
         # Year 0 in the money of its own calendar year: every amount below is computed at the
         # price basis year, the side figures are shifted as they are summed, and the entries are
         # shifted once, after the energy bills. Zero years shifts nothing.
@@ -853,6 +855,7 @@ class EconomicEvaluator:
                     cost_level_ids=level.purchase_level_ids(subject, subject in booked_price_levels),
                     financed_share=financed_share,
                     financing=perspective.financing,
+                    stage_purchases=purchases,
                 )
                 if subsidy_result.decision is not None:
                     decisions.append(subsidy_result.decision)

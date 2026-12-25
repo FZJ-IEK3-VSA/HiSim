@@ -120,6 +120,7 @@ class WriteRole(str, Enum):
     PV_PRESENT = "pv.present"
     PV_POWER = "pv.power_in_watt"
     PV_AZIMUTH = "pv.azimuth"
+    PV_INSTALLATION_YEAR = "pv.installation_year"
     PV_TILT = "pv.tilt"
 
     BATTERY_PRESENT = "battery.present"
@@ -350,6 +351,10 @@ class ImportParamTarget:
     parameter: str
     instance: Optional[str] = None
 
+    def of_instance(self, instance: Optional[str]) -> "ImportParamTarget":
+        """Return the same parameter of another instance; of this one when *instance* is None."""
+        return self if instance is None else replace(self, instance=instance)
+
     def location(self) -> str:
         """Return the dotted document path and mapping-report target for this parameter."""
         return DocumentPaths.import_parameter(self.import_key, self.parameter, self.instance)
@@ -460,6 +465,7 @@ class TwinRoleTable:
             WriteRole.PV_LOCATION: FieldTarget(names.pv, "location"),
             WriteRole.PV_PRESENT: FieldTarget(names.pv, "power_in_watt"),
             WriteRole.PV_POWER: FieldTarget(names.pv, "power_in_watt"),
+            WriteRole.PV_INSTALLATION_YEAR: FieldTarget(names.pv, "installation_year"),
             WriteRole.PV_AZIMUTH: FieldTarget(names.pv, "azimuth"),
             WriteRole.PV_TILT: FieldTarget(names.pv, "tilt"),
             WriteRole.BATTERY_CAPACITY: FieldTarget(names.battery, "custom_battery_capacity_generic_in_kilowatt_hour"),
@@ -559,6 +565,7 @@ class ComposedRoleTable:
             WriteRole.HEATING_INSTALLATION_YEAR: DocumentPaths.import_installation_year(HEATING_IMPORT),
             WriteRole.HEATING_DOMESTIC_HOT_WATER: DocumentPaths.import_assembly("dhw"),
             WriteRole.PV_LOCATION: DocumentPaths.import_presence("pv"),
+            WriteRole.PV_INSTALLATION_YEAR: DocumentPaths.import_installation_year("pv", "pv_system"),
         }
     )
 
@@ -645,8 +652,12 @@ class ComposedRoleTable:
         *,
         argument: Optional[str] = None,
         generator_class: Optional[str] = None,
+        instance: Optional[str] = None,
     ) -> str:
-        """Return the mapping-report target string for one role in a composed file."""
+        """Return the mapping-report target string for one role in a composed file, of one named instance where given.
+
+        Example: the array ``azimuth_180_tilt_30`` takes its power at ``imports.pv.instances.azimuth_180_tilt_30.power_in_watt``.
+        """
         del generator_class
         if role in self.CONSTRUCTORS:
             swap = self.constructor_target(role)
@@ -655,16 +666,18 @@ class ComposedRoleTable:
             return self._names.constructor_target(swap.component_key, swap.constructor, argument)
         if role in self.PRESENCE_IMPORTS:
             return DocumentPaths.import_presence(self.PRESENCE_IMPORTS[role][0])
+        if role is WriteRole.PV_INSTALLATION_YEAR and instance is not None:
+            return DocumentPaths.import_installation_year("pv", instance)
         if role in self.IMPORT_PLACES:
             return self.IMPORT_PLACES[role]
         if role in self.IMPORT_PARAMS:
-            return self.IMPORT_PARAMS[role].location()
+            return self.IMPORT_PARAMS[role].of_instance(instance).location()
         return self._site_fields[role].report_target()
 
     @classmethod
-    def composed_report_target(cls, role: WriteRole, *, argument: Optional[str] = None) -> str:
+    def composed_report_target(cls, role: WriteRole, *, argument: Optional[str] = None, instance: Optional[str] = None) -> str:
         """Return the composed-file mapping-report target string for one role."""
-        return cls(ComposedNames.SHARED).target_of(role, argument=argument)
+        return cls(ComposedNames.SHARED).target_of(role, argument=argument, instance=instance)
 
     #: House-block field name -> composed report target for solar thermal collector faces.
     SOLAR_FIELD_TARGETS: ClassVar[Mapping[str, str]] = MappingProxyType(
@@ -756,18 +769,21 @@ class RoleWriter:
         generator_class = self.generator_class_name() if role is WriteRole.HEATING_RATED_POWER else None
         return self._table.field_target(role, generator_class=generator_class)
 
-    def target_of(self, role: WriteRole, *, argument: Optional[str] = None) -> str:
+    def target_of(self, role: WriteRole, *, argument: Optional[str] = None, instance: Optional[str] = None) -> str:
         """Return the mapping-report target string for one role.
 
         Args:
             role: The logical write role.
             argument: Constructor argument name when *role* is a constructor swap role.
+            instance: The named instance of the import the role writes to, or None for the base file's one.
 
         Returns:
             The report target string, such as ``"Building.config.roof_area_in_m2"`` or
             ``"Weather.constructor.for_location.location"``.
         """
         generator_class = self.generator_class_name() if role is WriteRole.HEATING_RATED_POWER else None
+        if isinstance(self._table, ComposedRoleTable):
+            return self._table.target_of(role, argument=argument, generator_class=generator_class, instance=instance)
         return self._table.target_of(role, argument=argument, generator_class=generator_class)
 
     def write(
@@ -778,6 +794,7 @@ class RoleWriter:
         source: str,
         note: str,
         provenance: ProvenanceSpec,
+        instance: Optional[str] = None,
     ) -> bool:
         """Write one config value by role, log the edit and provenance, and return whether the target exists.
 
@@ -787,13 +804,14 @@ class RoleWriter:
             source: Request path or default description that asked for the edit.
             note: Human-readable explanation recorded on the edit.
             provenance: How the value was obtained from the request.
+            instance: The named instance of the import that takes the value, or None for the base file's one.
 
         Returns:
             ``True`` when the target component exists in the selected world and was written;
             ``False`` when the base file has no such component.
         """
         if isinstance(self._table, ComposedRoleTable):
-            return self._write_composed(self._table, role, value, source=source, note=note, provenance=provenance)
+            return self._write_composed(self._table, role, value, source=source, note=note, provenance=provenance, instance=instance)
         target = self.field_target(role)
         if not self._editor.has(target.component):
             return False
@@ -811,7 +829,7 @@ class RoleWriter:
         return True
 
     def _write_composed(
-        self, table: ComposedRoleTable, role: WriteRole, value: Any, *, source: str, note: str, provenance: ProvenanceSpec,
+        self, table: ComposedRoleTable, role: WriteRole, value: Any, *, source: str, note: str, provenance: ProvenanceSpec, instance: Optional[str],
     ) -> bool:
         """Apply one role write to a composed document, as :meth:`write` describes it.
 
@@ -821,6 +839,7 @@ class RoleWriter:
         if role is WriteRole.PV_LOCATION:
             return False
         param, site_target = table.import_param_target(role), table.site_field_target(role)
+        param = None if param is None else param.of_instance(instance)
         if site_target is not None:
             if not self._editor.has(site_target.component):
                 return False
@@ -831,6 +850,9 @@ class RoleWriter:
         elif param is not None:
             self._editor.set_import_parameter(param.import_key, param.parameter, value, instance_key=param.instance)
             kind, location = EditKind.IMPORT_PARAMETER, param.location()
+        elif role is WriteRole.PV_INSTALLATION_YEAR:
+            self._editor.set_import_installation_year("pv", int(value), instance_key=instance)
+            kind, location = EditKind.IMPORT_INSTALLATION_YEAR, table.target_of(role, instance=instance)
         elif role is WriteRole.HEATING_INSTALLATION_YEAR:
             self._editor.set_import_installation_year(ComposedRoleTable.HEATING_IMPORT, int(value))
             kind, location = EditKind.IMPORT_INSTALLATION_YEAR, table.target_of(role)

@@ -34,6 +34,7 @@ from hisim.economics.facts import CostRelevance
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.economics import DeviceAssets, TwinEquipment
+from hisim.renovisor.pv_arrays import PvArray
 from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.setup_rules.components import CostDeclarationRule
@@ -144,13 +145,14 @@ def test_every_priced_class_of_a_selectable_twin_is_in_the_register(file_name: s
     """The register holds every priced part of the house, so the reference buys none of them.
 
     Covered are the twin's heat generator (``BaseFiles.generator_component``), the devices of
-    ``DeviceAssets`` (by the component key the twin gives them) and the parts of
+    ``DeviceAssets`` (by the component key the twin gives them), its solar array and the parts of
     ``TwinEquipment`` (by class). "Priced" is the simulator's own reading of a class's
     ``cost_relevance``.
     """
     components = components_of(file_name)
     covered = {components[BaseFiles.generator_component(file_name)].__name__}
     covered |= {components[device.component].__name__ for device in DeviceAssets.ALL if device.component in components}
+    covered |= {components[PvArray.COMPONENT.format(name=PvArray.UNKNOWN_FACE_NAME)].__name__}
     covered |= {equipment.component_class for equipment in TwinEquipment.ALL}
     priced = {
         component_class.__name__

@@ -331,7 +331,7 @@ class ResultBuilder:
     def component_addresses(realized: Optional[EnergySystemFile]) -> Dict[str, Dict[str, Any]]:
         """Return, by component name, the parts of the address of every member of an imported assembly.
 
-        Example: ``pv-pv_system-PVSystem`` gives the import ``pv``, its instance ``pv_system``, the member ``PVSystem``
+        Example: ``pv-azimuth_180_tilt_30-PVSystem`` gives the import ``pv``, its instance ``azimuth_180_tilt_30``, the member ``PVSystem``
         and the assembly ``pv/array``. A run without a readable record of what it built has none.
         """
         if realized is None:

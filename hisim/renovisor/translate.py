@@ -26,7 +26,7 @@ promise, and it runs on every translation.
 from dataclasses import dataclass, fields
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
 from hisim.components.room_thermostat import RoomThermostatConfig
@@ -44,6 +44,7 @@ from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRatin
 from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
+from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
 from hisim.renovisor.roles import RoleWriter, SystemNames, TwinNames, Targets, WriteRole
@@ -1925,71 +1926,95 @@ def _devices(state: _TranslationState) -> None:
 
 
 def _photovoltaics(state: _TranslationState) -> None:
-    """Size and orient the base file's PV system, or leave it out when the house has none.
+    """Write one solar array per face record, or leave the arrays out when the house has none.
 
-    The face records (``faces``) are its power and orientation
-    (:meth:`MeasureRegistry.photovoltaic_system`); a building's installation stated without records
-    is sized by HiSim's roof-area law.
+    An array takes its power, azimuth and tilt from its record. One whose record names no face faces due south at the
+    tilt of the roof's shape. A building's installation stated without records is one such array, which HiSim's roof-area
+    law sizes.
     """
-    array = state.house.pv_system
-    key = InventoryPaths.occurrence("photovoltaic_system")
-    planned_pv = state.planned_options("photovoltaic_system")
-    if array is None:
-        state.writer.set_present(
-            WriteRole.PV_PRESENT, False, source=key,
-            note="the house has no PV system, so the pv import is dropped",
-            provenance=write_provenance.pv_power(state.stated, key, planned_pv, absent=True, record_count=0),
-        )
+    key = InventoryPaths.occurrence(PvInstallation.MEASURE_ID)
+    planned = state.planned_options(PvInstallation.MEASURE_ID)
+    installation = PvInstallation.of(state.stated(key), planned)
+    if not installation.after:
+        note = "the house has no PV system, so the pv import is dropped"
+        state.writer.set_present(WriteRole.PV_PRESENT, False, source=key, note=note, provenance=write_provenance.pv_absent(state.stated, key))
         _absent_device(
             state, key, "absent", state.writer.target_of(WriteRole.PV_PRESENT),
             "no photovoltaic system, so the pv import is dropped from the energy system",
         )
         return
-    roof = state.house.building.roof
-    shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
-    roof_shape_stated = state.stated(InventoryPaths.ROOF_SHAPE)
-    record_count = len(_simulated_records(state, "photovoltaic_system"))
-    tilt = array.tilt if array.tilt is not None else RoofDefaults.TILT_BY_ROOF_SHAPE[shape]
-    azimuth = array.azimuth if array.azimuth is not None else RoofDefaults.AZIMUTH
-    state.writer.write(
-        WriteRole.PV_AZIMUTH, azimuth, source=key, note="180 degrees is due south",
-        provenance=write_provenance.pv_orientation(
-            state.stated, key, planned_pv, is_tilt=False, stated_value=array.azimuth,
-            record_count=record_count, roof_shape_stated=roof_shape_stated, effective_shape=shape,
-        ),
-    )
-    state.writer.write(
-        WriteRole.PV_TILT, tilt, source=key, note=f"the tilt of a {shape} roof",
-        provenance=write_provenance.pv_orientation(
-            state.stated, key, planned_pv, is_tilt=True, stated_value=array.tilt,
-            record_count=record_count, roof_shape_stated=roof_shape_stated, effective_shape=shape,
-        ),
-    )
-    pv_power_target = state.writer.target_of(WriteRole.PV_POWER)
-    if array.power_in_watt is not None:
-        state.writer.write(
-            WriteRole.PV_POWER, array.power_in_watt, source=key, note="the face records' summed peak power pins the PV system",
-            provenance=write_provenance.pv_power(state.stated, key, planned_pv, absent=False, record_count=record_count),
-        )
-    else:
+    state.editor.set_import_instances(ImportRule.SOLAR_ARRAYS, [array.name for array in installation.after])
+    for array in installation.after:
+        _write_array(state, installation, array)
+    _report_installed_arrays(state, installation)
+
+
+class ArrayRoles:
+    """The roles an array's face record fills, by the record's field."""
+
+    ORIENTATION: ClassVar[Dict[str, WriteRole]] = {"azimuth_in_degree": WriteRole.PV_AZIMUTH, "tilt_in_degree": WriteRole.PV_TILT}
+    ALL: ClassVar[Dict[str, WriteRole]] = {"power_in_watt": WriteRole.PV_POWER, **ORIENTATION}
+
+
+def _write_array(state: _TranslationState, installation: PvInstallation, array: PvArray) -> None:
+    """Write one array's power, orientation and year, and report the roof face it is on or the orientation it is given."""
+    key = InventoryPaths.occurrence(PvInstallation.MEASURE_ID)
+    extended = next((old for old in installation.before if old.face == array.face), None) if array.work is ArrayWork.EXTENSION else None
+    if array.power_in_watt is None:
+        equipment = EconomicContextBuilder.EQUIPMENT_PATH.format(component=array.component)
         state.report.approximated(
             key,
             "the installation states no face records; HiSim's roof-area law sizes it, "
-            f"and the line {EconomicContextBuilder.EQUIPMENT_PATH.format(component=state.writer.names.pv)} states the power it comes to, "
-            "which the costs book too",
-            target=pv_power_target,
+            f"and the line {equipment} states the power it comes to, which the costs book too",
+            target=state.writer.target_of(WriteRole.PV_POWER, instance=array.name),
         )
-    if not _writes(state, HousePaths.PV_SYSTEM):
-        _report_pv_faces(state, array)
-    _report_orienting_face(state, "photovoltaic_system", WriteRole.PV_AZIMUTH, WriteRole.PV_TILT)
-    for name, stated in (("azimuth_in_degree", array.azimuth), ("tilt_in_degree", array.tilt)):
-        if stated is None:
-            state.report.defaulted(
-                f"{key}.faces[].{name}",
-                azimuth if name == "azimuth_in_degree" else tilt,
-                note=("due south" if name == "azimuth_in_degree" else f"the tilt of a {shape} roof"),
-                target=state.writer.target_of(WriteRole.PV_AZIMUTH if name == "azimuth_in_degree" else WriteRole.PV_TILT),
+    else:
+        state.writer.write(
+            WriteRole.PV_POWER, array.power_in_watt, source=array.record_path, note=f"the array on this face {PvInstallation.FATES[array.work]}",
+            provenance=write_provenance.pv_array_value(array, "power_in_watt", extended), instance=array.name,
+        )
+    if array.installation_year is not None:
+        state.writer.write(
+            WriteRole.PV_INSTALLATION_YEAR, array.installation_year, source=array.record_path, note="the year the building's array was installed",
+            provenance=write_provenance.pv_array_value(array, "installation_year"), instance=array.name,
+        )
+    if array.face is not None:
+        for (name, role), angle_in_degree in zip(ArrayRoles.ORIENTATION.items(), array.face):
+            state.writer.write(
+                role, angle_in_degree, source=array.record_path, note="the face the array's record names",
+                provenance=write_provenance.pv_array_value(array, name), instance=array.name,
             )
+        _report_roof_face(
+            state, array.record, "the face a photovoltaic_system record names",
+            *(state.writer.target_of(role, instance=array.name) for role in ArrayRoles.ORIENTATION.values()),
+        )
+        return
+    roof = state.house.building.roof
+    shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
+    for name, role, angle_in_degree, note in (
+        ("azimuth_in_degree", WriteRole.PV_AZIMUTH, RoofDefaults.AZIMUTH, "due south"),
+        ("tilt_in_degree", WriteRole.PV_TILT, RoofDefaults.TILT_BY_ROOF_SHAPE[shape], f"the tilt of a {shape} roof"),
+    ):
+        state.writer.write(
+            role, angle_in_degree, source=array.record_path, note=note,
+            provenance=write_provenance.pv_default_orientation(state.stated, array, name, shape), instance=array.name,
+        )
+        state.report.defaulted(f"{key}.faces[].{name}", angle_in_degree, note=note, target=state.writer.target_of(role, instance=array.name))
+
+
+def _report_installed_arrays(state: _TranslationState, installation: PvInstallation) -> None:
+    """Report the building's face records: ``used`` for an array the house keeps, ``approximated`` for one the plan removes."""
+    for old in installation.before:
+        kept = old in installation.after
+        fate = "takes them down" if installation.successor_of(old) is None else "replaces them"
+        for name, role in ArrayRoles.ALL.items():
+            if name not in old.record:
+                continue
+            path, value = f"{old.record_path}.{name}", old.record[name]
+            if kept:
+                state.report.used(path, state.writer.target_of(role, instance=old.name), value=value)
+            else:
+                state.report.approximated(path, f"not simulated: these modules are in the house before the plan, which {fate}", value=value)
 
 
 def _absent_device(state: _TranslationState, key: str, value: Any, target: str, what: str) -> None:
@@ -2005,42 +2030,6 @@ def _absent_device(state: _TranslationState, key: str, value: Any, target: str, 
         state.report.defaulted(key, value, note=f"nobody has said, so none: {what}", target=target)
 
 
-def _report_pv_faces(state: _TranslationState, array: Any) -> None:
-    """Report the building's PV face records: each one's power and the orienting record's azimuth and tilt.
-
-    One record is exactly the PV system simulated. Several are one system of their summed power with
-    the orientation of the largest record that names a face (§3.3.6, until the twins carry one
-    ``PVSystem`` per face; :meth:`MeasureRegistry.orienting_record` picks it), so each record's power
-    is ``approximated`` and so is the orientation of every record but the orienting one.
-    """
-    key = InventoryPaths.occurrence("photovoltaic_system")
-    records = state.stated(f"{key}.faces") or []
-    if not isinstance(records, list) or not records:
-        return
-    mappings = [record if isinstance(record, Mapping) else {} for record in records]
-    orienting = MeasureRegistry.orienting_record(mappings)
-    single = len(records) == 1
-    summed = MeasureRegistry.FACES_SUMMED_NOTE.format(
-        count=len(records),
-        faces=", ".join(MeasureRegistry.describe_face(record) for record in mappings),
-        power=f"{array.power_in_watt:g} W" if array.power_in_watt is not None else "unknown",
-    )
-    for index, record in enumerate(mappings):
-        for name, role in (
-            ("power_in_watt", WriteRole.PV_POWER),
-            ("azimuth_in_degree", WriteRole.PV_AZIMUTH),
-            ("tilt_in_degree", WriteRole.PV_TILT),
-        ):
-            if name not in record:
-                continue
-            path = f"{key}.faces[{index}].{name}"
-            target = state.writer.target_of(role)
-            if single or (name != "power_in_watt" and index == orienting):
-                state.report.used(path, target, value=record[name])
-            else:
-                state.report.approximated(path, summed, target=target, value=record[name])
-
-
 def _simulated_records(state: _TranslationState, measure_id: str) -> List[Mapping[str, Any]]:
     """Return the face records the run simulates for one measure: the plan's where it states them, else the building's.
 
@@ -2054,34 +2043,19 @@ def _simulated_records(state: _TranslationState, measure_id: str) -> List[Mappin
     return [record for record in records if isinstance(record, Mapping)] if isinstance(records, list) else []
 
 
-def _report_orienting_face(
-    state: _TranslationState,
-    measure_id: str,
-    azimuth_role: WriteRole,
-    tilt_role: WriteRole,
-    size: Optional[Callable[[Mapping[str, Any]], float]] = None,
-) -> None:
-    """Report the azimuth and tilt of the roof face the orienting record names, ``used`` (owner decision of 2026-12-14).
+def _report_roof_face(state: _TranslationState, record: Mapping[str, Any], note: str, azimuth_target: str, tilt_target: str) -> None:
+    """Report the azimuth and tilt of the roof face one record names as ``used``.
 
-    The system is oriented as the largest record that names a face (:meth:`MeasureRegistry.orienting_record`),
-    looked up in ``roof.faces`` by azimuth and tilt, so that face's two leaves are what the run
-    simulates. Its shading and every other face's leaves have no target and are listed.
+    The face's shading, and every face no simulated record names, have no target and are listed.
     """
-    records = _simulated_records(state, measure_id)
-    orienting = MeasureRegistry.orienting_record(records, size)
-    if orienting is None:
-        return
     faces = FaceRecords.roof_faces(state.request.document[InventoryPaths.ROOT])
-    found = FaceRecords.find(faces, records[orienting])
+    found = FaceRecords.find(faces, record)
     if found is None:
         return
-    for name, role in (("azimuth_in_degree", azimuth_role), ("tilt_in_degree", tilt_role)):
+    for name, target in (("azimuth_in_degree", azimuth_target), ("tilt_in_degree", tilt_target)):
         path = f"{InventoryPaths.ROOF_FACES}[{found}].{name}"
         if state.present(path) and not state.report.covers(path):
-            state.report.used(
-                path, state.writer.target_of(role), value=faces[found][name],
-                note=f"the face the largest {measure_id} record names",
-            )
+            state.report.used(path, target, value=faces[found][name], note=note)
 
 
 def _battery(state: _TranslationState) -> None:
@@ -2283,10 +2257,13 @@ def _solar_thermal(state: _TranslationState) -> None:
     )
     _report_collector(state)
     roof_faces = FaceRecords.roof_faces(state.request.document[InventoryPaths.ROOT])
-    _report_orienting_face(
-        state, "solar_thermal_system", WriteRole.SOLAR_AZIMUTH, WriteRole.SOLAR_TILT,
-        lambda record: MeasureRegistry.record_area_in_m2(record, roof_faces) or 0.0,
-    )
+    records = _simulated_records(state, "solar_thermal_system")
+    orienting = MeasureRegistry.orienting_record(records, lambda record: MeasureRegistry.record_area_in_m2(record, roof_faces) or 0.0)
+    if orienting is not None:
+        _report_roof_face(
+            state, records[orienting], "the face the largest solar_thermal_system record names",
+            state.writer.target_of(WriteRole.SOLAR_AZIMUTH), state.writer.target_of(WriteRole.SOLAR_TILT),
+        )
     _report_face_areas(state, roof_faces)
 
 

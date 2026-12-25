@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.pv_arrays import ArrayWork, PvInstallation
 
 
 def is_number(value: Any) -> bool:
@@ -172,7 +173,7 @@ class BoundsTable:
     #: A face record's share of its face's area, from the catalogue's note: from 0.1 to 100 percent.
     FACE_SHARE: ClassVar[Bound] = Bound(0.1, 100, origin="the catalogue's note")
 
-    #: One photovoltaic face record's peak power, and the summed power of an installation's records:
+    #: One photovoltaic face record's peak power, the power a plan adds to one, and the summed power of an installation:
     #: the assembly range of ``pv/array.power_in_watt``, whose lower end keeps the battery AUTO
     #: sizing laws (0.5 W/Wp and 1 kWh/kWp) inside their assembly ranges (D35).
     PV_FACE_POWER_IN_WATT: ClassVar[Bound] = Bound(
@@ -373,10 +374,9 @@ def photovoltaic_sum_violations(
 ) -> List[Tuple[str, str]]:
     """Refuse a photovoltaic installation whose face records' powers sum outside the array range.
 
-    The translator writes the records' summed power into ``pv/array.power_in_watt``
-    (:meth:`hisim.renovisor.apply.MeasureRegistry.photovoltaic_system`). Each record's own bound
-    leaves a legal sum above the assembly maximum (two 60 kW records make 120 kW); the assembly
-    range is the bound for the sum. A missing or individually out-of-bound power is reported on its
+    Each record is an array of its own, but the sizing of the battery reads the power of all of them, and the array's
+    range is chosen so that this sizing stays in its own range. Each record's own bound leaves a legal sum above it (two
+    60 kW records make 120 kW), so the range is the bound for the sum too. A missing or individually out-of-bound power is reported on its
     own record and is not summed here, so one fault does not also produce a sum problem.
     """
     bound = BoundsTable.PV_FACE_POWER_IN_WATT
@@ -411,3 +411,35 @@ def photovoltaic_sum_violations(
             )
         )
     return violations
+
+
+def photovoltaic_extension_violations(occurrence: Any, planned_records: Any, path: str) -> List[Tuple[str, str]]:
+    """Refuse a plan that adds less power to a roof face than one simulated array can have.
+
+    Example: 3,000 W on the south face and a plan for 3,100 W there add an array of 100 W, half a module. Records with a
+    face, a share or a power that is no number are refused elsewhere, and nothing is compared then.
+
+    Args:
+        occurrence: What the building states under ``photovoltaic_system``.
+        planned_records: The plan's face records.
+        path: Their request path.
+
+    Returns:
+        One ``(request path of the power, message)`` per extension that is too small or too large.
+    """
+    installed_records = occurrence.get(PvInstallation.FACES) if isinstance(occurrence, Mapping) else None
+    for records in (installed_records or [], planned_records):
+        if not isinstance(records, list) or not all(isinstance(record, Mapping) for record in records):
+            return []
+        if any(not is_number(record[name]) for record in records for name in PvInstallation.NUMBERS if record.get(name) is not None):
+            return []
+    bound = BoundsTable.PV_FACE_POWER_IN_WATT
+    installation = PvInstallation.of(occurrence, {PvInstallation.FACES: planned_records}, path.removesuffix(f".{PvInstallation.FACES}"))
+    return [
+        (
+            f"{array.record_path}.{PvInstallation.POWER}",
+            f"the plan adds {array.power_in_watt:g} W to the modules on this face, outside HiSim's bound {bound.describe()} ({bound.origin})",
+        )
+        for array in installation.after
+        if array.work is ArrayWork.EXTENSION and array.power_in_watt is not None and not bound.holds(array.power_in_watt)
+    ]

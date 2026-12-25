@@ -136,4 +136,8 @@ the translator's own build rather than a user's request.
 #: A house without photovoltaics has no array instead of one of 0 W, and the array's ``location`` label is no longer written.
 #: The cylinder is simulated after the buffer, no longer before it, in most houses.
 #: ``result.json`` gains ``component_addresses``, the parts of every member's address.
-TRANSLATOR_VERSION: str = "7.0.0"
+#: ``7.1.0`` every face record of a PV installation is an array of its own, named by its face
+#: (``pv-azimuth_180_tilt_30-PVSystem``), where several were one system of their summed power. A plan's records are compared
+#: with the building's face by face: an equal record keeps the array, one with a larger share and more power extends it, any
+#: other difference replaces it. Only what a plan buys is paid for, and the measure's ``cost`` block, in euro per kWp, prices it.
+TRANSLATOR_VERSION: str = "7.1.0"

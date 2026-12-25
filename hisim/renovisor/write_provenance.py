@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.pv_arrays import PvArray
 from hisim.renovisor.roles import ProvenanceSpec, WriteOrigin
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -299,72 +300,40 @@ def heat_pump_output(
     )
 
 
-def pv_orientation(
-    stated: StatedLookup,
-    key: str,
-    planned_options: Optional[Mapping[str, Any]],
-    *,
-    is_tilt: bool,
-    stated_value: Optional[float],
-    record_count: int,
-    roof_shape_stated: Optional[str],
-    effective_shape: str,
-) -> ProvenanceSpec:
-    """Build provenance for PV azimuth or tilt, resolving faces vs ``roof.shape``."""
-    faces_path = f"{key}.faces"
-    sources, from_plan = _with_planned(stated, faces_path, "photovoltaic_system", "faces", planned_options)
-    if is_tilt:
-        sources[InventoryPaths.ROOF_SHAPE] = roof_shape_stated
-    winner = "planned photovoltaic_system.faces" if from_plan else "building inventory photovoltaic_system.faces"
-    if stated_value is not None:
-        origin = WriteOrigin.REQUEST_DIRECT if record_count <= 1 else WriteOrigin.REQUEST_CONVERTED
-        extra = ", overriding roof.shape" if is_tilt else ""
-        detail = (
-            f"Copied directly from the single {winner} record{extra}."
-            if record_count <= 1
-            else f"Selected orientation of the largest {winner} record{extra}."
-        )
-        return ProvenanceSpec(origin, sources, detail)
-    if is_tilt and roof_shape_stated is not None:
-        return ProvenanceSpec(
-            WriteOrigin.REQUEST_CONVERTED,
-            sources,
-            f"Derived PV tilt from roof.shape={roof_shape_stated!r} because no PV face record stated a tilt.",
-        )
-    if is_tilt:
-        return ProvenanceSpec(
-            WriteOrigin.REQUEST_DEFAULT,
-            sources,
-            f"Defaulted PV tilt for an assumed {effective_shape} roof because neither PV faces nor roof.shape stated one.",
-        )
-    return ProvenanceSpec(
-        WriteOrigin.REQUEST_DEFAULT,
-        sources,
-        "Defaulted unstated PV azimuth to 180 degrees (due south).",
-    )
+def pv_absent(stated: StatedLookup, key: str) -> ProvenanceSpec:
+    """Build provenance for leaving out the solar arrays of a house that has none."""
+    return ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, {key: stated(key)}, "Dropped the pv import because the house has no PV system.")
 
 
-def pv_power(
-    stated: StatedLookup,
-    key: str,
-    planned_options: Optional[Mapping[str, Any]],
-    *,
-    absent: bool,
-    record_count: int,
-) -> ProvenanceSpec:
-    """Build provenance for ``PVSystem.power_in_watt``."""
-    if absent:
-        return ProvenanceSpec(
-            WriteOrigin.TRANSLATOR_CHOICE,
-            {key: stated(key)},
-            "Dropped the pv import because the house has no PV system.",
-        )
-    faces_path = f"{key}.faces"
-    sources, from_plan = _with_planned(stated, faces_path, "photovoltaic_system", "faces", planned_options)
-    winner = "planned photovoltaic_system.faces" if from_plan else "building inventory photovoltaic_system.faces"
-    if record_count <= 1:
-        return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, sources, f"Copied directly from the single {winner} record's peak power.")
-    return ProvenanceSpec(WriteOrigin.REQUEST_CONVERTED, sources, f"Summed the peak power across all {record_count} {winner} records.")
+def pv_array_value(array: PvArray, name: str, extended: Optional[PvArray] = None) -> ProvenanceSpec:
+    """Build provenance for a value one array takes from its face record.
+
+    Example: the power of an array added beside one of 3000 W is the planned 5000 W less these 3000 W.
+
+    Args:
+        array: The array.
+        name: The field of the record, e.g. ``"tilt_in_degree"``.
+        extended: For the power of an extension, the array on its face that is kept.
+    """
+    sources = {f"{array.record_path}.{name}": array.record.get(name)}
+    if extended is None:
+        return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, sources, f"Copied directly from {name} of the array's face record.")
+    sources[f"{extended.record_path}.{name}"] = extended.record.get(name)
+    return ProvenanceSpec(WriteOrigin.REQUEST_CONVERTED, sources, "The power the plan states for the face less the power of the array already on it.")
+
+
+def pv_default_orientation(stated: StatedLookup, array: PvArray, name: str, effective_shape: str) -> ProvenanceSpec:
+    """Build provenance for the azimuth or tilt of an array whose face the request does not name."""
+    sources: Dict[str, Any] = {array.record_path: dict(array.record) or None}
+    if name == "azimuth_in_degree":
+        return ProvenanceSpec(WriteOrigin.REQUEST_DEFAULT, sources, "Defaulted unstated PV azimuth to 180 degrees (due south).")
+    shape = stated(InventoryPaths.ROOF_SHAPE)
+    sources[InventoryPaths.ROOF_SHAPE] = shape
+    if shape is not None:
+        rule = f"Derived PV tilt from roof.shape={shape!r} because the array's record names no face."
+        return ProvenanceSpec(WriteOrigin.REQUEST_CONVERTED, sources, rule)
+    rule = f"Defaulted PV tilt for an assumed {effective_shape} roof because neither the array's record nor roof.shape stated one."
+    return ProvenanceSpec(WriteOrigin.REQUEST_DEFAULT, sources, rule)
 
 
 def battery_capacity(

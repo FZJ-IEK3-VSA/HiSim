@@ -33,7 +33,7 @@ directory.
 
 import enum
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Container, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim.loadtypes import ComponentType
 
@@ -82,14 +82,18 @@ class MainSubjectRule:
     Args:
         kind: How the main subject is found.
         asset_classes: For `ASSET_CLASS`, the classes the main subject may be priced as; empty otherwise.
+        may_buy_several: Whether the measure may buy several units of its class in one stage. The first one by name
+            that the stage buys then carries the whole quote. Example: solar arrays on two faces of a roof.
     """
 
     kind: MainSubjectRuleKind
     asset_classes: FrozenSet[ComponentType] = frozenset()
+    may_buy_several: bool = False
 
     #: The JSON keys of one rule.
     RULE_KEY: ClassVar[str] = "rule"
     ASSET_CLASSES_KEY: ClassVar[str] = "asset_classes"
+    MAY_BUY_SEVERAL_KEY: ClassVar[str] = "may_buy_several"
 
     #: What an unresolvable quote is refused with.
     UNRESOLVED_MESSAGE: ClassVar[str] = (
@@ -115,7 +119,7 @@ class MainSubjectRule:
         )
 
     def resolve(
-        self, measure_id: str, stage: int, subjects: Mapping[str, Optional[ComponentType]]
+        self, measure_id: str, stage: int, subjects: Mapping[str, Optional[ComponentType]], bought: Container[str] = ()
     ) -> Tuple[str, Tuple[str, ...]]:
         """Return the main subject of one quoted measure in one stage, and the measure's other subjects.
 
@@ -124,6 +128,7 @@ class MainSubjectRule:
             stage: The stage it is quoted for, for the message.
             subjects: Every subject the translator stamped with the measure among those the stage has -> its asset
                 class, or None for a subject the stage holds no cost facts for (a measure-only subject).
+            bought: The subjects the stage pays for, which a rule with `may_buy_several` chooses from.
 
         Returns:
             `(main subject, the measure's other subjects in the stage, sorted)`.
@@ -145,6 +150,8 @@ class MainSubjectRule:
             matching = sorted(
                 subject for subject, asset_class in subjects.items() if asset_class in self.asset_classes
             )
+            if self.may_buy_several and matching:
+                matching = ([subject for subject in matching if subject in bought] or matching)[:1]
             if len(matching) != 1:
                 raise MainSubjectError(
                     self.UNRESOLVED_MESSAGE.format(
@@ -165,6 +172,8 @@ class MainSubjectRule:
         document: Dict[str, Any] = {self.RULE_KEY: self.kind.value}
         if self.kind is MainSubjectRuleKind.ASSET_CLASS:
             document[self.ASSET_CLASSES_KEY] = sorted(item.value for item in self.asset_classes)
+        if self.may_buy_several:
+            document[self.MAY_BUY_SEVERAL_KEY] = True
         return document
 
     @classmethod
@@ -207,7 +216,7 @@ class MainSubjectRule:
                 "class to find the main subject by."
             )
         try:
-            return cls(kind, frozenset(ComponentType(name) for name in names))
+            return cls(kind, frozenset(ComponentType(name) for name in names), raw.get(cls.MAY_BUY_SEVERAL_KEY) is True)
         except ValueError as error:
             raise StageRecordError(f"{path}.{cls.ASSET_CLASSES_KEY} names an unknown asset class ({error}).") from None
 

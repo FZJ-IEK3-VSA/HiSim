@@ -65,10 +65,9 @@ from hisim.renovisor.costs import CostSchema
 from hisim.renovisor.kpis import KpiSchema
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.pv_array_probes import SolarArrayProbes
 from hisim.renovisor.request import (
-    Bound,
-    Bounds,
-    CatalogueTable,
+    Bound, Bounds, CatalogueTable,
     FaceRecords,
     InventoryRules,
     InventorySchema,
@@ -831,6 +830,7 @@ class ProbeSet:
             {},
             [{"id": "windows", "options": {"glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": False}}],
         ),
+        **SolarArrayProbes.pairs(),
         # retrofit_status in a band without the variant it selects: Irish detached houses of 2011-
         # (IE.N.SFH.10) have no 002, so usual_refurb falls back to 001, approximated (§7.3 step 3).
         "pair:usual_refurb_in_a_band_without_its_variant": (

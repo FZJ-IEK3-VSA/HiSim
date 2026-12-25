@@ -63,6 +63,7 @@ from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
+from hisim.renovisor.pv_array_costs import SolarArrayCosts
 from hisim.renovisor.roles import ComposedNames, SystemNames
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
@@ -393,7 +394,11 @@ class MainSubjects:
         ),
         "hot_water_system": frozenset({ComponentType.DOMESTIC_HOT_WATER_STORAGE}),
         **{device.measure_id: frozenset({device.asset_class}) for device in DeviceAssets.ALL},
+        SolarArrayCosts.MEASURE_ID: frozenset({ComponentType.PV}),
     }
+
+    #: The measures that may buy several units of one class, of which the first carries a quote: one array per roof face.
+    SEVERAL_UNITS: ClassVar[FrozenSet[str]] = frozenset({SolarArrayCosts.MEASURE_ID})
 
     @classmethod
     def rule_of(cls, measure_id: str) -> Optional[MainSubjectRule]:
@@ -408,7 +413,7 @@ class MainSubjects:
         if measure_id in cls.NAMED_BY_MEASURE:
             return MainSubjectRule(MainSubjectRuleKind.NAMED_BY_MEASURE)
         if measure_id in cls.BY_ASSET_CLASS:
-            return MainSubjectRule(MainSubjectRuleKind.ASSET_CLASS, cls.BY_ASSET_CLASS[measure_id])
+            return MainSubjectRule(MainSubjectRuleKind.ASSET_CLASS, cls.BY_ASSET_CLASS[measure_id], measure_id in cls.SEVERAL_UNITS)
         return None
 
     @classmethod
@@ -673,11 +678,11 @@ class EconomicContextBuilder:
 
     #: The measures whose envelope cost subject that block prices: the insulation measures, which
     #: add a layer, and the two unit replacements, which HiSim's envelope cost overlay prices where
-    #: the block is missing; and the economics-only measures priced per m2, which the cost
-    #: database prices where it is missing. A block on any other measure is accepted and not read -- HiSim
+    #: the block is missing; and the economics-only measures priced per m2 and the solar arrays priced per kWp, which the
+    #: cost database prices where it is missing. A block on any other measure is accepted and not read -- HiSim
     #: prices those measures from its cost database -- and the translator reports it under
     #: :attr:`UNREAD_COST_ITEM` of ``not_implemented_yet.yaml``.
-    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = EnvelopeCostOverlay.MEASURES | EconomicsOnlyCosts.BAND_PRICED
+    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = EnvelopeCostOverlay.MEASURES | EconomicsOnlyCosts.BAND_PRICED | {SolarArrayCosts.MEASURE_ID}
 
     #: The ``not_implemented_yet.yaml`` item for a cost block on a measure outside that set. It is
     #: one entry for every measure of the package, which the ``[]`` stands for.
@@ -706,7 +711,7 @@ class EconomicContextBuilder:
     #: peak power until the simulation has run (HiSim's roof-area law sizes it).
     PEAK_POWER_ATTRIBUTE: ClassVar[str] = "peak_power_in_kwp"
 
-    #: Watt per kilowatt, for the conversion into that attribute's unit.
+    #: Watt per kilowatt, the unit the cost database prices a heat generator per.
     WATT_PER_KILOWATT: ClassVar[float] = 1000.0
 
     #: The note an unpriced envelope subject carries into the mapping report. It covers the
@@ -751,7 +756,8 @@ class EconomicContextBuilder:
     COST_USED_NOTE: ClassVar[str] = (
         "the price band of the cost subject this measure creates, in euro per square metre, times its area: for an envelope measure its element as the Building "
         "simulates it (the request's own area, else the TABULA row's scaled to the conditioned floor area), for air sealing the conditioned floor area, for foundation "
-        "insulation the strip along the outer walls, for insulation of the basement's walls their assumed area, on the inside with the basement's floor"
+        "insulation the strip along the outer walls, for insulation of the basement's walls their assumed area, on the inside with the basement's floor; "
+        "for solar panels, in euro per kWp, times the power of every array the plan buys"
     )
 
     #: What the build refuses with when an envelope measure's element has no area at all, priced
@@ -823,10 +829,6 @@ class EconomicContextBuilder:
         "anyway credit, so a nominal value would publish a plausible price for a different boiler."
     )
 
-    #: The component the engine files the photovoltaic array's cost flows under, which is the
-    #: subject the array's technical attributes are published for.
-    PHOTOVOLTAIC_COMPONENT: ClassVar[str] = ComposedNames.SHARED.pv
-
     def __init__(
         self,
         request: Request,
@@ -858,6 +860,7 @@ class EconomicContextBuilder:
         # Only the measures the translation acted on replace or install anything: a measure matched at
         # measure level in not_implemented_yet.yaml is declared by the request but acted on by nothing.
         self._measure_ids = set(MeasureSubjects.acted_on(applied))
+        self._arrays = SolarArrayCosts.of_request(request.document, self.COST_KEY, SolarArrayCosts.MEASURE_ID in self._measure_ids)
         # The Building the run builds: its design heat load sizes the existing generator and its
         # element areas size the envelope subjects -- the one rule the result payload uses too.
         self._envelope = SimulatedEnvelope(self._building, heating_reference_temperature_in_celsius)
@@ -885,6 +888,7 @@ class EconomicContextBuilder:
             technical_attributes_by_subject=attributes,
             technical_attribute_origins=RequestCostOrigins.technical_attributes(self._request.document, attributes),
             costless_subjects=self._costless_equipment(result),
+            subject_cost_overrides=self._arrays.overrides(),
             purchased_sizes_by_subject=purchased_sizes,
             living_area_in_m2=living_area,
             heated_floor_area_in_m2=self._floor_area(),
@@ -907,15 +911,12 @@ class EconomicContextBuilder:
     }
 
     #: The house-model blocks whose occurrence states its years on its face records (contract
-    #: ``a2dc2f4``), each record its own; the oldest dates the asset (§3.3.6).
+    #: ``a2dc2f4``), each record its own. It dates the solar array on its face; the oldest dates the collector.
     RECORD_DATED_BLOCKS: ClassVar[Tuple[str, ...]] = ("pv_system", "solar_thermal_system")
 
     #: The note of a face record's year, by house-model block (:attr:`RECORD_DATED_BLOCKS`).
     RECORD_YEARS_NOTES: ClassVar[Dict[str, str]] = {
-        "pv_system": (
-            "the oldest face record's installation year dates the photovoltaic asset, for its replacement price and "
-            "the sunk-cost credit"
-        ),
+        "pv_system": "the face record's installation year dates its solar array, for its replacement price and the sunk-cost credit",
         "solar_thermal_system": (
             "the oldest face record's installation year dates the solar thermal collector, for its replacement price "
             "and the sunk-cost credit"
@@ -1216,16 +1217,17 @@ class EconomicContextBuilder:
         battery of unknown size" visible in the register rather than in a comment. A stated size is
         booked as stated; an unstated one at the size the run simulates (:meth:`_unstated_size`).
         """
-        assets = []
+        assets = self._arrays.register_entries(
+            lambda component: self._unstated_size(component, "photovoltaic system", result),
+            lambda: UnknownAge.installation_year(ComponentType.PV, self._request.country.value, self._original.building.construction_year),
+            result.approximations if result is not None else [],
+        )
         for device in DeviceAssets.ALL:
             block = self._raw_original.get(device.house_block)
             if not isinstance(block, Mapping):
                 continue
             stated = positive_number(block.get(device.size_key) if device.size_key else None)
-            # The request's unit is not always the register's: the array's field is in watts and
-            # the cost database prices photovoltaics per kilowatt, so the row carries the factor
-            # between them.
-            size = stated * device.to_register_size if stated is not None else self._unstated_size(device, result)
+            size = stated if stated is not None else self._unstated_size(device.component, device.house_block, result)
             if size is None:
                 continue
             assets.append(
@@ -1243,7 +1245,7 @@ class EconomicContextBuilder:
             )
         return assets
 
-    def _unstated_size(self, device: "DeviceAssets.Device", result: Optional[EconomicContextResult]) -> Optional[float]:
+    def _unstated_size(self, component: str, device_name: str, result: Optional[EconomicContextResult]) -> Optional[float]:
         """Return the register size of a device the request carries without its size, as the baseline twin realizes it.
 
         ``photovoltaic_system: {}`` is an array whose power HiSim's roof-area law decides, and
@@ -1255,7 +1257,8 @@ class EconomicContextBuilder:
         law gives.
 
         Args:
-            device: The device's row.
+            component: The device's component in the energy system.
+            device_name: What the error calls it.
             result: The result being assembled, for the report line; ``None`` writes none.
 
         Returns:
@@ -1268,11 +1271,11 @@ class EconomicContextBuilder:
         """
         if self._baseline_twin is None:
             raise TranslatorError(
-                f"the request carries a {device.house_block} without its {device.size_key}, and the economic context "
+                f"the request carries a {device_name} without its size, and the economic context "
                 "was built without the baseline twin that sizes it"
             )
-        facts = self._baseline_twin.facts_of_component(device.component)
-        path = self.EQUIPMENT_PATH.format(component=device.component)
+        facts = self._baseline_twin.facts_of_component(component)
+        path = self.EQUIPMENT_PATH.format(component=component)
         if facts is None:
             if result is not None:
                 result.approximations.append((path, 0.0, self.DEVICE_NOT_REALIZED_NOTE))
@@ -1629,7 +1632,7 @@ class EconomicContextBuilder:
         for element in ThermalElement:
             if self._element_area(element) is not None:
                 reference[EnvelopeAssets.subject_of(element)] = EnvelopeAssets.of_element(element)
-        return ReplacedSubjects.derive(measure_subjects, register, reference)
+        return {**ReplacedSubjects.derive(measure_subjects, register, reference), **self._arrays.replaced_subjects()}
 
     def _envelope_subject(
         self,
@@ -1796,28 +1799,7 @@ class EconomicContextBuilder:
                     entry[self.U_VALUE_ATTRIBUTE] = round(float(value), LayerAttributes.DECIMALS)
             if entry:
                 attributes[subject] = entry
-        peak_power = self._peak_power_in_kwp()
-        if peak_power is not None:
-            attributes[self._names.pv] = {self.PEAK_POWER_ATTRIBUTE: peak_power}
-        return attributes
-
-    def _peak_power_in_kwp(self) -> Optional[float]:
-        """The renovated array's peak power in kilowatt-peak, or ``None`` when it has none.
-
-        Reads the house the package produced rather than the request, so an array a measure
-        installed or enlarged is the one reported. The value is information for condition authors
-        (:attr:`PEAK_POWER_ATTRIBUTE`); no shipped scheme reads it. A building's installation stated
-        without face records states no power at all, and a house with no array states zero; both
-        give ``None``, because a condition on array size must then stay undetermined rather than
-        be denied on a zero nobody wrote.
-
-        Returns:
-            The peak power in kWp, or ``None``.
-        """
-        array = self._house.pv_system
-        if array is None or array.power_in_watt is None or array.power_in_watt <= 0:
-            return None
-        return float(array.power_in_watt) / self.WATT_PER_KILOWATT
+        return {**attributes, **self._arrays.attributes(self.PEAK_POWER_ATTRIBUTE)}
 
     def _element_of_subject(self, subject: str) -> Optional[ThermalElement]:
         """Which envelope element one cost subject improves, or ``None`` when it is not one."""
@@ -1912,6 +1894,8 @@ class EconomicContextBuilder:
         for device in DeviceAssets.ALL:
             if device.measure_id in self._measure_ids:
                 result.subjects[device.component] = device.measure_id
+        result.subjects.update(self._arrays.subjects())
+        result.unread.extend(self._arrays.unread_block())
         if self._generator_component:
             result.subject_notes.update(GeneratorAssets.stand_in_note(self._generator_component, self._house.heating.type_of_system, self._request.country.value))
             if self.HEATING_MEASURE_ID in self._measure_ids:

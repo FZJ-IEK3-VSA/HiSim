@@ -12,9 +12,11 @@ from hisim.renovisor.economics_assets import DeviceAssets
 from hisim.renovisor.roles import (
     TwinNames,
     FieldTarget,
+    ProvenanceSpec,
     RoleWriter,
     SystemNames,
     TwinRoleTable,
+    WriteOrigin,
     WriteRole,
 )
 from hisim.renovisor.translate import BaseFiles
@@ -36,6 +38,9 @@ class GasHouse:
 
     NAME = "household_gas_building_sizer.grouped.energy_system.yaml"
     PATH = Path(__file__).resolve().parents[2] / "energy_systems" / NAME
+
+    #: Where the values the tests write come from; the writer only passes it on.
+    PROVENANCE = ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, {}, "a test writes it")
 
 
 class TestRoleTablesAndNames:
@@ -105,14 +110,14 @@ class TestRoleWriter:
         edits: List[Edit] = []
         writer = RoleWriter(editor, GasHouse.NAME, edits)
 
-        assert writer.write(WriteRole.SITE_BUILDING_ROOF_AREA, 142.5, source="building.roof_area", note="measured") is True
+        assert writer.write(WriteRole.SITE_BUILDING_ROOF_AREA, 142.5, source="building.roof_area", note="measured", provenance=GasHouse.PROVENANCE) is True
         assert editor.entry("Building").config["roof_area_in_m2"] == 142.5
         assert len(edits) == 1
         assert edits[0].kind is EditKind.CONFIG_VALUE
         assert edits[0].location == DocumentPaths.config_field("Building", "roof_area_in_m2")
 
         # The gas twin without solar thermal has no SolarThermalSystem component.
-        assert writer.write(WriteRole.SOLAR_AREA, 6.0, source="solar.area", note="no solar collector in twin") is False
+        assert writer.write(WriteRole.SOLAR_AREA, 6.0, source="solar.area", note="no solar collector in twin", provenance=GasHouse.PROVENANCE) is False
         assert len(edits) == 1
 
     def test_write_or_fail_resolves_rated_power_and_raises_when_missing(self) -> None:
@@ -121,13 +126,13 @@ class TestRoleWriter:
         edits: List[Edit] = []
         writer = RoleWriter(editor, GasHouse.NAME, edits)
 
-        target = writer.write_or_fail(WriteRole.HEATING_RATED_POWER, 15000.0, option="rated_power", note="rated")
+        target = writer.write_or_fail(WriteRole.HEATING_RATED_POWER, 15000.0, option="rated_power", note="rated", provenance=GasHouse.PROVENANCE)
         assert target == "CondensingGasBoiler.config.maximal_thermal_power_in_watt"
         assert editor.entry("CondensingGasBoiler").config["maximal_thermal_power_in_watt"] == 15000.0
         assert writer.rating_written_by(WriteRole.HEATING_RATED_POWER) == "rated_power"
 
         with pytest.raises(TranslateError):
-            writer.write_or_fail(WriteRole.SOLAR_AREA, 5.0, option="area", note="missing solar collector")
+            writer.write_or_fail(WriteRole.SOLAR_AREA, 5.0, option="area", note="missing solar collector", provenance=GasHouse.PROVENANCE)
 
     def test_swap_set_present_and_target_of(self) -> None:
         """Constructor swaps, variant toggles, and report targets route through the role table."""
@@ -140,14 +145,17 @@ class TestRoleWriter:
             {"location": "DE_Aachen"},
             source="address.country",
             note="weather swap",
+            provenance={"location": GasHouse.PROVENANCE},
         ) is True
         assert edits[-1].kind is EditKind.CONSTRUCTOR_SWAP
         assert edits[-1].location == DocumentPaths.constructor_of(ConstructorSwaps.WEATHER.component_key)
         assert writer.target_of(WriteRole.SITE_WEATHER_CONSTRUCTOR, argument="location") == "Weather.constructor.for_location.location"
         with pytest.raises(ValueError):
             writer.target_of(WriteRole.SITE_WEATHER_CONSTRUCTOR)
+        with pytest.raises(KeyError):
+            writer.swap(WriteRole.SITE_WEATHER_CONSTRUCTOR, {"location": "DE_Aachen"}, source="address.country", note="says nothing", provenance={})
 
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="enable") == "ems_with_battery"
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="disable") == "metered_directly"
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="enable", provenance=GasHouse.PROVENANCE) == "ems_with_battery"
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="disable", provenance=GasHouse.PROVENANCE) == "metered_directly"
         assert writer.target_of(WriteRole.BATTERY_PRESENT) == DocumentPaths.variant_selection("electricity_management")
         assert writer.target_of(WriteRole.PV_POWER) == "PVSystem.config.power_in_watt"

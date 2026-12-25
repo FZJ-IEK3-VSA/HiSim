@@ -1,0 +1,225 @@
+"""Unit tests for per-field write provenance and sent-vs-written mapping-report values."""
+
+from __future__ import annotations
+
+import pytest
+
+from hisim.renovisor.emitters import DesignDay
+from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.report import MappingReport
+from hisim.renovisor.roles import WriteOrigin
+from hisim.renovisor.translate import Targets
+from hisim.renovisor.translate_editor import EditKind
+from hisim.renovisor.vocabulary import ReportStatus
+from tests.renovisor.test_translate import baseline as _baseline, translate as _translate
+
+pytestmark = pytest.mark.base
+
+
+class TestWriteProvenance:
+    """Every written field carries origin, sources, rule, and written value; fields[] carries sent values."""
+
+    def test_every_edit_has_a_matching_provenance_entry_in_mapping_report(self) -> None:
+        """Every config write, constructor argument, and variant selection appears in mapping_report.writes."""
+        document = _baseline()
+        document["package"]["measures"] = [
+            {
+                "id": "external_insulation",
+                "options": {"material": "wood_fiber_rigid_board", "thickness_in_mm": 120},
+            }
+        ]
+        system = _translate(document)
+        payload = system.report.to_json()
+        assert MappingReport.WRITES_FIELD in payload
+        writes_by_field = {row["field"]: row for row in payload[MappingReport.WRITES_FIELD]}
+
+        expected_fields = set()
+        for edit in system.edits:
+            if edit.kind is EditKind.CONFIG_VALUE:
+                # components.<Comp>.config.<field> -> <Comp>.config.<field>
+                expected_fields.add(edit.location.removeprefix("components."))
+            elif edit.kind is EditKind.CONSTRUCTOR_SWAP:
+                component = edit.location.split(".")[1]
+                constructor = next(
+                    field.split(".")[2] for field in writes_by_field if field.startswith(f"{component}.constructor.")
+                )
+                for arg in edit.value:
+                    expected_fields.add(f"{component}.constructor.{constructor}.{arg}")
+            elif edit.kind is EditKind.VARIANT_SELECTION:
+                expected_fields.add(edit.location)
+
+        assert expected_fields <= set(writes_by_field)
+        valid_origins = {member.value for member in WriteOrigin}
+        for row in payload[MappingReport.WRITES_FIELD]:
+            assert row["origin"] in valid_origins
+            assert isinstance(row["sources"], dict)
+            assert isinstance(row["rule"], str) and row["rule"].strip()
+
+    def test_direct_converted_default_and_choice_origins_are_distinguished(self) -> None:
+        """Direct copies, conversions, defaults, and translator choices each report their own origin."""
+        system = _translate(_baseline())
+
+        # Direct copy: conditioned floor area
+        area = system.report.write_entry("Building.constructor.for_tabula_code.absolute_conditioned_floor_area_in_m2")
+        assert area is not None
+        assert area.origin is WriteOrigin.REQUEST_DIRECT
+        assert area.sources == {InventoryPaths.CONDITIONED_FLOOR_AREA: area.value}
+
+        # Converted: TABULA building code from country + building type + construction year + retrofit status
+        code = system.report.write_entry("Building.constructor.for_tabula_code.building_code")
+        assert code is not None
+        assert code.origin is WriteOrigin.REQUEST_CONVERTED
+        assert InventoryPaths.CONSTRUCTION_YEAR in code.sources
+        assert code.sources[InventoryPaths.CONSTRUCTION_YEAR] == 1975
+        assert code.sources[InventoryPaths.RETROFIT_STATUS] is None
+
+        # Default: PV azimuth defaulted to 180 when house has no PV
+        azimuth = system.report.write_entry(Targets.describe(Targets.PV, Targets.AZIMUTH))
+        assert azimuth is not None
+        assert azimuth.origin is WriteOrigin.REQUEST_DEFAULT
+        assert azimuth.value == 180.0
+
+        # Translator choice: number_of_apartments fixed to 1, and PV power pinned to 0 W when absent
+        apartments = system.report.write_entry("Building.constructor.for_tabula_code.number_of_apartments")
+        assert apartments is not None
+        assert apartments.origin is WriteOrigin.TRANSLATOR_CHOICE
+        assert apartments.value == 1
+
+        pv_power = system.report.write_entry(Targets.describe(Targets.PV, Targets.POWER_IN_WATT))
+        assert pv_power is not None
+        assert pv_power.origin is WriteOrigin.TRANSLATOR_CHOICE
+        assert pv_power.value == 0
+        assert pv_power.sources == {InventoryPaths.occurrence("photovoltaic_system"): "none"}
+
+    def test_fields_carry_sent_values_while_writes_carry_written_values(self) -> None:
+        """construction_year shows the year and facade U-value shows the sent value while writes show TABULA & insulated."""
+        document = _baseline()
+        sent_facade_u = document["home_inventory"]["building_config"]["envelope_details"]["facade"][
+            "u_value_in_watt_per_m2_per_kelvin"
+        ]
+        document["package"]["measures"] = [
+            {"id": "external_insulation", "options": {"material": "wood_fiber_rigid_board", "thickness_in_mm": 120}}
+        ]
+        system = _translate(document)
+
+        year_line = system.report.line(InventoryPaths.CONSTRUCTION_YEAR)
+        assert year_line is not None and year_line.value == 1975
+        code_write = system.report.write_entry("Building.constructor.for_tabula_code.building_code")
+        assert code_write is not None and str(code_write.value).startswith("IE.")
+
+        facade_path = "home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin"
+        facade_line = system.report.line(facade_path)
+        assert facade_line is not None and facade_line.status is ReportStatus.USED
+        assert facade_line.value == sent_facade_u
+
+        facade_write = system.report.write_entry("Building.config.facade_u_value_in_watt_per_m2_per_kelvin")
+        assert facade_write is not None
+        assert facade_write.origin is WriteOrigin.REQUEST_CONVERTED
+        assert facade_write.value < sent_facade_u
+        assert facade_write.sources[facade_path] == sent_facade_u
+        assert "package.measures[external_insulation]" in facade_write.sources
+        assert "external_insulation" in facade_write.rule
+
+        roof_shape_line = system.report.line(InventoryPaths.ROOF_SHAPE)
+        assert roof_shape_line is not None and roof_shape_line.value == "pitched"
+
+    def test_competing_pv_tilt_sources_name_winner_in_rule(self) -> None:
+        """PV tilt names both roof.shape and photovoltaic_system.faces and states which one won."""
+        # Case 1: roof.shape wins when PV faces omit tilt
+        no_face_tilt = _translate(
+            _baseline(
+                {
+                    "building_config.envelope_details.roof.shape": "flat",
+                    "already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 4000}]},
+                }
+            )
+        )
+        tilt_from_roof = no_face_tilt.report.write_entry(Targets.describe(Targets.PV, Targets.TILT))
+        assert tilt_from_roof is not None
+        assert tilt_from_roof.origin is WriteOrigin.REQUEST_CONVERTED
+        assert tilt_from_roof.sources[InventoryPaths.ROOF_SHAPE] == "flat"
+        assert "roof.shape" in tilt_from_roof.rule
+
+        # Case 2: PV face tilt wins over roof.shape (roof.shape is pitched=30°, face tilt is 45°)
+        with_face_tilt = _translate(
+            _baseline(
+                {
+                    "building_config.envelope_details.roof.shape": "pitched",
+                    "building_config.envelope_details.roof.faces": [
+                        {"azimuth_in_degree": 180, "tilt_in_degree": 45, "area_in_m2": 40}
+                    ],
+                    "already_performed_measures.photovoltaic_system": {
+                        "faces": [{"power_in_watt": 4000, "tilt_in_degree": 45, "azimuth_in_degree": 180}]
+                    },
+                }
+            )
+        )
+        tilt_from_face = with_face_tilt.report.write_entry(Targets.describe(Targets.PV, Targets.TILT))
+        assert tilt_from_face is not None
+        assert tilt_from_face.origin is WriteOrigin.REQUEST_DIRECT
+        assert tilt_from_face.value == 45
+        assert tilt_from_face.sources[InventoryPaths.ROOF_SHAPE] == "pitched"
+        assert "overriding roof.shape" in tilt_from_face.rule
+
+    def test_competing_heat_pump_outputs_record_both_sources_and_winner(self) -> None:
+        """When both power_w35_in_watt and power_w55_in_watt are stated, sources lists both and rule names the winner."""
+        system = _translate(
+            _baseline(
+                {
+                    "already_performed_measures.heating_system": {
+                        "type_of_system": "air_source_heat_pump",
+                        "power_w35_in_watt": 9000,
+                        "power_w55_in_watt": 8000,
+                    }
+                }
+            )
+        )
+        power = system.report.write_entry("MoreAdvancedHeatPumpHPLib.config.set_thermal_output_power_in_watt")
+        assert power is not None
+        assert power.origin is WriteOrigin.REQUEST_CONVERTED
+        assert power.value == 8000.0
+        assert power.sources[InventoryPaths.occurrence_option("heating_system", "power_w35_in_watt")] == 9000
+        assert power.sources[InventoryPaths.occurrence_option("heating_system", "power_w55_in_watt")] == 8000
+        assert "power_w55_in_watt" in power.rule
+
+    def test_a_tank_of_lpg_records_the_country_that_prices_it(self) -> None:
+        """The gas meter's supply follows from the generator and the country, and its write names both.
+
+        Catches a supply written without a trace, which would leave the reader of the report guessing why the bill is LPG's.
+        """
+        system = _translate(_baseline({"already_performed_measures.heating_system.type_of_system": "conventional_lpg_heating"}))
+        supply = system.report.write_entry("GasMeter.config.gas_supply")
+        assert supply is not None and (supply.value, supply.origin) == ("LPG_TANK", WriteOrigin.REQUEST_CONVERTED)
+        assert supply.sources == {
+            InventoryPaths.occurrence_option("heating_system", "type_of_system"): "conventional_lpg_heating",
+            InventoryPaths.COUNTRY: "IE",
+        }
+
+    def test_the_rules_state_what_the_translator_does_with_a_heat_pump_and_its_emitters(self) -> None:
+        """A heat pump is rated at its emitters' supply without a floor, and low-temperature radiators are written as themselves.
+
+        Catches a rule sentence that still tells of a lowest rating temperature or of another emitter written instead.
+        """
+        measures = "already_performed_measures"
+        system = _translate(
+            _baseline(
+                {
+                    f"{measures}.heating_system": {"type_of_system": "air_source_heat_pump"},
+                    f"{measures}.heat_distribution_system": {"type_of_system": "low_temperature_radiator"},
+                }
+            )
+        )
+        flow = system.report.write_entry("MoreAdvancedHeatPumpHPLib.config.flow_temperature_in_celsius")
+        line = system.report.line(DesignDay.REPORT_PATH)
+        assert flow is not None and line is not None and flow.value == line.value
+        assert flow.rule == "Rated the heat pump at the supply temperature its emitters need on the design day."
+        emitter = system.report.write_entry("HeatDistributionController.config.heating_system")
+        assert emitter is not None and (emitter.value, emitter.origin) == ("LOW_TEMPERATURE_RADIATOR", WriteOrigin.REQUEST_CONVERTED)
+
+    def test_a_planned_door_without_a_u_value_names_the_country(self) -> None:
+        """The U-value of a door the plan describes by its panes also depends on the country, whose grant caps it."""
+        document = _baseline()
+        document["package"]["measures"] = [{"id": "external_doors", "options": {"glazing_panes": 2}}]
+        door = _translate(document).report.write_entry("Building.config.door_u_value_in_watt_per_m2_per_kelvin")
+        assert door is not None and door.origin is WriteOrigin.REQUEST_CONVERTED
+        assert door.sources[InventoryPaths.COUNTRY] == "IE"

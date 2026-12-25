@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 from hisim.renovisor.translate_editor import (
     ConstructorSwap,
@@ -15,6 +15,58 @@ from hisim.renovisor.translate_editor import (
     TranslateError,
 )
 from hisim.renovisor.vocabulary import ThermalElement
+
+
+class WriteOrigin(str, Enum):
+    """How a value written into the translated energy system was obtained from the request."""
+
+    REQUEST_DIRECT = "request_direct"
+    REQUEST_CONVERTED = "request_converted"
+    REQUEST_DEFAULT = "request_default"
+    TRANSLATOR_CHOICE = "translator_choice"
+
+
+class ProvenanceSpec(NamedTuple):
+    """How a translation stage obtained one value it is about to write.
+
+    Args:
+        origin: Whether the value was copied, converted, defaulted, or chosen by the translator.
+        sources: Request paths that fed the decision mapped to the values as sent (``None`` when unstated).
+        rule: One sentence stating how the value was obtained from the sources.
+    """
+
+    origin: WriteOrigin
+    sources: Mapping[str, Any]
+    rule: str
+
+
+@dataclass(frozen=True)
+class WriteProvenance:
+    """Provenance of one value written into the translated energy system.
+
+    Args:
+        field: Target string of the written field, constructor argument, or variant selection.
+        value: Value as written into the energy-system document.
+        origin: Whether the value was copied 1:1, converted, defaulted, or chosen by the translator.
+        sources: Request paths that fed the decision mapped to the values as sent (``None`` when unstated).
+        rule: One sentence stating how *value* was obtained from *sources*, naming the winner when sources compete.
+    """
+
+    field: str
+    value: Any
+    origin: WriteOrigin
+    sources: Mapping[str, Any]
+    rule: str
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the provenance record as a plain JSON-serialisable dictionary."""
+        return {
+            "field": self.field,
+            "value": self.value,
+            "origin": self.origin.value,
+            "sources": dict(self.sources),
+            "rule": self.rule,
+        }
 
 
 class WriteRole(str, Enum):
@@ -434,6 +486,21 @@ class RoleWriter:
         self._base_file_name = base_file_name
         self._edits = edits
         self._table = table if table is not None else TwinRoleTable(SystemNames.for_twin(base_file_name))
+        self._writes: Dict[str, WriteProvenance] = {}
+
+    def provenance(self) -> Tuple[WriteProvenance, ...]:
+        """Return one :class:`WriteProvenance` per written field, constructor argument, or variant, sorted by field."""
+        return tuple(self._writes[field] for field in sorted(self._writes))
+
+    def _record_provenance(self, field: str, value: Any, provenance: ProvenanceSpec) -> None:
+        """Store or overwrite the provenance record for one written target."""
+        self._writes[field] = WriteProvenance(
+            field=field,
+            value=value,
+            origin=provenance.origin,
+            sources=MappingProxyType(dict(provenance.sources)),
+            rule=provenance.rule,
+        )
 
     @property
     def names(self) -> SystemNames:
@@ -468,14 +535,23 @@ class RoleWriter:
         generator_class = self.generator_class_name() if role is WriteRole.HEATING_RATED_POWER else None
         return self._table.target_of(role, argument=argument, generator_class=generator_class)
 
-    def write(self, role: WriteRole, value: Any, *, source: str, note: str) -> bool:
-        """Write one config value by role, log the edit, and return whether the target exists.
+    def write(
+        self,
+        role: WriteRole,
+        value: Any,
+        *,
+        source: str,
+        note: str,
+        provenance: ProvenanceSpec,
+    ) -> bool:
+        """Write one config value by role, log the edit and provenance, and return whether the target exists.
 
         Args:
             role: The logical field role to write.
             value: The value to write into the component's config block.
             source: Request path or default description that asked for the edit.
             note: Human-readable explanation recorded on the edit.
+            provenance: How the value was obtained from the request.
 
         Returns:
             ``True`` when the target component exists in the selected world and was written;
@@ -494,9 +570,18 @@ class RoleWriter:
                 note=note,
             )
         )
+        self._record_provenance(target.report_target(), value, provenance)
         return True
 
-    def write_or_fail(self, role: WriteRole, value: Any, *, option: str, note: str) -> str:
+    def write_or_fail(
+        self,
+        role: WriteRole,
+        value: Any,
+        *,
+        option: str,
+        note: str,
+        provenance: ProvenanceSpec,
+    ) -> str:
         """Write one heating rating role or raise :class:`TranslateError` if the target is absent.
 
         Args:
@@ -504,6 +589,7 @@ class RoleWriter:
             value: The rating value to write.
             option: Catalogue option name under ``heating_system.<option>``.
             note: Human-readable explanation recorded on the edit.
+            provenance: How the value was obtained from the request.
 
         Returns:
             The mapping-report target string of the written field.
@@ -513,15 +599,37 @@ class RoleWriter:
         """
         source = f"heating_system.{option}"
         target = self.field_target(role)
-        if not self.write(role, value, source=source, note=note):
+        if not self.write(role, value, source=source, note=note, provenance=provenance):
             raise TranslateError(
                 f"the twin {self._base_file_name} has no {target.component} for {source}",
                 "GeneratorRatings.line promises the component for this generator; give the twin one or change the line",
             )
         return target.report_target()
 
-    def swap(self, role: WriteRole, arguments: Mapping[str, Any], *, source: str, note: str) -> bool:
-        """Replace a component's preset with its named constructor by role and log the edit."""
+    def swap(
+        self,
+        role: WriteRole,
+        arguments: Mapping[str, Any],
+        *,
+        source: str,
+        note: str,
+        provenance: Mapping[str, ProvenanceSpec],
+    ) -> bool:
+        """Replace a component's preset with its named constructor by role and log the edit and argument provenance.
+
+        Args:
+            role: The constructor role to swap.
+            arguments: The constructor's arguments, by name.
+            source: Request path that asked for the edit.
+            note: Human-readable explanation recorded on the edit.
+            provenance: How each argument was obtained from the request, by argument name.
+
+        Returns:
+            ``True`` when the target component exists and was swapped, ``False`` when the base file has none.
+
+        Raises:
+            KeyError: When an argument has no provenance.
+        """
         swap = self._table.constructor_target(role)
         if not self._editor.has(swap.component_key):
             return False
@@ -537,16 +645,27 @@ class RoleWriter:
                 note=note,
             )
         )
+        for arg_name, arg_value in arguments.items():
+            self._record_provenance(self.target_of(role, argument=arg_name), arg_value, provenance[arg_name])
         return True
 
-    def set_present(self, role: WriteRole, present: bool, *, source: str, note: str) -> str:
-        """Select a presence variant option by role, log the edit, and return the chosen option.
+    def set_present(
+        self,
+        role: WriteRole,
+        present: bool,
+        *,
+        source: str,
+        note: str,
+        provenance: ProvenanceSpec,
+    ) -> str:
+        """Select a presence variant option by role, log the edit and provenance, and return the chosen option.
 
         Args:
             role: A presence role such as :attr:`WriteRole.BATTERY_PRESENT`.
             present: ``True`` to enable the device's variant option, ``False`` to disable it.
             source: Request path that asked for the selection.
             note: Human-readable explanation recorded on the edit.
+            provenance: How the value was obtained from the request.
 
         Returns:
             The selected option name in the grouped twin.
@@ -563,6 +682,7 @@ class RoleWriter:
                 note=note,
             )
         )
+        self._record_provenance(self.target_of(role), option, provenance)
         return option
 
     def rating_written_by(self, role: WriteRole) -> Optional[str]:
@@ -574,3 +694,65 @@ class RoleWriter:
             if edit.location == location and edit.source.startswith(prefix):
                 return edit.source[len(prefix):]
         return None
+
+
+class Targets:
+    """HiSim component and config field names written by the translator, spelled once."""
+
+    BUILDING: ClassVar[str] = TwinNames.SHARED.building
+    ROOM_THERMOSTAT: ClassVar[str] = TwinNames.SHARED.room_thermostat
+    WEATHER: ClassVar[str] = TwinNames.SHARED.weather
+    OCCUPANCY: ClassVar[str] = TwinNames.SHARED.occupancy
+    PV: ClassVar[str] = TwinNames.SHARED.pv
+    DHW_STORAGE: ClassVar[str] = TwinNames.SHARED.dhw_storage
+
+    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = TwinNames.SHARED.heat_distribution_controller
+    SOLAR_THERMAL: ClassVar[str] = TwinNames.SHARED.solar_thermal
+    BATTERY: ClassVar[str] = TwinNames.SHARED.battery
+
+    ELECTRICITY_MANAGEMENT: ClassVar[str] = TwinRoleTable.VARIANTS[WriteRole.BATTERY_PRESENT].variant
+    WITH_BATTERY: ClassVar[str] = TwinRoleTable.VARIANTS[WriteRole.BATTERY_PRESENT].when_present
+    METERED_DIRECTLY: ClassVar[str] = TwinRoleTable.VARIANTS[WriteRole.BATTERY_PRESENT].when_absent
+
+    HEATING_SYSTEM: ClassVar[str] = "heating_system"
+    SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
+    POWER_IN_WATT: ClassVar[str] = "power_in_watt"
+    AZIMUTH: ClassVar[str] = "azimuth"
+    TILT: ClassVar[str] = "tilt"
+    LOCATION: ClassVar[str] = "location"
+    STORAGE_VOLUME: ClassVar[str] = "volume_heating_water_storage_in_liter"
+    STORAGE_HEAT_TRANSFER: ClassVar[str] = "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
+    BATTERY_CAPACITY: ClassVar[str] = "custom_battery_capacity_generic_in_kilowatt_hour"
+    BATTERY_INVERTER: ClassVar[str] = "custom_pv_inverter_power_generic_in_watt"
+    COLLECTOR_AREA: ClassVar[str] = "area_m2"
+    FLOW_TEMPERATURE: ClassVar[str] = "flow_temperature_in_celsius"
+    STANDARDIZED_SCOP_W35: ClassVar[str] = "standardized_scop_en14825_w35"
+    STANDARDIZED_SCOP_W55: ClassVar[str] = "standardized_scop_en14825_w55"
+    HEATING_ROD_POWER: ClassVar[str] = "heating_rod_rated_electrical_power_in_watt"
+    BUFFER_STORAGE: ClassVar[str] = TwinNames.SHARED.buffer_storage
+    RATED_POWER_BY_CLASS: ClassVar[Mapping[str, str]] = TwinRoleTable.RATED_POWER_BY_CLASS
+    INSTALLATION_YEAR: ClassVar[str] = "installation_year"
+    BOILER_TYPE: ClassVar[str] = "boiler_type"
+    DOMESTIC_HOT_WATER: ClassVar[str] = "with_domestic_hot_water_preparation"
+
+    PERCENT: ClassVar[float] = 100.0
+
+    @classmethod
+    def element_u_value(cls, element: ThermalElement) -> str:
+        """Return the ``Building`` config field carrying one element's U-value."""
+        return f"{element.value}_u_value_in_watt_per_m2_per_kelvin"
+
+    @classmethod
+    def element_area(cls, element: ThermalElement) -> str:
+        """Return the ``Building`` config field carrying one element's area."""
+        return f"{element.value}_area_in_m2"
+
+    @classmethod
+    def describe(cls, component: str, field_name: str) -> str:
+        """Return the ``Component.config.field`` string the mapping report carries as a target."""
+        return f"{component}.config.{field_name}"
+
+    @classmethod
+    def describe_constructor(cls, component: str, constructor: str, argument: str) -> str:
+        """Return the ``Component.constructor.name.argument`` string the report carries."""
+        return f"{component}.constructor.{constructor}.{argument}"

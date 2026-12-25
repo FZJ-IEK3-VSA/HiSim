@@ -143,8 +143,6 @@ class SetupConfig:
 
         Raises:
             FileNotFoundError: if the setup's file exists but its recorded energy system does not.
-            ValueError: if the energy system imports assemblies; their households are only known
-                after the expansion of imports, which this reading does not do.
         """
         if not (repo_root / self.path).exists():
             return False

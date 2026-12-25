@@ -6,7 +6,7 @@ every connected input, the same source as ``component_connections.json``. The re
 Take a snapshot before ``run_all_timesteps`` finishes, because the simulator drops its components at the end of a run.
 
 :class:`ResultComparison` says whether two runs computed the same numbers, and where they differ most.
-``scripts/midyear_oracle.py`` compares a run that starts in July with the July of a full year.
+``scripts/midyear_oracle.py`` compares a run that starts in mid-year with the same dates of a run from 1 January.
 """
 
 from __future__ import annotations
@@ -118,12 +118,11 @@ class WiringSnapshot:
 class ResultComparison:
     """The numeric outcome of comparing two simulation result frames.
 
-    Wiring parity proves the two systems are connected the same way; this proves they compute the
-    same numbers. The comparison reports the worst absolute and relative deviation together with
-    the column and timestamp where it occurred, because a migration that changes results by 1e-9 in
-    one column is a very different finding from one that changes them everywhere. Structural
-    problems — a column present on one side only, different row counts, different timestamps —
-    are collected separately and make the comparison fail regardless of the numeric tolerance.
+    The comparison reports the worst absolute and relative deviation together with the column and
+    timestamp where it occurred, because a migration that changes results by 1e-9 in one column is a
+    very different finding from one that changes them everywhere. Structural problems — a column
+    present on one side only, different row counts, different timestamps — are collected separately
+    and make the comparison fail regardless of the numeric tolerance.
 
     Findings that are worth saying but do not make a comparison wrong go into :attr:`notes`
     instead. The one such finding today is column *order*: the two frames carry the same columns

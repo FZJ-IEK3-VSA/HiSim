@@ -5602,6 +5602,9 @@
                       }
                     ]
                   },
+                  "heat_capacity_per_area_in_joule_per_m2_kelvin": {
+                    "type": "number"
+                  },
                   "pump_target_lift_in_kelvin": {
                     "type": "number"
                   },

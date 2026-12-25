@@ -355,8 +355,11 @@ def test_a_solar_collector_whose_pump_runs_delivers_heat_and_closes(tmp_path: Pa
     assert entry["verdict"] == "closes" and abs(entry["residual_kwh"]) <= 1e-9
     carriers = entry["carriers"]
     heat_out = carriers["domestic_hot_water_heat"]["production_kwh"]
+    stored_change = carriers["domestic_hot_water_heat"]["stored_change_kwh"]
     assert heat_out > 0.5
-    assert carriers["solar"]["consumption_kwh"] == pytest.approx(heat_out + carriers["solar"]["loss_kwh"], rel=1e-9)
+    assert carriers["solar"]["consumption_kwh"] == pytest.approx(
+        heat_out + carriers["solar"]["loss_kwh"] + stored_change, rel=1e-9
+    )
     assert carriers["electricity"]["consumption_kwh"] > 0.0
     assert carriers["electricity"]["loss_kwh"] == pytest.approx(carriers["electricity"]["consumption_kwh"])
     links = sankey_links(results)

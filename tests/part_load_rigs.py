@@ -388,11 +388,12 @@ class CollectorRig:
         control_signal: float = 1.0,
         *,
         inlet_at_start_of_step_c: float = 45.0,
-        pump_ran_in_previous_step: bool = False,
+        initial_collector_temperature_in_celsius: Optional[float] = 65.0,
     ) -> Dict[str, float]:
         """Return every output of one step at a 45 °C tank mean, 800 W/m² global and 100 W/m² diffuse irradiance.
 
-        The sun stands 30° from the zenith due south (no weather file, no cache); the air is at 20 °C.
+        The sun stands 30° from the zenith due south (no weather file, no cache); the air is at 20 °C. By default the
+        collector starts at its 65 °C steady-state outlet temperature (45 °C inlet plus the 20 K target lift).
 
         Args:
             seconds_per_timestep: The step length, s.
@@ -400,7 +401,8 @@ class CollectorRig:
             control_signal: The controller's pump signal, 1 for running.
             inlet_at_start_of_step_c: The tank's start-of-step temperature, the collector inlet's, °C; by default the
                 step mean.
-            pump_ran_in_previous_step: Whether the collector's pump ran in the previous step, its saved state.
+            initial_collector_temperature_in_celsius: Saved start-of-step collector temperature, °C; ``None`` starts at
+                the outside air temperature.
 
         Returns:
             The collector's outputs by field name.
@@ -411,7 +413,9 @@ class CollectorRig:
         collector = solar_thermal_system.SolarThermalSystem(
             config=config, my_simulation_parameters=Parameters.one_day(seconds_per_timestep)
         )
-        collector.previous_state = solar_thermal_system.SolarThermalSystemState(pump_ran=pump_ran_in_previous_step)
+        collector.previous_state = solar_thermal_system.SolarThermalSystemState(
+            collector_temperature_in_celsius=initial_collector_temperature_in_celsius
+        )
         system = solar_thermal_system.SolarThermalSystem
         return AllInputsRig.step_once(
             collector,

@@ -2603,7 +2603,7 @@ def translate(
     Args:
         request: The validated request.
         applied: What applying the package came to.
-        base_files_directory: Where the recorded twins live.
+        base_files_directory: Where the composed base files live.
         whitelist: The parsed list; the committed one when omitted.
 
     Returns:

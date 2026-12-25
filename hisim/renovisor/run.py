@@ -258,7 +258,7 @@ class Calculation:
         period: How long the run covers.
         cache_directory: Where the occupancy and weather caches live, when a container maps one
             in. The simulation parameters' own default when omitted.
-        base_files_directory: Where the recorded twins live; the repository's ``energy_systems/``
+        base_files_directory: Where the composed base files live; the repository's ``energy_systems/``
             when omitted.
         image_digest: The container image digest echoed into the manifest and the payload; the
             ``RENOVISOR_IMAGE_DIGEST`` environment variable when omitted (decision Q26).

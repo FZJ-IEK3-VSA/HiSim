@@ -14,6 +14,7 @@ from hisim.renovisor.result import ResultBuilder
 from hisim.renovisor.roles import ComposedRoleTable, ProvenanceSpec, RoleWriter, SystemNames, WriteOrigin, WriteRole
 from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.translate_editor import Edit, EditKind, ImportRule, SystemEditor, TranslateError, default_assembly_resolver
+from tests.renovisor.test_translate import baseline, translate
 
 pytestmark = pytest.mark.base
 
@@ -85,6 +86,14 @@ class TestTheWriterOnAComposedFile:
             (EditKind.IMPORT_PARAMETER, "imports.pv.instances.pv_system.azimuth_in_degree"),
         ]
         assert [entry.field for entry in opened.writer.provenance()] == [edit.location for edit in opened.edits]
+
+    def test_an_instance_the_file_does_not_have_is_refused(self) -> None:
+        """A misspelled array does not become a second one.
+
+        Catches a write that adds the instance it names.
+        """
+        with pytest.raises(TranslateError, match="'imports.pv.instances' has no 'pv_sytem'; it has pv_system"):
+            OpenFile(Composed.GAS).editor.set_import_parameter("pv", "azimuth_in_degree", 90.0, instance_key="pv_sytem")
 
     def test_a_tank_of_lpg_reaches_the_gas_meter(self) -> None:
         """The gas connection's ``gas_supply`` becomes the meter's, which the cost engine bills by."""
@@ -158,6 +167,12 @@ class TestWhatATranslationMayNotChange:
         "'imports.pv.instances.pv_system.tilt_in_degree': value 95 outside": lambda document: document["imports"]["pv"].update(
             instances={"pv_system": {"tilt_in_degree": 95}}
         ),
+        "imports.pv.instances: it adds second": lambda document: document["imports"]["pv"]["instances"].update(second={}),
+        "imports.pv.instances: it adds array": lambda document: document["imports"]["pv"].update(instances={"array": {}}),
+        "imports.battery.instances: it removes battery": lambda document: document["imports"]["battery"].pop("instances"),
+        "'imports.battery.instances.battery.installation_year'": lambda document: document["imports"]["battery"].update(
+            instances={"battery": {"installation_year": 2020}}
+        ),
     }
 
     @pytest.mark.parametrize("message", sorted(CHANGES))
@@ -177,6 +192,30 @@ class TestWhatATranslationMayNotChange:
 
         with pytest.raises(TranslateError, match="'imports.dhw.parameters': it removes volume_in_liter"):
             ImportRule.check(base, translated)
+
+    def test_a_parameter_of_an_instance_may_not_disappear(self) -> None:
+        """A base file's array facing east may be written with another azimuth, but not fall back to the assembly's south."""
+        base, translated = Composed.document(self.BASE), Composed.document(self.BASE)
+        base["imports"]["pv"]["instances"] = {"pv_system": {"azimuth_in_degree": 90}}
+
+        with pytest.raises(TranslateError, match="'imports.pv.instances.pv_system': it removes azimuth_in_degree"):
+            ImportRule.check(base, translated)
+
+    def test_translate_checks_the_document_it_wrote(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A translator that dates the electricity meter, which only the heating may be, is stopped by the translation itself.
+
+        Catches a translation that no longer runs the check.
+        """
+        build = SystemEditor.build
+
+        def with_a_dated_meter(editor: SystemEditor) -> EnergySystemFile:
+            model = build(editor)
+            return model.model_copy(update={"imports": {**model.imports, "grid": model.imports["grid"].model_copy(update={"installation_year": 1999})}})
+
+        monkeypatch.setattr(SystemEditor, "build", with_a_dated_meter)
+
+        with pytest.raises(TranslateError, match="'imports.grid.installation_year'"):
+            translate(baseline())
 
     def test_what_the_translator_writes_is_allowed(self) -> None:
         """A house with another boiler, an LPG tank, an own U-value and neither array nor battery passes."""

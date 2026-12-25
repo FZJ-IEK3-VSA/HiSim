@@ -10,8 +10,8 @@ refused (decision of 2026-09-23). This test keeps it that way: a twin added to `
 such a class fails here, not in a user's cost run.
 
 It applies the rules' own statement, `CostDeclarationRule.refusal`, to every class a twin
-names -- in its components and in the options of its grouped variants alike -- so the test and the
-refusal cannot disagree about which classes are refused. What the check does not cover is whether
+names, those of its imports included, so the test and the refusal cannot disagree about which
+classes are refused. What the check does not cover is whether
 the facts a class produces can be priced against the country's cost database; that is checked by
 the end-to-end run tests, `tests/renovisor/test_run.py` and `tests/renovisor/test_staged_economics.py`.
 
@@ -24,7 +24,7 @@ here by name rather than being exempted.
 
 import importlib
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Set
+from typing import Dict, List, Set
 
 import pytest
 
@@ -41,19 +41,6 @@ from hisim.setup_rules.components import CostDeclarationRule
 pytestmark = pytest.mark.base
 
 REPOSITORY = Path(__file__).resolve().parents[2]
-
-
-def class_paths(node: Any) -> Iterator[str]:
-    """Every ``class:`` value anywhere in a parsed energy-system file, grouped variants included."""
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "class" and isinstance(value, str):
-                yield value
-            else:
-                yield from class_paths(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from class_paths(item)
 
 
 def classes_of(file_name: str) -> Set[type]:

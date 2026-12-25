@@ -20,9 +20,25 @@ pytestmark = pytest.mark.base
 class TestWriteProvenance:
     """Every written field carries origin, sources, rule, and written value; fields[] carries sent values."""
 
+    #: The kinds of edit the report explains at the very place they are written to, e.g. ``imports.heating.installation_year``.
+    REPORTED_WHERE_WRITTEN = (
+        EditKind.IMPORT_PARAMETER, EditKind.IMPORT_ASSEMBLY, EditKind.IMPORT_INSTALLATION_YEAR, EditKind.IMPORT_PRESENCE, EditKind.VARIANT_SELECTION, EditKind.GROUP_FLAG,
+    )
+
     def test_every_edit_has_a_matching_provenance_entry_in_mapping_report(self) -> None:
-        """Every config write, constructor argument, and variant selection appears in mapping_report.writes."""
-        document = _baseline()
+        """Every config value, constructor argument and value written into an import appears in mapping_report.writes.
+
+        Catches a write the report does not explain, and a new kind of edit nobody decided about here.
+        """
+        document = _baseline(
+            {
+                "already_performed_measures.heating_system": {
+                    "type_of_system": "conventional_gas_heating", "installation_year": 2008, "power_in_watt": 12000, "storage_volume_in_liter": 300,
+                },
+                "already_performed_measures.hot_water_system": {"storage_volume_in_liter": 200},
+                "already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 4000}]},
+            }
+        )
         document["package"]["measures"] = [
             {
                 "id": "external_insulation",
@@ -46,9 +62,13 @@ class TestWriteProvenance:
                 )
                 for arg in edit.value:
                     expected_fields.add(f"{component}.constructor.{constructor}.{arg}")
-            elif edit.kind is EditKind.VARIANT_SELECTION:
+            elif edit.kind in self.REPORTED_WHERE_WRITTEN:
                 expected_fields.add(edit.location)
+            else:
+                assert edit.kind is EditKind.DOCUMENT, f"{edit.kind} needs a place in the report"
 
+        assert {edit.kind for edit in system.edits} >= {kind for kind in EditKind if kind.name.startswith("IMPORT_")}
+        assert {"imports.heating.parameters.buffer_volume_in_liter", "imports.dhw.parameters.volume_in_liter", "imports.heating.installation_year"} <= expected_fields
         assert expected_fields <= set(writes_by_field)
         valid_origins = {member.value for member in WriteOrigin}
         for row in payload[MappingReport.WRITES_FIELD]:
@@ -254,7 +274,7 @@ class TestWriteProvenance:
             {"id": "heating_system", "options": {"type_of_system": "conventional_gas_heating", "power_in_watt": 15000}}
         ]
 
-        power = _translate(document).report.write_entry("CondensingGasBoiler.config.maximal_thermal_power_in_watt")
+        power = _translate(document).report.write_entry("imports.heating.parameters.power_in_watt")
 
         assert power is not None and power.value == 15000
         assert ("overriding the building inventory" in power.rule) == (inventory_power_in_watt is not None)

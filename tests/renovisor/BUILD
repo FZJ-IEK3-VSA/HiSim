@@ -23,6 +23,5 @@ python_tests(
             ]
         },
         "test_run.py": {"tags": ["repo_lint"]},
-        "test_switch_compare.py": {"dependencies": ["scripts:scripts"]},
     },
 )

@@ -292,7 +292,7 @@ class ChildRecorder:
         return str(Path(hisim.__file__).resolve().parent.parent)
 
     @classmethod
-    def slot_directory(cls, prefix: Optional[str] = None) -> Path:
+    def slot_directory(cls) -> Path:
         """Returns the validated per-user directory holding the machine-wide slot lock files.
 
         The directory must be a real, owned directory outside the HiSim checkout: a symlink or a
@@ -300,9 +300,6 @@ class ChildRecorder:
         let a foreign directory defeat the bound. The validation mirrors
         :meth:`bytecode_cache_prefix`, but refuses loudly rather than falling back, because a
         recording run without the slot pool would exceed its memory bound.
-
-        Args:
-            prefix: Base directory name to use; :attr:`SLOT_DIRECTORY_PREFIX` when omitted.
 
         Returns:
             The directory, created if needed.
@@ -312,7 +309,7 @@ class ChildRecorder:
                 another user, or cannot be created as a real directory.
         """
         suffix = f"-{os.getuid()}" if hasattr(os, "getuid") else ""
-        candidate = Path(tempfile.gettempdir()).resolve() / f"{prefix or cls.SLOT_DIRECTORY_PREFIX}{suffix}"
+        candidate = Path(tempfile.gettempdir()).resolve() / f"{cls.SLOT_DIRECTORY_PREFIX}{suffix}"
         package_root = Path(cls.package_root()).resolve()
         if candidate.is_relative_to(package_root):
             raise RuntimeError(

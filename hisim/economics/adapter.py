@@ -148,7 +148,6 @@ class FactsExtractors:
             kpi_tag=KpiTagEnumClass.BATTERY,
         ),
         "AirConditioner": lambda config: _air_conditioner_facts(config.air_conditioner_type, config.nominal_cooling_power_in_watt),
-        "SimpleAirConditioner": lambda config: _air_conditioner_facts(config.air_conditioner_type, config.nominal_cooling_power_w),
         "PVSystem": lambda config: ComponentCostFacts(
             asset_class=ComponentType.PV,
             size=config.power_in_watt * 1e-3,
@@ -528,7 +527,6 @@ class DeviceEnergySpecs:
         # household base load nor a heat pump's electricity.
         "ElectricHeating": (),
         "AirConditioner": (),
-        "SimpleAirConditioner": (),
         # The idealized heater holds a building at its set points to measure its demand; its electricity
         # (equal to its heat, since the energy balance needs it as the heat's source) is no device's consumption.
         "IdealizedElectricHeater": (),

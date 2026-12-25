@@ -69,7 +69,7 @@ controller (#941).
   the occupancy, the water storages and the distribution system behind a buffer declare ports
   (`tests/test_energy_balance_storages.py`, hydronic stage E), and so do the electric car and its battery, the
   electrolyzers, the hydrogen tank, the fuel cell, both CHPs and the transformer (`tests/test_energy_balance_car.py`,
-  `tests/test_energy_balance_hydrogen.py`), the generic heat pump, both air conditioners, the idealized heater and
+  `tests/test_energy_balance_hydrogen.py`), the generic heat pump, the air conditioner, the idealized heater and
   the ground collector (`tests/test_energy_balance_heat_and_cooling.py`) and the building
   (`tests/test_energy_balance_building.py`); the distribution system without a buffer (hisim-pnw7) and the rest
   follow with the complete Sankey spec's §9.

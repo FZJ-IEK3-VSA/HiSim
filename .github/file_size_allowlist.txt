@@ -5,7 +5,7 @@
 # Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).
 files:
 - {file: "hisim/components/building/building.py", count: 1485, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/controller_l2_energy_management_system.py", count: 1197, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/controller_l2_energy_management_system.py", count: 1196, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_boiler.py", count: 2224, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_district_heating.py", count: 1008, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_electric_heating.py", count: 798, bead: "hisim-repo-cleanup-o6a"}
@@ -43,7 +43,7 @@ files:
 - {file: "tests/renovisor/test_translate.py", count: 1419, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_controller_l2_energy_management_system.py", count: 1538, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_data_serialization.py", count: 961, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_economics_extraction.py", count: 796, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_economics_extraction.py", count: 795, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_subsidies.py", count: 780, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_energy_balance.py", count: 1373, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_find_duplicate_purposes.py", count: 756, bead: "hisim-repo-cleanup-o6a"}

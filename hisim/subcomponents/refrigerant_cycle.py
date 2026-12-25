@@ -1,4 +1,4 @@
-"""The Carnot law of a refrigerant cycle between a cooled and a heated air, which the air conditioners share."""
+"""The Carnot law of a refrigerant cycle between a cooled and a heated air, which the air conditioner follows."""
 
 import math
 from typing import ClassVar

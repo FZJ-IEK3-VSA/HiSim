@@ -19,7 +19,6 @@ kinds:
   ElectricHeating:           {title: "Electric heater", color: "#d1495b"}
   SolarThermalSystem:        {title: "Solar thermal", color: "#f2d14c"}
   AirConditioner:            {title: "Air conditioner", color: "#48cae4"}
-  SimpleAirConditioner:      {title: "Air conditioner", color: "#48cae4"}
   # storages and distribution
   SimpleHotWaterStorage:     {title: "Buffer", color: "#f4a261"}
   SimpleDHWStorage:          {title: "Hot-water tank", color: "#f6bd60"}
@@ -36,7 +35,6 @@ port_names:
   PVSystem.ElectricityOutput: "PV electricity (AC)"
   LpgHousehold.ElectricalPowerConsumption: "Household electricity"
   AirConditioner.ElectricalPowerConsumption: "Air-conditioner electricity"
-  SimpleAirConditioner.ElectricalPowerConsumption: "Air-conditioner electricity"
   ElectricityFromGridInWatt: "Grid import"
   ElectricityToGridInWatt: "Grid export"
   ChargingPower: "Battery charging"

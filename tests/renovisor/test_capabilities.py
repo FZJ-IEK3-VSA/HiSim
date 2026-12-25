@@ -48,6 +48,7 @@ from hisim.renovisor.capabilities import (
 )
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostField, CostSchema
+from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.kpis import KpiField, KpiSchema
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
@@ -113,15 +114,15 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: since their effect is not simulated (20 / 17 / 13 became 20 / 19 / 11).
 #: The ventilation systems and the sealing of air leaks by the household got Irish cost rows and are `approximated`,
 #: since their effect is not simulated (20 / 19 / 11 became 20 / 21 / 9).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 21, "not_implemented_yet": 9}
+#: The dehumidifiers and the air conditioners got Irish cost rows and are `approximated`,
+#: since their effect is not simulated (20 / 21 / 9 became 20 / 23 / 7).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 23, "not_implemented_yet": 7}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
-    "air_conditioners",
     "optimize_behaviour_for_self_consumption_of_pv",
     # Contract 12da9bb's measures HiSim has no model for, economics-only (EconomicsOnly.SPECS) and listed until priced.
     "chimney_removal",
-    "dehumidifier",
     "hydraulic_balancing",
     "low_energy_lighting",
     "consumer_unit",
@@ -484,17 +485,17 @@ class TestTheDocument:
 
     @pytest.mark.renovisor_probes
     def test_an_option_of_records_is_probed_and_announced_like_any_other(self, document: CapabilityDocument) -> None:
-        """Since schema version 2 a list of records is an option value: the PV faces are used, the rating points listed with the block."""
+        """Since schema version 2 a list of records is an option value: the PV faces and the cooling points are used, the heating points listed."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
         faces = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "faces")
 
         assert faces == {"name": "faces", "status": ReportStatus.USED.value, "access_level": "basic", "required": True}
-        for name in ("cooling_rating_points", "heating_rating_points"):
+        for name, status, note in (
+            ("cooling_rating_points", ReportStatus.USED, EconomicsOnly.PRICED_BY_NOTE),
+            ("heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET, "Not simulated; the price is per kW of cooling."),
+        ):
             option = next(option for option in measures["air_conditioners"]["options"] if option["name"] == name)
-            assert option == {
-                "name": name, "status": ReportStatus.NOT_IMPLEMENTED_YET.value, "access_level": "advanced", "required": False,
-                "note": "No air-conditioner group in the recorded base files yet.",
-            }, name
+            assert option == {"name": name, "status": status.value, "access_level": "advanced", "required": False, "note": note}, name
 
     @pytest.mark.renovisor_probes
     def test_a_material_option_entry_has_exactly_its_name_status_and_note(

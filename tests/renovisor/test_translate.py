@@ -1263,8 +1263,8 @@ class TestTheBuildingsDevices:
         unread = system.report.line(f"home_inventory.{self.ROOF_FACES}[1].azimuth_in_degree")
         assert unread is not None and unread.status is ReportStatus.NOT_IMPLEMENTED_YET, "no simulated record names that face"
 
-    def test_every_leaf_of_the_air_conditioners_is_accounted_for_with_the_block(self) -> None:
-        """The whole occurrence is not_implemented_yet; every leaf, rating-point fields included, carries the block's sentence."""
+    def test_the_costs_read_every_leaf_of_the_air_conditioners(self) -> None:
+        """The type, the year and the cooling points class, date and size the renewal of the unit the house has, so each line is used."""
         unit = {
             "type_of_system": "split",
             "installation_year": 2012,
@@ -1274,10 +1274,9 @@ class TestTheBuildingsDevices:
         system = translate(document)
 
         system.report.assert_complete(document)
-        for leaf in MappingReport.request_leaves(document):
-            if leaf.startswith("home_inventory.already_performed_measures.air_conditioners"):
-                line = system.report.line(leaf)
-                assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET, leaf
+        for key in unit:
+            line = system.report.line(f"home_inventory.already_performed_measures.air_conditioners.{key}")
+            assert line is not None and line.status is ReportStatus.USED, key
 
     @pytest.mark.parametrize(
         "key, occurrence, measure, superseded",

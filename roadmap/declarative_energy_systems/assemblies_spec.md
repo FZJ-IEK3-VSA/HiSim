@@ -1,9 +1,8 @@
 # Spec: assemblies — composing an energy system from tested fragments
 
-**Status:** lean v1 built (D26, §13.1; the library and eight composed files on `main`); the RenoVisor switch
-decided (owner, 2026-12-11: D15 settled, D17, D18, D19 and D21 amended, D33–D41 new) and not started, its PR series
-in §13 step 5 and its beads in §15.1. **Date:** 2026-10-02, revised after the owner's review of 2026-10-03 and the
-switch decisions of 2026-12-11 · **Owner:**
+**Status:** lean v1 built (D26, §13.1; the library and the composed files); the RenoVisor switch (owner, 2026-12-11:
+D15 settled, D17, D18, D19 and D21 amended, D33–D41 new) built, its PR series in §13 step 5 and its beads in §15.1.
+**Date:** 2026-10-02, revised after the owner's review of 2026-10-03 and the switch decisions of 2026-12-11 · **Owner:**
 Noah Pflugradt. The name ASSEMBLY (file `*.assembly.yaml`) and the frame of §2–§5 were decided in discussion on
 2026-10-02; the owner's review of 2026-10-03 settled the points §14.1 lists, and §14.2's one open point was settled on
 2026-12-11. Related: renovisorissues #83, #85, #77; epic hisim-assemblies-lt0b; beads hisim-hydronics-fxix, hisim-energy-sankeys-9uoo, hisim-renovisor-translator-epc.28,
@@ -897,7 +896,7 @@ expose an `space_heating` and a `dhw` circuit port and their carrier needs, and 
 rule R4 becomes **"may only pick tested assemblies and their parameters"** (and presets, not in v1, D26): it writes
 the site's configuration values as today and an `imports` block (assemblies, instance keys, parameters, binding
 verbs), nothing else;
-`DiffRule` (`translate.py:386-483`) checks the `imports` block against the library.
+`ImportRule` (`translate_editor.py`) checks the `imports` block against the library.
 
 *Amended (owner, 2026-12-11; D17's amendment and D33–D41).* There is no single site file. The eight composed files
 `energy_systems/household_{gas,oil,pellets,wood_chips,hydrogen_boiler,heatpump,district_heating,electric_heating}_building_sizer.composed.energy_system.yaml`
@@ -1139,7 +1138,7 @@ Not in v1 as staged (D26): v1 is built as one branch from `main` (§13.1), and t
    127 KPIs move, 42 of them below 0.5 %; the largest are the degree-hours more than 1 K below the set point, −41 %
    from a small base (0.21 -> 0.12 °C·h), the temperature deviation below 20 °C, −19 %, and the grid injection, −13 %
    from 0.45 kWh (before #876: 58 KPIs, most below 0.2 %, the degree-hours −36 % from 0.28 °C·h).
-   *The switch series (owner, 2026-12-11; D33–D41; bead table §15.1).* Measured on 197871651: the translator loads
+   *The switch series (owner, 2026-12-11; D33–D41; bead table §15.1 — **built**).* Measured on 197871651: the translator loads
    one grouped twin per generator family and writes the house into it through 35 write sites (25 `state.write`
    calls, 5 rating writes through `_write_or_fail`, 3 constructor swaps of Building, Weather and UTSPConnector, 2
    selections of the `electricity_management` variant; `translate.py:1306-1363` holds the helpers), and ten read
@@ -1290,7 +1289,7 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   file is gated against its twin. The eight gated composed files are the translator's base files, one per generator
   family, and the assembly names are the library's, with the boiler families split per boiler type (§10.1, D21's
   amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waits
-  for (D33).
+  for (D33). *(Built.)*
 - **D18 — Installation year and quote:** reserved import-level fields next to `assembly:`, read by the economics through
   the import record and never by a component; not a parameter every assembly redeclares, not outside the file.
   *Amendment (owner, 2026-12-11):* the reserved import field `installation_year` is the one source of the year. The
@@ -1298,7 +1297,7 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   `GenericBoilerConfig.installation_year`, which picks the boiler's efficiency row and which the translator writes
   for 987 of the 1,153 translating probes (197871651). A parameter of that name stays refused, so one boiler can
   never carry two years. Rejected: a parameter under another name (two years for one boiler, which could disagree)
-  and dropping the year's effect on the efficiency (a result change that reverses a route-E decision).
+  and dropping the year's effect on the efficiency (a result change that reverses a route-E decision). *(Built.)*
 - **D19 — No change to the Building's cardinality:** one named input per kind acting on the zone
   (`building.py:244-331`), each linked once by the Building's default connections from the device class (§3.2). A
   secondary heater, an air conditioner and a ventilation unit each get one named input when their component exists, as
@@ -1557,20 +1556,20 @@ and cannot name the per-array subjects D38 needs.
 | # | Bead | Covers | PR |
 |---|---|---|---|
 | 0 | hisim-emitter-design-point-by-generator-f3c5, hisim-renovisor-kept-emitter-design-point-f080, hisim-renovisor-translator-epc.32, hisim-battery-sizing-plausible-c0e1, hisim-ems-off-mode-9c93 | the result-moving work that lands first (D41) | theirs |
-| 1 | hisim-boiler-type-assemblies-a7a8 | `heating/gas_conventional_boiler`, `heating/oil_condensing_boiler`, `buffer_volume_in_liter` on the five boilers (D21) | — |
-| 2 | hisim-installation-year-to-member-f4bb | the reserved `installation_year` passed to a member declaring it (D18) | — |
-| 3 | hisim-heat-pump-assembly-parameters-c42b | the heat pumps' flow temperature and heating rod | — |
-| 4 | hisim-cylinder-collector-parameters-afb3 | the cylinder's heat-transfer coefficient, the collector's azimuth and tilt | — |
-| 5 | hisim-ranges-cover-request-bounds-cea6 | every range against its request bound, and the test that pins it (D35) | — |
-| 6a | hisim-gas-solar-thermal-composed-7d4a | the cylinder's optional `solar_dhw` end (D20) and the gas-plus-solar composed file & gate (no golden delta) | — |
-| 6b | hisim-solar-thermal-composed-files-e271 | the heat-pump-plus-solar twin reorder/re-record, composed file & gate (CI golden re-bless); unblocks hisim-assemblies-lt0b.23 | — |
-| 7 | hisim-metered-directly-gates-b480 | build-only gates for the `metered_directly` shape of every family (D34) | — |
-| 8 | hisim-building-device-heat-selector-b168 | the site Building's four heat ports become one selector (D39, D19) | — |
-| 9 | hisim-renovisor-translator-epc.2 | the battery's PV fact optional; a file without a `pv` import builds (D36) | — |
-| 10a | hisim-translator-role-writer-a142 | the pure role-based writer refactor and single names object, byte-identical outputs | — |
-| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | — |
-| 10c | hisim-translator-write-provenance-p130 | per-field write provenance (`origin`, `sources`, `rule`) and `mapping_report.fields[].value` fix (renovisorissues #130 wish 1) | — |
-| 11 | hisim-translator-assembly-switch-b7b2 | the switch (D33, D34, D36, D40; D15, D17) | — |
-| 12 | hisim-retire-grouped-twins-d5e1 | the grouped twins retired, every reader moved to the flat twins or the composed files (D37) | — |
-| 13 | hisim-pv-system-per-array-3e71 | one `pv` instance per array record, priced per kWp (D38) | — |
-| 14 | hisim-switch-cleanup-a6b0 | the twin half of the translator deleted; closes hisim-assemblies-lt0b.24 | — |
+| 1 | hisim-boiler-type-assemblies-a7a8 | `heating/gas_conventional_boiler`, `heating/oil_condensing_boiler`, `buffer_volume_in_liter` on the five boilers (D21) | built |
+| 2 | hisim-installation-year-to-member-f4bb | the reserved `installation_year` passed to a member declaring it (D18) | built |
+| 3 | hisim-heat-pump-assembly-parameters-c42b | the heat pumps' flow temperature and heating rod | built |
+| 4 | hisim-cylinder-collector-parameters-afb3 | the cylinder's heat-transfer coefficient, the collector's azimuth and tilt | built |
+| 5 | hisim-ranges-cover-request-bounds-cea6 | every range against its request bound, and the test that pins it (D35) | built |
+| 6a | hisim-gas-solar-thermal-composed-7d4a | the cylinder's optional `solar_dhw` end (D20) and the gas-plus-solar composed file & gate (no golden delta) | built |
+| 6b | hisim-solar-thermal-composed-files-e271 | the heat-pump-plus-solar twin reorder/re-record, composed file & gate (CI golden re-bless); unblocks hisim-assemblies-lt0b.23 | built |
+| 7 | hisim-metered-directly-gates-b480 | build-only gates for the `metered_directly` shape of every family (D34) | built |
+| 8 | hisim-building-device-heat-selector-b168 | the site Building's four heat ports become one selector (D39, D19) | built |
+| 9 | hisim-renovisor-translator-epc.2 | the battery's PV fact optional; a file without a `pv` import builds (D36) | built |
+| 10a | hisim-translator-role-writer-a142 | the pure role-based writer refactor and single names object, byte-identical outputs | built |
+| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | built |
+| 10c | hisim-translator-write-provenance-p130 | per-field write provenance (`origin`, `sources`, `rule`) and `mapping_report.fields[].value` fix (renovisorissues #130 wish 1) | built |
+| 11 | hisim-translator-assembly-switch-b7b2 | the switch (D33, D34, D36, D40; D15, D17) | built |
+| 12 | hisim-retire-grouped-twins-d5e1 | the grouped twins retired, every reader moved to the flat twins or the composed files (D37) | built |
+| 13 | hisim-pv-system-per-array-3e71 | one `pv` instance per array record, priced per kWp (D38) | built |
+| 14 | hisim-switch-cleanup-a6b0 | the twin half of the translator deleted; closes hisim-assemblies-lt0b.24 | built |

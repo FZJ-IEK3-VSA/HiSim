@@ -47,14 +47,13 @@ from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
-from hisim.renovisor.roles import RoleWriter, SystemNames, TwinNames, Targets, WriteRole
+from hisim.renovisor.roles import ComposedNames, RoleWriter, SystemNames, Targets, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
 from hisim.renovisor.weather_regions import WeatherSite
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
 from hisim.renovisor.translate_editor import (
     ConstructorSwaps,
-    DiffRule,
     Edit,
     EditKind,
     ImportRule,
@@ -156,8 +155,8 @@ class BaseFiles:
 
     @classmethod
     def generator_component(cls, file_name: str) -> str:
-        """Return the expanded address or recorded key of one base file's heat generator."""
-        return SystemNames.for_base(file_name).generator
+        """Return the address of one base file's heat generator."""
+        return SystemNames.for_composed(file_name).generator
 
     @classmethod
     def has_solar_thermal_wiring(cls, generator: HeatGenerator) -> bool:
@@ -286,12 +285,7 @@ class TranslatedSystem:
 
     def assert_only_permitted_edits(self, base: EnergySystemFile) -> None:
         """Raise when the translation changed something the structural rule does not permit."""
-        base_doc = EnergySystemEmitter.to_document(base)
-        trans_doc = EnergySystemEmitter.to_document(self.model)
-        if base.imports:
-            ImportRule.check(base_doc, trans_doc)
-        else:
-            DiffRule.check(base_doc, trans_doc)
+        ImportRule.check(EnergySystemEmitter.to_document(base), EnergySystemEmitter.to_document(self.model))
 
 
 class Translator:
@@ -382,7 +376,7 @@ class Translator:
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.
         plan_twin = RealizedTwin.of(model)
-        names = SystemNames.for_base(base_file_name)
+        names = SystemNames.for_composed(base_file_name)
         built = EconomicContextBuilder(
             request, applied,
             _building_config(model, names),
@@ -576,7 +570,7 @@ class Translator:
             ) from error
 
 
-def _building_config(model: EnergySystemFile, names: SystemNames = TwinNames.SHARED) -> Mapping[str, Any]:
+def _building_config(model: EnergySystemFile, names: SystemNames = ComposedNames.SHARED) -> Mapping[str, Any]:
     """Every ``Building`` configuration field of a translated model, however it is written.
 
     Two things read this. The envelope cost subjects are sized in square metres of the element
@@ -603,7 +597,7 @@ def _building_config(model: EnergySystemFile, names: SystemNames = TwinNames.SHA
     return _config_with_constructor_args_of(entry)
 
 
-def _design_temperature(model: EnergySystemFile, names: SystemNames = TwinNames.SHARED) -> Optional[float]:
+def _design_temperature(model: EnergySystemFile, names: SystemNames = ComposedNames.SHARED) -> Optional[float]:
     """The outside design temperature the translated ``Weather`` carries, or ``None``.
 
     The design condition belongs to the place the building stands in, so ``WeatherConfig`` states
@@ -770,7 +764,7 @@ def _envelope(state: _TranslationState) -> None:
     _set_point(state)
 
 
-def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = TwinNames.SHARED) -> Tuple[Any, bool]:
+def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = ComposedNames.SHARED) -> Tuple[Any, bool]:
     """Return the heating set point the twin's room thermostat runs with, in °C, and whether the twin records it.
 
     The value is the one the editor holds now: after :func:`_set_point` has run, a heating setpoint the request

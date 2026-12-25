@@ -11,13 +11,11 @@ from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.economics_assets import DeviceAssets
 from hisim.renovisor.roles import (
     ComposedNames,
-    TwinNames,
     ComposedRoleTable,
     FieldTarget,
     ProvenanceSpec,
     RoleWriter,
     SystemNames,
-    TwinRoleTable,
     WriteOrigin,
     WriteRole,
 )
@@ -46,24 +44,33 @@ class GasHouse:
 
 
 class TestRoleTablesAndNames:
-    """TwinRoleTable and SystemNames stay complete and consistent with BaseFiles and DeviceAssets."""
+    """ComposedRoleTable and SystemNames stay complete and consistent with BaseFiles and DeviceAssets."""
 
-    def test_twin_role_table_maps_every_write_role_exactly_once(self) -> None:
-        """Every WriteRole enum member is covered by both TwinRoleTable and ComposedRoleTable."""
-        for table in (TwinRoleTable(TwinNames.SHARED), ComposedRoleTable(ComposedNames.SHARED)):
-            mapped = table.all_roles()
-            assert len(mapped) == len(set(mapped))
-            assert set(mapped) == set(WriteRole)
+    def test_the_table_maps_every_write_role_exactly_once(self) -> None:
+        """Every WriteRole member has one place in the table."""
+        mapped = ComposedRoleTable(ComposedNames.SHARED).all_roles()
+        assert len(mapped) == len(set(mapped))
+        assert set(mapped) == set(WriteRole)
+
+    def test_every_value_written_can_be_read_in_the_expanded_system(self) -> None:
+        """A constructor and the presence of the battery are no single field; every other role names one."""
+        table = ComposedRoleTable(ComposedNames.SHARED)
+        not_fields = set(ComposedRoleTable.CONSTRUCTORS) | {WriteRole.BATTERY_PRESENT}
+        for role in set(WriteRole) - not_fields:
+            assert table.field_target(role, generator_class="GenericBoiler").field_name
+        for role in not_fields:
+            with pytest.raises(KeyError):
+                table.field_target(role)
 
     def test_element_role_helpers_cover_every_thermal_element(self) -> None:
         """Building U-value and area helpers resolve every ThermalElement."""
         for element in ThermalElement:
             u_role = WriteRole.element_u_value(element)
             a_role = WriteRole.element_area(element)
-            assert TwinRoleTable.twin_report_target(u_role) == f"Building.config.{element.value}_u_value_in_watt_per_m2_per_kelvin"
-            assert TwinRoleTable.twin_report_target(a_role) == f"Building.config.{element.value}_area_in_m2"
+            assert ComposedRoleTable.composed_report_target(u_role) == f"Building.config.{element.value}_u_value_in_watt_per_m2_per_kelvin"
+            assert ComposedRoleTable.composed_report_target(a_role) == f"Building.config.{element.value}_area_in_m2"
 
-    def test_system_names_for_twin_matches_base_files_table(self) -> None:
+    def test_system_names_match_the_base_files_table(self) -> None:
         """Every base file in BaseFiles resolves to the exact same generator name via SystemNames."""
         stems = set(BaseFiles.BY_GENERATOR.values()) | set(BaseFiles.WITH_SOLAR_THERMAL.values())
         assert stems == set(SystemNames.COMPOSED_GENERATOR_BY_STEM.keys())
@@ -71,9 +78,8 @@ class TestRoleTablesAndNames:
             file_name = stem + BaseFiles.SUFFIX
             names = SystemNames.for_composed(file_name)
             assert names.generator == BaseFiles.generator_component(file_name)
-            assert SystemNames.for_base(file_name) == names
         with pytest.raises(KeyError):
-            SystemNames.for_twin("nonexistent_twin.grouped.energy_system.yaml")
+            SystemNames.for_composed("no_such_house.composed.energy_system.yaml")
 
     def test_system_names_device_component_matches_device_assets(self) -> None:
         """Device component lookup agrees with DeviceAssets.ALL and rejects unknown ids."""
@@ -93,7 +99,7 @@ class TestRoleTablesAndNames:
     )
     def test_rated_power_target_depends_on_generator_class(self, generator_class: str, expected_field: str) -> None:
         """HEATING_RATED_POWER resolves per generator class and fails when class is missing or unknown."""
-        table = TwinRoleTable(SystemNames(generator="TestGenerator"))
+        table = ComposedRoleTable(SystemNames(generator="TestGenerator"))
         assert table.field_target(WriteRole.HEATING_RATED_POWER, generator_class=generator_class) == FieldTarget(
             "TestGenerator", expected_field
         )
@@ -104,7 +110,7 @@ class TestRoleTablesAndNames:
 
 
 class TestRoleWriter:
-    """RoleWriter routes config writes, constructor swaps, variant selections, and target strings."""
+    """RoleWriter routes config writes, constructor swaps, import presence, and target strings."""
 
     def test_write_and_absent_component_handling(self) -> None:
         """Writing a present role updates the config and logs one edit; absent imports return False."""

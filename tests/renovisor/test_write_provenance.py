@@ -44,7 +44,8 @@ class TestWriteProvenance:
                 )
                 for arg in edit.value:
                     expected_fields.add(f"{component}.constructor.{constructor}.{arg}")
-            elif edit.kind is EditKind.VARIANT_SELECTION:
+            elif edit.kind is not EditKind.DOCUMENT:
+                # An import's parameter, assembly, installation year or presence is reported at its own place.
                 expected_fields.add(edit.location)
 
         assert expected_fields <= set(writes_by_field)

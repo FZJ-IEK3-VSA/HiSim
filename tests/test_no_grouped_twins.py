@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import ClassVar, FrozenSet, List, Tuple
+from typing import ClassVar, List, Tuple
 
 import pytest
 
@@ -19,10 +19,6 @@ class GroupedTwinGuard:
         "*.grouped.energy_system.yaml",
         "*.grouping.yaml",
         "*.probes.yaml",
-    )
-    #: The comparison of the translator's two kinds of base file, which still reads the old kind's names.
-    ALLOWED_SWITCH_FILES: ClassVar[FrozenSet[str]] = frozenset(
-        {"hisim/renovisor/roles.py", "scripts/renovisor_switch_compare.py"}
     )
 
 
@@ -41,9 +37,6 @@ def test_no_production_module_or_script_names_a_grouped_twin_file() -> None:
     offenders: List[str] = []
     for directory in ("hisim", "scripts"):
         for path in sorted((GroupedTwinGuard.ROOT / directory).rglob("*.py")):
-            rel = path.relative_to(GroupedTwinGuard.ROOT).as_posix()
-            if rel in GroupedTwinGuard.ALLOWED_SWITCH_FILES:
-                continue
             if ".grouped.energy_system.yaml" in path.read_text(encoding="utf-8"):
-                offenders.append(rel)
+                offenders.append(path.relative_to(GroupedTwinGuard.ROOT).as_posix())
     assert not offenders, f"Modules still naming a *.grouped.energy_system.yaml file: {offenders}"

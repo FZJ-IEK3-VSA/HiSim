@@ -41,7 +41,7 @@ from hisim.components.heat_distribution_system import HeatDistributionController
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
 from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType
 from hisim.renovisor.layers import SimulatedEnvelope
-from hisim.renovisor.roles import SystemNames, TwinNames
+from hisim.renovisor.roles import ComposedNames, SystemNames
 from hisim.renovisor.vocabulary import HeatGenerator
 from hisim.renovisor.whitelist import TranslatorError
 
@@ -569,7 +569,7 @@ class RealizedDesignDay:
     """
 
     #: The component of every hydronic twin that carries the curve.
-    COMPONENT: ClassVar[str] = TwinNames.SHARED.heating_curve_controller
+    COMPONENT: ClassVar[str] = ComposedNames.SHARED.heating_curve_controller
 
     @staticmethod
     def supply_temperature_in_celsius(curve_config: Mapping[str, Any]) -> float:
@@ -618,7 +618,7 @@ class DesignDaySupply:
     """
 
     #: The component whose presence says the house has a water circuit; a house without one has no T_dd.
-    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = TwinNames.SHARED.heat_distribution_controller
+    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = ComposedNames.SHARED.heat_distribution_controller
 
     required_supply_temperature_in_celsius: float
     maximal_supply_temperature_in_celsius: Optional[float]
@@ -657,7 +657,7 @@ class DesignDaySupply:
         Raises:
             KeyError: When the record has no component of that generator name, which the twin always carries.
         """
-        resolved_names = names if names is not None else TwinNames.SHARED
+        resolved_names = names if names is not None else ComposedNames.SHARED
         curve_component = resolved_names.heating_curve_controller
         components = realized.components
         curve = components.get(curve_component)

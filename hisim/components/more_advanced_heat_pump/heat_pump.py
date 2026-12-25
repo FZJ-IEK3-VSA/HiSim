@@ -298,15 +298,27 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: and it lies above the hot-water controller's switch-off point, its 60 °C upper set temperature plus the
     #: energy manager's 10 K surplus raise, so every charge can end.
     maximal_dhw_supply_temperature_in_celsius: float = field(default=75.0, metadata={"unit": Units.CELSIUS})
+    #: Highest room set point treated as plausible, in °C: the space-heating supply must lie strictly above it so the
+    #: compressor can lift the circuit above room temperature. 26 °C is the building's overheating threshold. A
+    #: RenoVisor request may state a heating set point of 12 to 28 °C, so its two highest degrees lie above this bound.
+    MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_LOWER_BOUND_IN_CELSIUS: ClassVar[float] = 26.0
+    #: Highest physically plausible space-heating supply temperature, in °C: the configuration refuses values above it.
+    MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_UPPER_BOUND_IN_CELSIUS: ClassVar[float] = 90.0
     #: The highest supply temperature the compressor gives the space-heating circuit, in °C. For a flow temperature
     #: above it the backup heating rod adds the lift up to its rated power, and what neither delivers is not delivered.
     #: The default 75 °C is the upper end of the 70 to 75 °C that datasheets of residential propane (R290) air/water
-    #: units state; units with other refrigerants reach about 55 to 65 °C and need a lower value here. It is
+    #: units state; units with other refrigerants reach about 55 to 65 °C and need a lower value here. With a lower
+    #: value the rod gives nearly all the heat of the hours above it, more than in a real house: the compressor heats
+    #: the mixed buffer and not the radiators' colder return, so a buffer at the limit leaves it nothing to lift. It is
     #: independent of the hot-water limit (:attr:`maximal_dhw_supply_temperature_in_celsius`). Values up to 26 °C,
     #: the highest plausible room set point, and above 90 °C are refused.
     maximal_space_heating_supply_temperature_in_celsius: float = field(
         default=75.0,
-        metadata={"unit": Units.CELSIUS, "exclusiveMinimum": 26.0, "maximum": 90.0},
+        metadata={
+            "unit": Units.CELSIUS,
+            "exclusiveMinimum": MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_LOWER_BOUND_IN_CELSIUS,
+            "maximum": MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_UPPER_BOUND_IN_CELSIUS,
+        },
     )
     #: The unit's standardised SCOP as its datasheet states it (EN 14825, average climate) for the
     #: low- (W35) and medium-temperature (W55) application. Either, both or neither: a stated one
@@ -420,13 +432,6 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
             "power; spec roadmap/heat_pump_model_rework_spec.md decision 8"
         ),
     )
-
-    #: Highest room set point treated as plausible, in °C: the space-heating supply must lie strictly above it so the
-    #: compressor can lift the circuit above room temperature. 26 °C is the building's overheating threshold and the
-    #: top of RenoVisor's 15-26 °C room-temperature request range.
-    MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_LOWER_BOUND_IN_CELSIUS: ClassVar[float] = 26.0
-    #: Highest physically plausible space-heating supply temperature, in °C: the configuration refuses values above it.
-    MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_UPPER_BOUND_IN_CELSIUS: ClassVar[float] = 90.0
 
     def __post_init__(self) -> None:
         """Refuse a maximal space-heating supply temperature outside the physically plausible range.
@@ -2146,7 +2151,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             compressor_cop=compressor_cop,
         )
 
-    def maximal_outlet_temperature_for_dhw_in_celsius(self, conditions: "HeatPumpStepConditions") -> float:
+    def maximal_outlet_temperature_for_dhw_in_celsius(self) -> float:
         """Return the highest hot-water supply the heat pump reaches for a raised set temperature, in °C.
 
         It is the compressor's 75 °C hot-water outlet ceiling
@@ -2159,13 +2164,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         controller reads it to end such a charge where the tank can get to, instead of holding the machine for the
         rest of the raise.
 
-        Args:
-            conditions: The step's temperatures; unused, the hot-water limit is separate from the weather.
-
         Returns:
             The highest hot-water supply of a raised charge, in °C.
         """
-        del conditions
         compressor_maximal_outlet_in_celsius: float = (
             CarnotCopHeatPump.MAXIMAL_HOT_WATER_OUTLET_TEMPERATURE_IN_CELSIUS
         )
@@ -2328,9 +2329,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             return self.full_load_heating(
                 conditions,
                 return_temperature_in_celsius=conditions.hot_water_return_temperature_in_celsius,
-                compressor_maximal_outlet_temperature_in_celsius=self.maximal_outlet_temperature_for_dhw_in_celsius(
-                    conditions
-                ),
+                compressor_maximal_outlet_temperature_in_celsius=self.maximal_outlet_temperature_for_dhw_in_celsius(),
             ).compressor_electrical_power_in_watt
         if on_off == -1 and not self.passive_cooling_with_brine:
             return self.active_cooling(conditions, part_load_ratio=1.0).electrical_power_cooling_in_watt
@@ -2484,7 +2483,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         conditions = self.step_conditions(stsv)
         if self.with_domestic_hot_water_preparation:
             stsv.set_output_value(
-                self.maximal_outlet_temperature_for_dhw_channel, self.maximal_outlet_temperature_for_dhw_in_celsius(conditions)
+                self.maximal_outlet_temperature_for_dhw_channel, self.maximal_outlet_temperature_for_dhw_in_celsius()
             )
         stsv.set_output_value(
             self.maximal_space_heating_supply_temperature_channel,
@@ -3216,9 +3215,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 required_outlet_temperature_in_celsius=outlet_in_celsius,
                 required_outlet_temperature_without_raise_in_celsius=outlet_without_raise_in_celsius,
             ),
-            compressor_maximal_outlet_temperature_in_celsius=(
-                self.maximal_outlet_temperature_for_dhw_in_celsius(conditions)
-            ),
+            compressor_maximal_outlet_temperature_in_celsius=self.maximal_outlet_temperature_for_dhw_in_celsius(),
             frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
         )
         return HeatPumpOperation.hot_water(

@@ -8,7 +8,8 @@ applied. Nothing is rebased, so the pull requests above keep their base and thei
 Before the push it runs the test files both sides changed. While it waits for the next merge, it goes up the whole stack when
 runners have nothing to do: it merges each pull request into the one above it and runs the CI there
 (:mod:`scripts.pr_stack.ci_start`). After the merge the next one then holds the same files as before, so it needs no other CI
-run. It also names each pull request of the stack whose report from the review panel is there and waits for verdicts.
+run. It also sends each pull request to the review panel that needs it, as soon as its first review is done, and names each one
+of the stack whose report from the panel is there and waits for verdicts.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ from scripts.pr_stack.checkout import Checkout, RealConflict, Update
 from scripts.pr_stack.checks import PullRequestSnapshot, ci_result_counts
 from scripts.pr_stack.ci_start import CiClient, CiRule, CiStarter
 from scripts.pr_stack.findings import ReportWatch, ReviewFolder
-from scripts.pr_stack.next_up import ReadyRule, next_pull_requests
+from scripts.pr_stack.next_up import ReadyRule, merged_and_not_prepared, next_pull_requests
+from scripts.pr_stack.panel import PanelRule, label_for_panel
 
 
 class WrongStack(Exception):
@@ -77,6 +79,8 @@ class Follower:
         self._held: Dict[str, List[int]] = {}
         #: What a person has to settle, as reason and pull request; each is printed once, until a look finds it settled.
         self._problems: Set[Tuple[str, int]] = set()
+        #: How each pull request looked when the panel's rule was last applied to it: its last commit, its target and its labels.
+        self._seen_by_the_rule: Dict[int, Tuple[Any, ...]] = {}
         #: The pull requests this command prepares itself.
         self._followed: Set[int] = set()
 
@@ -250,6 +254,7 @@ class Follower:
                         return exit_code
                 else:
                     if time.monotonic() >= labels_are_due:
+                        self.label_for_the_panel()
                         self.renew_labels()
                         labels_are_due = time.monotonic() + self.SECONDS_BETWEEN_LABELS
                     if time.monotonic() >= ci_start_is_due:
@@ -273,6 +278,28 @@ class Follower:
         in_the_stack = [item for item in self.client.open_pull_requests() if item.number in self._followed]
         for state in self.report_watch.new_reports(in_the_stack):
             print(json.dumps({"needs_a_person": state["pr"], "because": f"the review panel's report is there: {state['next']}"}), flush=True)
+
+    def label_for_the_panel(self) -> None:
+        """Send each open pull request to the review panel that needs it, as soon as its first review is done.
+
+        The rule takes several questions to GitHub, so it is applied to a pull request only when its last commit, its target
+        or its labels changed since the last look. One that ``follow`` has yet to prepare after a merge waits: until then
+        GitHub counts the merged changes as its own. Example: 20 lines on top of a merged pull request of 300 lines are shown
+        as 320, which is no reason for the panel.
+        """
+        for item in self.client.open_pull_requests():
+            state = (item.head_sha, item.base_ref, frozenset(item.labels))
+            if self._seen_by_the_rule.get(item.number) == state:
+                continue
+            if item.is_reviewed and not item.is_draft and PanelRule.LABEL not in item.labels:
+                if item.base_ref == ReadyRule.MAIN:
+                    self.checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, f"refs/pull/{item.number}/head")
+                    if merged_and_not_prepared(self.checkout, item.head_sha) is not None:
+                        continue
+                result = label_for_panel(self.client, [item], self.dry_run)
+                if result["labelled"]:
+                    print(json.dumps({"to_the_panel": result["labelled"]}), flush=True)
+            self._seen_by_the_rule[item.number] = state
 
     def renew_labels(self) -> None:
         """Keep the label ``ready to merge`` true and print what can be merged, but only when a label changed."""

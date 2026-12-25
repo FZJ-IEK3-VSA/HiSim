@@ -9,7 +9,8 @@ It applies to people and agents alike.
    `reviewed: opus`. Why: the panel takes one to two hours per round and should not spend them on faults a quick
    review finds.
 2. **The review panel**, only for a pull request that needs it: more than 100 changed lines of Python in `hisim/`, not
-   counting deleted files, or changed golden references. `python -m scripts.pr_stack panel --all-open` sets the label `review: panel`; a person
+   counting deleted files, or changed golden references. `python -m scripts.pr_stack follow --wait` sets the label `review: panel` within half a minute after
+   the first review, a workflow does it now and then while no `follow` runs, and `panel --all-open` at once. A person
    can set it on any other pull request, for example on one that changes what CI tests.
 3. **The CI.** The pull request that targets `main` gets it from GitHub. The others get it from
    `python -m scripts.pr_stack ci`, which starts the lowest pull request that is reviewed, is through with the panel and

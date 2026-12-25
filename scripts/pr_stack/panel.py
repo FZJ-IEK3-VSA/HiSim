@@ -2,8 +2,8 @@
 
 The panel takes one to two hours per round, so it gets the changes most likely to hide a fault, and each only after a first
 review whose findings are settled: it need not find again what a quicker review finds. It gets one a second time when much
-was changed after its round. The rule is in :class:`PanelRule`; ``.github/workflows/panel-labels.yml`` applies it every hour
-to all open pull requests.
+was changed after its round. The rule is in :class:`PanelRule`. ``follow --wait`` applies it within half a minute after the first
+review; ``.github/workflows/panel-labels.yml`` applies it to all open pull requests while no ``follow`` runs.
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ class PanelRule:
 class PanelClient(StackClient):
     """The access to GitHub, with the questions the panel rule asks.
 
-    The version the panel saw carries a commit status named ``STATUS``, so that every computer and the hourly workflow can
+    The version the panel saw carries a commit status named ``STATUS``, so that every computer and the scheduled workflow can
     tell what came after it. The reports themselves are private.
     """
 

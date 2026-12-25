@@ -53,6 +53,29 @@ class GeneratorAssets:
         # validation refuses it by name (SemanticChecks.UNSUPPORTED_GENERATORS).
     }
 
+    #: Generator -> why its price is another generator's, for the note on its row of the result. A hybrid
+    #: heat pump keeps the price of a full one and is flagged.
+    STAND_IN_NOTES: ClassVar[Dict[HeatGenerator, str]] = {
+        HeatGenerator.HYBRID_HEAT_PUMP: (
+            "HiSim has no hybrid heat pump: this one is priced and simulated as a full air-source heat pump. A real one costs several "
+            "thousand euro less and burns gas on cold days, so its price, its electricity and its CO2 here are not a hybrid's"
+        ),
+        HeatGenerator.GROUND_SOURCE_HEAT_PUMP: (
+            "HiSim has no ground-source heat pump yet: this one is priced and simulated as an air-source heat pump. The ground loop, "
+            "5,000 to 25,000 euro by the sources read so far, is missing from the price"
+        ),
+        HeatGenerator.HVO_HEATING: "HVO is billed with the price and the CO2 of heating oil, because HiSim has no figures for it",
+    }
+
+    @classmethod
+    def stand_in_note(cls, subject: str, generator: HeatGenerator) -> Dict[str, str]:
+        """Return the note on a generator that is priced as another kind, keyed by its cost subject; empty for every other one.
+
+        Example: a hybrid heat pump of the component ``MoreAdvancedHeatPumpHPLib`` gives that subject the sentence that it is
+        priced as a full air-source heat pump; an air-source heat pump gives nothing.
+        """
+        return {subject: cls.STAND_IN_NOTES[generator]} if generator in cls.STAND_IN_NOTES else {}
+
     @classmethod
     def of(cls, generator: HeatGenerator) -> Tuple[ComponentType, EnergyCarrier]:
         """The asset class and carrier of one generator.

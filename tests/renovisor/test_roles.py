@@ -80,7 +80,7 @@ class TestRoleTablesAndNames:
         ],
     )
     def test_rated_power_target_depends_on_generator_class(self, generator_class: str, expected_field: str) -> None:
-        """HEATING_RATED_POWER resolves per generator class and fails when class is missing or unknown."""
+        """HEATING_RATED_POWER resolves per generator class and fails when class is missing or unknown; a role that is no rating fails too."""
         table = ComposedRoleTable(SystemNames(generator="TestGenerator"))
         assert table.field_target(WriteRole.HEATING_RATED_POWER, generator_class=generator_class) == FieldTarget(
             "TestGenerator", expected_field

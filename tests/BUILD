@@ -210,6 +210,7 @@ python_tests(
         "test_open_meteo_weather.py": {"dependencies": ["scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_output_aggregation.py": {"dependencies": ["simulation_parameters:files"]},
         "test_p3_parity.py": {"dependencies": ["energy_systems:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts", "simulation_parameters:files", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups", "tests/energy_systems:yamls"], "tags": ["repo_lint"]},
+        "test_packaged_data_files.py": {"dependencies": ["//:setup_py", "hisim:packaged_data"]},
         "test_part_load_threshold.py": {"dependencies": ["simulation_parameters:files"]},
         "test_part_load_twins.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_postprocessing_monthly_export.py": {"dependencies": ["simulation_parameters:files"]},

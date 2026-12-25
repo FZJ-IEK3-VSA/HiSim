@@ -131,6 +131,50 @@ def test_two_burners_of_different_fuels_on_one_meter_are_refused() -> None:
         Burners.expanded(text)
 
 
+def test_burners_that_state_no_fuel_are_refused_on_one_meter() -> None:
+    """Catches a meter that takes the fuel of one of two burners although nobody has said what either burns."""
+    unstated = "    config: {energy_carrier: AUTO}\n    ports:"
+    text = Burners.text(
+        {"First": ("condensing_gas_12kw", "natural_gas"), "Second": ("condensing_gas_12kw", "natural_gas")}, {"gas": "supply/gas_connection"}
+    ).replace("    ports:", unstated)
+    with pytest.raises(EnergySystemImportsError, match="First burns a fuel its configuration does not state, Second burns a fuel"):
+        Burners.expanded(text)
+
+
+def test_two_heat_networks_share_a_meter() -> None:
+    """A connection to a heat network has no field for its carrier: the class states it, and both have the same one."""
+    connection = """
+  {name}:
+    class: hisim.components.generic_district_heating.DistrictHeating
+    preset: standard
+    config: {{connected_load_in_w: 10000.0}}
+    ports:
+      fuel: {{carrier: district_heat, outputs: [ThermalOutputShEnergy]}}"""
+    connections = "".join(connection.format(name=name) for name in ("First", "Second"))
+    text = Burners.text({}, {"district_heat": "supply/district_heating_connection"}).replace("\nimports:", f"{connections}\nimports:")
+    model = Burners.expanded(text)
+    assert Burners.sources_of(model, "district_heat-FuelMeter") == dict.fromkeys(Burners.FUEL_FACTS, "First")
+
+
+def test_a_source_the_file_states_is_kept() -> None:
+    """Catches the author's choice between two boilers overwritten with the first one bound."""
+    text = Burners.text({"First": ("condensing_gas_12kw", "natural_gas"), "Second": ("condensing_gas_12kw", "natural_gas")}, {}).replace(
+        "\nimports:\n",
+        """
+  OwnMeter:
+    class: hisim.components.gas_meter.GasMeter
+    preset: standard
+    sizing_sources: {energy_carrier: Second.energy_carrier}
+    inputs:
+      - {$port: connection}
+    ports:
+      connection: {carrier: natural_gas}
+imports: {}
+""",
+    )
+    assert Burners.sources_of(Burners.expanded(text), "OwnMeter") == {"energy_carrier": "Second"}
+
+
 def test_a_mistake_in_a_burners_configuration_is_named() -> None:
     """Catches a misspelled value that is passed over here and shows up later as a meter without a source."""
     text = Burners.text(

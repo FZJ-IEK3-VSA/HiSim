@@ -1421,7 +1421,7 @@ class Heating:
     writes the ratings it states for the new one.
 
     Args:
-        type_of_system: The generator, which selects the base file.
+        type_of_system: The generator, which selects the starting energy system.
         flow_temperature_in_celsius: The heating circuit's design flow temperature, the inventory's
             ``heat_distribution_system.design_flow_temperature_in_celsius``.
         heatpump_scop_en14825_w35: The heat pump's rated SCOP for the low-temperature application.
@@ -2699,7 +2699,7 @@ class SemanticChecks:
     def _required(cls, inventory: Mapping[str, Any]) -> List[Problem]:
         """Refuse an inventory without one of HiSim's required leaves, or without the type of its heat generator.
 
-        The generator selects the base file and no typology supplies one, so the building's
+        The generator selects the starting energy system and no typology supplies one, so the building's
         ``heating_system`` must be stated with its ``type_of_system``. Since contract ``7df3b02`` the
         key may be left out (the same statement as null) and an occurrence may be ``{}``; HiSim
         refuses both, at the key and at ``type_of_system``. ``none`` is refused as a state HiSim has
@@ -2720,7 +2720,7 @@ class SemanticChecks:
                 Problem(
                     path=InventoryPaths.occurrence(cls.HEATING_MEASURE[0]),
                     code=ProblemCode.REQUIRED_MISSING,
-                    message="the heat generator has to be stated: the base file is selected by it, and no typology default stands in",
+                    message="the heat generator has to be stated: it selects the starting energy system, and no typology default stands in",
                 )
             )
         elif isinstance(heating, Mapping) and heating.get(cls.HEATING_MEASURE[1]) is None:
@@ -2728,7 +2728,7 @@ class SemanticChecks:
                 Problem(
                     path=InventoryPaths.occurrence_option(*cls.HEATING_MEASURE),
                     code=ProblemCode.REQUIRED_MISSING,
-                    message="the heat generator's type has to be stated: the base file is selected by it, and no typology default stands in",
+                    message="the heat generator's type has to be stated: it selects the starting energy system, and no typology default stands in",
                 )
             )
         return problems
@@ -2736,7 +2736,7 @@ class SemanticChecks:
     #: The countries HiSim has houses and weather for and still refuses, each with the reason its refusal gives.
     #: Deleting a row accepts the country: a request then has to state its region, if it has any, and the capability
     #: document lists it, provided its probe states a region (``ProbeSet.VALUE_PRELUDE``).
-    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"}
+    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed roller shutters in a Spanish summer yet"}
 
     @classmethod
     def accepted_countries(cls) -> Tuple[str, ...]:

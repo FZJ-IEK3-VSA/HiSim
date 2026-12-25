@@ -232,7 +232,7 @@ package and baseline configure every component as the v1 translator did, but for
 
 **Null and absent say the same**: nobody has said. HiSim fills the default — the TABULA row's, or the
 type's — and the mapping report says so with the value used. `none` is a statement: no array, the
-plain meter, the base file without a collector (`used`), or a value that selects nothing
+plain meter, the house without a collector (`used`), or a value that selects nothing
 (`approximated`).
 
 **Inputs the contract lacks.** Nine of the thirteen inputs of spec §5 that the v1 request carried have no
@@ -326,7 +326,7 @@ U-value is stated, and the `retrofit_status` line names both numbers.
 
 The house is sized at its country's outside design temperature, `DesignTemperatures.BY_COUNTRY`
 (IE -3 °C, NL -10 °C): the weather's `for_location` constructor carries it, and the recorded
-Aachen -7 °C of the base file's config block is removed, so the building, the heating curve and every
+Aachen -7 °C of the site template's config block is removed, so the building, the heating curve and every
 generator size at the temperature the `house.building.heating_reference_temperature_in_celsius`
 line names.
 
@@ -336,7 +336,7 @@ Spanish provinces between Bilbao and Barcelona by their ISO 3166-2 code (`ES-BI`
 is required: a missing one is refused with `required.missing`, an unknown one with
 `location.region.unsupported`, and both list the valid codes under `accepted`. A house stated in another
 `climate_zone` than its station's gets a remark on the `location.region` line. Spain itself is still
-refused (`location.country.unsupported`) until HiSim simulates closed shutters and air conditioning in its summer
+refused (`location.country.unsupported`) until HiSim simulates closed roller shutters in its summer
 (`SemanticChecks.NOT_SERVED_YET`).
 
 Spanish houses are TABULA's Mediterranean ones (`ES.ME.…`), wherever in Spain the dwelling stands: the
@@ -435,7 +435,7 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
 - `result.json` names in `component_addresses` where every component of an imported assembly belongs: for
   `pv-azimuth_180_tilt_30-PVSystem` the import `pv`, its instance `azimuth_180_tilt_30`, the member `PVSystem` and the assembly `pv/array`.
-  A component of the base file itself, `Building` for example, is not in it.
+  A component of the site template itself, `Building` for example, is not in it.
 - `result.json` states `schema_version: 1` (renovisorissues #145; it stated none before). Every KPI leaf carries
   `partial_reasons`, empty unless the leaf is `PARTIAL`: `short_run` (the period is shorter than a year and the
   figure was extrapolated), `unreviewed_input` (an input is a cost-database value whose author is `ai`, such as
@@ -605,9 +605,10 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   size the PV and the collector (above), the cooling points the air conditioner (below).
 - **Air conditioner** (`air_conditioners`): simulated as one unit that cools the whole house, outside the heating season
   only, to the cooling set point of `temperature_setpoints`. Its size and its efficiency at 35 °C come from the cooling
-  point nearest 35 °C. Example: 3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. A unit that states neither
-  cooling nor heating points is taken to be of 2000 W with 3.75, reported `defaulted` and priced at that size. An
-  evaporative cooler and a unit with heating points only are priced and not simulated. The occupants of a house with a
+  point nearest 35 °C. Example: 3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. A unit without
+  cooling points is taken to be of 2000 W with 3.75, reported `defaulted` and priced at that size, also when it states
+  heating points. A planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
+  simulated. The occupants of a house with a
   simulated unit keep the windows shut in summer.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.

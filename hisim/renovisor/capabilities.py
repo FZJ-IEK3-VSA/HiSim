@@ -15,7 +15,7 @@ one per enum value of every option, one per boundary of every free numeric optio
 value of every settable leaf of the request schema -- the inventory, the location, the applicant
 and a measure's cost band, each enum value, both booleans and both ends of a range -- plus the
 two-change probes, the pairs: the hand-written ones the conditional entries of
-``not_implemented_yet.yaml`` need (a solar thermal collector on an oil boiler cannot be reached by
+``not_implemented_yet.yaml`` need (radiators beside direct electric heating cannot be reached by
 changing one thing), each field that needs a prelude beside every other value of the prelude's leaf
 (:meth:`ProbeSet.prelude_pairs`: a rated SCOP or output beside each other generator), and each rating
 option of ``heating_system`` beside every generator whose line differs from the probed one's
@@ -2493,9 +2493,9 @@ class Aggregation:
         """Return the ``measures`` array of the document, one entry per catalogue measure, unconditioned.
 
         Two probe kinds are deliberately left out of the statuses. A ``PAIR`` probe constructs a
-        combination on purpose -- a solar thermal collector on an oil boiler -- and a measure's
+        combination on purpose -- radiators beside direct electric heating, which has no water circuit -- and a measure's
         unconditional status is about the measure, not about a combination, so letting a pair probe
-        set it would announce that the collector is never modelled; what a pair reports differently
+        set it would announce that radiators are never modelled; what a pair reports differently
         becomes a ``conditions`` entry instead (:meth:`entries`). And an ``OPTION`` probe of a valued
         option carries one value's own status, which belongs in ``values`` and, by the openapi
         schema's own wording, never changes the option's. Neither kind contributes a note

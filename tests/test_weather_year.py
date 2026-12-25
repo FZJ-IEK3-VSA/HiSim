@@ -4,9 +4,8 @@ PR A adds ``SimulationParameters.weather_year`` without behaviour: validated, ke
 only when set -- every unset key, record and file stays byte-identical -- and refused by the weather
 component by name until selecting a year is implemented (hisim-weather-year-wps1.3).
 
-PR B reads the years a weather file declares (``WeatherSourceFiles.data_years``), publishes the
-effective weather year into the simulation repository and says at INFO when the file's year is not
-the calendar year it is laid onto by position.
+PR B reads the years a weather file declares (``WeatherSourceFiles.data_years``) and says at INFO when
+the file's year is not the calendar year it is laid onto by position.
 """
 
 from __future__ import annotations

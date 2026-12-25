@@ -65,7 +65,6 @@ from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostB
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
-from hisim.renovisor.roles import ComposedNames, SystemNames
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.envelope import LayerAttributes
@@ -551,9 +550,9 @@ class EconomicContextResult:
             subject that was already there.
         unpriced_subjects: The subjects in the context with no price behind them, in the order
             the package added them.
-        costless_subjects: The subjects of measures that cost nothing to carry out
-            (:attr:`MeasureSubjects.COSTLESS`); they are in no cost facts of the context, and the
-            result document gives each a zero row of its own. Also the equipment another
+        costless_subjects: The subjects of measures that cost nothing to carry out, in every house
+            (:attr:`MeasureSubjects.COSTLESS`) or in this one (:meth:`declare_nothing_bought`); they are in no cost facts
+            of the context, and the result document gives each a zero row of its own. Also the equipment another
             system brings with it (:class:`EnergyManagerOwner`, the energy manager of a battery or of a heating control):
             it has cost facts, zeroed by the context's ``costless_subjects``.
         subject_notes: Subject -> the sentence its row of the result document carries as
@@ -710,7 +709,7 @@ class EconomicContextBuilder:
     #: The technical attribute the peak power of the photovoltaic array is published under. It is
     #: published as information for condition authors — a scheme that conditions on array size
     #: can read it — and no shipped scheme reads it: since hisim-economics-engine-cyc.3 the Irish PV grant is
-    #: tiered on the cost facts' own size, which every array has. It is only published when the
+    #: tiered on the size the cost facts state, summed over the arrays one stage buys. It is only published when the
     #: request pins the array's power, because an installation stated without face records has no
     #: peak power until the simulation has run (HiSim's roof-area law sizes it).
     PEAK_POWER_ATTRIBUTE: ClassVar[str] = "peak_power_in_kwp"
@@ -844,7 +843,6 @@ class EconomicContextBuilder:
         plan_twin: Optional[RealizedTwin] = None,
         whitelist: Optional[Whitelist] = None,
         overlay: Optional[EnvelopeCostOverlay] = None,
-        names: Optional[SystemNames] = None,
     ) -> None:
         """Store the inputs; nothing is read until :meth:`build`. `overlay` is the shipped envelope cost overlay when None."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
@@ -854,9 +852,7 @@ class EconomicContextBuilder:
         self._request = request
         self._applied = applied
         self._building = dict(building_config or {})
-        shared = ComposedNames.SHARED if generator_component is None else ComposedNames.SHARED.with_generator(generator_component)
-        self._names = names if names is not None else shared
-        self._generator_component = names.generator if names is not None else generator_component
+        self._generator_component = generator_component
         self._heating_reference_temperature = heating_reference_temperature_in_celsius
         self._house = House.from_dict(applied.house)
         self._original = House.from_dict(dict(request.house_document))
@@ -1049,8 +1045,9 @@ class EconomicContextBuilder:
         """Everything that was already in the building, with what replaces it.
 
         Four groups in one list, in the order a reader of the register would expect them: the
-        heat generator, the devices of :class:`DeviceAssets`, the equipment of
-        :class:`TwinEquipment` the baseline twin carries, and the five envelope elements. Each
+        heat generator, the devices (the solar arrays of :class:`SolarArrayCosts` and those of
+        :class:`DeviceAssets`), the equipment of :class:`TwinEquipment` the baseline twin carries,
+        and the five envelope elements. Each
         carries the year it was installed — the request's own when it states one, its mid-life
         year (:class:`UnknownAge`) otherwise — and the asset classes of the measures that supersede it.
 
@@ -1215,7 +1212,7 @@ class EconomicContextBuilder:
     )
 
     def _device_assets(self, result: Optional[EconomicContextResult] = None) -> List[ExistingAsset]:
-        """One register entry per inventory device the request carries.
+        """One register entry per inventory device the request carries, and for the photovoltaic system one per array.
 
         A block the request does not carry is a device the building does not have, so it produces
         no entry at all — which is what makes the difference between "there is no battery" and "a
@@ -1353,8 +1350,8 @@ class EconomicContextBuilder:
             component, facts = found
             replaced: List[ComponentType] = []
             removed = ""
-            # Part of a device's system (the battery's controller, #77): replaced when the device
-            # is, dated as the device is, and costing nothing when it is written off.
+            # Part of another system (the battery's controller, or the energy manager a heating control is): replaced when that
+            # system is, dated as it is or at mid-life where the request has no year for it, and costing nothing when written off.
             owner = TwinEquipment.owner_of(equipment, self._raw_original, controls)
             replacing_measure = equipment.measure_id if owner is None else owner.measure_id
             if replacing_measure in self._measure_ids:
@@ -1886,7 +1883,8 @@ class EconomicContextBuilder:
         The devices are simulation components, so the engine names their cost subjects itself —
         the component name of the energy-system file. What it cannot know is which catalogue
         measure put them there, and that is exactly what the result document stamps on the
-        investment build-up, so it is recorded here.
+        investment build-up, so it is recorded here. The solar arrays have one subject each, and a
+        price block of their measure that prices none of them is noted as unread.
 
         The equipment of :class:`TwinEquipment` a measure replaces is stamped with that measure
         -- the buffer a ``heating_system`` measure installs with the new generator carries

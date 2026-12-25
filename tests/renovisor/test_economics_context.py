@@ -248,17 +248,17 @@ class TestTheRegister:
             UnknownAge.service_life(ComponentType.GAS_HEATER, 1990, "IE")
 
     def test_a_country_without_device_data_is_at_the_fallback_mid_life_and_says_so(self) -> None:
-        """ES has no ``devices_ES.json``: every class takes the fallback, and the note names the country.
+        """FR has no ``devices_FR.json``: every class takes the fallback, and the note names the country.
 
         The price basis year is the engine's for such a country, the simulation year, since
         ``effective_price_basis_year`` has no earliest covered year to move to.
         """
-        assert UnknownAge.service_life(ComponentType.GAS_HEATER, 2019, "ES") == (20.0, True)
-        assert UnknownAge.price_basis_year("ES") == 2019
-        year, note = UnknownAge.installation_year(ComponentType.GAS_HEATER, "ES", 1975)
+        assert UnknownAge.service_life(ComponentType.GAS_HEATER, 2019, "FR") == (20.0, True)
+        assert UnknownAge.price_basis_year("FR") == 2019
+        year, note = UnknownAge.installation_year(ComponentType.GAS_HEATER, "FR", 1975)
         # 2019 - round(20 / 2) = 2009.
         assert year == 2009
-        assert "20 years, the engine's fallback: the cost database has no device data for ES" in note
+        assert "20 years, the engine's fallback: the cost database has no device data for FR" in note
         assert "the simulation year, as the engine takes it for a country without device data" in note
 
     def test_an_undated_envelope_element_is_at_mid_life(self) -> None:

@@ -768,7 +768,7 @@ class SubsidyScheme:
     country: str
     region: Optional[str]  # NUTS code; None = nationwide, matches any applicant region
     valid_from: str  # ISO date; only the year is used for the validity test
-    valid_to: Optional[str]  # ISO date, None = open-ended
+    valid_to: Optional[str]  # ISO date, None = open-ended; in the year of the catalogue's snapshot the day counts too
     legal_basis: str  # mandatory: the directive/statute this encodes
     url: str  # mandatory: where that text can be read
     asset_classes: List[ComponentType]
@@ -1244,6 +1244,16 @@ class SubsidyCatalog:
             )
         )
 
+    def _had_ended_by_the_snapshot(self, scheme: SubsidyScheme, year: int) -> bool:
+        """Return whether a scheme had ended before the day the catalogue was taken, for a plan of that same year.
+
+        Example: a scheme valid to 2026-12-18 in a catalogue of 2026-12-22 is closed for a plan of 2026. In a catalogue
+        of 2026-12-01 it was open. ISO dates compare in time order.
+        """
+        if scheme.valid_to is None or self.snapshot_date is None:
+            return False
+        return self.snapshot_date.startswith(f"{year}-") and scheme.valid_to < self.snapshot_date
+
     def candidate_schemes(
         self, asset_class: ComponentType, measure_kind: str, region: Optional[str], year: int
     ) -> List[SubsidyScheme]:
@@ -1253,7 +1263,8 @@ class SubsidyCatalog:
         handful of schemes. A scheme with no region is nationwide; a regional scheme matches only its region, and an
         applicant who stated no region is offered regional schemes too (conditions may still reject them). Validity
         compares the years of the ISO dates with the price basis year, the economic "today", not the weather year of
-        the simulation.
+        the simulation. In the year of the catalogue's snapshot a scheme that had ended by that day is not offered either:
+        the Dutch budget of 2026 was spent on 18 December, so a plan priced in 2026 gets the amounts of the next round.
 
         Args:
             asset_class: The measure's asset class.
@@ -1272,7 +1283,7 @@ class SubsidyCatalog:
                 continue
             valid_from_year = int(scheme.valid_from[:4])
             valid_to_year = int(scheme.valid_to[:4]) if scheme.valid_to else 9999
-            if not valid_from_year <= year <= valid_to_year:
+            if not valid_from_year <= year <= valid_to_year or self._had_ended_by_the_snapshot(scheme, year):
                 continue
             result.append(scheme)
         return result

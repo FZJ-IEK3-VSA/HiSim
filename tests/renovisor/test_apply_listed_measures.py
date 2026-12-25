@@ -32,10 +32,11 @@ MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
 
 #: measure id -> the options it needs beyond its smallest package to write anything: a shading type
 #: is no required option, and only one outside the glass has a house field (contract 12da9bb); a plan
-#: that leaves the heating setpoint unset keeps it.
+#: that leaves the heating setpoint unset keeps it, and an air conditioner without options is the default unit.
 WRITES_ONLY_WITH: Dict[str, Dict[str, Any]] = {
     "window_shading": {"type_of_system": "outside_manual_exterior"},
     "temperature_setpoints": {"heating_setpoint_in_celsius": 19.5},
+    "air_conditioners": {"type_of_system": "split"},
 }
 
 

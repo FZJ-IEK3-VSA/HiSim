@@ -146,7 +146,7 @@ class TestTheTable:
 
     @pytest.mark.parametrize("measure_id", sorted(EconomicsOnly.SPECS))
     def test_the_spec_s_priced_options_are_exactly_the_ones_a_part_reads(self, measure_id: str) -> None:
-        """The report calls every ``priced_by`` option ``used``: the foundation insulation's material was, and nothing read it."""
+        """The report calls every ``priced_by`` option ``used``; the foundation insulation's material sets no class and no size, only the CO2, so it is none."""
         read = {name for part in EconomicsOnlyCosts.COSTS[measure_id].parts for name in (part.choice.option, part.when, part.option) if name}
 
         assert read == set(EconomicsOnly.SPECS[measure_id].priced_by)

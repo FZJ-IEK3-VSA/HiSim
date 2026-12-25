@@ -42,17 +42,18 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
 
 ## Pull requests and merging
 
+- The whole path of a pull request, from the first review to the merge, is in `system_docs/pull_request_reviews.md`. Its rules are commands, `python -m scripts.pr_stack --help`; a new rule goes into the command, not only into a text. `next` shows what can be merged now.
 - Push a branch as soon as its work is built and verified, and open its pull request at once. Nothing stays on one machine — a crash loses nothing, and the review bots start while the next branch is being written.
-- All open pull requests form one linear stack, whether or not they depend on each other. A new PR targets the head branch of the current stack top, never `main` directly; `main` is the target only when the stack is empty.
+- All open pull requests form one linear stack, whether or not they depend on each other. A new PR targets the head branch of the current stack top, not `main`. `main` is the target when the stack is empty, or for a small change that is needed at once and touches nothing the stack changes, such as a repair of the CI.
 - The stack order is the merge order. Nobody reorders it.
-- Only the bottom PR targets `main`, so only it has CI: the workflows run for pull requests against `main`. Every other PR gets its one CI run when its turn comes and it is retargeted.
+- Every reviewed PR of the stack gets its CI before its turn, from the bottom up. `python -m scripts.pr_stack follow --wait --prs <the stack in merge order>` does it: it merges the PR below in, starts the CI while runners are free, and names what needs a person. Do not start, cancel or repeat a run by hand; when the command does the wrong thing, correct the command.
 - Never add an entry to `HISTORY.rst` in a pull request. The history is assembled at release; `CONTRIBUTING.rst` says the same.
-- After a merge, touch nothing except the next PR in the stack. No rebase, no push of any other open PR, unless GitHub reports an actual conflict on one.
-- Handling that next PR: rebase it onto main (`git rebase --onto origin/main <old parent head> <branch>`), push once, let its one CI run finish, merge. The rebase is not optional — `main` received the parent as a squash, and a child cut before the parent's late fix commits would silently revert them on merge.
-- Delete the merged PR's head branch from the merge screen's own button, immediately. GitHub then retargets the child PR to `main`. Deleting the branch later, from the branches page, closes the child PR instead — it cannot be reopened, and a new PR has to be created.
-- Reviews follow `system_docs/pull_request_reviews.md`. The review panel posts its findings on jugit, not on GitHub; `python -m scripts.pr_stack findings` fetches them, and `settle` ends the round.
-- Review fixes land as new commits on the PR branch, never by amending a pushed commit. A fix commit on a parent is what makes the child's rebase necessary.
-- Test only what changed: the targeted pytest files, and the CI lint invocations on the changed files. Never the full suite in a fix loop.
+- PRs are squash-merged, so title and description become the commit on `main`. Only the owner merges; the one exception are the `bless/golden-*` PRs into a feature branch, which an agent merges after comparing old and new values.
+- After a merge, `follow` prepares the next PR: it points it at `main` and merges `main` in, so that the squashed parent causes no false conflict. A CI result for the same content stays valid. Do not rebase a pushed branch and do not amend a pushed commit; `main` and the PR below are merged in.
+- GitHub deletes the branch of a merged PR. Do not delete a branch another open PR still targets: GitHub closes that PR.
+- The review panel posts its findings on jugit, not on GitHub; `python -m scripts.pr_stack findings` fetches them, and `settle` ends the round.
+- Review fixes land as new commits on the PR branch.
+- Test only what changed: the targeted pytest files, and `python -m scripts.pr_stack check --pr <number>` before a push. Never the full suite in a fix loop.
 
 ## Specs and decisions
 
@@ -316,7 +317,6 @@ git push                # Push to remote
 - `.beads/issues.jsonl` stays sorted by bead id in plain string order (`hisim-component-physics-4g9.10` before
   `hisim-component-physics-4g9.9`), the order `br sync --flush-only` writes. A bead added or edited without `br` is
   inserted at its sorted position, never appended at the end, and an edited bead keeps its line in
-  place. Two branches that each append a bead collide at the end of the file and force a rebase
-  (and a fresh CI run) of every stacked pull request after its parent merges; at sorted positions
-  two random hash ids rarely land next to each other.
+  place. Two branches that each append a bead collide at the end of the file, and every pull request above
+  them gets the conflict; at sorted positions two random hash ids rarely land next to each other.
 

@@ -580,8 +580,8 @@ class MeasureRegistry:
         using a default silently. Every insulation measure but the cavity fill offers
         ``thickness_in_mm`` as an ``advanced`` option, so the line is the ordinary used/defaulted
         pair for them; an ``advanced`` option never changes the measure's own status
-        (:class:`MeasureStatusRules`). The supplied thickness is at least what the country's grant needs
-        (:class:`hisim.renovisor.grant_thickness.GrantThickness`). A cavity fill states no
+        (:class:`MeasureStatusRules`). The supplied thickness is the usual one, or what the country's grant needs where that is
+        more and the material can be built so thick (:class:`hisim.renovisor.grant_thickness.GrantThickness`). A cavity fill states no
         thickness since contract ``7df3b02``: its layer is the cavity's width times its extent
         (:meth:`_cavity_fill_of`).
         """
@@ -1585,7 +1585,7 @@ def apply(
     MeasureRegistry.assert_complete()
     original = copy.deepcopy(dict(request.house_document))
     selected = list(enumerate(measures))
-    open_layers = GrantThickness.of(request.country, measures)
+    open_layers = GrantThickness.of(request.country, measures, Effects(original, archetype).read(HousePaths.EMITTER_TYPE))
     lines: Dict[int, MeasureLine] = {}
     if not selected:
         working = copy.deepcopy(original)

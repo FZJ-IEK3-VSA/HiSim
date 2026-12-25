@@ -303,8 +303,8 @@ class DeviceCosting:
     def purchase_ids_by_category(self) -> Dict[CostCategory, Tuple[int, ...]]:
         """Return the ids each of the three year-0 blocks of `purchase_blocks` is computed from, by its category.
 
-        Without a stated purchase price the investment cites device and installation, planning its row field and
-        removal the replaced asset's record. A stated price is split in the proportions of all three blocks, so each
+        Without a stated purchase price the investment cites device and installation, planning its row field, both the
+        share of the price where only one is paid, and removal the replaced asset's record. A stated price is split in the proportions of all three blocks, so each
         part cites the quote and every block.
 
         Returns:
@@ -326,7 +326,7 @@ class DeviceCosting:
 
     @property
     def purchased_gross_ids(self) -> Tuple[int, ...]:
-        """The ids `purchased_gross` is computed from: the gross investment's, or with a stated price the quote's split."""
+        """The ids `purchased_gross` is computed from: the gross investment's and the share paid, or with a stated price the quote's split."""
         if self.purchase_override is None:
             return self.ids_of(*self.GROSS_INVESTMENT_INPUTS, CostingInput.PURCHASE_SHARE)
         return self.ids_of(*self.QUOTED_PURCHASE_INPUTS)

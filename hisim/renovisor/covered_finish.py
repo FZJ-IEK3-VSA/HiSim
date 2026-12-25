@@ -9,15 +9,20 @@ laying twice. So the finish costs only what it adds:
 * roof: what new tiles cost over the old ones laid again (the cost classes ROOF_INSULATION_OVER_JOISTS less
   WARM_ROOF_INSULATION, the same insulation with either), plus the covering's price less that of concrete tiles.
 
-A finish cheaper than the one in the insulation price adds nothing; it takes nothing back.
+A finish cheaper than the one in the insulation price adds nothing; it takes nothing back. The prices compared are
+HiSim's own. A price the request states for the finish is paid at the share they give, e.g. 32 of 120 EUR/m2 for cladding.
+
+The insulation's own price comes from the envelope cost overlay, whose roof prices hold the old tiles laid again. The cost
+class it is booked under, ROOF_INSULATION_OVER_JOISTS, gives it the service life and the maintenance, not the price.
 
 Only the first purchase is cheaper (`ComponentCostFacts.purchase_share`): the finish is renewed at its whole price, and
 its embodied CO2 is its whole own, since the insulation's is that of its material alone (`layers.LayerCarbon`), with no
-render or tile in it. A plan that adds the finish in another year than the insulation pays the whole price, since the
+render or tile in it; only for the few materials without a footprint the insulation keeps the figure of its cost class,
+which may hold a render too. A plan that adds the finish in another year than the insulation pays the whole price, since the
 scaffold has to be put up again; the staged evaluator sees to that, as one request does not state the years.
 
-The finish keeps its whole price beside insulation without a price, which pays for no render, and beside a price the
-request states, which does not say whether a finish is in it.
+The finish keeps its whole price beside insulation without a price, which pays for no render, beside a price the
+request states, which does not say whether a finish is in it, and where HiSim has no price of its own for the finish.
 """
 
 from __future__ import annotations

@@ -133,9 +133,10 @@ def build_investment_schedule(
     credits the remainder at year T as revenue, but only if this schedule charged an installation (a year-0 purchase or
     an in-horizon replacement); a kept asset that outlasts the horizon gets no residual. Each entry cites the records
     of the inputs its amount uses (`DeviceCosting.ids_of`): a year-0 entry those of its block (the investment entry
-    also those of a zero planning cost, which gets no entry of its own), a replacement and the
-    residual those of the gross investment they re-buy or write down, the service life (and a kept asset's age) that
-    dates them and the asset rate that escalates them; the year-0 entries are not escalated. A one-off purchase
+    also those of a zero planning cost, which gets no entry of its own), a replacement those of the gross investment it
+    re-buys, the residual those of what it writes down (the last replacement, or the year-0 purchase as it was paid), and
+    both the service life (and a kept asset's age) that dates them and the asset rate that escalates them; the year-0
+    entries are not escalated. A one-off purchase
     (`ComponentCostFacts.one_off`, an assessment say) gets its year-0 entries only: no replacement and no residual.
 
     Args:

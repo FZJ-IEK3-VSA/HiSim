@@ -114,9 +114,13 @@ class TestRequestCostOrigins:
         assert (statement.origin, statement.request_pointer, statement.detail) == (ParameterOrigin.CONFIG_OVERRIDE, None, None)
         assert statement.source_text == "the translator's computation from the calculation request: the sum of two fields"
 
-    def test_a_u_value_the_package_states_points_at_its_option_and_the_rest_are_computations(self):
-        """The windows' stated U-value is a REQUEST pointing at its option; a placement and a facade's U-value are not."""
-        document = {"package": {"measures": [{"id": "external_insulation"}, {"id": "windows", "options": {"u_value_in_watt_per_m2_per_kelvin": 0.9}}]}}
+    @pytest.mark.parametrize("stated", [0.9, 0.9000004])
+    def test_a_u_value_the_package_states_points_at_its_option_and_the_rest_are_computations(self, stated: float):
+        """The windows' stated U-value is a REQUEST pointing at its option, also where it is published with six decimals.
+
+        A placement and a facade's U-value are not.
+        """
+        document = {"package": {"measures": [{"id": "external_insulation"}, {"id": "windows", "options": {"u_value_in_watt_per_m2_per_kelvin": stated}}]}}
         attributes: Dict[str, Dict[str, Any]] = {
             "windows": {"achieved_u_value_in_watt_per_m2_per_kelvin": 0.9},
             "external_insulation": {"placement": "external_wall", "achieved_u_value_in_watt_per_m2_per_kelvin": 0.25},

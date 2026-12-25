@@ -37,6 +37,7 @@ class TestTheCarbonOfOneLayer:
         statement = LayerCarbon.of(layer_of("eps_rigid_board"), 140.0).stated[LayerCarbon.FIELD]
         assert statement.origin is ParameterOrigin.CONFIG_OVERRIDE
         assert "eps_rigid_board's co2_footprint_a1_a3_c3_c4_kg_m2 x 12 cm installed" in str(statement.source_text)
+        assert statement.detail == "21.2071 kg/m2 x 12 cm / 11.8333 cm x 140.0 m2 = 3010.8 kg"
 
     def test_it_says_that_render_and_lining_are_not_in_it(self) -> None:
         """The figure covers the material alone, which a reader cannot see from the number."""
@@ -47,7 +48,8 @@ class TestTheCarbonOfOneLayer:
     def test_a_material_without_a_footprint_leaves_the_cost_class(self, asp_id: str) -> None:
         """No mass, no statement, and a note that says whose figure stands."""
         carbon = LayerCarbon.of(layer_of(asp_id), 140.0)
-        assert (carbon.mass_in_kg, dict(carbon.stated)) == (None, {}) and asp_id in str(carbon.note)
+        assert (carbon.mass_in_kg, dict(carbon.stated)) == (None, {})
+        assert str(carbon.note).endswith(f"states no co2_footprint_a1_a3_c3_c4_kg_m2, or not the thickness_for_u_0_3_cm it holds for, for {asp_id}")
 
     def test_only_those_three_materials_have_none(self) -> None:
         """A contract refresh that adds or loses a footprint shows here."""
@@ -88,6 +90,13 @@ class TestTheBuiltContext:
         assert LayerCarbon.MATERIAL_ONLY_NOTE in result.subject_notes["external_insulation"]
         assert LayerCarbon.FIELD in facts.stated_provenance
 
+    def test_the_record_of_the_carbon_does_not_speak_of_the_price(self) -> None:
+        """The price's origin is the detail of every override that states none, and this one states its own."""
+        facts, _result = self.facade()
+        price, carbon = (facts.override_record("external_insulation", field, 1.0) for field in ("investment_cost_override_in_euro", LayerCarbon.FIELD))
+        assert "EUR/m2" in str(price.detail)
+        assert "EUR" not in str(carbon.detail) and "x 173.0 m2 = 3720.5 kg" in str(carbon.detail)
+
     def test_a_basement_layer_books_the_carbon_of_the_area_it_is_assumed_to_cover(self) -> None:
         """Walls and floor of the basement, not the ground floor's area the simulation puts the layer on."""
         document = copy.deepcopy(_mockup())
@@ -98,7 +107,7 @@ class TestTheBuiltContext:
         result = _built(document, _building(floor_area_in_m2=60.0))
         facts = next(item.facts for item in result.context.extra_cost_facts if item.subject == "basement_internal_insulation")
 
-        assert facts.size > 100.0
+        assert facts.size == pytest.approx(190.54, abs=0.01)
         per_square_metre = EnvelopeLayer.footprint_of(Material.of("xps_rigid_board"), 80.0)
         assert per_square_metre and facts.embodied_co2_override_in_kg == pytest.approx(per_square_metre * facts.size)
 

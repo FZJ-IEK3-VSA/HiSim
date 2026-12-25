@@ -631,8 +631,8 @@ class LayerCarbon:
     The cost class has a figure too, for one material and one thickness; the material's at its installed thickness is
     booked instead, so both documents state the same.
 
-    Example: 120 mm of EPS over 140 m2 are 3,011 kg in both. A window has no layer, and three materials have no footprint
-    in the contract's table (:attr:`NO_FOOTPRINT_NOTE`); for these the cost class's figure stays.
+    Example: 120 mm of EPS over 140 m2 are 3,011 kg in both. A window has no layer, and for three materials the contract's
+    table states no footprint per m2 (:attr:`NO_FOOTPRINT_NOTE`); for these the cost class's figure stays.
 
     Args:
         mass_in_kg: The layer's embodied CO2, or ``None`` where the cost class's figure stands.
@@ -647,13 +647,16 @@ class LayerCarbon:
         "the layer's embodied CO2, {asp_id}'s co2_footprint_a1_a3_c3_c4_kg_m2 x {thickness_in_cm:g} cm installed / its thickness_for_u_0_3_cm "
         "x {area_in_m2:.1f} m2"
     )
+    #: The same with its numbers, the detail of the mass's record.
+    ARITHMETIC: ClassVar[str] = "{footprint:g} kg/m2 x {thickness_in_cm:g} cm / {reference_in_cm:g} cm x {area_in_m2:.1f} m2 = {mass_in_kg:.1f} kg"
     #: What the figure counts, said beside it in result.json and in the economics. The rest of the job is not counted yet.
     MATERIAL_ONLY: ClassVar[str] = "the insulation material alone, without render, plasterboard or fixings"
     #: The note on a layer with a figure of its own.
     MATERIAL_ONLY_NOTE: ClassVar[str] = f"its embodied CO2 counts {MATERIAL_ONLY}"
     #: The note on a layer whose material states no footprint.
     NO_FOOTPRINT_NOTE: ClassVar[str] = (
-        "its embodied CO2 is the cost class's figure, because the contract's material table states no CO2 footprint for {asp_id}"
+        "its embodied CO2 is the cost class's figure, because the contract's material table states no co2_footprint_a1_a3_c3_c4_kg_m2, or not the "
+        "thickness_for_u_0_3_cm it holds for, for {asp_id}"
     )
 
     mass_in_kg: Optional[float]
@@ -662,16 +665,23 @@ class LayerCarbon:
 
     @classmethod
     def of(cls, layer: Optional[AddedLayer], area_in_m2: float) -> "LayerCarbon":
-        """Return the CO2 of one measure's layer over the area its cost covers; ``None`` as the layer is a unit replacement."""
+        """Return the CO2 of one measure's layer over the area its cost covers.
+
+        It has no mass without a layer, which is a unit replacement, and where the material's row lacks a figure.
+        """
         if layer is None:
             return cls(None, {})
         footprint = EnvelopeLayer.footprint_of(layer.material, layer.thickness_in_mm)
         if footprint is None:
             return cls(None, {}, cls.NO_FOOTPRINT_NOTE.format(asp_id=layer.material.asp_id))
-        what = cls.COMPUTATION.format(
-            asp_id=layer.material.asp_id, thickness_in_cm=layer.thickness_in_mm / UValueComposer.MM_PER_CM, area_in_m2=area_in_m2
+        thickness_in_cm, mass_in_kg = layer.thickness_in_mm / UValueComposer.MM_PER_CM, footprint * area_in_m2
+        what = cls.COMPUTATION.format(asp_id=layer.material.asp_id, thickness_in_cm=thickness_in_cm, area_in_m2=area_in_m2)
+        detail = cls.ARITHMETIC.format(
+            footprint=layer.material.co2_footprint_a1_a3_c3_c4_kg_m2, reference_in_cm=layer.material.thickness_for_u_0_3_cm,
+            thickness_in_cm=thickness_in_cm, area_in_m2=area_in_m2, mass_in_kg=mass_in_kg,
         )
-        return cls(footprint * area_in_m2, {cls.FIELD: RequestCostOrigins.translator_computation(what)}, cls.MATERIAL_ONLY_NOTE)
+        statement = replace(RequestCostOrigins.translator_computation(what), detail=detail)
+        return cls(mass_in_kg, {cls.FIELD: statement}, cls.MATERIAL_ONLY_NOTE)
 
     def note_beside(self, note: Optional[str]) -> Optional[str]:
         """Return a measure's note with this one added behind it, joined by a semicolon; the note alone when there is none to add."""

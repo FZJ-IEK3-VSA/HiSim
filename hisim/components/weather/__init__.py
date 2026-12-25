@@ -16,9 +16,9 @@ Note on the package layout:
       is hashed into the cache key (``roadmap/cache_service_spec.md`` §3). That is why the enum lives
       there and not in ``config.py``: a configuration module has to import ``hisim.config``, and the
       closure of ``hisim.config`` -- which is computed by reading source, so every ``import`` inside a
-      function body counts as much as one at the top -- spans 45 modules and reaches ``hisim.component``,
-      the post-processing and the repository. Hashing those into every weather key would throw the
-      cached series away on edits that cannot change a single number in it.
+      function body counts as much as one at the top -- spans about 35 modules, among them the enums of
+      ``hisim.loadtypes``, the logger and the modules of the building. Hashing those into every weather key
+      would throw the cached series away on edits that cannot change a single number in it.
     - ``config.py`` -- :class:`WeatherConfig`, the station catalogue :class:`LocationEnum` and the
       sizing fact ``heating_reference_temperature_in_celsius``.
     - ``preparation.py`` -- the weather's step of the preparation phase: it looks the series up in the

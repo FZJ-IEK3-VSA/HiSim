@@ -18,7 +18,7 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
@@ -80,13 +80,13 @@ class StageMapping:
         notes: Subject -> the sentence its ``by_subject`` row of the plan carries as ``note``.
         reference_notes: The same for the rows of the reference, which is stage 0.
         catalogue: The translator's measure tables, which every stage states alike.
+        records: Per stage, its own record, with the subjects under their names in the plan. A quote is placed with
+            the record of its stage, since the merged fields describe the plan as a whole. Example: the measure for
+            surplus solar power buys an energy manager in stage 1 and nothing in stage 2, which installs a battery.
         replaces: Measure subject -> the reference subjects it replaces, which its ``by_subject``
             row carries as ``replaces_subjects``.
         energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating
             it.
-        records: Per stage, its own record, with the subjects under their names in the plan. A quote is placed with
-            the record of its stage, since the merged fields describe a subject as the last stage does. Example: an
-            energy manager bought in stage 1 is part of the battery that stage 2 installs.
     """
 
     measure_ids: Dict[str, Optional[str]]
@@ -95,9 +95,9 @@ class StageMapping:
     notes: Dict[str, str]
     reference_notes: Dict[str, str]
     catalogue: StageCatalogue
+    records: List[EconomicsStageRecord]
     replaces: Dict[str, List[str]] = field(default_factory=dict)
     energy_effect_not_simulated: List[Tuple[str, ...]] = field(default_factory=list)
-    records: List[EconomicsStageRecord] = field(default_factory=list)
 
     def with_priced(self, notes: Mapping[str, str]) -> "StageMapping":
         """Return the mapping with the given subjects no longer unpriced, each with its new note.
@@ -429,18 +429,19 @@ class StagedCli:
                     message, [{"path": "stages", "code": cls.STAGE_CATALOGUE_MISMATCH_CODE, "message": message}]
                 )
             records.append(record)
-            measures.update(record.subjects)
+            paid_earlier = cls.subjects_paid_earlier(record, measures, costless)
+            measures.update({subject: measure_id for subject, measure_id in record.subjects.items() if subject not in paid_earlier})
             for subject in record.unpriced_subjects:
                 if subject not in unpriced:
                     unpriced.append(subject)
             for subject in record.costless_subjects:
-                if subject not in costless:
+                if subject not in costless and subject not in paid_earlier:
                     costless.append(subject)
             not_simulated.append(record.energy_effect_not_simulated)
             # The note is the one of the last stage that has the subject. A new heat pump takes the name of the old one it
             # replaces, so a stage that creates a subject without a note takes the earlier stage's away.
-            notes = {subject: note for subject, note in notes.items() if subject not in record.subjects}
-            notes.update(record.subject_notes)
+            notes = {subject: note for subject, note in notes.items() if subject not in record.subjects or subject in paid_earlier}
+            notes.update({subject: note for subject, note in record.subject_notes.items() if subject not in paid_earlier})
             notes_by_stage.append(record.subject_notes)
             replaces.update({subject: list(names) for subject, names in record.replaces_subjects.items()})
         if catalogue is None:
@@ -456,6 +457,25 @@ class StagedCli:
             energy_effect_not_simulated=not_simulated,
             records=records,
         )
+
+    @staticmethod
+    def subjects_paid_earlier(record: EconomicsStageRecord, measures: Mapping[str, Optional[str]], costless: Sequence[str]) -> Set[str]:
+        """Return the subjects a stage calls costless although an earlier stage of the plan paid for them.
+
+        Their rows hold the earlier purchase, so they keep its measure and its note. Example: stage 1 buys an energy manager for
+        the use of surplus solar power, and stage 2 installs a battery that would have brought one. The energy manager stays the
+        purchase of stage 1, and the measure gets no second row that says nothing was bought.
+
+        Args:
+            record: The stage's record.
+            measures: Subject -> measure, merged from the stages before.
+            costless: The costless subjects of the stages before.
+        """
+        paid = {subject: measure_id for subject, measure_id in measures.items() if measure_id is not None and subject not in costless}
+        return {
+            subject for subject in record.costless_subjects
+            if subject in paid or (record.subjects.get(subject) == subject and subject in paid.values())
+        }
 
     @classmethod
     def mapping_report_path(cls, directory: str) -> Optional[str]:

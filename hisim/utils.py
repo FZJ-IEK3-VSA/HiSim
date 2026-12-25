@@ -56,9 +56,6 @@ HISIMPATH: Dict[str, Any] = {
     ),
     "fuel_costs": os.path.join(hisim_inputs, "costs_and_emissions", "why_project", "emission_factors_and_costs_fuels.csv"),
     "component_costs": os.path.join(hisim_inputs, "costs_and_emissions", "why_project", "emission_factors_and_costs_devices.csv"),
-    "occupancy_scaling_factors_per_country": os.path.join(
-        hisim_inputs, "loadprofiles", "WHY_reference_data", "scaling_factors_demand.csv"
-    ),
     "occupancy": {
         "CHR01 Couple both at Work": {
             "number_of_residents": [
@@ -104,34 +101,6 @@ HISIMPATH: Dict[str, Any] = {
                 "predefined_lpg_household_chr01",
                 "data_processed",
                 "SumProfiles.HH1.Warm Water.csv",
-            ),
-        },
-        "AVG": {
-            "number_of_residents": [
-                os.path.join(
-                    hisim_inputs,
-                    "loadprofiles",
-                    "WHY_reference_data",
-                    "BodilyActivityLevel.High.HH1.json",
-                ),
-                os.path.join(
-                    hisim_inputs,
-                    "loadprofiles",
-                    "WHY_reference_data",
-                    "BodilyActivityLevel.Low.HH1.json",
-                ),
-            ],
-            "electricity_consumption": os.path.join(
-                hisim_inputs,
-                "loadprofiles",
-                "WHY_reference_data",
-                "AVG.csv",
-            ),
-            "water_consumption": os.path.join(
-                hisim_inputs,
-                "loadprofiles",
-                "WHY_reference_data",
-                "WarmWater.csv",
             ),
         },
     },

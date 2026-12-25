@@ -6,7 +6,7 @@ import argparse
 import sys
 from typing import Optional, Sequence
 
-from scripts.pr_stack import follow, next_up, panel
+from scripts.pr_stack import check, follow, next_up, panel
 from scripts.pr_stack_roller import DEFAULT_REPO
 
 
@@ -15,6 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m scripts.pr_stack", description="The rules for a stack of pull requests, as commands.")
     parser.add_argument("--repo", default=DEFAULT_REPO, help=f"GitHub owner/repo (default: {DEFAULT_REPO}).")
     commands = parser.add_subparsers(dest="command", required=True)
+    check.add_command(commands)
     follow.add_command(commands)
     next_up.add_command(commands)
     panel.add_command(commands)

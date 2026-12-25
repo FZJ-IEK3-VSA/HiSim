@@ -1,6 +1,7 @@
 """The command ``panel``: puts the label ``review: panel`` on the pull requests the review panel should look at.
 
-The panel takes one to two hours per round, so it gets the changes most likely to hide a fault. The rule is in
+The panel takes one to two hours per round, so it gets the changes most likely to hide a fault, and each only after a first
+review whose findings are settled: it need not find again what a quicker review finds. The rule is in
 :class:`PanelRule`; ``.github/workflows/panel-labels.yml`` applies it every hour to all open pull requests.
 """
 
@@ -91,7 +92,8 @@ def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnap
     """Put the panel's label on the pull requests the rule selects.
 
     Each pull request gets the label from here at most once. After a round, or when a person decides against one, the
-    label is taken off and stays off; a second round is asked for by hand. Drafts wait until they are ready.
+    label is taken off and stays off; a second round is asked for by hand. Drafts wait until they are ready, and every
+    pull request until it is reviewed.
 
     Args:
         client: The access to GitHub.
@@ -99,10 +101,12 @@ def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnap
         dry_run: Report only, change nothing.
 
     Returns:
-        The pull requests that got the label, each with the reason, and those that had it before and lost it.
+        The pull requests that got the label, each with the reason, those that wait for their first review, and those that
+        had the label before and lost it.
     """
     labelled: List[dict[str, Any]] = []
     had_it_before: List[int] = []
+    waiting_for_review: List[int] = []
     for pull_request in pull_requests:
         number = pull_request.number
         if pull_request.is_draft or PanelRule.LABEL in pull_request.labels:
@@ -113,12 +117,15 @@ def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnap
         if client.was_ever_labelled(number, PanelRule.LABEL):
             had_it_before.append(number)
             continue
+        if not pull_request.is_reviewed:
+            waiting_for_review.append(number)
+            continue
         if not dry_run:
             if not labelled:
                 client.ensure_label(PanelRule.LABEL, PanelRule.LABEL_COLOR, PanelRule.LABEL_DESCRIPTION)
             client.add_label(number, PanelRule.LABEL)
         labelled.append({"pr": number, "reason": reason})
-    return {"dry_run": dry_run, "labelled": labelled, "had_it_before": had_it_before}
+    return {"dry_run": dry_run, "labelled": labelled, "waiting_for_review": waiting_for_review, "had_it_before": had_it_before}
 
 
 def run(args: argparse.Namespace) -> int:

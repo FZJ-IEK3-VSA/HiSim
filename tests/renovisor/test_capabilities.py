@@ -121,8 +121,6 @@ EXPECTED_NOT_IMPLEMENTED = {
 }
 
 
-
-
 @pytest.mark.base
 class TestTheProbeSet:
     """The set is data, and it covers the two ends of the sparseness rule."""
@@ -343,7 +341,6 @@ class TestTheProbeSet:
             assert entry["cost"][f"min_in_euro_per_{unit}"] <= entry["cost"][f"max_in_euro_per_{unit}"], probe.name
 
 
-
 class TestTheListIsHonestInBothDirections:
     """T-NIY, which runs on every pull request."""
 
@@ -387,7 +384,6 @@ class TestTheListIsHonestInBothDirections:
         )
 
         assert Whitelist.load(listed).entries()[0].tracked == ("hisim-6clg", "hisim-renovisor-translator-epc.4")
-
 
 
 class TestTheDocument:
@@ -465,7 +461,6 @@ class TestTheDocument:
         }
 
 
-
 class TestTheRunner:
     """Every probe goes through validate, apply and translate, and nothing else."""
 
@@ -480,7 +475,6 @@ class TestTheRunner:
         results = ProbeRunner().run([probe])
 
         assert results[0].refused == ("location.country.unsupported",)
-
 
 
 class TestANoteFollowsTheStatusItExplains:
@@ -548,7 +542,6 @@ class TestANoteFollowsTheStatusItExplains:
         assert NoteAggregation.note_of(observations, ReportStatus.APPROXIMATED) is None
 
 
-
 class TestTheResultsSection:
     """The step 8 addendum B: what the caller gets back, beside what the translator accepts."""
 
@@ -559,7 +552,6 @@ class TestTheResultsSection:
 
         assert section["kpis"] == [row.to_json() for row in KpiSchema.rows()]
         assert section["costs"] == [row.to_json() for row in CostSchema.rows()]
-
 
 
 def _bound_of(path: str) -> Dict[str, Any]:
@@ -576,7 +568,6 @@ def _bound_of(path: str) -> Dict[str, Any]:
         return bound.published()
     leaf = dict(SchemaLeaves.settable()).get(path, {})
     return {keyword: leaf[keyword] for keyword in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") if keyword in leaf}
-
 
 
 class TestNumericOptions:
@@ -603,7 +594,6 @@ class TestNumericOptions:
                     continue
                 for point in ProbeSet.option_points(measure_id, option.name, stage_zero=False):
                     assert bound.holds(point), (measure_id, option.name, point)
-
 
 
 class TestNumericFields:
@@ -690,7 +680,6 @@ class TestNumericFields:
                 assert shapes[path] is FieldShape.NUMERIC, path
 
 
-
 class TestTheVersionSixDocument:
     """What measure-capabilities 0.6.0 adds (beads hisim-capability-refused-values-d3a8, hisim-capability-option-scope-27c4)."""
 
@@ -700,7 +689,6 @@ class TestTheVersionSixDocument:
         values = [{"value": "AB"}, {"value": "MFH"}, {"value": "SFH"}, {"value": "XX"}]
 
         assert [item["value"] for item in Aggregation.in_plan_order(values, ["SFH", "TH", "MFH", "AB"])] == ["SFH", "MFH", "AB", "XX"]
-
 
 
 def _missing_options(measure_id: str, options: Dict[str, Any]) -> Set[str]:
@@ -719,7 +707,6 @@ def _missing_options(measure_id: str, options: Dict[str, Any]) -> Set[str]:
     return set()
 
 
-
 def _validated(probe: Probe) -> ProbeResult:
     """Return a probe's result from the request validation alone: refused with its problems, or accepted with no lines."""
     try:
@@ -729,11 +716,9 @@ def _validated(probe: Probe) -> ProbeResult:
     return ProbeResult(probe=probe)
 
 
-
 def _bare_field_probe(path: str, value: Any) -> ProbeResult:
     """Return the validated probe of one inventory value on the anchor, without the value's prelude."""
     return _validated(ProbeSet._field_probe(Probe(name="no prelude", kind=ProbeKind.FIELD), path, value))  # pylint: disable=protected-access
-
 
 
 @pytest.mark.base
@@ -769,7 +754,6 @@ class TestTheSchemaHiSimChecksAgainst:
         assert schemas["ImplementedOption"]["properties"]["access_level"] == vendored["ImplementedOption"]["properties"]["access_level"]
         assert schemas["ImplementedMeasure"]["properties"]["status"] == vendored["ImplementedMeasure"]["properties"]["status"]
         assert "required_one_of" not in schemas["ImplementedMeasure"]["properties"]
-
 
 
 @pytest.mark.base
@@ -834,7 +818,6 @@ class TestAFieldNoAcceptedProbeReached:
             Refusals.assert_announced([result], body)
 
 
-
 class TestAnUnsupportedValueIsRefusedInEveryRequest:
     """``unsupported`` is a value the validation refuses whatever else a request states (owner decision 2026-12-05)."""
 
@@ -877,7 +860,6 @@ class TestAnUnsupportedValueIsRefusedInEveryRequest:
         context = _bare_field_probe("home_inventory.building_config.general.tabula_building_type", "TH")
 
         Refusals.assert_unconditional([refused, context])
-
 
 
 @pytest.mark.base
@@ -965,7 +947,6 @@ class TestARefusedPair:
         Aggregation.entries([result])
 
 
-
 @pytest.mark.base
 class TestAPairsSetupIsNoTerm:
     """A pair's prelude, set only so that its change is legal, is no term of the conditions it gives."""
@@ -1001,7 +982,6 @@ class TestAPairsSetupIsNoTerm:
         assert Conditions.terms(Conditions.changes(pair), "home_inventory.already_performed_measures.heating_system.scop_en14825_w35", pair.name) == [
             {"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]},
         ]
-
 
 
 @pytest.mark.base

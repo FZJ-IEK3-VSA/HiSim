@@ -20,7 +20,7 @@ single-PR diff until its parent merges.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import re
 import subprocess
@@ -35,6 +35,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.pr_stack.carried import CarriedChecks  # noqa: E402  pylint: disable=wrong-import-position
 from scripts.pr_stack.checks import (  # noqa: E402  pylint: disable=wrong-import-position
     FAIL_CONCLUSIONS,
     CheckItem,
@@ -42,6 +43,7 @@ from scripts.pr_stack.checks import (  # noqa: E402  pylint: disable=wrong-impor
     PullRequestSnapshot,
     classify_pr,
     parse_pr_snapshot,
+    workflows_without_success,
 )
 
 DEFAULT_REPO = "FZJ-IEK3-VSA/HiSim"
@@ -169,6 +171,7 @@ class GitHubClient:
         """Initialize the GitHub CLI wrapper for ``repo``."""
         self.repo = repo
         self._run = runner
+        self.carried_checks = CarriedChecks(repo, self._run_checked)
 
     def _run_checked(self, cmd: Sequence[str]) -> str:
         proc = self._run(cmd)
@@ -177,7 +180,7 @@ class GitHubClient:
         return proc.stdout
 
     def fetch_pr(self, pr_number: int) -> PullRequestSnapshot:
-        """Fetch metadata and check rollup for one pull request."""
+        """Fetch metadata and check rollup for one pull request; a last commit without a change has the checks before it."""
         out = self._run_checked(
             [
                 "gh",
@@ -190,7 +193,7 @@ class GitHubClient:
                 "number,headRefName,baseRefName,headRefOid,state,isDraft,labels,statusCheckRollup,mergeable",
             ]
         )
-        return parse_pr_snapshot(json.loads(out))
+        return self.carried_checks.fill_in(parse_pr_snapshot(json.loads(out)))
 
     def list_open_prs_by_prefix(self, head_prefix: str) -> List[int]:
         """List open PR numbers whose head branch starts with ``head_prefix``."""
@@ -318,6 +321,20 @@ class GitHubClient:
         runs = json.loads(proc.stdout)
         return runs[0] if runs else None
 
+    def unfinished_runs(self, head_sha: str) -> Dict[str, int]:
+        """Return the newest run on a commit that has not finished yet, by workflow name.
+
+        A run that waits for an older one to stop has no jobs, so the checks of a pull request do not show it.
+        """
+        out = self._run_checked(
+            ["gh", "run", "list", "--repo", self.repo, "--commit", head_sha, "--limit", "100", "--json", "databaseId,workflowName,status"]
+        )
+        unfinished: Dict[str, int] = {}
+        for run in json.loads(out):
+            if run["status"] != "completed":
+                unfinished[run["workflowName"]] = max(unfinished.get(run["workflowName"], 0), int(run["databaseId"]))
+        return unfinished
+
     def find_bless_pr(self, run_id: int) -> Optional[Dict[str, Any]]:
         """Find the PR opened by ``golden-update.yml`` for ``run_id``."""
         bless_branch = f"bless/golden-{run_id}"
@@ -400,6 +417,27 @@ def _trigger_ci_for_pr(client: GitHubClient, pr: PullRequestSnapshot, dry_run: b
     return f"Triggered CI on #{pr.number} ({pr.head_ref}, base={pr.base_ref}) via label '{RUN_CI_LABEL}'"
 
 
+def _judge_after_unfinished_runs(client: GitHubClient, pr: PullRequestSnapshot, evaluation: PrEvaluation) -> PrEvaluation:
+    """Call a pull request running while a run that will replace its present result has not finished.
+
+    Example: a push started the CI and a label started it again. GitHub stops the first run, whose summary job then fails,
+    while the second one still waits and shows no checks.
+
+    Args:
+        client: The access to GitHub.
+        pr: The pull request.
+        evaluation: Its state by its checks: failed, cancelled, idle, or green without a success of every CI workflow.
+    """
+    if not pr.head_sha:
+        return evaluation
+    unfinished = client.unfinished_runs(pr.head_sha)
+    if evaluation.phase == "FAILED":
+        replaced = all(check.run_id is not None and check.run_id < unfinished.get(check.workflow, 0) for check in evaluation.failed_checks)
+    else:
+        replaced = any(workflow in unfinished for workflow in workflows_without_success(pr))
+    return replace(evaluation, phase="RUNNING", pending_checks=1, failed_checks=(), cancelled_checks=()) if replaced else evaluation
+
+
 def _try_retry_flakes(
     client: GitHubClient,
     pr: PullRequestSnapshot,
@@ -456,6 +494,10 @@ def roll_once(
     """
     snapshots = order_stack([client.fetch_pr(num) for num in config.pr_numbers])
     evals: Dict[int, PrEvaluation] = {pr.number: classify_pr(pr) for pr in snapshots}
+    for pr in snapshots:
+        phase = evals[pr.number].phase
+        if phase in ("FAILED", "CANCELLED") or (phase == "GREEN" and workflows_without_success(pr)):
+            evals[pr.number] = _judge_after_unfinished_runs(client, pr, evals[pr.number])
     triggered: Dict[int, str] = triggered_shas if triggered_shas is not None else {}
     actions: List[str] = []
 
@@ -603,6 +645,7 @@ def roll_once(
     all_bless = config.bless_prs | config.bless_force_prs
     awaiting_localreview: Set[int] = set()
     conflicting: List[int] = []
+    asked_again_next_round = False
     for pr in snapshots:
         if active_count >= config.max_slots:
             break
@@ -620,6 +663,7 @@ def roll_once(
                 comments = client.pr_comment_bodies(pr.number) if LOCALREVIEW_READY_LABEL in pr.labels else []
             except RuntimeError as exc:
                 # Only this PR is held back; the other PRs of this round go on.
+                asked_again_next_round = True
                 actions.append(f"Could not read the comments of #{pr.number}, trying again next round: {exc}")
                 continue
             if not is_localreview_ready(pr, comments):
@@ -643,6 +687,10 @@ def roll_once(
                 blessing_dispatched[pr.number] = pr.head_sha
                 actions.append(f"Dispatched {GOLDEN_UPDATE_WORKFLOW} on #{pr.number} ({pr.head_ref}, force={force})")
             active_blessing.add(pr.number)
+            active_count += 1
+            continue
+        evals[pr.number] = _judge_after_unfinished_runs(client, pr, ev)
+        if evals[pr.number].phase == "RUNNING":  # a push has started it already
             active_count += 1
             continue
         note = _trigger_ci_for_pr(client, pr, config.dry_run)
@@ -671,9 +719,13 @@ def roll_once(
         for pr in snapshots
     ]
     if all(row["phase"] in ("GREEN", "MERGED", "CLOSED") for row in summary_rows):
+        incomplete = {pr.number: workflows_without_success(pr) for pr in snapshots if evals[pr.number].phase == "GREEN"}
+        incomplete = {number: workflows for number, workflows in incomplete.items() if workflows}
+        if incomplete:  # nothing runs any more, so these workflows will not report by themselves
+            return (EXIT_REAL_FAILURE, {"event": "REAL_FAILURE", "kind": "workflow-missing", "without_success": incomplete}, actions)
         return (EXIT_ALL_GREEN, {"event": "ALL_GREEN", "stack": summary_rows}, actions)
 
-    only_conflicts_left = bool(conflicting) and active_count == 0 and not awaiting_localreview
+    only_conflicts_left = bool(conflicting) and active_count == 0 and not awaiting_localreview and not asked_again_next_round
     payload: Dict[str, Any] = (
         {"event": "REAL_FAILURE", "kind": "conflict", "prs": conflicting}
         if only_conflicts_left

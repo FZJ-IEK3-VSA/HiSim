@@ -1,0 +1,424 @@
+"""Tests of the command that prepares the next pull request after a merge (``scripts/pr_stack/follow.py``)."""
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any, Dict, List, Sequence
+
+import pytest
+
+from scripts.pr_stack.__main__ import main
+from scripts.pr_stack.checks import CI_WORKFLOWS, classify_pr, parse_pr_snapshot
+from scripts.pr_stack.follow import Checkout, Follower, FollowClient, WrongStack
+from scripts.pr_stack.next_up import ReadyRule
+
+pytestmark = pytest.mark.base
+
+
+def _checks(conclusion: str = "SUCCESS") -> List[Dict[str, Any]]:
+    """The checks of a complete CI as ``gh pr view`` lists them."""
+    return [
+        {"name": name, "workflowName": name, "status": "COMPLETED", "conclusion": conclusion, "detailsUrl": "https://github.com/o/r/actions/runs/5/job/2"}
+        for name in CI_WORKFLOWS
+    ]
+
+
+class Stack:
+    """A repository with ``main`` and three pull requests on top of each other, and the GitHub that serves it.
+
+    Pull request 1 changes the first line of ``text``, pull request 2, on top of it, the last one, and pull request 3 the
+    third one.
+    """
+
+    LINES = [f"line {number}" for number in range(9)]
+
+    def __init__(self, folder: Path) -> None:
+        """Create the repository, its clone and both branches."""
+        self.remote = folder / "remote.git"
+        self.clone = folder / "clone"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.remote)], check=True)
+        subprocess.run(["git", "clone", "-q", str(self.remote), str(self.clone)], check=True, capture_output=True)
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.org")
+        self.git("commit", "-q", "--allow-empty", "-m", "start")
+        self.commit("main", 0, "line 0")
+        self.pull_requests: Dict[int, Dict[str, Any]] = {}
+        self.merge_commits: Dict[int, str] = {}
+        self.changed_bases: List[str] = []
+        self.label_changes: List[str] = []
+        #: How many of the next answers fail, and how many still name the commit before a push.
+        self.failing_answers = 0
+        self.late_answers = 0
+        self.heads_before: Dict[int, str] = {}
+        for number, base, line in ((1, "main", 0), (2, "branch-1", 8), (3, "branch-2", 2)):
+            self.git("switch", "-q", "-c", f"branch-{number}", base)
+            self.commit(f"branch-{number}", line, f"changed by {number}")
+            self.pull_requests[number] = {
+                "number": number, "headRefName": f"branch-{number}", "baseRefName": base, "state": "OPEN", "isDraft": False,
+                "labels": [], "statusCheckRollup": _checks(), "mergeable": "MERGEABLE",
+            }
+
+    def git(self, *args: str) -> str:
+        """Run git in the clone."""
+        return subprocess.run(["git", "-C", str(self.clone), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, branch: str, line: int, text: str, file: str = "text") -> None:
+        """Replace one line of a file on a branch and push it."""
+        self.git("switch", "-q", branch)
+        path = self.clone / file
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else list(self.LINES)
+        lines[line] = text
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.git("add", file)
+        self.git("commit", "-q", "--allow-empty", "-m", text)
+        self.git("push", "-q", "origin", branch)
+
+    def merge(self, number: int = 1, squash: bool = True) -> None:
+        """Merge a pull request into ``main`` the way GitHub does; its branch is deleted, the commits stay known as its head."""
+        head = self.head(number)
+        self.pull_requests[number]["headRefOid"] = head
+        self.git("push", "-q", "origin", f"{head}:refs/pull/{number}/head", f":refs/heads/branch-{number}")
+        self.git("switch", "-q", "main")
+        if squash:
+            self.git("merge", "-q", "--squash", head)
+            self.git("commit", "-q", "-m", "squashed")
+        else:
+            self.git("merge", "-q", "--no-ff", "-m", "merged", head)
+        self.git("push", "-q", "origin", "main")
+        self.pull_requests[number]["state"] = "MERGED"
+        self.merge_commits[number] = self.git("rev-parse", "main")
+
+    def head(self, number: int) -> str:
+        """Return the last commit of a pull request on the remote."""
+        return self.git("ls-remote", "origin", f"refs/heads/branch-{number}").split()[0]
+
+    def _answer_about_commit(self, commit: str, after: str) -> Dict[str, Any]:
+        """Answer the question of :class:`CarriedChecks` about a commit, in two pages; only the first commit of branch 2 was tested."""
+        self.git("fetch", "-q", "origin")
+        nodes = [{**check, "checkSuite": {"workflowRun": {"workflow": {"name": check["workflowName"]}}}} for check in _checks()]
+        tested = commit == self.git("rev-parse", "branch-2")
+        pages = {
+            "": {"pageInfo": {"hasNextPage": True, "endCursor": "second"}, "nodes": nodes[:1]},
+            "second": {"pageInfo": {"hasNextPage": False}, "nodes": nodes[1:]},
+        }
+        return {
+            "messageHeadline": self.git("log", "-1", "--format=%s", commit),
+            "parents": {"nodes": [{"oid": self.git("rev-parse", f"{commit}^1")}]},
+            "statusCheckRollup": {"contexts": pages[after]} if tested else None,
+        }
+
+    def _answer_about_pull_request(self, number: int) -> Dict[str, Any]:
+        """Describe a pull request; after a push the first ``late_answers`` still name the commit and the checks before it."""
+        item = self.pull_requests[number]
+        if item["state"] != "OPEN":
+            return {"mergeCommit": {"oid": self.merge_commits.get(number)}, **item}
+        head = self.head(number)
+        before = self.heads_before.get(number, head)
+        if head != before and self.late_answers:
+            self.late_answers -= 1
+            return {**item, "headRefOid": before}
+        return {**item, "headRefOid": head, "statusCheckRollup": item["statusCheckRollup"] if head == before else []}
+
+    def answer(self, cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Answer one command like ``gh``."""
+        out: Any = ""
+        if self.failing_answers:
+            self.failing_answers -= 1
+            return subprocess.CompletedProcess(list(cmd), 1, "", "HTTP 502")
+        if cmd[1:3] == ["pr", "view"]:
+            out = self._answer_about_pull_request(int(cmd[3]))
+        elif cmd[1:3] == ["pr", "list"] and "merged" in cmd:
+            assert cmd[cmd.index("--base") + 1] == "main"
+            out = [{"number": number, "headRefOid": item["headRefOid"]} for number, item in self.pull_requests.items() if item["state"] == "MERGED"]
+        elif cmd[1:3] == ["pr", "list"]:
+            out = [self._answer_about_pull_request(number) for number, item in self.pull_requests.items() if item["state"] == "OPEN"]
+        elif cmd[1:3] == ["api", "graphql"]:
+            fields = dict(item.split("=", 1) for item in cmd if "=" in item)
+            out = {"data": {"repository": {"object": self._answer_about_commit(fields["commit"], fields.get("after", ""))}}}
+        elif cmd[1:4] == ["api", "-X", "PATCH"]:
+            number = int(cmd[4].rsplit("/", 1)[1])
+            self.changed_bases.append(f"{cmd[4]} {cmd[6]}")
+            self.pull_requests[number]["baseRefName"] = "main"
+            self.heads_before[number] = self.head(number)
+        elif cmd[1] == "api":
+            self.label_changes.append(f"{cmd[3]} {cmd[4].split('/issues/')[1]}")
+        return subprocess.CompletedProcess(list(cmd), 0, json.dumps(out), "")
+
+    def follower(self, dry_run: bool = False) -> Follower:
+        """Return the command, looking at this repository and this GitHub without pauses."""
+        client = FollowClient(repo="o/r", runner=self.answer)
+        client.SECONDS_BETWEEN_LOOKS = 0.0  # type: ignore[misc]
+        return Follower(client, Checkout(self.clone), dry_run)
+
+    def follow(self, dry_run: bool = False) -> Dict[str, Any]:
+        """Take one step after the merge of pull request 1 and return its only report."""
+        (report,), settled = self.follower(dry_run).step([1, 2])
+        assert settled == 1
+        return report
+
+
+@pytest.fixture(name="stack")
+def stack_fixture(tmp_path: Path) -> Stack:
+    """Provide a stack of three pull requests."""
+    return Stack(tmp_path)
+
+
+def test_after_a_squash_the_next_one_shows_only_its_own_change(stack: Stack) -> None:
+    """Catches a false conflict after a squash merge, a needless CI run, and a pull request left on the merged branch."""
+    before = stack.head(2)
+    stack.merge()
+
+    report = stack.follow()
+
+    assert report["done"] == "main merged in, CI skipped because it had succeeded" and report["files_main_brings_in"] == 0
+    assert stack.git("rev-list", "--parents", "-n", "1", stack.head(2)).split()[1:] == [before, stack.merge_commits[1]]
+    assert stack.git("log", "-1", "--format=%s", stack.head(2)) == "Merge main after #1 [skip ci]"
+    assert stack.git("diff", "--unified=0", "main", stack.head(2)).splitlines()[-2:] == ["-line 8", "+changed by 2"]
+    assert stack.changed_bases == ["repos/o/r/pulls/2 base=main"]
+
+
+def test_the_skipped_ci_counts_as_succeeded(stack: Stack) -> None:
+    """Catches a pull request that is called untested, and tested again, because its last commit only merged ``main``."""
+    stack.merge()
+    stack.follow()
+
+    assert classify_pr(FollowClient(repo="o/r", runner=stack.answer).fetch_pr(2)).phase == "GREEN"
+
+    stack.git("switch", "-q", "--detach", stack.head(2))
+    stack.git("branch", "-q", "changed")
+    stack.commit("changed", 4, "a later change")
+    stack.git("push", "-q", "origin", "changed:branch-2")
+
+    assert classify_pr(FollowClient(repo="o/r", runner=stack.answer).fetch_pr(2)).phase == "IDLE"
+
+
+@pytest.mark.parametrize(
+    ("checks", "main_moved", "both"),
+    [(_checks("FAILURE"), False, []), (_checks()[:1], False, []), (_checks(), True, ["text"])],
+    ids=["CI failed", "CI incomplete", "main changed the same file"],
+)
+def test_the_ci_runs_when_it_has_something_to_say(stack: Stack, checks: List[Dict[str, Any]], main_moved: bool, both: List[str]) -> None:
+    """Catches a skipped CI on a pull request that was not green, or one of whose files the merge changed."""
+    stack.pull_requests[2]["statusCheckRollup"] = checks
+    if main_moved:
+        stack.commit("main", 4, "from elsewhere")
+    stack.merge()
+
+    report = stack.follow()
+
+    assert report["done"] == "main merged in, CI runs" and report["changed_on_both_sides"] == both
+    assert stack.git("log", "-1", "--format=%s", stack.head(2)) == "Merge main after #1"
+
+
+def test_another_file_from_main_needs_no_new_ci(stack: Stack) -> None:
+    """Catches a full CI for every pull request of the stack because ``main`` got one unrelated file."""
+    stack.commit("main", 4, "from elsewhere", file="other")
+    stack.merge()
+
+    report = stack.follow()
+
+    assert report["done"] == "main merged in, CI skipped because it had succeeded" and report["files_main_brings_in"] == 1
+    assert "from elsewhere" in stack.git("show", f"{stack.head(2)}:other")
+
+
+def test_a_late_fix_of_the_merged_one_comes_along(stack: Stack) -> None:
+    """Catches losing a commit the merged pull request got after the next one had been built on it."""
+    stack.commit("branch-1", 4, "late fix")
+    stack.merge()
+
+    assert stack.follow()["done"] == "main merged in, CI runs"
+    assert "late fix" in stack.git("show", f"{stack.head(2)}:text")
+
+
+def test_a_real_conflict_is_left_to_a_person(stack: Stack) -> None:
+    """Catches a pull request being pushed or moved although both sides changed the same line."""
+    before = stack.head(2)
+    stack.commit("branch-1", 8, "late fix of the line pull request 2 changes")
+    stack.merge()
+
+    assert stack.follow() == {"merged": 1, "next": 2, "conflict": "text"}
+    assert stack.follower().once([1, 2]) == (1, 1) and not stack.label_changes
+    assert stack.head(2) == before and not stack.changed_bases
+
+
+def test_a_merge_commit_needs_no_update(stack: Stack) -> None:
+    """Catches a needless commit after a merge that kept the original commits; the base still changes."""
+    before = stack.head(2)
+    stack.merge(squash=False)
+
+    assert stack.follow()["done"] == "nothing to update, it was not a squash merge"
+    assert stack.head(2) == before and stack.changed_bases == ["repos/o/r/pulls/2 base=main"]
+
+
+def test_a_second_run_changes_nothing(stack: Stack) -> None:
+    """Catches one more commit each time the command runs."""
+    stack.merge()
+    stack.follow()
+    after_first = stack.head(2)
+
+    assert stack.follow()["done"] == "it already holds the merge" and stack.head(2) == after_first
+
+
+def test_a_merge_that_needs_a_ci_run_does_not_keep_the_old_result(stack: Stack) -> None:
+    """Catches the checks from before a merge being taken for those of a merge whose CI has to run."""
+    stack.commit("main", 4, "from elsewhere")
+    stack.merge()
+    stack.follow()
+
+    assert classify_pr(FollowClient(repo="o/r", runner=stack.answer).fetch_pr(2)).phase == "IDLE"
+
+
+@pytest.mark.parametrize("late_answers", [0, 3], ids=["at once", "after a while"])
+@pytest.mark.parametrize("both_changed", [False, True], ids=["CI skipped", "CI runs"])
+def test_the_label_waits_for_the_pushed_commit(stack: Stack, late_answers: int, both_changed: bool) -> None:
+    """Catches ``ready to merge`` on a commit whose CI has to run, because GitHub still showed the commit before it."""
+    stack.pull_requests[2]["labels"] = [{"name": "reviewed: opus"}]
+    if both_changed:
+        stack.commit("main", 4, "from elsewhere")
+    stack.merge()
+    stack.late_answers = late_answers
+
+    assert stack.follower().once([1, 2]) == (0, 1)
+
+    assert stack.label_changes == ([] if both_changed else ["POST 2/labels"])
+
+
+def test_no_label_while_github_does_not_show_the_push(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
+    """Catches a label set by the checks of the commit before the push."""
+    stack.pull_requests[2]["labels"] = [{"name": "reviewed: opus"}, {"name": ReadyRule.LABEL}]
+    stack.merge()
+    stack.late_answers = 1000
+
+    stack.follower().once([1, 2])
+
+    assert not stack.label_changes and "GitHub does not show the pushed commit yet" in capsys.readouterr().out
+
+
+def test_waiting_follows_every_merge_and_survives_a_failing_answer(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the command ending at one failed answer of GitHub, or losing its place in the stack after a merge."""
+    events = [lambda: stack.merge(1), lambda: setattr(stack, "failing_answers", 1), lambda: None, lambda: stack.merge(2), lambda: stack.merge(3)]
+    monkeypatch.setattr("scripts.pr_stack.follow.time.sleep", lambda seconds: events.pop(0)() if seconds else None)
+
+    assert stack.follower().until_all_are_merged([1, 2, 3], seconds_between_looks=1.0) == 0
+
+    assert not events and stack.changed_bases == ["repos/o/r/pulls/2 base=main", "repos/o/r/pulls/3 base=main"]
+    assert stack.git("show", "main:text").splitlines() == ["changed by 1", "line 1", "changed by 3", *Stack.LINES[3:8], "changed by 2"]
+
+
+def test_the_first_look_may_fail_as_well(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches ``--wait`` ending at a failed answer to its first question, and a command without it that waits."""
+    monkeypatch.setattr("scripts.pr_stack.follow.Follower", lambda _client, _checkout, dry_run: stack.follower(dry_run))
+    monkeypatch.setattr("scripts.pr_stack.follow.time.sleep", lambda seconds: None)
+    for number in (1, 2, 3):
+        stack.merge(number)
+    stack.failing_answers = 1
+
+    assert main(["follow", "--prs", "1", "2", "3", "--wait"]) == 0
+
+    stack.failing_answers = 1
+    with pytest.raises(RuntimeError, match="HTTP 502"):
+        main(["follow", "--prs", "1", "2", "3"])
+
+
+def test_waiting_ends_when_github_stays_away(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a command that repeats a hopeless step for ever without anybody noticing."""
+    monkeypatch.setattr("scripts.pr_stack.follow.time.sleep", lambda seconds: None)
+    stack.failing_answers = 1000
+
+    with pytest.raises(RuntimeError, match="HTTP 502"):
+        stack.follower().until_all_are_merged([1, 2], seconds_between_looks=1.0)
+
+    assert stack.failing_answers == 1000 - Follower.MAXIMAL_FAILURES
+
+
+def test_two_merges_before_the_command_runs(stack: Stack) -> None:
+    """Catches the first merged pull request being taken for the one the next was built on."""
+    stack.merge(1)
+    stack.follow()
+    stack.merge(2)
+
+    (report,), settled = stack.follower().step([1, 2, 3])
+
+    assert (report["merged"], report["next"], settled) == (2, 3, 2) and report["files_main_brings_in"] == 0
+
+
+def test_a_list_that_is_no_stack_is_refused(stack: Stack) -> None:
+    """Catches a gap in the list, and a merge into the branch below, moving a foreign change into a pull request to ``main``."""
+    stack.merge(1)
+    with pytest.raises(WrongStack, match="#3 targets branch-2, not the branch of #1"):
+        stack.follower().step([1, 3])
+
+    stack.pull_requests[1]["baseRefName"] = "elsewhere"
+    with pytest.raises(WrongStack, match="#1 was merged into elsewhere"):
+        stack.follower().step([1, 2])
+
+    assert not stack.changed_bases
+
+
+def test_a_gap_is_found_after_github_changed_the_base(stack: Stack) -> None:
+    """Catches the change of a merged pull request that the list lacks being taken for the next one's own."""
+    stack.merge(1)
+    stack.merge(2)
+    stack.pull_requests[3]["baseRefName"] = "main"
+    before = stack.head(3)
+
+    with pytest.raises(WrongStack, match="#3 was built on #2, which is merged and missing in the list"):
+        stack.follower().step([1, 3])
+
+    assert stack.head(3) == before
+
+
+def test_a_foreign_merge_that_came_with_main_is_no_gap(stack: Stack) -> None:
+    """Catches a refused stack because somebody merged a ``main`` with another pull request's own commits into it by hand."""
+    stack.git("switch", "-q", "-c", "branch-4", "main")
+    stack.commit("branch-4", 4, "foreign", file="other")
+    stack.pull_requests[4] = {**stack.pull_requests[1], "number": 4, "headRefName": "branch-4"}
+    stack.merge(4, squash=False)
+    stack.git("switch", "-q", "branch-2")
+    stack.git("merge", "-q", "--no-ff", "-m", "main by hand", "main")
+    stack.git("push", "-q", "origin", "branch-2")
+    stack.merge(1)
+
+    assert stack.follow()["done"].startswith("main merged in")
+
+
+def test_main_merged_by_hand_into_both_is_no_conflict(stack: Stack) -> None:
+    """Catches a false conflict when the two pull requests have more than one common base."""
+    stack.commit("main", 5, "from elsewhere", file="other")
+    for number in (1, 2):
+        stack.git("switch", "-q", f"branch-{number}")
+        stack.git("merge", "-q", "--no-ff", "-m", "main by hand", "main")
+        stack.git("push", "-q", "origin", f"branch-{number}")
+    stack.commit("branch-1", 0, "late fix of its own line")
+    stack.merge()
+
+    assert "conflict" not in stack.follow()
+    assert "late fix of its own line" in stack.git("show", f"{stack.head(2)}:text")
+
+
+def test_a_dry_run_changes_nothing(stack: Stack) -> None:
+    """Catches a dry run that pushes or changes a base."""
+    before = stack.head(2)
+    stack.merge()
+
+    assert stack.follow(dry_run=True)["done"].startswith("main merged in")
+    stack.pull_requests[2].update(labels=[{"name": "reviewed: opus"}], baseRefName="main")  # as GitHub does when it deletes the branch
+    assert stack.follower(dry_run=True).once([1, 2]) == (0, 1)
+    assert stack.head(2) == before and not stack.changed_bases and not stack.label_changes
+
+
+def test_nothing_happens_before_the_merge_and_a_closed_one_stops_it(stack: Stack) -> None:
+    """Catches work on a pull request whose predecessor is still open, or was closed without a merge."""
+    follower = stack.follower()
+    assert follower.step([1, 2]) == ([], 0)
+
+    stack.pull_requests[1]["state"] = "CLOSED"
+    with pytest.raises(WrongStack, match="#1 was closed without a merge"):
+        follower.step([1, 2])
+
+
+def test_a_pull_request_without_a_commit_is_left_alone() -> None:
+    """Catches a question to GitHub about a commit the listing did not name."""
+    client = FollowClient(repo="o/r", runner=lambda cmd: pytest.fail(f"asked {cmd}"))
+    raw = {"number": 1, "headRefName": "a", "baseRefName": "main"}
+    assert not client.carried_checks.fill_in(parse_pr_snapshot(raw)).checks

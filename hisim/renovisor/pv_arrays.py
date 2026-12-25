@@ -117,8 +117,8 @@ class PvInstallation:
 
     - A record equal to the building's keeps the array.
     - One that differs only by a larger share of the face and a higher power keeps it and buys the difference.
-    - Any other difference replaces the modules of the face. So a plan that keeps them states their condition and their
-      remaining performance as the building does: 3 kW in good condition where the building has 3 kW in bad condition
+    - Any other difference replaces the modules of the face. So a plan that keeps them states their year, their
+      condition and their remaining performance as the building does: 3 kW in good condition where the building has 3 kW in bad condition
       are new modules, and are paid.
     - A record on a face without modules is a new array.
     - An array of the building whose face no record names is taken down.

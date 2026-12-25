@@ -248,8 +248,8 @@ states one is refused (`key.unknown`); bead hisim-route-e-missing-inputs-db0d tr
 `building_config.envelope_details.roof.faces`; `arrays` and `size_in_percent_of_roof_area` are refused with no alias)
 is simulated as an array of its own, with its power, azimuth and tilt (`pv_arrays.PvInstallation`). The array and its
 cost subject are named by the face, e.g. `pv-azimuth_180_tilt_30-PVSystem`, so an array has the same name in every
-stage of a plan. A record naming no face (an installation known only by its kWp) is the array `pv_system`, due south at
-the tilt of the roof's shape, `defaulted`.
+stage of a plan. A record naming no face (an installation known only by its kWp) is the array `pv_system`
+(`pv_system_renewed` where a plan exchanges it), due south at the tilt of the roof's shape, `defaulted`.
 
 A plan's records are the installation after the measure. Each is compared with the building's record on the same face,
 as the contract's note on `faces` says:
@@ -262,8 +262,9 @@ as the contract's note on `faces` says:
 | on a face without modules | a new array | `azimuth_90_tilt_30` | its power |
 | none on a face with modules | the array is taken down | | nothing; the report says so |
 
-`condition` and `remaining_performance_in_percent` are compared like every other field, because the contract reads a
-changed or missing figure as new modules. A plan that keeps an array therefore repeats both as the building states them.
+`installation_year`, `condition` and `remaining_performance_in_percent` are compared like every other field, because the
+contract reads a changed or missing figure as new modules. A plan that keeps an array therefore repeats all three as the
+building states them.
 Example: the building has 3 kWp in bad condition; a plan with 3 kWp in good condition, or with no condition, buys 3 kWp.
 
 Every stage of a plan is compared with the building, not with the stage before it. So two plans are priced too low:
@@ -663,7 +664,8 @@ order; the five subject keys repeat the report's own; `energy_effect_not_simulat
 report's list of the measures whose energy effect HiSim does not simulate (version 2 of the record;
 each is one of `measures`); `catalogue` holds the tables a quote is
 checked against (every measure id, the measures that cost nothing, and per measure the rule naming
-the subject a quote prices). A report written by an image from before the record existed has no
+the subject a quote prices; `"may_buy_several": true` in the rule of `photovoltaic_system` says that one stage
+may buy several arrays, of which the first by name carries the quote). A report written by an image from before the record existed has no
 `economics_stage`, and one with a version-1 record lacks the list; both are refused, translate that
 stage again.
 

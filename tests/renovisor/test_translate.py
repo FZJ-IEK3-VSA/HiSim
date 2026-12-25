@@ -1161,6 +1161,8 @@ class TestTheBuildingsDevices:
         assert [(array.subject, array.size, array.installation_year) for array in arrays] == [
             ("pv-azimuth_180_tilt_30-PVSystem", 1.0, 2012), ("pv-pv_system-PVSystem", 3.0, 2018),
         ]
+        years = "/home_inventory/already_performed_measures/photovoltaic_system/faces/{index}/installation_year"
+        assert [array.installation_year_request_pointer for array in arrays] == [years.format(index=1), years.format(index=0)]
         for index, record in enumerate(records):
             line = system.report.line(f"{self.ARRAY}.faces[{index}].installation_year")
             assert line is not None and (line.status, line.value) == (ReportStatus.USED, record["installation_year"])
@@ -1963,7 +1965,7 @@ class TestTheEconomicsOnlyLeaves:
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note == (
             "HiSim prices this measure from its cost database; a request's cost block is used only for "
-            "insulation, windows, doors, air sealing and solar panels so far."
+            "insulation, windows, doors, air sealing, facade surfaces, roof coverings, window shading and thermal covers, and solar panels so far."
         )
 
 

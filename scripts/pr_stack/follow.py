@@ -57,9 +57,9 @@ class Follower:
     #: Answers that waiting does not change: the login is refused, or there is no such pull request.
     LASTING_FAILURES = ("HTTP 401", "Could not resolve to a PullRequest")
     #: While waiting for a merge, the labels are looked at so often: a CI that ends makes a pull request ready.
-    SECONDS_BETWEEN_LABELS = 120.0
+    SECONDS_BETWEEN_LABELS = 60.0
     #: So often it looks whether the CI has room for another pull request; idle runners should not wait long.
-    SECONDS_BETWEEN_CI_STARTS = 90.0
+    SECONDS_BETWEEN_CI_STARTS = 60.0
 
     def __init__(self, client: FollowClient, checkout: Checkout, dry_run: bool, runs_tests: bool = True, maximal_branches: int = CiRule.MAXIMAL_BRANCHES) -> None:
         """Hold the access to GitHub and to git, whether to report only, whether to test a merge, and the limit of the CI."""

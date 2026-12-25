@@ -501,9 +501,9 @@ an `OUT` port as production), with or without an EMS, so the grid import stays a
 its own decisions. The double-count check of §3.3 stays: a meter written to read the balance and a flow is refused.
 The rest of this section describes the design before that decision.
 
-Without an EMS the meter computes the exchange from the flows (twin `metered_directly`, `:145-171` of
-`household_heatpump_building_sizer.grouped.energy_system.yaml`); with one, `control/ems_self_consumption` observes the
-flows and outputs their sum, `TotalElectricityToOrFromGrid`, which the meter reads (`ems_with_battery`, `:105-109`).
+Without an EMS the meter computes the exchange from the flows (the option `metered_directly` of the
+grouped heat-pump file, since removed); with one, `control/ems_self_consumption` observes the flows and outputs their
+sum, `TotalElectricityToOrFromGrid`, which the meter reads (the option `ems_with_battery` of the same file).
 Adding a `control` import changes the `grid` import only if its author edits `observes:`; left at the default, the
 double-count check of §3.3 fails the file, once the meter declares a dynamic default connection from the EMS (†, dry
 run G6). The only "exactly once" rule is actuation (D21). A second meter (`hp_tariff_meter`, §4.1) is one more
@@ -1498,7 +1498,8 @@ The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.
   face no record names is taken down. Condition and remaining performance count as a difference like any other field:
   the contract's note of 2026-12-14 on `remaining_performance_in_percent` (a restated face carries its figure unchanged,
   "or it would read as the face's modules replaced") replaced the sentence of 2026-12-11 that a changed remaining
-  performance keeps the array. Two records on one face are refused. Each instance is its own cost subject, bound to its register entry; a bought
+  performance keeps the array. Two records on one face are refused. Each instance is its own cost subject; a kept
+  one and one that replaces modules answer for the register entry of the building's array, a new one and an extension have none; a bought
   array is priced at the package's per-kWp band times its kWp; the Irish `IE_SEAI_SOLAR_PV` grant is aggregated per
   dwelling (§10.4). Rejected on 2026-12-24: the keys by order of 2026-12-11 (`pv_system_2`, `pv_added`), which name
   another array as soon as a stage adds or removes one, so that a plan buys the same array twice.

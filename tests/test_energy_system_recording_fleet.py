@@ -626,6 +626,22 @@ def test_a_clean_check_run_passes_and_says_so(
 
 
 @pytest.mark.base
+def test_a_check_run_with_a_moved_twin_fails_and_names_it(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Catches a --check that finds a twin out of date and still ends with exit code zero.
+
+    Every recording succeeds here and one of them differs from the committed file, the case the check exists for.
+    """
+    monkeypatch.setattr(Recorder, "record", CopyingStubRecorder(altered=["basic_household"]).record)
+
+    exit_code = main(["--check"])
+    printed = capsys.readouterr().out
+
+    assert exit_code == 1
+    assert "The committed twin of basic_household is out of date:" in printed and "+# moved" in printed
+    assert "Every committed twin is exactly what recording produces." not in printed
+
+
+@pytest.mark.base
 def test_two_parallel_writers_of_the_same_new_parameters_converge_on_one_file(tmp_path: Path) -> None:
     """Catches the race the parallel fleet run would otherwise hit on a new parameter file.
 

@@ -503,7 +503,7 @@
 # buys new modules.
 - measure: photovoltaic_system.faces.used_area_in_percent
   note: Not simulated; the record's power_in_watt sizes the array, not its share of the face. The building's record and the plan's are compared by it, to decide whether the array is kept, extended or bought anew.
-  deliberate: The stated peak power is what the simulation needs; the share only checks it against the face's area, which the backend's contract validation does.
+  deliberate: The stated peak power is what the simulation needs; the backend's contract validation checks the share against the face's area, and the translator only compares it between the building's record and the plan's.
 
 - measure: photovoltaic_system.faces.remaining_performance_in_percent
   note: Not simulated; the array works at its full rated performance. The building's record and the plan's are compared by it, to decide whether the array is kept or bought anew.

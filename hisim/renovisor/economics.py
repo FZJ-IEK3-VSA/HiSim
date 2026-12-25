@@ -704,7 +704,7 @@ class EconomicContextBuilder:
     #: The technical attribute the peak power of the photovoltaic array is published under. It is
     #: published as information for condition authors — a scheme that conditions on array size
     #: can read it — and no shipped scheme reads it: since hisim-economics-engine-cyc.3 the Irish PV grant is
-    #: tiered on the cost facts' own size, which every array has. It is only published when the
+    #: tiered on the size the cost facts state, summed over the arrays one stage buys. It is only published when the
     #: request pins the array's power, because an installation stated without face records has no
     #: peak power until the simulation has run (HiSim's roof-area law sizes it).
     PEAK_POWER_ATTRIBUTE: ClassVar[str] = "peak_power_in_kwp"
@@ -1039,8 +1039,9 @@ class EconomicContextBuilder:
         """Everything that was already in the building, with what replaces it.
 
         Four groups in one list, in the order a reader of the register would expect them: the
-        heat generator, the devices of :class:`DeviceAssets`, the equipment of
-        :class:`TwinEquipment` the baseline twin carries, and the five envelope elements. Each
+        heat generator, the devices (the solar arrays of :class:`SolarArrayCosts` and those of
+        :class:`DeviceAssets`), the equipment of :class:`TwinEquipment` the baseline twin carries,
+        and the five envelope elements. Each
         carries the year it was installed — the request's own when it states one, its mid-life
         year (:class:`UnknownAge`) otherwise — and the asset classes of the measures that supersede it.
 
@@ -1878,7 +1879,8 @@ class EconomicContextBuilder:
         The devices are simulation components, so the engine names their cost subjects itself —
         the component name of the energy-system file. What it cannot know is which catalogue
         measure put them there, and that is exactly what the result document stamps on the
-        investment build-up, so it is recorded here.
+        investment build-up, so it is recorded here. The solar arrays have one subject each, and a
+        price block of their measure that prices none of them is noted as unread.
 
         The equipment of :class:`TwinEquipment` a measure replaces is stamped with that measure
         -- the buffer a ``heating_system`` measure installs with the new generator carries

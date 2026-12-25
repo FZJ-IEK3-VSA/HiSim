@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.pv_arrays import PvArray
+from hisim.renovisor.request import InventorySchema
 from hisim.renovisor.roles import ProvenanceSpec, WriteOrigin
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -19,7 +20,18 @@ StatedLookup = Callable[[str], Any]
 
 def _planned_path(measure_id: str, option: str) -> str:
     """Return the canonical source key for one planned measure option."""
-    return f"package.measures[{measure_id}].options.{option}"
+    return f"{_measure_path(measure_id)}.options.{option}"
+
+
+def _measure_path(measure_id: str) -> str:
+    """Return the source key for one planned measure: ``package.measures[id=windows]``."""
+    return f"package.measures[id={measure_id}]"
+
+
+def _sent_options(stated: StatedLookup, measure_id: str) -> Dict[str, Any]:
+    """Return the options of one measure of the package as the request states them, before any default."""
+    measures = stated(f"{InventoryPaths.PACKAGE}.measures") or []
+    return next((dict(measure.get("options") or {}) for measure in measures if measure.get("id") == measure_id), {})
 
 
 def _with_planned(
@@ -153,11 +165,10 @@ def element_u_value(
     if matching_layers:
         measure_names = []
         for layer in matching_layers:
-            sources[f"package.measures[{layer.measure_id}]"] = {
-                "thickness_in_mm": layer.thickness_in_mm,
-                "thermal_conductivity_w_mk": layer.material.thermal_conductivity_w_mk,
-            }
-            measure_names.append(layer.measure_id)
+            sources[f"{_measure_path(layer.measure_id)}.options"] = _sent_options(stated, layer.measure_id)
+            measure_names.append(
+                f"{layer.measure_id}: {layer.thickness_in_mm:g} mm at {layer.material.thermal_conductivity_w_mk:g} W/(m K)"
+            )
         joined = ", ".join(measure_names)
         base_desc = "stated inventory U-value" if sources[u_path] is not None else "TABULA archetype U-value"
         return ProvenanceSpec(
@@ -167,7 +178,7 @@ def element_u_value(
         )
     opening_measure = "windows" if element is ThermalElement.WINDOW else "external_doors"
     if planned_opening is not None:
-        sources[f"package.measures[{opening_measure}].options"] = dict(planned_opening)
+        sources[f"{_measure_path(opening_measure)}.options"] = dict(planned_opening)
         direct = planned_opening.get("u_value_in_watt_per_m2_per_kelvin") is not None
         if not direct and element is ThermalElement.DOOR:
             sources[InventoryPaths.COUNTRY] = stated(InventoryPaths.COUNTRY)  # its grant requirement caps the door's U-value
@@ -238,10 +249,12 @@ def emitter_system(
 ) -> ProvenanceSpec:
     """Build provenance for ``HeatDistributionController.heating_system``."""
     if defaulted:
+        states_none = stated(occurrence_key) == InventorySchema.NOT_PERFORMED
+        why = "the house states none and the planned heat generator needs them" if states_none else "the request states none"
         return ProvenanceSpec(
             WriteOrigin.REQUEST_DEFAULT,
             {occurrence_key: stated(occurrence_key)},
-            f"Defaulted unstated emitter system to conventional radiators ({member_name}).",
+            f"Defaulted the emitters to conventional radiators ({member_name}), because {why}.",
         )
     sources, from_plan = _with_planned(
         stated, option_path, "heat_distribution_system", "type_of_system", planned_options
@@ -342,6 +355,19 @@ def pv_default_orientation(stated: StatedLookup, array: PvArray, name: str, effe
     return ProvenanceSpec(WriteOrigin.REQUEST_DEFAULT, sources, rule)
 
 
+def _battery_option(stated: StatedLookup, planned_options: Optional[Mapping[str, Any]], option: str) -> Dict[str, Any]:
+    """Return one option of the battery the house has after the plan, by its request path.
+
+    A planned battery takes the place of the building's, so nothing the building states about its own counts then.
+    Example: a plan stating only 2500 W gives ``{"package.measures[id=battery_system].options.capacity_in_kwh": None}``
+    for the capacity, also where the building states 8 kWh.
+    """
+    if planned_options is not None:
+        return {_planned_path("battery_system", option): planned_options.get(option)}
+    path = InventoryPaths.occurrence_option("battery_system", option)
+    return {path: stated(path)}
+
+
 def battery_capacity(
     stated: StatedLookup,
     planned_options: Optional[Mapping[str, Any]],
@@ -353,23 +379,19 @@ def battery_capacity(
     sizing_rule: Optional[str],
 ) -> ProvenanceSpec:
     """Build provenance for ``Battery.custom_battery_capacity_generic_in_kilowatt_hour``."""
-    cap_path = InventoryPaths.occurrence_option("battery_system", "capacity_in_kwh")
-    soh_path = InventoryPaths.occurrence_option("battery_system", "state_of_health_in_percent")
-    sources, from_plan = _with_planned(stated, cap_path, "battery_system", "capacity_in_kwh", planned_options)
-    sources[soh_path] = stated(soh_path)
-    if planned_options is not None and "state_of_health_in_percent" in planned_options:
-        sources[_planned_path("battery_system", "state_of_health_in_percent")] = planned_options["state_of_health_in_percent"]
+    sources = {
+        **_battery_option(stated, planned_options, "capacity_in_kwh"),
+        **_battery_option(stated, planned_options, "state_of_health_in_percent"),
+    }
     if capacity_from_power:
-        pow_path = InventoryPaths.occurrence_option("battery_system", "power_in_watt")
-        sources[pow_path] = stated(pow_path)
-        if planned_options is not None and "power_in_watt" in planned_options:
-            sources[_planned_path("battery_system", "power_in_watt")] = planned_options["power_in_watt"]
-    winner = "planned battery_system" if from_plan else "building inventory battery_system"
+        sources.update(_battery_option(stated, planned_options, "power_in_watt"))
+    winner = "planned battery_system" if planned_options is not None else "building inventory battery_system"
     if health_in_percent is not None and arithmetic is not None:
+        sized = "" if sizing_rule is None else f"; the rated capacity is {sizing_rule}"
         return ProvenanceSpec(
             WriteOrigin.REQUEST_CONVERTED,
             sources,
-            f"Scaled rated {winner} capacity by state_of_health_in_percent ({arithmetic}).",
+            f"Scaled the rated capacity of the {winner} by state_of_health_in_percent ({arithmetic}){sized}.",
         )
     if capacity_from_request and not capacity_from_power:
         return ProvenanceSpec(
@@ -388,20 +410,27 @@ def battery_power(
     stated_power: bool,
 ) -> ProvenanceSpec:
     """Build provenance for ``Battery.custom_pv_inverter_power_generic_in_watt``."""
-    pow_path = InventoryPaths.occurrence_option("battery_system", "power_in_watt")
-    sources, from_plan = _with_planned(stated, pow_path, "battery_system", "power_in_watt", planned_options)
+    sources = _battery_option(stated, planned_options, "power_in_watt")
     if stated_power:
-        winner = "planned battery_system" if from_plan else "building inventory battery_system"
+        winner = "planned battery_system" if planned_options is not None else "building inventory battery_system"
         return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, sources, f"Copied directly from {winner} power_in_watt.")
-    cap_path = InventoryPaths.occurrence_option("battery_system", "capacity_in_kwh")
-    sources[cap_path] = stated(cap_path)
-    if planned_options is not None and "capacity_in_kwh" in planned_options:
-        sources[_planned_path("battery_system", "capacity_in_kwh")] = planned_options["capacity_in_kwh"]
+    sources.update(_battery_option(stated, planned_options, "capacity_in_kwh"))
     return ProvenanceSpec(
         WriteOrigin.REQUEST_DEFAULT,
         sources,
         "Defaulted unstated battery inverter power to 0.5 C (500 W per kWh of rated capacity).",
     )
+
+
+def _collector_faces(stated: StatedLookup, faces_path: str, planned_options: Optional[Mapping[str, Any]]) -> Tuple[Dict[str, Any], str]:
+    """Return the face records the collector is simulated with, by their request path, and whose they are in words.
+
+    A plan's records are the whole collector; a planned collector without records keeps the building's.
+    """
+    planned = (planned_options or {}).get("faces")
+    if planned:
+        return {_planned_path("solar_thermal_system", "faces"): planned}, "planned solar_thermal_system.faces"
+    return {faces_path: stated(faces_path)}, "building inventory solar_thermal_system.faces"
 
 
 def solar_orientation(
@@ -416,18 +445,16 @@ def solar_orientation(
     effective_shape: str,
 ) -> ProvenanceSpec:
     """Build provenance for solar-thermal azimuth or tilt, resolving faces vs ``roof.shape``."""
-    faces_path = f"{key}.faces"
-    sources, from_plan = _with_planned(stated, faces_path, "solar_thermal_system", "faces", planned_options)
+    sources, winner = _collector_faces(stated, f"{key}.faces", planned_options)
     if is_tilt:
         sources[InventoryPaths.ROOF_SHAPE] = roof_shape_stated
-    winner = "planned solar_thermal_system.faces" if from_plan else "building inventory solar_thermal_system.faces"
     if stated_value is not None:
         origin = WriteOrigin.REQUEST_DIRECT if record_count <= 1 else WriteOrigin.REQUEST_CONVERTED
         extra = _overriding(roof_shape_stated, "roof.shape") if is_tilt else ""
         detail = (
             f"Copied directly from the single {winner} record{extra}."
             if record_count <= 1
-            else f"Selected orientation of the largest {winner} record{extra}."
+            else f"Selected orientation of the largest {winner} record that names a roof face{extra}."
         )
         return ProvenanceSpec(origin, sources, detail)
     if is_tilt and roof_shape_stated is not None:
@@ -483,25 +510,28 @@ def emitter_design_supply_class(
 
 
 def heat_pump_flow_temperature(stated: StatedLookup, path: str) -> ProvenanceSpec:
-    """Build provenance for ``MoreAdvancedHeatPumpHPLib.flow_temperature_in_celsius``."""
+    """Build provenance for ``MoreAdvancedHeatPumpHPLib.flow_temperature_in_celsius``, which no stated flow temperature decides."""
+    stated_in_celsius = stated(path)
     return ProvenanceSpec(
         WriteOrigin.TRANSLATOR_CHOICE,
-        {path: stated(path)},
-        "Rated the heat pump at the supply temperature its emitters need on the design day.",
+        {} if stated_in_celsius is None else {path: stated_in_celsius},
+        "Rated the heat pump at the supply temperature its emitters need on the design day"
+        f"{_overriding(stated_in_celsius, 'the stated design flow temperature')}.",
     )
 
 
-def dhw_storage_volume(stated: StatedLookup, path: str, planned_options: Optional[Mapping[str, Any]]) -> ProvenanceSpec:
-    """Build provenance for ``DHWStorage.volume_heating_water_storage_in_liter``."""
-    sources, _ = _with_planned(stated, path, "hot_water_system", "storage_volume_in_liter", planned_options)
-    return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, sources, "Copied directly from the stated domestic hot-water storage volume.")
+def dhw_storage_volume(stated: StatedLookup, path: str) -> ProvenanceSpec:
+    """Build provenance for ``DHWStorage.volume_heating_water_storage_in_liter``, which only the building's volume decides."""
+    return ProvenanceSpec(
+        WriteOrigin.REQUEST_DIRECT, {path: stated(path)}, "Copied directly from the building inventory domestic hot-water storage volume."
+    )
 
 
 def tank_insulation(stated: StatedLookup, key: str, planned: bool) -> ProvenanceSpec:
     """Build provenance for ``DHWStorage.heat_transfer_coefficient_in_watt_per_m2_per_kelvin``."""
     sources: Dict[str, Any] = {key: stated(key)}
     if planned:
-        sources["package.measures[hot_water_tank_and_pipe_insulation]"] = {}
+        sources[_measure_path("hot_water_tank_and_pipe_insulation")] = {}
     return ProvenanceSpec(
         WriteOrigin.REQUEST_CONVERTED,
         sources,
@@ -512,28 +542,22 @@ def tank_insulation(stated: StatedLookup, key: str, planned: bool) -> Provenance
 def battery_present(
     stated: StatedLookup, key: str, planned_options: Optional[Mapping[str, Any]], present: bool
 ) -> ProvenanceSpec:
-    """Build provenance for ``variants.electricity_management``."""
+    """Build provenance for ``imports.battery``, with which the energy manager comes and goes."""
     sources: Dict[str, Any] = {key: stated(key)}
     if planned_options is not None:
-        sources["package.measures[battery_system]"] = dict(planned_options)
+        sources[_measure_path("battery_system")] = dict(planned_options)
     rule = (
-        "Selected ems_with_battery because the house has a battery."
+        "Kept the battery and control imports because the house has a battery."
         if present
-        else "Selected metered_directly because the house has no battery."
+        else "Dropped the battery and control imports because the house has no battery."
     )
     return ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, sources, rule)
 
 
 def solar_area(stated: StatedLookup, faces_path: str, planned_options: Optional[Mapping[str, Any]]) -> ProvenanceSpec:
     """Build provenance for ``SolarThermalSystem.area_m2``."""
-    sources: Dict[str, Any] = {
-        faces_path: stated(faces_path),
-        InventoryPaths.ROOF_FACES: stated(InventoryPaths.ROOF_FACES),
-    }
-    if planned_options is not None and "faces" in planned_options:
-        sources[_planned_path("solar_thermal_system", "faces")] = planned_options["faces"]
+    sources, winner = _collector_faces(stated, faces_path, planned_options)
+    sources[InventoryPaths.ROOF_FACES] = stated(InventoryPaths.ROOF_FACES)
     return ProvenanceSpec(
-        WriteOrigin.REQUEST_CONVERTED,
-        sources,
-        "Summed collector areas from the solar-thermal face records and matching roof faces.",
+        WriteOrigin.REQUEST_CONVERTED, sources, f"Summed the share each {winner} record takes of the area of its roof face."
     )

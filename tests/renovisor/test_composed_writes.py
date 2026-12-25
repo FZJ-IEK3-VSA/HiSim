@@ -1,7 +1,7 @@
 """The writes into a composed house: which import, parameter or assembly each lands in, and what no translation may change."""
 
 import copy
-from typing import Any, Callable, ClassVar, Dict, List
+from typing import AbstractSet, Any, Callable, ClassVar, Dict, List, Tuple
 
 import pytest
 
@@ -10,7 +10,7 @@ from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
 from hisim.renovisor.result import ResultBuilder
-from hisim.renovisor.roles import ComposedRoleTable, ProvenanceSpec, RoleWriter, SystemNames, WriteOrigin, WriteRole
+from hisim.renovisor.roles import ComposedRoleTable, FieldTarget, ProvenanceSpec, RoleWriter, SystemNames, WriteOrigin, WriteRole
 from hisim.renovisor.translate_editor import Edit, EditKind, ImportRule, SystemEditor, TranslateError, default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator
 from tests.renovisor.composed_houses import ComposedHouses
@@ -37,16 +37,67 @@ class Composed:
 class OpenFile:
     """One house with a writer on it and the log of the edits made."""
 
-    def __init__(self, generator: HeatGenerator, with_solar_thermal: bool = False) -> None:
+    def __init__(self, generator: HeatGenerator, with_solar_thermal: bool = False, with_cooling: bool = False) -> None:
         """Compose the house and start a writer over it."""
         self.edits: List[Edit] = []
-        self.model = AssemblyComposer.compose(generator, with_solar_thermal)
+        self.model = AssemblyComposer.compose(generator, with_solar_thermal, with_cooling)
         self.editor = SystemEditor(self.model)
         self.writer = RoleWriter(self.editor, SystemNames(generator=GeneratorBlueprints.of(generator).generator_component), self.edits)
 
     def write(self, role: WriteRole, value: Any) -> bool:
         """Write one value by its role."""
         return self.writer.write(role, value, source="request", note="note", provenance=Composed.PROVENANCE)
+
+
+class ReadBack:
+    """Where the parameters the translator writes into an import stand once the assemblies are expanded."""
+
+    HEAT_PUMP: ClassVar[Tuple[HeatGenerator, bool, bool]] = (HeatGenerator.AIR_SOURCE_HEAT_PUMP, False, False)
+    DISTRICT: ClassVar[Tuple[HeatGenerator, bool, bool]] = (HeatGenerator.DISTRICT_HEATING, False, False)
+    ELECTRIC: ClassVar[Tuple[HeatGenerator, bool, bool]] = (HeatGenerator.ELECTRIC_HEATING, False, False)
+    GAS: ClassVar[Tuple[HeatGenerator, bool, bool]] = (Composed.GAS, False, False)
+    COLLECTOR: ClassVar[Tuple[HeatGenerator, bool, bool]] = (Composed.GAS, True, False)
+    COOLED: ClassVar[Tuple[HeatGenerator, bool, bool]] = (Composed.GAS, False, True)
+
+    #: The house as heat generator, solar collector and air conditioner, the component and, by role, the component's field with a value none of the houses has.
+    PLACES: ClassVar[Tuple[Tuple[Tuple[HeatGenerator, bool, bool], str, Dict[WriteRole, Tuple[str, Any]]], ...]] = (
+        (GAS, "heating-Boiler", {
+            WriteRole.HEATING_RATED_POWER: ("maximal_thermal_power_in_watt", 15100.0), WriteRole.HEATING_INSTALLATION_YEAR: ("installation_year", 2011),
+        }),
+        (DISTRICT, "heating-Generator", {WriteRole.HEATING_RATED_POWER: ("connected_load_in_w", 15200.0)}),
+        (ELECTRIC, "heating-Heater", {WriteRole.HEATING_RATED_POWER: ("maximum_electric_power_w", 15300.0)}),
+        (HEAT_PUMP, "heating-HeatPump", {
+            WriteRole.HEATING_FLOW_TEMPERATURE: ("flow_temperature_in_celsius", 47.0),
+            WriteRole.HEATING_HEAT_PUMP_POWER: ("set_thermal_output_power_in_watt", 8100.0),
+            WriteRole.HEATING_SCOP_W35: ("standardized_scop_en14825_w35", 4.6),
+            WriteRole.HEATING_SCOP_W55: ("standardized_scop_en14825_w55", 3.3),
+            WriteRole.HEATING_BACKUP_ROD_POWER: ("heating_rod_rated_electrical_power_in_watt", 4100.0),
+        }),
+        (HEAT_PUMP, "heating-Buffer", {WriteRole.HEATING_BUFFER_VOLUME: ("volume_heating_water_storage_in_liter", 310.0)}),
+        (GAS, "gas-GasMeter", {WriteRole.GAS_METER_SUPPLY: ("gas_supply", "LPG_TANK")}),
+        (GAS, "dhw-DHWStorage", {
+            WriteRole.DHW_STORAGE_VOLUME: ("volume_heating_water_storage_in_liter", 210.0),
+            WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT: ("heat_transfer_coefficient_in_watt_per_m2_per_kelvin", 0.41),
+        }),
+        (GAS, "pv-pv_system-PVSystem", {
+            WriteRole.PV_POWER: ("power_in_watt", 4300.0), WriteRole.PV_AZIMUTH: ("azimuth", 91.0), WriteRole.PV_TILT: ("tilt", 22.0),
+        }),
+        (GAS, "battery-battery-Battery", {
+            WriteRole.BATTERY_CAPACITY: ("custom_battery_capacity_generic_in_kilowatt_hour", 7.1),
+            WriteRole.BATTERY_POWER: ("custom_pv_inverter_power_generic_in_watt", 3400.0),
+        }),
+        (COOLED, "cooling-SimpleAirConditioner", {
+            WriteRole.COOLING_POWER: ("nominal_cooling_power_w", 3600.0), WriteRole.COOLING_RATED_EFFICIENCY: ("rated_energy_efficiency_ratio", 3.4),
+        }),
+        (COLLECTOR, "solar-Collector", {
+            WriteRole.SOLAR_AREA: ("area_m2", 6.1), WriteRole.SOLAR_AZIMUTH: ("azimuth", 92.0), WriteRole.SOLAR_TILT: ("tilt", 43.0),
+        }),
+    )
+
+    #: The ratings of the heat generator the translator itself reads back, for the report.
+    RATINGS: ClassVar[AbstractSet[WriteRole]] = frozenset({
+        WriteRole.HEATING_RATED_POWER, WriteRole.HEATING_HEAT_PUMP_POWER, WriteRole.HEATING_BUFFER_VOLUME, WriteRole.HEATING_BACKUP_ROD_POWER,
+    })
 
 
 class TestTheWriterOnAComposedFile:
@@ -90,14 +141,23 @@ class TestTheWriterOnAComposedFile:
         with pytest.raises(TranslateError, match="'imports.pv.instances' has no 'pv_sytem'; it has pv_system"):
             OpenFile(Composed.GAS).editor.set_import_parameter("pv", "azimuth_in_degree", 90.0, instance_key="pv_sytem")
 
-    def test_a_tank_of_lpg_reaches_the_gas_meter(self) -> None:
-        """The gas connection's ``gas_supply`` becomes the meter's, which the cost engine bills by."""
-        opened = OpenFile(Composed.GAS)
+    @pytest.mark.parametrize("house, component, written", ReadBack.PLACES)
+    def test_a_parameter_reaches_the_component_that_uses_it(self, house: Tuple[HeatGenerator, bool, bool], component: str, written: Dict[WriteRole, Tuple[str, Any]]) -> None:
+        """Each parameter written into an import stands in the field of the component that reads it, once the assemblies are expanded."""
+        opened = OpenFile(*house)
 
-        assert opened.write(WriteRole.GAS_METER_SUPPLY, "LPG_TANK")
+        for role, (_, value) in written.items():
+            assert opened.write(role, value)
 
-        expanded = expand_imports(opened.editor.build(), default_assembly_resolver())[0]
-        assert expanded.components[opened.writer.names.gas_meter].config["gas_supply"] == "LPG_TANK"
+        config = expand_imports(opened.editor.build(), default_assembly_resolver())[0].components[component].config
+        assert {role: config.get(field) for role, (field, _) in written.items()} == {role: value for role, (_, value) in written.items()}
+
+    def test_every_parameter_a_role_writes_is_read_back(self) -> None:
+        """A parameter added to the table needs a place in :class:`ReadBack`, and a rating the translator reads is read at that place."""
+        assert {role for _, _, written in ReadBack.PLACES for role in written} == {*ComposedRoleTable.IMPORT_PARAMS, WriteRole.HEATING_INSTALLATION_YEAR}
+        for house, component, written in ReadBack.PLACES:
+            for role in ReadBack.RATINGS & set(written):
+                assert OpenFile(*house).writer.field_target(role) == FieldTarget(component, written[role][0])
 
     def test_a_file_without_the_import_is_not_written(self) -> None:
         """An oil house has no gas connection: the write says so and leaves no trace."""

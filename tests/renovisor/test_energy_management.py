@@ -161,7 +161,7 @@ class TestTheReport:
 
         assert sources == {
             f"home_inventory.{Houses.OCCURRENCES}.battery_system": None,
-            "package.measures[battery_system]": Houses.BATTERY,
+            "package.measures[id=battery_system].options": Houses.BATTERY,
             f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.MEASURE}": None,
             f"package.measures[{EnergyManagement.MEASURE}]": {},
             f"home_inventory.{Houses.OCCURRENCES}.heating_system": stated["heating_system"],

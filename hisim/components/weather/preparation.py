@@ -182,8 +182,7 @@ class WeatherSeriesStep:
         Everything the calculation depends on is taken from the configuration and the simulation parameters, and nothing
         else: the data file enters as the hash of its contents rather than as its path. The run's window is not part of
         it, because the series cover the source's whole year and the component takes the window out of them. The
-        component's name, its building and the predictive-control flag are not part of the calculation, so they are not
-        part of its key either.
+        component's name and its building are not part of the calculation, so they are not part of its key either.
 
         Example: a day, a July week and the whole of 2021 over Aachen at 900 s give the same request.
 

@@ -153,7 +153,7 @@ class EnergyManagement:
     def sources(cls, state: Any) -> Dict[str, Any]:
         """Return the statements of the request that decide whether the house has an energy manager, by request path.
 
-        Example: a planned battery gives ``package.measures[battery_system]`` with its options, beside the
+        Example: a planned battery gives ``package.measures[id=battery_system].options``, beside the
         ``already_performed_measures`` entries of the battery, the heat generator, the photovoltaics and the measure.
 
         Args:
@@ -164,7 +164,7 @@ class EnergyManagement:
             sources[InventoryPaths.occurrence(measure_id)] = state.stated(InventoryPaths.occurrence(measure_id))
             planned = state.planned_options(measure_id)
             if planned is not None:
-                sources[f"package.measures[{measure_id}]"] = dict(planned)
+                sources[f"package.measures[id={measure_id}].options"] = dict(planned)
         return sources
 
     @classmethod

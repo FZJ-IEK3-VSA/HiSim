@@ -56,6 +56,11 @@ interface:
       {carrier: electricity, outputs: [SimpleAirConditioner.ElectricalPowerConsumption]}
 
 tests:
+  # The run of this contract is the fixed test day, 1 January in Aachen. It is in the heating season, so the unit is off: it
+  # draws no heat and no electricity, and none of the entries below can fail on its physics. The `monotone` entry stands here
+  # because every assembly with a numeric parameter needs one. What the contract does test is that the assembly builds and
+  # runs with every combination of its parameters and that the energy balance closes. A working day, and that a higher rated
+  # efficiency uses less electricity, is tested in tests/assemblies/test_devices_at_work.py.
   bounds:
     - {output: SimpleAirConditioner.ThermalPowerDelivered, unit: WATT, min: -50000, max: 0}
     - {output: SimpleAirConditioner.HeatDrawnForCoolingInWatt, unit: WATT, min: 0, max: 50000}

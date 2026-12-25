@@ -443,9 +443,9 @@
       "valid_from_year": 2026,
       "specific_investment": {
         "value": {
-          "min": 350,
-          "best_estimate": 550,
-          "max": 900
+          "min": 250,
+          "best_estimate": 375,
+          "max": 650
         },
         "per_unit": null
       },
@@ -468,9 +468,10 @@
       "provenance": {
         "specific_investment": {
           "evidence_class": "judgement",
-          "author": "ai",
+          "author": "human",
           "source_ids": [
-            "src_ai_2026_12_21_ie_assessments"
+            "src_ai_2026_12_21_ie_assessments",
+            "src_owner_decision_2026_12_22"
           ],
           "band_basis": "judgement"
         },
@@ -552,7 +553,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-21_ie_assessments (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_assessments.json). Final household price incl. VAT for one job."
+      "notes": "AI estimate of batch 2026-12-21_ie_assessments (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_assessments.json). Final household price incl. VAT for one job. Decided by the project owner, without a check of the sources: the price, 375 instead of 550 EUR; the batch file holds both estimates. Irish testers advertise about 250 EUR for the bare test; the price adds leak detection where the target is missed."
     },
     {
       "component_type": "OVERHEATING_RISK_ASSESSMENT",

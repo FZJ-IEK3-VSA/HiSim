@@ -1397,7 +1397,8 @@ class Occupancy:
 
     Args:
         number_of_residents: How many people live there, the inventory's ``residents_count``.
-        pv_self_consumption_optimised: Whether an energy manager runs the heat pump on surplus solar power.
+        pv_self_consumption_optimised: Whether the household has the measure. An energy manager then runs its heat pump on
+            surplus solar power, if it has a heat pump and photovoltaics.
     """
 
     number_of_residents: int

@@ -157,6 +157,6 @@ the translator's own build rather than a user's request.
 #: one that states no cooling point at the 2 kW it is simulated with. A cooling set point outside 16 to 35 °C and a cooling
 #: point rated outside 15 to 55 °C outdoors are refused.
 #: ``7.6.0`` the measure ``optimize_behaviour_for_self_consumption_of_pv`` is simulated in a house with a heat pump and
-#: photovoltaics: a house without a battery gets an energy manager, which runs the heat pump on surplus solar power and is priced as
+#: photovoltaics: a house without a battery gets an energy manager, which uses surplus solar power for the heat pump and, unless the heating control is one, is priced as
 #: a device. In a house without a heat pump the measure stays ``not_implemented_yet``.
 TRANSLATOR_VERSION: str = "7.6.0"

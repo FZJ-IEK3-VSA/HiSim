@@ -1021,8 +1021,8 @@ someone writing the sentence users will read.
 Every household is simulated as the precomputed `CHR01 Couple both at Work` profile, because the
 image ships no LoadProfileGenerator (decision D-C). The composer
 (`hisim/renovisor/composer.py`) builds no night setback,
-and no electric vehicle, and its energy manager shifts heat pumps only, so
-`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and is
-`not_implemented_yet` in every other one. Every
+and no electric vehicle, and a heat pump is all its energy manager can shift, so
+`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. With a heat pump and
+no photovoltaics it changes nothing and says so, and in a house without a heat pump it is `not_implemented_yet`. Every
 one of those is an entry in the list with a note, and the capability document announces them
 before a request is ever submitted.

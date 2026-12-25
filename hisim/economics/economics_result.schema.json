@@ -100,7 +100,7 @@
             "energy": {
               "type": "object",
               "description": "The per-carrier energy price escalation rate each carrier was priced with, for every carrier a stage bills and every carrier the plan named; origins.escalation.energy says where each came from. As an input of `staged --parameters` a rate here is stated; ELECTRICITY_FEED_IN is refused: a fixed feed-in tariff follows feed_in after its fixed period, a market-linked one follows ELECTRICITY.",
-              "propertyNames": {"enum": ["ELECTRICITY", "ELECTRICITY_FEED_IN", "NATURAL_GAS", "HEATING_OIL", "PELLETS", "WOOD_CHIPS", "DISTRICT_HEATING", "HYDROGEN", "DIESEL"]},
+              "propertyNames": {"enum": ["ELECTRICITY", "ELECTRICITY_FEED_IN", "NATURAL_GAS", "HEATING_OIL", "PELLETS", "WOOD_CHIPS", "DISTRICT_HEATING", "HYDROGEN", "LPG", "DIESEL"]},
               "additionalProperties": {"type": "number"}
             }
           }
@@ -108,7 +108,7 @@
         "energy_prices": {
           "type": "object",
           "description": "The year-1 price terms each carrier was priced with, for every carrier a stage bills at a flat price and every carrier the plan named; the working price is all-in (carbon included), for ELECTRICITY_FEED_IN it is the feed-in rate. As an input of `staged --parameters` each value may also be a bare number.",
-          "propertyNames": {"enum": ["ELECTRICITY", "ELECTRICITY_FEED_IN", "NATURAL_GAS", "HEATING_OIL", "PELLETS", "WOOD_CHIPS", "DISTRICT_HEATING", "HYDROGEN", "DIESEL"]},
+          "propertyNames": {"enum": ["ELECTRICITY", "ELECTRICITY_FEED_IN", "NATURAL_GAS", "HEATING_OIL", "PELLETS", "WOOD_CHIPS", "DISTRICT_HEATING", "HYDROGEN", "LPG", "DIESEL"]},
           "additionalProperties": {
             "type": "object",
             "properties": {
@@ -162,7 +162,7 @@
               "properties": {
                 "energy": {
                   "type": "object",
-                  "propertyNames": {"enum": ["ELECTRICITY", "ELECTRICITY_FEED_IN", "NATURAL_GAS", "HEATING_OIL", "PELLETS", "WOOD_CHIPS", "DISTRICT_HEATING", "HYDROGEN", "DIESEL"]},
+                  "propertyNames": {"enum": ["ELECTRICITY", "ELECTRICITY_FEED_IN", "NATURAL_GAS", "HEATING_OIL", "PELLETS", "WOOD_CHIPS", "DISTRICT_HEATING", "HYDROGEN", "LPG", "DIESEL"]},
                   "additionalProperties": {"enum": ["stated", "country_default", "general"]}
                 }
               },
@@ -170,7 +170,7 @@
             },
             "energy_prices": {
               "type": "object",
-              "propertyNames": {"enum": ["ELECTRICITY", "ELECTRICITY_FEED_IN", "NATURAL_GAS", "HEATING_OIL", "PELLETS", "WOOD_CHIPS", "DISTRICT_HEATING", "HYDROGEN", "DIESEL"]},
+              "propertyNames": {"enum": ["ELECTRICITY", "ELECTRICITY_FEED_IN", "NATURAL_GAS", "HEATING_OIL", "PELLETS", "WOOD_CHIPS", "DISTRICT_HEATING", "HYDROGEN", "LPG", "DIESEL"]},
               "additionalProperties": {
                 "type": "object",
                 "properties": {

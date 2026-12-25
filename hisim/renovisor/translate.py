@@ -41,6 +41,7 @@ from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, 
 from hisim.renovisor.apply_types import RatingLine
 from hisim.renovisor.base_models import load_base_model
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
+from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
@@ -334,6 +335,7 @@ class Targets:
     HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = "HeatDistributionController"
     SOLAR_THERMAL: ClassVar[str] = "SolarThermalSystem"
     BATTERY: ClassVar[str] = "Battery"
+    GAS_METER: ClassVar[str] = "GasMeter"
 
     #: The variant every twin carries, and the two options the MVP selects between.
     ELECTRICITY_MANAGEMENT: ClassVar[str] = "electricity_management"
@@ -342,6 +344,7 @@ class Targets:
 
     #: Config fields, by their HiSim names.
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
+    GAS_SUPPLY: ClassVar[str] = "gas_supply"
     SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
     AZIMUTH: ClassVar[str] = "azimuth"
@@ -1262,8 +1265,7 @@ def _heating(state: _TranslationState) -> None:
     as direct electric heating) is asked of it as the measure item it is, so the building's
     generator and a planned one take one entry (route E).
     """
-    generator = state.house.heating.type_of_system
-    heating = state.house.heating
+    heating, generator = state.house.heating, state.house.heating.type_of_system
     path = InventoryPaths.occurrence_option(*SemanticChecks.HEATING_MEASURE)
     word = _catalogue_word(state, "heating_system", "type_of_system", generator.value)
     entry = state.whitelist.match(Unmapped.measure(f"heating_system.type_of_system={word}", word), state.raw)
@@ -1277,13 +1279,10 @@ def _heating(state: _TranslationState) -> None:
             state.report.used(path, state.base_file_name, value=word, note=_generator_assumption(generator))
     boiler_type = BaseFiles.BOILER_TYPE.get(generator)
     if boiler_type is not None:
-        state.write(
-            BaseFiles.generator_component(state.base_file_name),
-            Targets.BOILER_TYPE,
-            boiler_type,
-            source=path,
-            note=f"the twin's boiler is re-typed as {boiler_type} for this generator",
-        )
+        retyped = f"the twin's boiler is re-typed as {boiler_type} for this generator"
+        state.write(BaseFiles.generator_component(state.base_file_name), Targets.BOILER_TYPE, boiler_type, source=path, note=retyped)
+    if GeneratorAssets.gas_supply(generator, state.request.country.value) is lt.GasSupply.LPG_TANK:
+        state.write(Targets.GAS_METER, Targets.GAS_SUPPLY, lt.GasSupply.LPG_TANK.name, source=path, note="the bill and the CO2 are those of LPG, not of natural gas")
     _heat_distribution(state, generator)
     _flow_temperature(state, generator, heating)
     _generator_ratings(state, generator)

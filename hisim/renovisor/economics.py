@@ -68,15 +68,16 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry
+from hisim.renovisor.apply import AddedLayer, GeneratorRatings, MeasureRegistry
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
+from hisim.renovisor.covered_finish import CoveredFinish
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice, PricedLayer
-from hisim.renovisor.layers import BasementInsulationArea, SimulatedEnvelope, positive_number
+from hisim.renovisor.layers import BasementInsulationArea, LayerCarbon, SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.inventory import InventoryPaths
@@ -877,6 +878,7 @@ class EconomicContextBuilder:
         only_facts, only_assets = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist).build(result)
         register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets])
         facts = self._envelope_cost_facts(result)
+        only_facts = CoveredFinish.beside_insulation(only_facts, facts, self._request.country.value, UnknownAge.database(), result.subject_notes)
         kept_elements, living_area = self._kept_element_facts(result), self._living_area(result)
         purchased_sizes, attributes = self._purchased_sizes(), self._technical_attributes(facts)
         result.context = EconomicContext(
@@ -1500,18 +1502,13 @@ class EconomicContextBuilder:
             facts.append(
                 self._envelope_subject(
                     measure_id=layer.measure_id, element=layer.element, asset_class=EnvelopeAssets.of_placement(layer.placement),
-                    result=result, layer=PricedLayer(layer.material.asp_id, layer.thickness_in_mm),
+                    result=result, layer=layer,
                 )
             )
         for measure_id, element in EnvelopeAssets.UNIT_REPLACEMENTS.items():
             if measure_id in self._measure_ids:
                 facts.append(
-                    self._envelope_subject(
-                        measure_id=measure_id,
-                        element=element,
-                        asset_class=EnvelopeAssets.of_element(element),
-                        result=result,
-                    )
+                    self._envelope_subject(measure_id=measure_id, element=element, asset_class=EnvelopeAssets.of_element(element), result=result)
                 )
         return facts
 
@@ -1643,7 +1640,7 @@ class EconomicContextBuilder:
         element: ThermalElement,
         asset_class: ComponentType,
         result: EconomicContextResult,
-        layer: Optional[PricedLayer] = None,
+        layer: Optional[AddedLayer] = None,
     ) -> SubjectCostFacts:
         """One envelope measure as a cost subject, with its price or with the absence of one.
 
@@ -1667,8 +1664,11 @@ class EconomicContextBuilder:
         :attr:`UNPRICED_NOTE` -- never the cost database's per-m² estimate for the class. Example:
         an ``external_doors`` measure without a cost block on 2.7 m² of door books 0 kg, where the
         database's 43.0 kg/m² would have booked 116.1 kg; the same door with a cost block books
-        the 116.1 kg. A priced measure sets no carbon override, so the engine takes the
-        database's figure over the area.
+        the 116.1 kg.
+
+        **A priced insulation measure books its layer's own embodied CO2**, the figure of result.json
+        (:class:`LayerCarbon`): the material's footprint at the installed thickness over
+        the area. A window or a door has no layer, so the engine takes the database's figure over the area.
 
         Args:
             measure_id: The catalogue measure, which is also the subject's name.
@@ -1676,7 +1676,7 @@ class EconomicContextBuilder:
             asset_class: The cost class the subject is priced and dated under.
             result: The result being assembled, for the subject map, the unpriced flags and their
                 notes.
-            layer: The measure's layer, whose thickness the price is moved to; None for a unit replacement.
+            layer: The measure's layer, whose thickness the price is moved to and whose CO2 is booked; None for a unit replacement.
 
         Returns:
             The measure's cost subject.
@@ -1688,7 +1688,7 @@ class EconomicContextBuilder:
         area = self._element_area(element)
         if area is None:
             raise TranslatorError(self.ELEMENT_AREA_MESSAGE.format(measure_id=measure_id, element=element.value))
-        price = self._measure_price(measure_id, layer)
+        price = self._measure_price(measure_id, None if layer is None else PricedLayer(layer.material.asp_id, layer.thickness_in_mm))
         result.subjects[measure_id] = measure_id
         # The area's origin, and for a priced measure the origin of its price.
         stated: Dict[str, StatedProvenance] = {"size": self._area_statement(element)}
@@ -1698,7 +1698,7 @@ class EconomicContextBuilder:
             area, stated["size"] = basement.area_in_m2, basement.statement()
             result.approximations.append((BasementInsulationArea.report_path(measure_id), area, basement.note))
             result.subject_notes[measure_id] = basement.note
-        unpriced = price is None
+        unpriced, carbon = price is None, LayerCarbon.of(layer, area)
         if price is None:
             result.unpriced_subjects.append(measure_id)
             result.subject_notes[measure_id] = self.UNPRICED_NOTE if basement is None else f"{self.UNPRICED_NOTE}; {basement.note}"
@@ -1708,6 +1708,9 @@ class EconomicContextBuilder:
             investment = price.investment_in_euro(area)
             result.approximations.extend(price.thickness_lines(measure_id))
             result.subject_notes.update(price.thickness_subject_note(measure_id, result.subject_notes.get(measure_id)))
+            stated.update(carbon.stated)
+            if carbon.note is not None:
+                result.subject_notes[measure_id] = str(carbon.note_beside(result.subject_notes.get(measure_id)))
         return SubjectCostFacts(
             subject=measure_id,
             facts=ComponentCostFacts(
@@ -1715,7 +1718,7 @@ class EconomicContextBuilder:
                 investment_cost_override_in_euro=investment, installation_cost_override_in_euro=UncertainValue.exact(0.0),
                 override_source=self.UNPRICED_NOTE if price is None else price.override_source(stated["size"].detail or ""),
                 # Unknown, like the money: never the cost database's estimate (hisim-hq4z).
-                embodied_co2_override_in_kg=0.0 if unpriced else None,
+                embodied_co2_override_in_kg=0.0 if unpriced else carbon.mass_in_kg,
                 # The zero is a placeholder: a fixed-amount grant is not capped at it (#77).
                 price_is_unknown=unpriced, stated_provenance=stated,
             ),
@@ -1905,21 +1908,22 @@ class EconomicContextBuilder:
         The equipment of :class:`TwinEquipment` a measure replaces is stamped with that measure
         -- the buffer a ``heating_system`` measure installs with the new generator carries
         ``heating_system`` -- where the run has the component at all. Kept equipment is stamped
-        with nothing, which the result document reads as a subject of the house as it was.
+        with nothing, which the result document reads as a subject of the house as it was. A generator
+        priced as another kind carries the note that says so (:meth:`GeneratorAssets.stand_in_note`).
         """
         for device in DeviceAssets.ALL:
             if device.measure_id in self._measure_ids:
                 result.subjects[device.component] = device.measure_id
-        if self._generator_component and self.HEATING_MEASURE_ID in self._measure_ids:
-            result.subjects[self._generator_component] = self.HEATING_MEASURE_ID
+        if self._generator_component:
+            result.subject_notes.update(GeneratorAssets.stand_in_note(self._generator_component, self._house.heating.type_of_system, self._request.country.value))
+            if self.HEATING_MEASURE_ID in self._measure_ids:
+                result.subjects[self._generator_component] = self.HEATING_MEASURE_ID
         if self._plan_twin is None:
             return
         for equipment in TwinEquipment.ALL:
             measure_id = equipment.measure_id or equipment.part_of
-            if measure_id is None or measure_id not in self._measure_ids:
-                continue
-            installed = self._plan_twin.cost_facts(equipment.component_class)
-            if installed is not None:
+            installed = self._plan_twin.cost_facts(equipment.component_class) if measure_id in self._measure_ids else None
+            if installed is not None and measure_id is not None:
                 result.subjects[installed[0]] = measure_id
 
     #: Percent in a whole, for turning a battery's state of health into a share.

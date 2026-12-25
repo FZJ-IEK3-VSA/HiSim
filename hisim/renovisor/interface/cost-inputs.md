@@ -424,7 +424,7 @@ of a grant rests on the same terms.
 | Pointer | What it covers | Ids |
 |---|---|---|
 | `/kpis/emissions_in_kg_co2_per_year` | per billed carrier the emission factor (`DATABASE_ENTRY`) and the energy bought per year (`SIMULATION_OUTPUT`) | 2 for the package (electricity), 4 for the baseline (gas and electricity) |
-| `/kpis/embodied_co2_in_kg` | per insulation layer the material's CO2 footprint per m2 (`REQUEST`) and the element's area (`REQUEST` when the request states it, `SIMULATION_OUTPUT` when HiSim scaled it from the archetype); two layers on one element share the area | 2 for the package (one layer); the baseline has no such KPI |
+| `/kpis/embodied_co2_in_kg` | per insulation layer the material's CO2 footprint per m2 (`REQUEST`), the thickness it holds for and the installed one (`REQUEST`, or `CONFIG_OVERRIDE` when the translator chose it), and the element's area (`REQUEST` when the request states it, `SIMULATION_OUTPUT` when HiSim scaled it from the archetype); two layers on one element share the area | 4 for the package (one layer); the baseline has no such KPI |
 
 No other KPI of `result.json` gets a pointer: the others are simulation results, placeholders
 (`MOCKED`) or, for the `costs` block, absent with a reason (the money is in

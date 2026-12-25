@@ -76,7 +76,8 @@ class StageMapping:
         measure_ids: Cost subject -> the catalogue measure that created it.
         unpriced: The subjects with no price behind them.
         costless: The subjects of a measure that costs nothing to carry out.
-        notes: Subject -> the sentence its ``by_subject`` row carries as ``note``.
+        notes: Subject -> the sentence its ``by_subject`` row of the plan carries as ``note``.
+        reference_notes: The same for the rows of the reference, which is stage 0.
         catalogue: The translator's measure tables, which every stage states alike.
         replaces: Measure subject -> the reference subjects it replaces, which its ``by_subject``
             row carries as ``replaces_subjects``.
@@ -88,6 +89,7 @@ class StageMapping:
     unpriced: List[str]
     costless: List[str]
     notes: Dict[str, str]
+    reference_notes: Dict[str, str]
     catalogue: StageCatalogue
     replaces: Dict[str, List[str]] = field(default_factory=dict)
     energy_effect_not_simulated: List[Tuple[str, ...]] = field(default_factory=list)
@@ -97,7 +99,10 @@ class StageMapping:
 
         Example: ``{"envelope_window": "... costs what the plan states for its successor 'windows' ..."}``.
         """
-        return replace(self, unpriced=[subject for subject in self.unpriced if subject not in notes], notes={**self.notes, **notes})
+        return replace(
+            self, unpriced=[subject for subject in self.unpriced if subject not in notes],
+            notes={**self.notes, **notes}, reference_notes={**self.reference_notes, **notes},
+        )
 
 
 class StagedCli:
@@ -382,6 +387,7 @@ class StagedCli:
         measures: Dict[str, Optional[str]] = {}
         unpriced: List[str] = []
         costless: List[str] = []
+        notes_by_stage: List[Mapping[str, str]] = []
         notes: Dict[str, str] = {}
         replaces: Dict[str, List[str]] = {}
         not_simulated: List[Tuple[str, ...]] = []
@@ -418,7 +424,11 @@ class StagedCli:
                 if subject not in costless:
                     costless.append(subject)
             not_simulated.append(record.energy_effect_not_simulated)
+            # The note is the one of the last stage that has the subject. A new heat pump takes the name of the old one it
+            # replaces, so a stage that creates a subject without a note takes the earlier stage's away.
+            notes = {subject: note for subject, note in notes.items() if subject not in record.subjects}
             notes.update(record.subject_notes)
+            notes_by_stage.append(record.subject_notes)
             replaces.update({subject: list(names) for subject, names in record.replaces_subjects.items()})
         if catalogue is None:
             raise StagedEvaluationError("a plan has at least one stage, and this one has none.")
@@ -427,6 +437,7 @@ class StagedCli:
             unpriced=unpriced,
             costless=costless,
             notes=notes,
+            reference_notes=dict(notes_by_stage[0]),
             catalogue=catalogue,
             replaces=replaces,
             energy_effect_not_simulated=not_simulated,
@@ -910,6 +921,7 @@ class StagedCli:
             cost_provenance=ExportFileNames.PROVENANCE_FILE_NAME,
             costless_subjects=mapping.costless,
             subject_notes=mapping.notes,
+            reference_notes=mapping.reference_notes,
             replaces_subjects=mapping.replaces,
             energy_effect_not_simulated=mapping.energy_effect_not_simulated,
         )

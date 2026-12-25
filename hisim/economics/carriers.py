@@ -15,7 +15,8 @@ from typing import Dict, FrozenSet
 class EnergyCarrier(str, enum.Enum):
     """Carriers priced at the system boundary, one per key of the country price files.
 
-    Adding a carrier means adding price entries for every shipped country. Members are `str`-valued, so they serialize
+    Adding a carrier means adding price entries for every shipped country; ``LPG`` has one only where a price was found,
+    and a run that bills it elsewhere fails. Members are `str`-valued, so they serialize
     to their names and work directly as data-file keys. ``ELECTRICITY_FEED_IN`` is not a purchased commodity: its
     "working price" is the feed-in remuneration, so exported electricity is priced by the same lookup as imported
     electricity with its own rate. Every carrier is billed per kWh; a price entry quoted per liter or per ton (its
@@ -30,6 +31,7 @@ class EnergyCarrier(str, enum.Enum):
     WOOD_CHIPS = "WOOD_CHIPS"
     DISTRICT_HEATING = "DISTRICT_HEATING"
     HYDROGEN = "HYDROGEN"
+    LPG = "LPG"
     DIESEL = "DIESEL"
 
 

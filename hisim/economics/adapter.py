@@ -211,13 +211,15 @@ class FactsExtractors:
 
 
 def _gas_meter_carrier(config: Any) -> EnergyCarrier:
-    """Return the pricing carrier a `GasMeter` bills against: natural gas, or hydrogen if it meters hydrogen.
+    """Return the pricing carrier a `GasMeter` bills against: natural gas, hydrogen if it meters hydrogen, LPG if the house has a tank.
 
     `EnergyCarrier` is the pricing vocabulary, separate from the simulation's `LoadTypes`; a gas meter without an
     explicit load type is a natural-gas meter.
     """
     if getattr(config, "gas_loadtype", None) == lt.LoadTypes.GREEN_HYDROGEN:
         return EnergyCarrier.HYDROGEN
+    if getattr(config, "gas_supply", lt.GasSupply.NETWORK) == lt.GasSupply.LPG_TANK:
+        return EnergyCarrier.LPG
     return EnergyCarrier.NATURAL_GAS
 
 

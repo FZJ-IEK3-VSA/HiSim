@@ -1,4 +1,4 @@
-# Spec: the stack of pull requests is run by a mirror of GitHub, one deciding function and small jobs
+# Spec: Seneschal, which runs the stack of pull requests with a mirror of GitHub, one deciding function and small jobs
 
 Status: decided (owner, 2026-12-25) except for section 8, nothing is built. Owner: Noah Pflugradt.
 Epic: hisim-ci-speed-60sv. Builds on: `scripts/pr_stack/`, whose rules stay as they are.
@@ -50,6 +50,10 @@ The rule that does this for every kind of file is in section 4.6 and is a propos
 
 **D6 — A Rust engine with plugins that are WebAssembly modules and can be changed without a restart** (owner, 2026-12-25). Consequence:
 section 4.9.
+
+**D7 — The program is called Seneschal, its command `seneschal`** (owner, 2026-12-25). A seneschal ran the household of a castle for
+its lord: Seneschal keeps the stack in order, the owner merges. The name leaves room for more tasks than merging. Moving the review panel
+into it may happen some day and is no part of this spec.
 
 ## 3. Terms
 
@@ -162,7 +166,7 @@ per day for good.
 
 ### 4.8 The REST API and the web page
 
-The engine serves both, in a tmux session named `stack`. They read the mirror and never ask GitHub, so looking at them often costs
+The engine serves both, in a tmux session named `seneschal`. They read the mirror and never ask GitHub, so looking at them often costs
 nothing.
 
 | Address | Answer |
@@ -193,6 +197,9 @@ Everything that is a rule or a step is a plugin, a WebAssembly module in the fol
 | `rules` | facts and notes of the stack, the time | the states of every pull request and the list of actions |
 | one for each kind of job: `merge-below`, `start-ci`, `write-map`, `label`, `panel` | one action | its result, after calling the functions it may use |
 | one for each view: `stack`, `performance` | the answer of a query to the mirror | the page or the JSON |
+
+The review panel could later become one more kind of job. Its rounds take hours and run on other computers, so the result of a job may come
+long after its start; the note of 4.4 with the start and the one with the result allow that already.
 
 The three state machines and the deciding function are one plugin. They describe the same rules and change together; as four modules
 they could be loaded in versions that do not fit each other.

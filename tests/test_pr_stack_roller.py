@@ -24,6 +24,7 @@ def _make_pr(
     labels: Sequence[str] = (),
     checks: Sequence[Mapping[str, Any]] = (),
     head_sha: str = "abc1234",
+    mergeable: str = "MERGEABLE",
 ) -> PullRequestSnapshot:
     return parse_pr_snapshot(
         {
@@ -35,6 +36,7 @@ def _make_pr(
             "isDraft": is_draft,
             "labels": [{"name": name} for name in labels],
             "statusCheckRollup": list(checks),
+            "mergeable": mergeable,
         }
     )
 
@@ -171,6 +173,26 @@ def test_roll_once_respects_max_slots_and_uses_run_ci_label() -> None:
     assert payload["event"] == "IN_PROGRESS"
     assert client.added_labels == [(1, "run-ci"), (2, "run-ci")]
     assert client.marked_ready == [2]
+
+
+def test_a_conflicting_pull_request_takes_no_slot() -> None:
+    """Catches the stack standing still: GitHub starts no CI for a pull request that conflicts with its base."""
+    client = FakeGitHubClient(
+        {
+            1: _make_pr(1, "a", "main", mergeable="CONFLICTING", labels=["run-ci"]),
+            2: _make_pr(2, "b", "main"),
+        }
+    )
+    config = roller.RollerConfig(pr_numbers=(1, 2), max_slots=1)
+
+    code, _payload, actions = roller.roll_once(client, config, {}, {}, {1: "abc1234"})
+
+    assert code is None and client.added_labels == [(2, "run-ci")]
+    assert actions[0] == "Passed over #1 (a): it conflicts with main"
+
+    client.prs[2] = _make_pr(2, "b", "main", checks=[_check("pytest (base)")])
+    code, payload, _actions = roller.roll_once(client, config, {}, {}, {1: "abc1234"})
+    assert code == roller.EXIT_REAL_FAILURE and payload == {"event": "REAL_FAILURE", "kind": "conflict", "prs": [1]}
 
 
 def test_roll_once_auto_retries_known_infra_flake_once_then_escalates() -> None:

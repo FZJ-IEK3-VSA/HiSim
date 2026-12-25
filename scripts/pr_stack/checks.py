@@ -6,12 +6,13 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-#: The workflows whose success shows that the CI ran on a pull request.
-CI_WORKFLOWS = frozenset({"tests", "quality", "golden-check"})
+#: The workflows whose success shows that the CI ran on a pull request. Each reports one also when the pull request
+#: changes nothing it tests, so all three must have succeeded before a merge.
+CI_WORKFLOWS = ("tests", "quality", "golden-check")
 #: The workflow that reports the nightly run on main: a fault of main, not of the pull request.
 NIGHTLY_WORKFLOW = "nightly-status"
 FAIL_CONCLUSIONS: frozenset[str] = frozenset(
-    {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+    {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 )
 CANCELLED_CONCLUSIONS: frozenset[str] = frozenset({"CANCELLED"})
 _RUN_JOB_URL_RE = re.compile(r"/actions/runs/(\d+)/job/(\d+)")
@@ -42,6 +43,7 @@ class PullRequestSnapshot:
     is_draft: bool
     labels: Tuple[str, ...]
     checks: Tuple[CheckItem, ...]
+    mergeable: str = "UNKNOWN"  # what GitHub says about conflicts: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
 
 
 @dataclass(frozen=True)
@@ -102,21 +104,8 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
         is_draft=bool(raw.get("isDraft", False)),
         labels=labels,
         checks=tuple(checks),
+        mergeable=str(raw.get("mergeable") or "UNKNOWN"),
     )
-
-
-def _is_superseded_cancelled_check(
-    check: CheckItem,
-    latest_success_run_by_workflow: Mapping[str, int],
-) -> bool:
-    """Return True if a ``CANCELLED`` check is a stale ghost entry superseded by a newer run."""
-    if "${{" in check.name:
-        return True
-    if check.workflow and check.run_id is not None:
-        latest_ok = latest_success_run_by_workflow.get(check.workflow)
-        if latest_ok is not None and check.run_id < latest_ok:
-            return True
-    return False
 
 
 def newest_checks(checks: Sequence[CheckItem]) -> Tuple[CheckItem, ...]:
@@ -151,19 +140,10 @@ def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:
     if pr.state == "CLOSED":
         return PrEvaluation("CLOSED", 0, 0, 0, 0, (), ())
 
-    latest_success_run: Dict[str, int] = {}
     checks = newest_checks(pr.checks)
-    for check in checks:
-        if check.conclusion == "SUCCESS" and check.workflow and check.run_id is not None:
-            prev = latest_success_run.get(check.workflow)
-            if prev is None or check.run_id > prev:
-                latest_success_run[check.workflow] = check.run_id
-
     failed = tuple(c for c in checks if c.conclusion in FAIL_CONCLUSIONS)
-    all_cancelled = tuple(c for c in checks if c.conclusion in CANCELLED_CONCLUSIONS)
-    cancelled = tuple(
-        c for c in all_cancelled if not _is_superseded_cancelled_check(c, latest_success_run)
-    )
+    # A matrix job cancelled before its matrix was known keeps the placeholder in its name; it never was a job.
+    cancelled = tuple(c for c in checks if c.conclusion in CANCELLED_CONCLUSIONS and "${{" not in c.name)
     pending = sum(1 for c in checks if c.status != "COMPLETED")
     passed = sum(1 for c in checks if c.conclusion == "SUCCESS")
     skipped = sum(1 for c in checks if c.conclusion == "SKIPPED")

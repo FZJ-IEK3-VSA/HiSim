@@ -9,7 +9,10 @@ from typing import ClassVar, Dict, Iterable
 
 
 class RemovedPostProcessingOptions:
-    """Options that existed once, so that a file naming one gets told what became of it."""
+    """Removed options and what to do instead, for the error a simulation-parameters file gets that still names one.
+
+    A removed option that is not listed here gets the error for an unknown option, which lists the options there are.
+    """
 
     #: The name of a removed option -> what to do instead.
     ADVICE: ClassVar[Dict[str, str]] = {

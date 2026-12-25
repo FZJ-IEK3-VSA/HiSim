@@ -1,12 +1,13 @@
 """The energy manager of a RenoVisor house, which runs the heat pump on surplus solar power.
 
 A house with a battery always has one: it comes with the battery. The measure
-``optimize_behaviour_for_self_consumption_of_pv`` gives one to a house without a battery that has photovoltaics. HiSim's
-energy manager shifts heat pumps only, so ``not_implemented_yet.yaml`` lists the measure for every house without a heat pump.
+``optimize_behaviour_for_self_consumption_of_pv`` gives one to a house without a battery that has photovoltaics. In the
+houses the translator writes, a heat pump is all the energy manager can shift, so ``not_implemented_yet.yaml`` lists the
+measure for every house without one.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, FrozenSet, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Sequence, Tuple
 
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply_types import HousePaths
@@ -25,13 +26,14 @@ class EnergyManagerOwner:
 
     Args:
         measure_id: The measure that installs the system, e.g. ``battery_system``.
-        house_block: The block of the house model whose installation year the manager shares.
+        house_block: The block of the house model whose installation year the manager shares, or None for a system the request
+            gives no installation year.
         asset_class: The class whose service life the manager follows.
         note: The sentence on the manager's row of the costs.
     """
 
     measure_id: str
-    house_block: str
+    house_block: Optional[str]
     asset_class: ComponentType
     note: str
 
@@ -40,10 +42,14 @@ class EnergyManagement:
     """When a house without a battery has an energy manager, and whose purchase it is."""
 
     MEASURE: ClassVar[str] = "optimize_behaviour_for_self_consumption_of_pv"
-    #: Where the house model says that the household runs its devices on its solar power.
-    HOUSE_PATH: ClassVar[str] = f"{HousePaths.OCCUPANCY}.pv_self_consumption_optimised"
+    #: The field of the house model's occupancy that says whether the household has the measure, and its path.
+    HOUSE_FIELD: ClassVar[str] = "pv_self_consumption_optimised"
+    HOUSE_PATH: ClassVar[str] = f"{HousePaths.OCCUPANCY}.{HOUSE_FIELD}"
     #: The class of the simulated energy manager.
     COMPONENT_CLASS: ClassVar[str] = "L2GenericEnergyManagementSystem"
+
+    #: The measures that decide whether a house has an energy manager, planned or performed already.
+    DECIDING_MEASURES: ClassVar[Tuple[str, ...]] = ("battery_system", MEASURE, "heating_system", "photovoltaic_system")
 
     #: The measure that installs a control of the heating, and its type that is an energy manager.
     CONTROLS_MEASURE: ClassVar[str] = "temperature_control_system"
@@ -55,7 +61,7 @@ class EnergyManagement:
         "nothing of its own (no investment, maintenance or renewal cost); its row states its dates and no money",
     )
     CONTROLS: ClassVar[EnergyManagerOwner] = EnergyManagerOwner(
-        measure_id=CONTROLS_MEASURE, house_block=HousePaths.TEMPERATURE_CONTROL, asset_class=ComponentType.ENERGY_MANAGEMENT_SYSTEM,
+        measure_id=CONTROLS_MEASURE, house_block=None, asset_class=ComponentType.ENERGY_MANAGEMENT_SYSTEM,
         note="the energy management system of the measure temperature_control_system does this work, so no second one is bought",
     )
 
@@ -65,9 +71,12 @@ class EnergyManagement:
         "household's appliances run as without the measure, and in a house without photovoltaics nothing changes and nothing is bought"
     )
     #: The notes of the written energy manager.
-    WITHOUT_BATTERY_NOTE: ClassVar[str] = "the household optimises its use of solar power, so the energy manager runs without a battery"
+    WITHOUT_BATTERY_NOTE: ClassVar[str] = "the household has the measure, a heat pump and photovoltaics, so an energy manager runs the heat pump on surplus solar power"
     WITH_BATTERY_NOTE: ClassVar[str] = "the house has a battery, and the energy manager comes with it"
-    ABSENT_NOTE: ClassVar[str] = "the house has no battery and no surplus of solar power to shift, so the meter sees every device directly"
+    ABSENT_NOTE: ClassVar[str] = (
+        "the house has no battery, and without one an energy manager needs the measure "
+        "optimize_behaviour_for_self_consumption_of_pv, a heat pump and photovoltaics; the meter sees every device directly"
+    )
 
     #: The note of the measure's own cost row where another system brings the energy manager.
     NOTHING_BOUGHT_NOTE: ClassVar[str] = "nothing is bought: the house has an energy manager with its {system}"
@@ -105,7 +114,7 @@ class EnergyManagement:
         """
         return (
             house.get(HousePaths.PV_SYSTEM) is not None and cls.has_shifted_generator(house)
-            and bool((house.get(HousePaths.OCCUPANCY) or {}).get("pv_self_consumption_optimised"))
+            and bool((house.get(HousePaths.OCCUPANCY) or {}).get(cls.HOUSE_FIELD))
         )
 
     @classmethod
@@ -141,6 +150,24 @@ class EnergyManagement:
         return planned if planned is not None else stated if isinstance(stated, Mapping) else None
 
     @classmethod
+    def sources(cls, state: Any) -> Dict[str, Any]:
+        """Return the statements of the request that decide whether the house has an energy manager, by request path.
+
+        Example: a planned battery gives ``package.measures[battery_system]`` with its options, beside the
+        ``already_performed_measures`` entries of the battery, the heat generator, the photovoltaics and the measure.
+
+        Args:
+            state: The translation; its request and its plan are read.
+        """
+        sources: Dict[str, Any] = {}
+        for measure_id in cls.DECIDING_MEASURES:
+            sources[InventoryPaths.occurrence(measure_id)] = state.stated(InventoryPaths.occurrence(measure_id))
+            planned = state.planned_options(measure_id)
+            if planned is not None:
+                sources[f"package.measures[{measure_id}]"] = dict(planned)
+        return sources
+
+    @classmethod
     def translate(cls, state: Any) -> None:
         """Keep the energy manager or leave it out, and report what the building states of the measure.
 
@@ -151,12 +178,9 @@ class EnergyManagement:
         with_battery = state.raw.get(HousePaths.BATTERY) is not None
         without_battery = not with_battery and cls.has_work(state.raw)
         note = cls.WITH_BATTERY_NOTE if with_battery else cls.WITHOUT_BATTERY_NOTE if without_battery else cls.ABSENT_NOTE
-        sources = {path: state.stated(path), "house.battery": with_battery}
-        if state.planned(cls.MEASURE) is not None:
-            sources[f"package.measures[{cls.MEASURE}]"] = True
         state.writer.set_present(
             WriteRole.ENERGY_MANAGER_PRESENT, with_battery or without_battery, source=path, note=note,
-            provenance=ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, sources, f"The energy manager is chosen by the house: {note}."),
+            provenance=ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, cls.sources(state), f"The energy manager is chosen by the house: {note}."),
         )
         target = state.writer.target_of(WriteRole.ENERGY_MANAGER_PRESENT)
         if state.stated(path) == InventorySchema.NOT_PERFORMED:

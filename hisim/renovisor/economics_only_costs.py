@@ -814,9 +814,12 @@ class EconomicsOnlyCosts:
         return self._unsized(part) if basis is SizeBasis.CAPACITY else self._element_size(occurrence.id, part)
 
     def _unsized(self, part: CostPart) -> SizedPart:
-        """Return one unpriced unit for a part whose rated power the request leaves unstated."""
+        """Return one unpriced unit for a part whose rated power the request leaves unstated.
+
+        It is booked in the unit its class is priced by, 1 kW, because the cost engine stops at a size in another unit.
+        """
         unsized = RequestCostOrigins.translator_computation("one unit of unstated power")
-        return SizedPart(1.0, Units.ANY, 1, unsized, unpriced_because=[self.UNSIZED_NOTE.format(what=str(part.option))])
+        return SizedPart(1.0, self.STATED_SIZE_UNITS[part.size], 1, unsized, unpriced_because=[self.UNSIZED_NOTE.format(what=str(part.option))])
 
     def _cooling_capacity(self, occurrence: Measure, part: CostPart) -> SizedPart:
         """Return the size of an air conditioner in kW: the capacity it is simulated with.
@@ -899,9 +902,9 @@ class EconomicsOnlyCosts:
         """Return the register entry of the part the house has, which a new part replaces, or None.
 
         The entry is of the class and the size the inventory states; what it leaves unstated is taken from the new part,
-        with an approximated line. Example: a 2.5 kW split unit of the house is registered with 2.5 kW when a 7 kW one
-        replaces it. A counterpart whose class has no cost row stays out: the engine could not price its removal, and
-        *remarks* says so.
+        with an approximated line; only an air conditioner without a cooling point has the size it is simulated with.
+        Example: a 2.5 kW split unit of the house is registered with 2.5 kW when a 7 kW one replaces it. A
+        counterpart whose class has no cost row stays out: the engine could not price its removal, and *remarks* says so.
 
         Args:
             house: The house's own occurrence.

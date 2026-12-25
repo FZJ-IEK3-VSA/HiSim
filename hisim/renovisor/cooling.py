@@ -128,13 +128,15 @@ class AirConditioning:
         Args:
             state: The translation; its house model, its writer and its report are used.
         """
-        cls._report_type_of_null(state)
         options = state.raw.get(HousePaths.AIR_CONDITIONING)
         unit = CoolingUnit.of(options)
         if unit is not None:
             cls._write(state, unit)
         path = InventoryPaths.occurrence(cls.MEASURE)
-        if options is None or state.planned(cls.MEASURE) is not None or not isinstance(state.stated(path), Mapping):
+        if state.planned(cls.MEASURE) is not None:
+            cls._report_replaced_type_of_null(state)
+            return
+        if options is None or not isinstance(state.stated(path), Mapping):
             return
         lines = (
             {CoolingUnit.TYPE: (ReportStatus.APPROXIMATED, cls.NOT_SIMULATED_NOTE)} if unit is None else cls.option_lines(options, unit)
@@ -144,14 +146,15 @@ class AirConditioning:
             target = EconomicsOnly.TARGET if unit is None else ComposedRoleTable.composed_report_target(WriteRole.COOLING_POWER)
             if state.stated(leaf) is not None:
                 state.report.field(leaf, status, target=target, value=state.stated(leaf), note=note)
-            elif unit is not None and name == CoolingUnit.COOLING_POINTS:
-                state.report.defaulted(leaf, unit.nominal_cooling_power_in_watt, str(note), target=target)
+            elif unit is not None:
+                value = unit.nominal_cooling_power_in_watt if name == CoolingUnit.COOLING_POINTS else CoolingUnit.DEFAULT_TYPE
+                state.report.defaulted(leaf, value, str(note), target=target)
 
     @classmethod
-    def _report_type_of_null(cls, state: Any) -> None:
-        """Report the type of the house's own unit when the request states it as null, which says that nobody knows it.
+    def _report_replaced_type_of_null(cls, state: Any) -> None:
+        """Report the type of the unit a plan replaces when the request states it as null, which says that nobody knows it.
 
-        Example: ``{"type_of_system": null}`` is a split unit, as is a unit without the key, also when a plan replaces it.
+        Example: ``{"type_of_system": null}`` is a split unit in the house before the package, as is a unit without the key.
         """
         leaf = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.TYPE)
         if state.present(leaf) and state.stated(leaf) is None:

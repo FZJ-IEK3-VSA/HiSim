@@ -361,8 +361,8 @@ class ImportRule:
     """What a translated composed file may change of its base file.
 
     Permitted are the configuration values and the three constructor swaps of the base file's own components, leaving out
-    the import ``pv`` or the imports ``battery`` and ``control`` with the ``optional-bind`` lines that name them, the
-    names and the number of the solar arrays, the other type of the same boiler, the installation year of ``heating``, and
+    the imports ``pv`` and ``battery``, and ``control`` too where the battery is left out, with the ``optional-bind`` lines
+    that name them, the names and the number of the solar arrays, the other type of the same boiler, the installation year of ``heating``, and
     other values for the parameters of the assemblies and their instances within the declared ranges.
     """
 

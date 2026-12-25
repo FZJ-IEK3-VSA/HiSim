@@ -1,0 +1,295 @@
+# Spec: HiSim has one air conditioner, which behaves like a real unit at 60 s and agrees with itself at longer steps
+
+Status: decided (owner, 2026-12-25) and built in three steps (§9): the unit with its controller, the switch of RenoVisor, and
+the deletion of `SimpleAirConditioner`. Open: the owner's word on the aim of §4.4, which the measurement changed, on the
+part-load points of EU data sheets (§4.6), and on Q1 (§8). Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
+Builds on: `roadmap/hydronic_part_load_spec.md`, #1638, #1755, #1845, #1869.
+
+## 1. Problem
+
+Before this work HiSim had two air conditioners, and neither was right.
+
+| | `AirConditioner` | `SimpleAirConditioner` |
+|---|---|---|
+| Unit | one row of a catalogue, scaled | capacity and rated efficiency, Carnot law |
+| Modes | cools and heats | only cools |
+| Power | ramps between 10 % and 100 % | always 100 % |
+| Run and idle times | 30 and 15 minutes | none |
+| Decides on | the room of the step before | the room of the step before (since #1638) |
+| Used by | `air_conditioned_house` | the RenoVisor translator and its assembly |
+
+**The simple unit switches far too often.** At its full 2 kW it lowers the room air of the example house by 1.66 K within
+the same 60 s step, and its band is only 1 K wide. Measured with the predefined household in Aachen:
+
+| | 60 s, first July week | 900 s, May to September |
+|---|---|---|
+| Starts before #1638 | 101 | 121 |
+| Starts since #1638 | 918 | 432 |
+| Forced steps before #1638 | not compared | 1411 |
+
+Before #1638 the unit decided within the step, but lost its decision in a forced pass: the controller fell back to its old
+state, and the unit skipped its calculation. That booked 121.25 instead of 126.06 kWh of electricity from May to September.
+Since #1638 it decides on the room of the step before, so it reacts one step late, and the room swings further.
+
+**The older unit ramps its power, but also on the room of the step before.** Its loop is stable only up to a gain of 2 K per
+kelvin and step, so it stops ramping above 450 s.
+
+## 2. Decisions
+
+**D1 — There is one air conditioner, `AirConditioner`; `SimpleAirConditioner` is deleted** (owner, 2026-12-25). Two units
+with different faults cost more than one that is right. Consequence: RenoVisor, its assembly and `air_conditioned_house` use
+the same component and the same controller.
+
+**D2 — The controller decides on the room of the current step** (owner, 2026-12-25). The iterations exist so that components
+react to each other within the step. `force_convergence` is the safety net: a forced pass repeats the last decision and
+stores it, and the unit, which is physics, always calculates. Consequence: neither the controller nor the unit reads a value
+of the step before, except the state the controller itself keeps.
+
+**D3 — At steps of up to 600 s the unit runs like a real one** (owner, 2026-12-25): with a minimum power, a ramp, a minimum
+run time and a minimum idle time. The 60 s run is the reference.
+
+**D4 — Above 600 s the part-load rule of the heat pump applies** (owner, 2026-12-25), switched by the same setting,
+`SimulationParameters.part_load_above_seconds`. It is calibrated against the 60 s reference.
+
+## 3. Terms
+
+- **Air without the unit**: the indoor air temperature the current step would end with if the unit were off, in °C.
+- **Response**: how far one watt taken from the room lowers the indoor air of the current step, in K/W.
+- **Power share**: the unit's cooling or heating power over its greatest power at the current outdoor temperature.
+- **Minimum share**: the smallest power share at which the compressor can run without stopping.
+
+## 4. Design
+
+### 4.1 The unit (`AirConditioner`, physics)
+
+- The configuration holds **rating points** for cooling and, optionally, for heating: outdoor temperature, capacity and
+  efficiency. A RenoVisor request states them in this form. A catalogue unit is a ready-made set of points.
+- Between and beyond the points the efficiency follows the Carnot law `SimpleAirConditioner` had, with its approaches
+  and its minimal lift. With several points, the quality grade is interpolated between them.
+- The capacity is interpolated between the points and constant beyond them.
+- `AirConditionerType` and the size decide the price, as since #1869. The fixed price of a catalogue row is dropped.
+
+### 4.2 What the building publishes
+
+The building already solves the step's air temperature, which is linear in the heat taken from the room. It adds two outputs,
+calculated only when something reads them:
+
+- the indoor air temperature of this step without the air conditioner, in °C
+  (`TemperatureIndoorAirWithoutAirConditionerInCelsius`);
+- the response, in K/W (`IndoorAirResponseToHeatInKelvinPerWatt`).
+
+Both use the ventilation of the current pass, open windows included. They are port quantities of the room, so a controller
+still knows nothing about how the building is modelled.
+
+### 4.3 The controller up to 600 s
+
+It is an `ExplicitStateController` with the mode, the power share and the time since the last change as its state. For
+cooling, with `T_wo` the air without the unit, `F` the response times the greatest cooling power, `T_set` the set
+temperature, `m` the minimum share, `s_0` the share of the step before and `g` the step length over the ramp time per kelvin:
+
+| Unit | Condition | Next share |
+|---|---|---|
+| off | idle time over and `T_wo > T_set` | `m` |
+| off | otherwise | 0 |
+| on | run time over, `s_0 = m` and `T_wo - m F < T_set - hysteresis` | 0 |
+| on | otherwise | `(s_0 + g (T_wo - T_set)) / (1 + g F)`, limited to `m` … 1 |
+
+The last row is the ramp `s = s_0 + g (T - T_set)` solved for the air `T = T_wo - s F` this step ends with. Solving it
+instead of iterating it makes it stable at any step length. **No condition depends on whether the unit runs in the current
+pass**, so the passes cannot swing between on and off.
+
+Heating mirrors the table at the heating set temperature. The unit cools only outside the heating season and heats only
+inside it. When the season changes, it stops at once, whatever its run time.
+
+### 4.4 The controller above 600 s
+
+The unit runs the share that ends the step at an aim temperature, by the rule in `hisim/part_load.py`. Below the minimum
+share it runs at the minimum share for a part of the step. Ramp, run time and idle time do not apply, because a step is
+about as long as they are.
+
+**The aim is where the short steps hold the air on average**, and that depends on whether the unit modulates or cycles. With
+`T_wo`, `F` and `m` as in §4.3:
+
+- If the share that ends the step at `T_set` is at least `m`, the unit modulates and the aim is `T_set`.
+- Below it the unit cycles at its minimum share. The air swings between `T_set`, where the unit starts, and the point where it
+  stops: `hysteresis` beyond it, or `m F` if the minimum power alone takes the room further, because the unit has to run for
+  its minimum time. The aim is the middle of that swing, `T_set - max(hysteresis, m F) / 2`, and the unit runs at most `m`.
+
+For cooling the share of the step is therefore
+
+    max((T_wo - T_set) / F, min(m, (T_wo - T_set + max(hysteresis, m F) / 2) / F))
+
+The first design aimed at `T_set - hysteresis / 2` at every load. Measured, that is right for a minimum share of 0.65, whose
+unit cycles most of the time, and wrong for one of 0.35, which modulates and holds the set temperature (§7).
+
+### 4.5 The minimum share
+
+It is a parameter of the unit with a source, not a constant of the controller. Daikin's FTXP-N product sheet (ECPEN23-046,
+cooling capacity and power input at minimum, nominal and maximum) gives:
+
+| Unit | Capacity min / nominal / max, kW | Minimum over nominal | Efficiency min / nominal / max |
+|---|---|---|---|
+| 20N | 1.3 / 2.0 / 2.6 | 0.65 | 4.19 / 3.77 / 3.61 |
+| 25N | 1.3 / 2.5 / 3.0 | 0.52 | 4.19 / 3.79 / 4.17 |
+| 35N | 1.3 / 3.5 / 4.0 | 0.37 | 4.48 / 3.27 / 3.08 |
+| 50N | 1.7 / 5.0 / 6.0 | 0.34 | 5.31 / 3.61 / 3.29 |
+| 60N | 1.7 / 6.0 / 7.0 | 0.28 | 5.12 / 3.29 / 2.35 |
+| 71N | 2.3 / 7.1 / 7.3 | 0.32 | 5.12 / 2.64 / 2.23 |
+
+A unit whose request states no minimum takes the one of the size nearest to it. A multi-split or VRF system counts as one
+outdoor unit of its whole size, because all its rooms share the compressor; above 7.1 kW it takes the 0.32 of 7.1 kW. The
+request states neither the number of units nor their smallest power, so the mapping report says that this is assumed.
+
+### 4.6 The points of a RenoVisor request
+
+- The size, which decides the price, is the capacity of the point nearest 35 °C; at the same distance the warmer one counts.
+- EU data sheets rate a unit at part load below 35 °C (EN 14825): 1100 W at 25 °C for a unit of 2500 W. Written as they are,
+  such points make the unit too weak on every day below 35 °C. A point colder than the one that gives the size therefore gets
+  at least the size as its capacity and keeps its efficiency. The efficiency of a data sheet at part load is then also used at
+  full power, which overstates it there until the efficiency follows the power share (Q1).
+- An efficiency above that of a loss-free refrigerant cycle (9.6 at 35 °C, 14.4 at 25 °C, 19.2 at 20 °C) is lowered to it.
+  Data sheets state such values at part load, 20.3 at 20 °C for example.
+- The mapping report calls the points `approximated` where one was changed, and `used` otherwise.
+
+## 5. What changes and what does not
+
+- Results: every house with an air conditioner, at every step length. No other house changes: the building calculates the new
+  outputs only where they are read.
+- Public interfaces: the assembly `cooling/simple_air_conditioner` is now `cooling/air_conditioner`, and the component and its result
+  columns are renamed with it. The frontend is told before the change reaches it.
+- `SimpleAirConditioner`, its controller and their configurations are deleted without an alias: an energy-system file that
+  names them is refused and has to name `AirConditioner`.
+- The unit refuses a power signal beyond its full power. The simple unit cut such a signal to full power.
+- Goldens and twins: the setups with an air conditioner are recorded again.
+- Not part of this: heating a RenoVisor house with its air conditioner (hisim-air-conditioner-heats-rooms-q4w8).
+
+## 6. Verification
+
+- The table of §4.3 and the rule of §4.4 are pure functions with direct tests, for cooling and heating.
+- The same step solved from different starting passes gives the same result.
+- No forced step in a year of either example house, at 60 s, 900 s and 3600 s.
+- At 900 s and 3600 s, yearly cooling and electricity lie within 3 % of the 60 s run, for both example houses and for units
+  with a minimum share of 0.65 and of about 0.35.
+- The energy balance of unit and building closes.
+
+## 7. Measured results
+
+Measured on 2026-12-25 with the code of the first pull request and the predefined household. Aachen is the example house of
+§1 with a 2 kW unit from May to September; Seville is `air_conditioned_house` over the year 2021, whose unit has 3.2 kW at 35 °C and also
+heats. Set temperature 24 °C, hysteresis 1 K, ramp 1800 s per kelvin. No run had a forced step.
+
+**Cooling:**
+
+| House, minimum share | Step | Cooling, kWh | Electricity, kWh | Starts | Hours above 24.5 °C | Air while cooling, °C |
+|---|---|---|---|---|---|---|
+| Aachen, 0.65 | 60 s | 694.1 | 139.6 | 247 | 42 | 23.71 |
+| | 900 s | 686.7 (-1.1 %) | 137.3 (-1.7 %) | 104 | 36 | 23.88 |
+| | 3600 s | 691.1 (-0.4 %) | 138.2 (-1.0 %) | 61 | 35 | 23.84 |
+| Aachen, 0.35 | 60 s | 664.1 | 131.2 | 112 | 47 | 24.00 |
+| | 900 s | 648.6 (-2.3 %) | 129.1 (-1.6 %) | 101 | 42 | 24.06 |
+| | 3600 s | 645.3 (-2.8 %) | 128.6 (-2.0 %) | 58 | 40 | 24.05 |
+| Seville, 0.65 | 60 s | 5913.5 | 1123.0 | 1244 | 260 | 23.65 |
+| | 900 s | 6028.1 (+1.9 %) | 1134.5 (+1.0 %) | 161 | 217 | 23.77 |
+| | 3600 s | 6065.3 (+2.6 %) | 1142.0 (+1.7 %) | 98 | 209 | 23.73 |
+| Seville, 0.37 | 60 s | 5679.5 | 1060.8 | 279 | 279 | 24.07 |
+| | 900 s | 5670.3 (-0.2 %) | 1057.8 (-0.3 %) | 162 | 263 | 24.10 |
+| | 3600 s | 5664.7 (-0.3 %) | 1056.9 (-0.4 %) | 99 | 255 | 24.09 |
+
+**Heating, Seville:**
+
+| Minimum share | Step | Heat, kWh | Electricity, kWh | Starts | Hours below 19.5 °C | Air while heating, °C |
+|---|---|---|---|---|---|---|
+| 0.65 | 60 s | 6287.3 | 1285.3 | 2545 | 242 | 21.29 |
+| | 900 s | 6527.5 (+3.8 %) | 1313.2 (+2.2 %) | 115 | 14 | 20.88 |
+| | 3600 s | 6595.6 (+4.9 %) | 1328.8 (+3.4 %) | 50 | 14 | 20.94 |
+| 0.37 | 60 s | 5901.9 | 1173.2 | 905 | 23 | 20.34 |
+| | 900 s | 5914.4 (+0.2 %) | 1169.4 (-0.3 %) | 122 | 14 | 20.23 |
+| | 3600 s | 5938.9 (+0.6 %) | 1174.5 (+0.1 %) | 54 | 14 | 20.26 |
+
+Cooling and electricity lie within the 3 % of §6 everywhere. The heat of Seville at a minimum share of 0.65 does not, by up to
+4.9 %: at 0.65 its unit heats the room by about 2 K within a quarter of an hour and starts 2545 times a year. That unit's own share is 0.37, so
+this is a stress test and no house HiSim has.
+
+**The aim of the first design**, `T_set - hysteresis / 2` at every load, gives at 900 s:
+
+| | Cooling | Cooling electricity | Heat | Heating electricity |
+|---|---|---|---|---|
+| Aachen, 0.65 | -0.2 % | +1.0 % | | |
+| Aachen, 0.35 | +4.3 % | +7.5 % | | |
+| Seville, 0.65 | +0.3 % | +0.4 % | -3.9 % | -6.1 % |
+| Seville, 0.37 | +4.4 % | +6.3 % | +2.4 % | +2.9 % |
+
+**The minimum share matters.** At 60 s, 0.1 instead of 0.35 gives 617.9 kWh of cooling and 123.0 kWh of electricity in
+Aachen; the rule is 1.8 % and 0.9 % below that at 900 s.
+
+**The controller of §4.3 used above its range** stays 1.6 % below the 60 s cooling at 900 s and 2.4 % below it at 3600 s
+(Aachen, 0.35), about as good as the rule.
+
+**Before**, `air_conditioned_house` with this household used 908 kWh of electricity for 5506 kWh of cooling and 1118 kWh for
+5647 kWh of heat at 60 s. The new unit draws more per kWh of cooling because its efficiency now follows the indoor air: it cools a room at
+24 °C, not at the 27 °C of the rating.
+
+### RenoVisor
+
+Measured on 2026-12-25 with the code of the second pull request and the predefined household, May to September 2019. The Dutch
+house is a terraced house of 110 m² with a set temperature of 25 °C, the Irish one the contract's worked example with 24 °C.
+"Too warm" counts the hours more than 0.5 K above the set temperature outside the heating season.
+
+| House, request | Step | Cooling, kWh | Electricity, kWh | Starts | Hours too warm |
+|---|---|---|---|---|---|
+| Dutch, no cooling point: 3.5 kW, 3.75 | 60 s | 346.0 → 382.2 | 73.6 → 83.3 | 3374 → 70 | 74 → 20 |
+| | 900 s | 347.4 → 377.1 | 73.6 → 82.3 | 227 → 38 | 75 → 16 |
+| Dutch, one point: 3.5 kW, 3.2 | 60 s | 346.0 → 382.2 | 86.3 → 97.6 | 3374 → 70 | 74 → 20 |
+| | 900 s | 347.4 → 377.1 | 86.3 → 96.4 | 227 → 38 | 75 → 16 |
+| Dutch, three points at full power: 3.5 kW, 4.0 | 60 s | 346.0 → 391.2 | 69.0 → 86.1 | 3374 → 89 | 74 → 16 |
+| | 900 s | 347.4 → 392.3 | 69.0 → 86.0 | 227 → 43 | 75 → 12 |
+| Dutch, EU data sheet: 3.5 kW, 4.3 | 60 s | 346.0 → 382.2 | 64.2 → 47.8 | 3374 → 70 | 74 → 20 |
+| | 900 s | 347.4 → 377.1 | 64.2 → 47.5 | 227 → 38 | 75 → 16 |
+| Dutch, EU data sheet: 2.5 kW, 5.15 | 60 s | 311.1 → 354.0 | 47.4 → 38.0 | 2438 → 65 | 88 → 47 |
+| | 900 s | 312.5 → 349.8 | 47.4 → 37.7 | 165 → 37 | 90 → 45 |
+| Dutch, VRF of 12 kW, 3.2 | 60 s | 542.0 → 501.8 | 141.6 → 139.0 | 2710 → 207 | 45 → 28 |
+| | 900 s | 558.0 → 604.0 | 144.9 → 160.2 | 186 → 48 | 47 → 0 |
+| Irish, no cooling point: 2 kW, 3.75 | 60 s | 23.9 → 38.2 | 4.5 → 7.2 | 364 → 12 | 6 → 0 |
+| | 900 s | 25.0 → 37.2 | 4.6 → 7.0 | 26 → 9 | 7 → 0 |
+| Irish, one point: 3.5 kW, 3.2 | 60 s | 28.2 → 38.2 | 6.0 → 8.5 | 483 → 12 | 8 → 0 |
+| | 900 s | 30.6 → 37.3 | 6.5 → 8.3 | 35 → 9 | 9 → 0 |
+
+- **More cooling**, because the old controller decided on the room of the step before and switched the unit on and off every
+  few minutes, so the room was too warm between two runs. The new unit runs longer at low power and holds the room.
+- **More electricity per kWh of cooling** at the same rating point, by 2 to 6 %: the efficiency follows the air the unit holds during
+  the step; the old one took the warmer air from before the step, which gives a higher efficiency.
+- **Other efficiencies with several points**: the old translation used only the point nearest 35 °C. The three points of the
+  full-power data sheet are less efficient in mild air than the Carnot process continues the 4.0 at 35 °C, those of the EU
+  data sheets more efficient.
+- **900 s against 60 s** lies within 3 % of cooling and electricity, but for the VRF system of 12 kW, with 20 % and 15 %. The house needs 3.5 kW, so the
+  smallest power of 3.9 kW already cools it by several kelvin within minutes; at 60 s the room swings between about 21.5 and
+  27.5 °C on a hot day, and the long step holds the middle of that swing.
+- **Forced steps**: none at 60 s. At 900 s there are 18 to 22 in the five months, before and after. The same Dutch house
+  without an air conditioner has 19: its boiler and hot-water tank swing between two states, in every one of these steps.
+- **Prices** are unchanged.
+
+## 8. Open questions
+
+- **Q1. Does the efficiency follow the power share?** The table in §4.5 shows up to 90 % more efficiency at minimum than at
+  nominal power, so leaving it out overstates the electricity of a unit that mostly runs at low power. Recommendation: yes,
+  as its own pull request after the three below, with the ratios of §4.5. Bead hisim-air-conditioner-part-load-efficiency-c5r8
+  (`owner-decision`).
+
+## 9. Beads
+
+Epic hisim-component-physics-4g9.
+
+| Bead | Content | PR |
+|---|---|---|
+| hisim-air-conditioner-one-unit-a7k3 (P2) | the building's two outputs, the unit with rating points, the new controller; `air_conditioned_house` is measured again | the first |
+| hisim-air-conditioner-renovisor-switch-b4n6 (P2) | RenoVisor and the assembly use `AirConditioner` | the second |
+| hisim-air-conditioner-simple-deleted-d9w2 (P2) | `SimpleAirConditioner` and its controller are deleted | the third |
+| hisim-air-conditioner-part-load-efficiency-c5r8 (P3) | Q1 | – |
+
+The first pull request settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. Two
+beads stay open:
+
+- hisim-2pwg asks for more than the controller has. Its memory is one declared state, its next power share is a pure function
+  and the tests cover the rows and boundaries of §4.3. The declared transition table, the check that every transition is taken
+  and the generated tests wait for the boiler pilot, hisim-component-physics-4g9.34.
+- hisim-cost-data-l07.17 is settled once the older cost calculation follows the size too.

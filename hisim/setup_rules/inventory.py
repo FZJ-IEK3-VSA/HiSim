@@ -101,7 +101,7 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="reader.ef_01", codes=("EF-01",), nature=RuleNature.PARSE, when="load", enforcement="E",
-            checks="schema_version present and 5, in an energy-system file and in an assembly file",
+            checks="schema_version present and 6, in an energy-system file and in an assembly file",
             lives="hisim/energy_system/document.py:RawDocument.check_schema_version",
         ),
         RuleRecord(
@@ -1090,10 +1090,10 @@ class Inventory:
         RuleRecord(
             rule_id="house.room_temperature_controllers_need_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks=(
-                "room-temperature controllers need a building: mandatory indoor temperature: AirConditionerController, SimpleAirConditioner, L1CHPController, "
-                "IdealizedElectricHeaterController"
+                "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, "
+                "L1CHPController, IdealizedElectricHeaterController"
             ),
-            lives="hisim/components/air_conditioner.py, simple_air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
+            lives="hisim/components/air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
             note="right for any heated building",
         ),
         RuleRecord(
@@ -1160,13 +1160,13 @@ class Inventory:
         RuleRecord(
             rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build / step", enforcement="E",
             checks=(
-                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; by default "
+                "comfort bands: the air conditioner's finite, positive hysteresis; by default "
                 "the building's two set points may overlap because its demand heats only in the heating season and cools "
                 "only outside it, whereas with both_set_points_every_step effective heating <= cooling is enforced on "
                 "every step"
             ),
             lives=(
-                "hisim/components/air_conditioner.py:AirConditionerController.__init__, "
+                "hisim/components/air_conditioner.py:AirConditionerControllerConfig.__post_init__, "
                 "building/building.py:Building.set_temperature_held_in_celsius"
             ),
             note="the band's values by use",

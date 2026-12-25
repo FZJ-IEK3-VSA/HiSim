@@ -135,7 +135,7 @@ class PvSeriesStep:
 
         The module and inverter databases enter as the hashes of their contents rather than as their paths, and the
         weather as its prepared key plus its series over the run's window. The array's peak power is not part of it; the
-        phase's view refuses it as a sized field. Its name, costs and predictive-control flag are not part of it either.
+        phase's view refuses it as a sized field. Its name and its costs are not part of it either.
 
         Example: two roofs of 5 and 12 kWp that both face south at 30° give equal keys.
 

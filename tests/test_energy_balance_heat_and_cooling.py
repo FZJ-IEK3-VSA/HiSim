@@ -1,7 +1,7 @@
 """The three setups with a heat pump or an air conditioner that heats the building directly close their balance.
 
 Complete Sankey spec, PR 5a. ``basic_household`` runs the generic heat pump, ``air_conditioned_house`` the air
-conditioner, ``simple_air_conditioner_household_building_sizer`` the simple air conditioner, each feeding the building's
+conditioner, ``air_conditioner_household_building_sizer`` the same air conditioner without heating points, each feeding the building's
 signed ``ThermalPowerDelivered`` without a water loop. Each device now declares its ports: the electricity it draws, the
 heat it delivers while heating and the heat it draws from the building while cooling (two non-negative outputs,
 decision D20 of ``roadmap/fluid_loops_spec.md``), and the outside air as its source while heating and its sink while
@@ -14,7 +14,7 @@ electricity meter of each setup reads the device's electricity port (bead hisim-
 third setup its meter), so no port is unmetered. Since the weather is exempt (PR 5d) no component of the run is
 undeclared, so the metering rule is enforced (owner decision Q-H).
 
-The second January week of 2021 (heating) and the first full July week (cooling: the simple air conditioner cools in
+The second January week of 2021 (heating) and the first full July week (cooling: the unit that only cools runs in
 80 of its steps) at 900 s, each run once per module: the run finishing proves every declared balance closes; the tests
 read its report.
 """
@@ -35,14 +35,14 @@ class Expected:
     DEVICES: ClassVar[Dict[str, str]] = {
         "basic_household": "HeatPump",
         "air_conditioned_house": "AirConditioner",
-        "simple_air_conditioner_household_building_sizer": "cooling-SimpleAirConditioner",
+        "air_conditioner_household_building_sizer": "cooling-AirConditioner",
     }
 
     #: The electricity meter's component name in each setup.
     METERS: ClassVar[Dict[str, str]] = {
         "basic_household": "ElectricityMeter",
         "air_conditioned_house": "ElectricityMeter",
-        "simple_air_conditioner_household_building_sizer": "grid-ElectricityMeter",
+        "air_conditioner_household_building_sizer": "grid-ElectricityMeter",
     }
 
     #: The two weeks as ``name -> (first day, day after the last)``.
@@ -67,9 +67,11 @@ class Expected:
             "HeatFromAmbientInWatt": ("consumption", "ambient_heat"),
             "HeatToAmbientInWatt": ("production", "ambient_heat"),
         },
-        "simple_air_conditioner_household_building_sizer": {
+        "air_conditioner_household_building_sizer": {
             "ElectricalPowerConsumption": ("consumption", "electricity"),
+            "HeatDeliveredInWatt": ("production", "space_heating_heat"),
             "HeatDrawnForCoolingInWatt": ("consumption", "cooling"),
+            "HeatFromAmbientInWatt": ("consumption", "ambient_heat"),
             "HeatToAmbientInWatt": ("production", "ambient_heat"),
         },
     }
@@ -78,7 +80,7 @@ class Expected:
     ELECTRICITY: ClassVar[Dict[str, str]] = {
         "basic_household": "ElectricityOutput",
         "air_conditioned_house": "ElectricalPowerConsumption",
-        "simple_air_conditioner_household_building_sizer": "ElectricalPowerConsumption",
+        "air_conditioner_household_building_sizer": "ElectricalPowerConsumption",
     }
     HEATING: ClassVar[Dict[str, str]] = {"basic_household": "Heating", "air_conditioned_house": "HeatDeliveredInWatt"}
 
@@ -186,7 +188,7 @@ def test_the_device_heats_in_january_and_cools_in_july_at_a_physical_efficiency(
 def test_the_electricity_meter_reads_the_device_and_the_building_reads_its_heat(week_results: Tuple[str, str, Path]) -> None:
     """The meter reads the device's electricity, and the building's input ports read its heat to and from the building.
 
-    The meter is the electricity port's peer also in a week in which the device never runs (the simple air conditioner
+    The meter is the electricity port's peer also in a week in which the device never runs (the unit that only cools,
     in January). Catches an electricity port linked to a controller or left unmetered, a heat port linked to anything
     but the building, a setup that leaves one of the building's two inputs unwired, and a meter that publishes other
     than it reads once the device's port is declared.

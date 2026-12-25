@@ -1,391 +1,407 @@
-"""Air Conditioner Component."""
+"""The air conditioner: a split unit that cools and, with heating points, heats the room, and its room-air controller.
+
+:class:`AirConditioner` is the unit, physics: a capacity and a Carnot law through rating points, and a compressor that
+modulates down to a minimum share of its power. :class:`AirConditionerController` decides how much of its power the unit
+runs at, on the room of the current step.
+"""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, Optional
-from dataclasses_json import dataclass_json
+from typing import Any, ClassVar, Dict, List, NamedTuple, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
-from hisim import log
+from dataclasses_json import dataclass_json
 
 from hisim import component as cp
-from hisim.component import (
-    CapexCostDataClass,
-    OpexCostDataClass,
-)
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
-from hisim.components.configuration import (
-    EmissionFactorsAndCostsForFuelsConfig,
-)
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiEntry,
-    KpiTagEnumClass,
-)
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
-from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
+from hisim import log
 from hisim import utils
+from hisim.component import CapexCostDataClass, OpexCostDataClass
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
+from hisim.explicit_state_controller import ExplicitStateController
+from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
+from hisim.part_load import PartLoadCommand, PartLoadRule, StartOfStepPartLoadRule
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.refrigerant_cycle import RefrigerantCycle
 
 
-def get_price_in_euro(air_conditioner: Dict[str, Any]) -> float:
-    """Return the purchase price of a smart-devices air conditioner entry in euro.
+@dataclass_json
+@dataclass
+class AirConditionerRatingPoint:
+    """What a unit delivers at full power at one outdoor temperature, as a data sheet states it.
 
-    Prices in the smart-devices database are given either as a plain number or as a
-    string carrying the currency, e.g. "3499.00 EUR".
+    For example, a unit rated at 3.5 kW of cooling with an efficiency of 3.27 at 35 °C is
+    ``AirConditionerRatingPoint(35.0, 3500.0, 3.27)``.
     """
 
-    if "Price" not in air_conditioner:
-        raise ValueError(
-            f"Air conditioner {air_conditioner['Manufacturer']}/{air_conditioner['Model']} "
-            "has no price in the smart devices database, so its investment costs are unknown."
-        )
-    price = air_conditioner["Price"]
-    if isinstance(price, (int, float)):
-        return float(price)
-
-    amount, _, currency = str(price).partition(" ")
-    if currency not in ("", "EUR"):
-        raise ValueError(
-            f"Price of air conditioner {air_conditioner['Manufacturer']}/{air_conditioner['Model']} "
-            f"is given in {currency}, but only EUR is supported."
-        )
-    return float(amount)
-
-
-def get_installation_cost_in_euro(air_conditioner: Dict[str, Any]) -> float:
-    """Return the installation costs of a smart-devices air conditioner entry in euro.
-
-    Based on https://www.obi.de/magazin/bauen/haustechnik/klimaanlage/klima-splitgeraet#Kosten
-    """
-
-    ac_type = air_conditioner["Type"].replace("-", " ").lower()
-    if "single split" in ac_type:
-        return 1400
-    if "duo" in ac_type:
-        return 2350
-    if "ducted" in ac_type or "triple" in ac_type:
-        return 3300
-    raise ValueError(f"No installation cost information for type {air_conditioner['Type']}")
+    #: Outdoor dry-bulb temperature of the measurement, in °C.
+    outdoor_temperature_in_celsius: float
+    #: The heat the unit takes from the room while cooling, or delivers to it while heating, in W.
+    capacity_in_watt: float
+    #: That heat divided by the electrical power, dimensionless: the EER of a cooling, the COP of a heating point.
+    efficiency: float
 
 
 @dataclass_json
 @dataclass
 class AirConditionerConfig(ConfigBase):
-    """Configuration of the air conditioner: one unit out of the bundled smart-devices catalogue.
+    """Configuration of the air conditioner: its rating points, its minimum power and its kind.
 
-    The component models no machine of its own. It interpolates the efficiency and capacity
-    curves of a real catalogue unit over the outdoor temperature and multiplies the result by
-    ``scale_factor``, so this configuration is a copy of one catalogue row — three outdoor
-    temperatures and the EER, COP, cooling and heating capacity measured at each — plus that
-    factor and the unit's costs. The row is read when the configuration is built, never during
-    the simulation, which is why a scenario file carries the twelve reference numbers rather
-    than the catalogue key alone.
+    The unit is described by one or more **rating points** for cooling and, if it also heats, for heating. Between two
+    points the capacity follows the straight line, beyond them it stays at the nearest point's. The efficiency follows the
+    Carnot law of :class:`hisim.subcomponents.refrigerant_cycle.RefrigerantCycle`, which every point meets exactly: each
+    point gives a quality grade, the share of the loss-free efficiency the unit reaches there, and the grade is interpolated
+    between the points and constant beyond them. The points are taken at the indoor air temperatures of EN 14511, 27 °C for
+    cooling and 20 °C for heating.
 
-    The named default is :meth:`preset_samsung_ac120`, the ducted split unit the fleet uses.
-    Any other row is reached by naming it, and a unit picked to match a building's heating
-    load by :meth:`for_building_load`::
+    A request with one point describes a unit as well as a catalogue row with six. The named default is
+    :meth:`preset_samsung_ac120`; any other unit of the bundled catalogue is reached by naming it, and one that fits a
+    building's heating load by :meth:`for_building_load`::
 
         AirConditionerConfig.for_device("AirConditioner", "Daikin", "FTXZ35N/RXZ35N")
         AirConditionerConfig.for_building_load("AirConditioner", 11430.0, -7.0)
+
+    What the unit costs follows from :attr:`air_conditioner_type` and :attr:`nominal_cooling_power_in_watt`, so no price is
+    part of the configuration.
     """
 
     MAIN_CLASS = "hisim.components.air_conditioner.AirConditioner"
 
     #: Key under which the smart-devices database lists the air conditioners.
     CATALOGUE_NAME: ClassVar[str] = "Air Conditioner"
-
-    #: Share of the investment costs spent on maintenance each year.
-    MAINTENANCE_COST_AS_PERCENTAGE_OF_INVESTMENT_PER_YEAR: ClassVar[float] = 0.05
-
-    #: Service life of an air conditioner, in years. 10 years
-    #: https://www.deutschlandfunk.de/belastung-fuer-die-atmosphaere-der-vormarsch-der-100.html,
-    #: 10-15 years https://klivago.de/faq-was-man-ueber-eine-klimaanlage-wissen-sollte,
-    #: 15 years https://volted.ch/blogs/guides-fokus-und-bericht/wie-lange-halten-tragbare-
-    #: klimaanlagen?srsltid=AfmBOoojFnnbhbCYtAGCZLzdawl4C8zeNvRtc9GFeCICEwaWB6ZdKhSt
-    LIFETIME_IN_YEARS: ClassVar[int] = 12
-
-    #: Manufacturing emissions of one unit, in kg CO2 equivalent; in a first step the same
-    #: figure as for a heat pump.
-    CO2_EMISSIONS_IN_KG_CO2_EQ: ClassVar[float] = 165.84
-
-    #: Share of the building's design heating load that :meth:`for_building_load` sizes the
-    #: unit's heating capacity to, at the building's heating reference temperature. Chosen by
-    #: measurement on the air-conditioned house (Seville, full year at 60 s): at 0.8 the unit
-    #: runs at full power for 4 h a year in heating and 22 h in cooling, and the selected unit
-    #: stays within its catalogue rating (scale factor 0.95); 0.6 leaves 121 h and 197 h at full
-    #: power, while 1.0 and 1.2 gain little comfort and run the unit beyond its rating.
+    #: Outdoor dry-bulb temperature of the EN 14511 standard cooling rating point, in °C, at which the size is stated.
+    RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 35.0
+    #: Indoor dry-bulb temperature of the EN 14511 cooling rating points, in °C.
+    RATING_INDOOR_AIR_TEMPERATURE_FOR_COOLING_IN_CELSIUS: ClassVar[float] = 27.0
+    #: Indoor dry-bulb temperature of the EN 14511 heating rating points, in °C.
+    RATING_INDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS: ClassVar[float] = 20.0
+    #: The nominal cooling capacity and the cooling capacity at the compressor's minimum, both in W, of the six sizes of
+    #: Daikin's FTXP-N + RXP-N split units, "Product flyer" ECPEN23-046 (01/2023),
+    #: https://www.daikin.eu/content/dam/document-library/catalogues/ac/split/FTXP-N,%20RXP-N_Product%20flyer_ECPEN23-046_English.pdf
+    NOMINAL_AND_MINIMUM_COOLING_POWER_IN_WATT: ClassVar[Tuple[Tuple[float, float], ...]] = (
+        (2000.0, 1300.0),
+        (2500.0, 1300.0),
+        (3500.0, 1300.0),
+        (5000.0, 1700.0),
+        (6000.0, 1700.0),
+        (7100.0, 2300.0),
+    )
+    #: Share of the building's design heating load that :meth:`for_building_load` sizes the unit's heating capacity to, at
+    #: the building's heating reference temperature. Measured over a year on a house in Seville, a unit of 0.8 of the load
+    #: ran at full power for 4 h in heating and 22 h in cooling, one of 0.6 for 121 h and 197 h.
     CAPACITY_SHARE_FOR_BUILDING_LOAD: ClassVar[float] = 0.8
 
-    #: Decimals of the scale factor :meth:`for_building_load` computes. The last digits of the line fit behind it differ
-    #: between processors; rounded, a recorded energy system is the same on every machine.
-    SCALE_FACTOR_DECIMALS: ClassVar[int] = 12
-
     component_id: ComponentID
-    #: Manufacturer as the smart-devices database spells it, the first half of the catalogue key.
-    manufacturer: str
-    #: Model name as the database spells it, the second half of that key.
-    model_name: str
-    #: Multiplier on every capacity and power the unit delivers; 1.0 runs it at its rating.
-    scale_factor: float
-    #: Outdoor temperatures, in °C, at which the cooling figures below were measured.
-    t_out_cooling_ref: List[float]
-    #: Outdoor temperatures, in °C, at which the heating figures below were measured.
-    t_out_heating_ref: List[float]
-    #: Energy efficiency ratio in cooling, W/W, one per cooling reference temperature.
-    eer_ref: List[float]
-    #: Coefficient of performance in heating, W/W, one per heating reference temperature.
-    cop_ref: List[float]
-    #: Cooling capacity in W, one per cooling reference temperature.
-    cooling_capacity_ref: List[float]
-    #: Heating capacity in W, one per heating reference temperature.
-    heating_capacity_ref: List[float]
-    #: Purchase price plus installation costs of the unit, in euro.
-    investment_costs_in_euro: float
-    #: Service life of the unit, in years.
-    lifetime_in_years: int
-    #: Manufacturing emissions of the unit, in kg CO2 equivalent.
-    co2_emissions_kg_co2_eq: float
-    #: Yearly maintenance costs, in euro.
-    maintenance_costs_in_euro_per_year: float
+    #: The unit's cooling at full power at one or more outdoor temperatures, in rising order of the temperature.
+    cooling_points: List[AirConditionerRatingPoint]
+    #: The smallest share of its full power at which the compressor runs without stopping, above 0 and at most 1. The same
+    #: share holds for cooling and heating. A unit whose data sheet states none takes :meth:`minimum_power_share_of_size`.
+    minimum_power_share: float = field(metadata={"unit": Units.FRACTION})
+    #: The unit's heating at full power at one or more outdoor temperatures, in rising order; empty for a unit that only cools.
+    heating_points: List[AirConditionerRatingPoint] = field(default_factory=list)
+    #: Air minus evaporating refrigerant temperature, in K: the upper end of the typical 8-12 K range of direct-expansion air
+    #: coils in https://elysiatools.com/en/tools/condensing-temperature-calculator (read 2026-12-10).
+    evaporator_approach_in_kelvin: float = field(default=12.0, metadata={"unit": Units.KELVIN})
+    #: Condensing refrigerant minus air temperature, in K: inside the typical 8-15 K range of the same calculator.
+    condenser_approach_in_kelvin: float = field(default=10.0, metadata={"unit": Units.KELVIN})
+    #: Smallest refrigerant lift the Carnot law is evaluated at, in K: a limit of the model, below which nothing supports the law.
+    minimal_refrigerant_lift_in_kelvin: float = field(default=10.0, metadata={"unit": Units.KELVIN})
+    #: The kind of unit. Only the lifecycle cost engine reads it; the physics is the same for every kind.
+    air_conditioner_type: AirConditionerType = AirConditionerType.SPLIT
+
+    def __post_init__(self) -> None:
+        """Refuse a configuration that would make the power or the efficiency undefined.
+
+        Raises:
+            ValueError: If the unit has no cooling point, if the points of a list are not in strictly rising order of their
+                outdoor temperature, if a capacity or an efficiency is not finite and positive, if an efficiency is above the
+                Carnot limit of its point, if the minimum power share is outside (0, 1], or if an approach or the minimum
+                lift is outside its domain.
+        """
+        if not self.cooling_points:
+            raise ValueError("An air conditioner needs at least one cooling point.")
+        if not 0.0 < self.minimum_power_share <= 1.0:
+            raise ValueError(f"The minimum power share lies above 0 and is at most 1, not {self.minimum_power_share}.")
+        for direction, points in (("cooling", self.cooling_points), ("heating", self.heating_points)):
+            temperatures_in_celsius = [point.outdoor_temperature_in_celsius for point in points]
+            if not all(math.isfinite(temperature) for temperature in temperatures_in_celsius) or any(
+                following <= previous for previous, following in zip(temperatures_in_celsius, temperatures_in_celsius[1:])
+            ):
+                raise ValueError(f"The {direction} points need finite outdoor temperatures in rising order, not {temperatures_in_celsius}.")
+            for point in points:
+                if not all(math.isfinite(value) and value > 0.0 for value in (point.capacity_in_watt, point.efficiency)):
+                    raise ValueError(f"The capacity and the efficiency of a {direction} point must be finite and positive, not {point}.")
+        for direction, grades in (("cooling", self.cooling_quality_grades()), ("heating", self.heating_quality_grades())):
+            if any(grade > 1.0 for grade in grades):
+                raise ValueError(f"A {direction} point is more efficient than a loss-free Carnot cycle; the quality grades are {grades}.")
+
+    @property
+    def nominal_cooling_power_in_watt(self) -> float:
+        """Return the capacity of the cooling point nearest 35 °C outdoors, in W, the size by which units are sold and priced.
+
+        A size is always a stated one, never a value between two points. Example: 4000 W at 30 °C and 3000 W at 40 °C is a
+        unit of 3000 W, because at the same distance the warmer point counts.
+        """
+        rating_in_celsius = self.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
+        return min(
+            self.cooling_points,
+            key=lambda point: (abs(point.outdoor_temperature_in_celsius - rating_in_celsius), -point.outdoor_temperature_in_celsius),
+        ).capacity_in_watt
+
+    def carnot_parameters(self) -> Dict[str, float]:
+        """Return the two approaches and the minimum lift, each in K, as the arguments the Carnot law takes."""
+        return {
+            "evaporator_approach_in_kelvin": self.evaporator_approach_in_kelvin,
+            "condenser_approach_in_kelvin": self.condenser_approach_in_kelvin,
+            "minimal_refrigerant_lift_in_kelvin": self.minimal_refrigerant_lift_in_kelvin,
+        }
+
+    def cooling_quality_grades(self) -> List[float]:
+        """Return the share of the loss-free efficiency the unit reaches at each cooling point, dimensionless."""
+        return [
+            point.efficiency
+            / RefrigerantCycle.energy_efficiency_ratio(
+                indoor_air_temperature_in_celsius=self.RATING_INDOOR_AIR_TEMPERATURE_FOR_COOLING_IN_CELSIUS,
+                outdoor_air_temperature_in_celsius=point.outdoor_temperature_in_celsius,
+                eta_carnot=1.0,
+                **self.carnot_parameters(),
+            )
+            for point in self.cooling_points
+        ]
+
+    def heating_quality_grades(self) -> List[float]:
+        """Return the share of the loss-free efficiency the unit reaches at each heating point, dimensionless."""
+        return [
+            point.efficiency
+            / RefrigerantCycle.coefficient_of_performance(
+                indoor_air_temperature_in_celsius=self.RATING_INDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS,
+                outdoor_air_temperature_in_celsius=point.outdoor_temperature_in_celsius,
+                eta_carnot=1.0,
+                **self.carnot_parameters(),
+            )
+            for point in self.heating_points
+        ]
+
+    @classmethod
+    def minimum_power_share_of_size(cls, nominal_cooling_power_in_watt: float) -> float:
+        """Return the minimum power share of a common split unit of the nearest size, for a unit whose own is not known.
+
+        For example, a 3.4 kW unit takes that of the 3.5 kW size, 1300 W / 3500 W = 0.37, and one of 12 kW that of the
+        largest size, 0.32. Several units simulated as one run down to the minimum of one of them, so the caller passes
+        the size of the largest single unit, not their sum. Between two sizes equally near, the smaller one counts.
+
+        Args:
+            nominal_cooling_power_in_watt: The nominal cooling power of one unit, in W.
+        """
+        nominal, minimum = min(
+            cls.NOMINAL_AND_MINIMUM_COOLING_POWER_IN_WATT, key=lambda size: abs(size[0] - nominal_cooling_power_in_watt)
+        )
+        return minimum / nominal
 
     @preset(note='smart-devices catalogue, Samsung "AC120HBHFKH/SA - AC120HCAFKH/SA"')
     @classmethod
     def preset_samsung_ac120(cls, name: str) -> "AirConditionerConfig":
-        """The fleet's air conditioner, Samsung's ducted split AC120HBHFKH/SA - AC120HCAFKH/SA.
-
-        The catalogue row is read here, so the twelve reference values, the costs, the service
-        life and the CO2 figure are whatever the bundled database says about that unit today.
-        The unit runs at its rating: ``scale_factor`` is 1.0, since a preset knows no building
-        to size against — :meth:`for_building_load` is the builder that does.
+        """Return the fleet's air conditioner, Samsung's 12 kW ducted split AC120HBHFKH/SA - AC120HCAFKH/SA, at its rating.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
-
-        Returns:
-            AirConditionerConfig: The preset configuration.
         """
         return cls.for_device(name, manufacturer="Samsung", model_name="AC120HBHFKH/SA - AC120HCAFKH/SA")
 
+    @preset(note='Daikin FTXP20N + RXP20N, "Product flyer" ECPEN23-046, cooling only')
+    @classmethod
+    def preset_cooling_only_split(cls, name: str) -> "AirConditionerConfig":
+        """Return a 2 kW split unit that only cools, with the nominal efficiency of 3.75 of Daikin's FTXP20N + RXP20N.
+
+        Args:
+            name: The instance name, which becomes the configuration's component identity.
+        """
+        point = AirConditionerRatingPoint(cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS, 2000.0, 3.75)
+        return cls(ComponentID(name=name), cooling_points=[point], minimum_power_share=cls.minimum_power_share_of_size(point.capacity_in_watt))
+
     @constructor
     @classmethod
-    def for_device(
-        cls,
-        name: str,
-        manufacturer: str,
-        model_name: str,
-        scale_factor: float = 1.0,
-    ) -> "AirConditionerConfig":
-        """Builds the configuration of one named unit of the bundled smart-devices catalogue.
+    def for_device(cls, name: str, manufacturer: str, model_name: str, scale_factor: float = 1.0) -> "AirConditionerConfig":
+        """Return the configuration of one named unit of the bundled smart-devices catalogue.
 
-        The catalogue has more units than the one the preset pins and a preset name is wire
-        format forever, so the others are reached by naming them. The row supplies the twelve
-        reference values and the purchase price; the investment costs add the installation
-        costs the unit's type implies, and the maintenance costs are
-        :attr:`MAINTENANCE_COST_AS_PERCENTAGE_OF_INVESTMENT_PER_YEAR` of the investment. Service
-        life and CO2 figure are the class constants, which do not vary by unit.
-
-        Unlike a catalogue key that the component resolves later, this pair is checked here: the
-        database is read while the configuration is built, so a misspelling fails at build time.
+        The catalogue row gives three cooling and three heating points; the minimum power share is that of the unit's own
+        size, whatever the scale factor. The database is read here, so a misspelling fails at build time.
 
         Args:
             name: Instance name of the air conditioner; its ``ComponentID`` is built from it.
             manufacturer: Manufacturer as the database spells it, e.g. ``"Panasonic"``.
-            model_name: Model name as the database spells it, e.g.
-                ``"CS-TZ71WKEW + CU-TZ71WKE"``.
-            scale_factor: Multiplier on every capacity and power the unit delivers. 1.0, the
-                default, runs it at its catalogue rating.
-
-        Returns:
-            A fresh configuration of that unit; nothing about it is shared with any other
-            instance.
+            model_name: Model name as the database spells it, e.g. ``"CS-TZ71WKEW + CU-TZ71WKE"``.
+            scale_factor: Multiplier on every capacity. 1.0, the default, runs the unit at its catalogue rating.
 
         Raises:
-            ValueError: If no catalogue row has that manufacturer and model name, if the row
-                carries no price or a price in another currency, or if its type implies no
-                installation costs.
+            ValueError: If no catalogue row has that manufacturer and model name.
         """
-        air_conditioners = utils.load_smart_appliance(cls.CATALOGUE_NAME)
-        air_conditioner = next(
-            (
-                candidate
-                for candidate in air_conditioners
-                if candidate["Manufacturer"] == manufacturer and candidate["Model"] == model_name
-            ),
-            None,
-        )
-        if air_conditioner is None:
-            known = ", ".join(f"{entry['Manufacturer']} / {entry['Model']}" for entry in air_conditioners)
-            raise ValueError(
-                f"Air conditioner model {manufacturer}/{model_name} not found in database. "
-                f"The smart devices database holds: {known}."
-            )
-
-        investment_costs_in_euro = get_price_in_euro(air_conditioner) + get_installation_cost_in_euro(air_conditioner)
-
-        return cls(
-            component_id=ComponentID(name=name),
-            manufacturer=manufacturer,
-            model_name=model_name,
-            scale_factor=scale_factor,
-            t_out_cooling_ref=air_conditioner["Outdoor temperature range - cooling"],
-            t_out_heating_ref=air_conditioner["Outdoor temperature range - heating"],
-            eer_ref=air_conditioner["EER W/W"],
-            cop_ref=air_conditioner["COP W/W"],
-            cooling_capacity_ref=air_conditioner["Cooling capacity W"],
-            heating_capacity_ref=air_conditioner["Heating capacity W"],
-            investment_costs_in_euro=investment_costs_in_euro,
-            lifetime_in_years=cls.LIFETIME_IN_YEARS,
-            co2_emissions_kg_co2_eq=cls.CO2_EMISSIONS_IN_KG_CO2_EQ,
-            maintenance_costs_in_euro_per_year=(
-                cls.MAINTENANCE_COST_AS_PERCENTAGE_OF_INVESTMENT_PER_YEAR * investment_costs_in_euro
-            ),
+        entries = utils.load_smart_appliance(cls.CATALOGUE_NAME)
+        for entry in entries:
+            if entry["Manufacturer"] == manufacturer and entry["Model"] == model_name:
+                return cls.of_catalogue_entry(name, entry, scale_factor=scale_factor)
+        known = ", ".join(f"{entry['Manufacturer']} / {entry['Model']}" for entry in entries)
+        raise ValueError(
+            f"Air conditioner model {manufacturer}/{model_name} not found in database. The smart devices database holds: {known}."
         )
 
     @constructor(
         note=(
-            "selects the device whose heating capacity at the reference temperature is closest "
-            "to the load, then scales it so that its heating capacity there is "
-            "CAPACITY_SHARE_FOR_BUILDING_LOAD × load"
+            "selects the device whose heating capacity at the reference temperature is closest to "
+            "CAPACITY_SHARE_FOR_BUILDING_LOAD x load, then scales it to exactly that capacity"
         )
     )
     @classmethod
     def for_building_load(
-        cls,
-        name: str,
-        heating_load_in_watt: float,
-        heating_reference_temperature_in_celsius: float,
+        cls, name: str, heating_load_in_watt: float, heating_reference_temperature_in_celsius: float
     ) -> "AirConditionerConfig":
-        """Picks the catalogue unit that fits a building's heating load and scales it to a share of that load.
+        """Return the catalogue unit that fits a share of a building's heating load, scaled to exactly that share.
 
-        Two steps:
-
-        1. **Selection.** Every catalogue row is measured at three outdoor temperatures; the
-           one closest to ``heating_reference_temperature_in_celsius`` gives the row's heating
-           capacity at the building's design condition. The unit whose capacity is nearest the
-           building's heating load wins; ties go to the unit the database lists first.
-        2. **Scaling.** ``scale_factor`` becomes
-           :attr:`CAPACITY_SHARE_FOR_BUILDING_LOAD` × load / capacity, where the capacity is
-           the straight-line fit through the row's three heating measurements at the reference
-           temperature -- the same fit the component interpolates with. The unit the
-           simulation runs therefore delivers exactly that share of the design load at the
-           reference temperature, and a building with a larger load gets a proportionally
-           larger unit. The factor is rounded to :attr:`SCALE_FACTOR_DECIMALS`. (Until 2026-10
-           the factor was the inverse, share × capacity / load, which gave a larger load a
-           smaller unit; bead hisim-h84t.)
-
-        The investment costs, maintenance and CO2 figure are those of the selected catalogue
-        unit and do not change with ``scale_factor``.
-
-        This is a constructor rather than a sizing law because one lookup answers twelve fields
-        at once: the selected row's reference values and costs are written into the
-        configuration here, and nothing downstream can tell which building they came from.
-
-        For a building whose design heating load is 11 430 W at -7 °C::
-
-            AirConditionerConfig.for_building_load("AirConditioner", 11430.0, -7.0)
+        The unit is to deliver :attr:`CAPACITY_SHARE_FOR_BUILDING_LOAD` of the load at the reference temperature. The
+        catalogue unit whose heating capacity there comes closest is selected, ties going to the one listed first, and its
+        capacities are multiplied by what is missing. For example, for a load of 11430 W at -7 °C the unit nearest to
+        9144 W is taken and scaled to 9144 W there.
 
         Args:
             name: Instance name of the air conditioner; its ``ComponentID`` is built from it.
             heating_load_in_watt: The building's design heating load, in W.
-            heating_reference_temperature_in_celsius: The outdoor temperature that load is
-                defined at, in °C.
-
-        Returns:
-            A fresh configuration of the selected unit, scaled to the load.
+            heating_reference_temperature_in_celsius: The outdoor temperature that load is defined at, in °C.
         """
-        air_conditioners = utils.load_smart_appliance(cls.CATALOGUE_NAME)
-        capacities = [
-            cls._heating_capacity_at_temperature(
-                candidate["Outdoor temperature range - heating"],
-                candidate["Heating capacity W"],
-                heating_reference_temperature_in_celsius,
-            )
-            for candidate in air_conditioners
+        needed_in_watt = cls.CAPACITY_SHARE_FOR_BUILDING_LOAD * heating_load_in_watt
+        entries = utils.load_smart_appliance(cls.CATALOGUE_NAME)
+        capacities_in_watt = [
+            RatingCurve.value_at(heating_reference_temperature_in_celsius, entry["Outdoor temperature range - heating"], entry["Heating capacity W"])
+            for entry in entries
         ]
-        selected = air_conditioners[min(range(len(air_conditioners)), key=lambda index: abs(capacities[index] - heating_load_in_watt))]
-        rated_heating_capacity_in_watt = cls._fitted_heating_capacity_in_watt(
-            selected["Outdoor temperature range - heating"], selected["Heating capacity W"], heating_reference_temperature_in_celsius
+        selected = min(range(len(entries)), key=lambda index: abs(capacities_in_watt[index] - needed_in_watt))
+        return cls.of_catalogue_entry(name, entries[selected], scale_factor=needed_in_watt / capacities_in_watt[selected])
+
+    @classmethod
+    def of_catalogue_entry(cls, name: str, entry: Dict[str, Any], *, scale_factor: float) -> "AirConditionerConfig":
+        """Return the configuration of one row of the smart-devices catalogue.
+
+        Args:
+            name: Instance name of the air conditioner; its ``ComponentID`` is built from it.
+            entry: The row, with its outdoor temperatures in °C, capacities in W and efficiencies in W/W.
+            scale_factor: Multiplier on every capacity.
+        """
+
+        def points(direction: str, efficiency_name: str) -> List[AirConditionerRatingPoint]:
+            """Return the rating points of one direction, ``heating`` or ``cooling``, from the row's parallel lists."""
+            return [
+                AirConditionerRatingPoint(float(temperature), float(scale_factor * capacity), float(efficiency))
+                for temperature, capacity, efficiency in zip(
+                    entry[f"Outdoor temperature range - {direction}"],
+                    entry[f"{direction.capitalize()} capacity W"],
+                    entry[efficiency_name],
+                )
+            ]
+
+        nominal_cooling_power_of_the_unit_in_watt = RatingCurve.value_at(
+            cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS, entry["Outdoor temperature range - cooling"], entry["Cooling capacity W"]
+        )
+        return cls(
+            component_id=ComponentID(name=name),
+            cooling_points=points("cooling", "EER W/W"),
+            heating_points=points("heating", "COP W/W"),
+            minimum_power_share=cls.minimum_power_share_of_size(nominal_cooling_power_of_the_unit_in_watt),
         )
 
-        return cls.for_device(
-            name,
-            manufacturer=selected["Manufacturer"],
-            model_name=selected["Model"],
-            scale_factor=round(cls.CAPACITY_SHARE_FOR_BUILDING_LOAD * heating_load_in_watt / rated_heating_capacity_in_watt, cls.SCALE_FACTOR_DECIMALS),
-        )
+
+class RatingCurve(NamedTuple):
+    """The rating points of one direction as arrays over the outdoor temperature, prepared once because every pass reads them."""
+
+    #: The outdoor temperatures of the points in rising order, in °C; empty for a direction without points.
+    temperatures_in_celsius: np.ndarray
+    capacities_in_watt: np.ndarray
+    #: The share of a loss-free Carnot cycle's efficiency the unit reaches at each point, dimensionless.
+    quality_grades: np.ndarray
 
     @staticmethod
-    def _fitted_heating_capacity_in_watt(
-        temperature_range_in_celsius: List[float],
-        heating_capacity_in_watt: List[float],
+    def value_at(
         outdoor_temperature_in_celsius: float,
+        point_temperatures_in_celsius: Union[Sequence[float], np.ndarray],
+        point_values: Union[Sequence[float], np.ndarray],
     ) -> float:
-        """Returns a catalogue unit's heating capacity at an outdoor temperature, as the component computes it.
+        """Return a value stated at some outdoor temperatures, at any other: the straight line between, constant beyond.
 
-        The component (:meth:`AirConditioner.build`) fits a straight line through the row's
-        three heating measurements and reads the capacity off it; this does the same, so the
-        sizing and the simulation agree on what the unit delivers at a given outdoor
-        temperature before ``scale_factor`` is applied.
+        For example, a capacity of 4200 W at 23 °C and 3500 W at 35 °C is 3850 W at 29 °C, 4200 W at 15 °C and 3500 W at 40 °C.
+        The capacity and the quality grade of the unit both follow it.
 
         Args:
-            temperature_range_in_celsius: The outdoor temperatures the row was measured at, in °C.
-            heating_capacity_in_watt: The heating capacities, in W, in the same order.
-            outdoor_temperature_in_celsius: The outdoor temperature to evaluate, in °C.
+            outdoor_temperature_in_celsius: The outdoor temperature asked for, in °C.
+            point_temperatures_in_celsius: The temperatures the value is stated at, in °C, in rising order.
+            point_values: The values, in the same order, in any unit.
 
         Returns:
-            The fitted heating capacity at that temperature, in W, at a scale factor of 1.
+            The value, in the unit of ``point_values``.
         """
-        line_coefficients = np.polyfit(temperature_range_in_celsius, heating_capacity_in_watt, 1)
-        return float(np.polyval(line_coefficients, outdoor_temperature_in_celsius))
+        return float(np.interp(outdoor_temperature_in_celsius, point_temperatures_in_celsius, point_values))
 
-    @staticmethod
-    def _heating_capacity_at_temperature(
-        temperature_range: List[float],
-        capacity: List[float],
-        temperature: float,
-    ) -> float:
-        """Returns the heating capacity measured closest to the given outdoor temperature.
-
-        A catalogue row states its heating capacity at three outdoor temperatures and nothing
-        in between; this picks the measurement nearest ``temperature`` rather than
-        interpolating, because the selection only has to rank units against one another.
+    @classmethod
+    def through(cls, points: Sequence[AirConditionerRatingPoint], quality_grades: Sequence[float]) -> "RatingCurve":
+        """Return the curve through the points of a direction.
 
         Args:
-            temperature_range: The outdoor temperatures the row was measured at, in °C.
-            capacity: The heating capacities, in W, in the same order.
-            temperature: The outdoor temperature to look up, in °C.
-
-        Returns:
-            The capacity, in W, at the nearest measured temperature; ties go to the first.
+            points: The cooling or the heating points of a configuration.
+            quality_grades: The quality grade of each point, in the same order.
         """
-        closest = min(range(len(temperature_range)), key=lambda index: abs(temperature_range[index] - temperature))
-        return capacity[closest]
+        temperatures_in_celsius = [point.outdoor_temperature_in_celsius for point in points]
+        return cls(np.array(temperatures_in_celsius), np.array([point.capacity_in_watt for point in points]), np.array(quality_grades))
+
+    def capacity_in_watt_at(self, outdoor_temperature_in_celsius: float) -> float:
+        """Return the heat the unit moves at full power at an outdoor temperature, in W; 0 for a direction without points."""
+        if not self.temperatures_in_celsius.size:
+            return 0.0
+        return self.value_at(outdoor_temperature_in_celsius, self.temperatures_in_celsius, self.capacities_in_watt)
+
+    def quality_grade_at(self, outdoor_temperature_in_celsius: float) -> float:
+        """Return the quality grade at an outdoor temperature, dimensionless, for a direction with points."""
+        return self.value_at(outdoor_temperature_in_celsius, self.temperatures_in_celsius, self.quality_grades)
 
 
 class AirConditioner(cp.PhysicsComponent):
-    """Simulates an air conditioner that provides heating and cooling based on a modulating signal.
+    """A split air conditioner that cools or heats the room air at the power its controller asks for.
 
-    Its energy ports (complete Sankey spec, PR 5a): it consumes electricity (``ElectricalPowerConsumption``). While it
-    heats it takes heat from the outside air (``HeatFromAmbientInWatt``) and delivers the sum as space heating
-    (``HeatDeliveredInWatt``); while it cools it draws heat from the building (``HeatDrawnForCoolingInWatt``, carrier
-    ``COOLING``) and rejects that heat plus its electricity to the outside air (``HeatToAmbientInWatt``). Both
-    directions of the building heat are non-negative outputs, which the receiver reads with an input each (decision D20
-    of ``roadmap/fluid_loops_spec.md``); the signed ``ThermalPowerDelivered`` carries no port.
+    The controller sends a signed power share, positive for heating and negative for cooling, and the part of the step the
+    unit runs at it. The heat is the capacity at the current outdoor temperature times both; the electricity is the heat
+    divided by the efficiency of a Carnot cycle between the two air temperatures of the pass
+    (:class:`AirConditionerConfig`). For example, a unit of 2000 W asked for a share of -0.65 for the whole step takes 1300 W
+    from the room and, at an efficiency of 4, draws 325 W. The efficiency is that of full power at every power share.
+
+    The unit remembers nothing and calculates in every pass, a forced one included. It publishes its greatest cooling and
+    heating power at the current outdoor temperature and its minimum power share, all of which its controller reads.
+
+    Its energy ports: it consumes electricity (``ElectricalPowerConsumption``). While it heats it takes heat from the outside
+    air (``HeatFromAmbientInWatt``) and delivers the sum as space heating (``HeatDeliveredInWatt``); while it cools it draws
+    heat from the building (``HeatDrawnForCoolingInWatt``) and rejects that heat plus its electricity to the outside air
+    (``HeatToAmbientInWatt``). Both directions of the building heat are non-negative outputs, which the building reads with an
+    input each; the signed ``ThermalPowerDelivered`` carries no port.
     """
 
     cost_relevance = CostRelevance.PRICED
 
-    # Input and output channel names
-    OperatingState: ClassVar[str] = "State"
-    ModulatingPowerSignal: ClassVar[str] = "ModulatingPowerSignal"
+    #: Seconds in one hour, to turn a step's mean power in W into its energy in Wh.
+    SECONDS_PER_HOUR: ClassVar[float] = 3600.0
+    #: Investment in euro, manufacturing emissions in kg CO2 equivalent and service life in years of the older cost
+    #: calculation, which knows neither the unit's kind nor its size; the lifecycle cost engine prices by both.
+    INVESTMENT_COST_IN_EURO: ClassVar[float] = 1500.0
+    CO2_FOOTPRINT_IN_KG: ClassVar[float] = 100.0
+    LIFETIME_IN_YEARS: ClassVar[int] = 15
+
+    # Inputs
     OutdoorAirTemperature: ClassVar[str] = "TemperatureOutside"
-    GridImport: ClassVar[str] = "GridImport"
-    PV2load: ClassVar[str] = "PV2load"
-    Battery2Load: ClassVar[str] = "Battery2Load"
+    TemperatureIndoorAir: ClassVar[str] = "TemperatureIndoorAir"
+    ModulatingPowerSignal: ClassVar[str] = "ModulatingPowerSignal"
+    RequestedPartLoadRatio: ClassVar[str] = "RequestedPartLoadRatio"
+
+    # Outputs
     ThermalPowerDelivered: ClassVar[str] = "ThermalPowerDelivered"
     #: The positive part of ThermalPowerDelivered, the heat delivered while heating, in W.
     HeatDeliveredInWatt: ClassVar[str] = "HeatDeliveredInWatt"
@@ -401,7 +417,10 @@ class AirConditioner(cp.PhysicsComponent):
     ElectricalPowerConsumptionForCoolingInWatt: ClassVar[str] = "ElectricalPowerConsumptionForCoolingInWatt"
     ElectricalEnergyConsumption: ClassVar[str] = "ElectricalEnergyConsumption"
     Efficiency: ClassVar[str] = "EnergyEfficiencyRatio"
-    CoefficientOfPerformance: ClassVar[str] = "CoefficientOfPerformance"
+    ActualPartLoadRatio: ClassVar[str] = "ActualPartLoadRatio"
+    GreatestCoolingPowerInWatt: ClassVar[str] = "GreatestCoolingPowerInWatt"
+    GreatestHeatingPowerInWatt: ClassVar[str] = "GreatestHeatingPowerInWatt"
+    MinimumPowerShare: ClassVar[str] = "MinimumPowerShare"
 
     def __init__(
         self,
@@ -409,59 +428,30 @@ class AirConditioner(cp.PhysicsComponent):
         config: AirConditionerConfig,
         my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
-        """Initialize the air conditioner component."""
-        self.air_conditioner_config = config
+        """Initialize the unit and prepare the curves through its rating points."""
         self.my_simulation_parameters = my_simulation_parameters
-        self.config = config
-        component_name = self.get_component_name()
+        self.config: AirConditionerConfig = config
         super().__init__(
-            name=component_name,
+            name=self.get_component_name(),
             my_simulation_parameters=my_simulation_parameters,
             my_config=config,
             my_display_config=my_display_config,
         )
+        self.cooling_curve = RatingCurve.through(config.cooling_points, config.cooling_quality_grades())
+        self.heating_curve = RatingCurve.through(config.heating_points, config.heating_quality_grades())
+        #: Whether the run has logged that the minimum refrigerant lift took effect; the warning comes once per run.
+        self.minimal_refrigerant_lift_warning_logged: bool = False
 
-        # Build model from the database
-        self.build()
-
-        # Define input channels
         self.t_out_channel = self.add_input(
-            self.component_name,
-            self.OutdoorAirTemperature,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.OutdoorAirTemperature, LoadTypes.TEMPERATURE, Units.CELSIUS, True
+        )
+        self.indoor_air_temperature_channel = self.add_input(
+            self.component_name, self.TemperatureIndoorAir, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
         self.modulating_power_signal_channel = self.add_input(
-            self.component_name,
-            self.ModulatingPowerSignal,
-            LoadTypes.ANY,
-            Units.PERCENT,
-            False,
-        )
-        self.optimal_electric_power_pv_channel = self.add_input(
-            self.component_name,
-            self.PV2load,
-            LoadTypes.ELECTRICITY,
-            Units.WATT,
-            False,
-        )
-        self.optimal_electric_power_grid_channel = self.add_input(
-            self.component_name,
-            self.GridImport,
-            LoadTypes.ELECTRICITY,
-            Units.WATT,
-            False,
-        )
-        self.optimal_electric_power_battery_channel = self.add_input(
-            self.component_name,
-            self.Battery2Load,
-            LoadTypes.ELECTRICITY,
-            Units.WATT,
-            False,
+            self.component_name, self.ModulatingPowerSignal, LoadTypes.ANY, Units.PERCENT, True
         )
 
-        # Define output channels
         self.thermal_power_generation_channel = self.add_output(
             self.component_name,
             self.ThermalPowerDelivered,
@@ -493,8 +483,7 @@ class AirConditioner(cp.PhysicsComponent):
             ),
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.COOLING),
         )
-        # The outside air is the device's source while it heats and its sink while it cools; the energy balance links
-        # the one to the "ambient heat source" boundary node and the other to "ambient heat sink" (owner decision Q-M).
+        # The outside air is the device's source while it heats and its sink while it cools.
         self.heat_from_ambient_channel: cp.ComponentOutput = self.add_output(
             self.component_name, self.HeatFromAmbientInWatt, LoadTypes.HEATING, Units.WATT,
             output_description=(
@@ -535,55 +524,76 @@ class AirConditioner(cp.PhysicsComponent):
             self.component_name, self.ElectricalEnergyConsumption, LoadTypes.ELECTRICITY, Units.WATT_HOUR, output_description="Electrical energy consumption"
         )
         self.eer_channel = self.add_output(
-            self.component_name, self.Efficiency, LoadTypes.ANY, Units.ANY, output_description="Energy efficiency ratio for cooling."
+            self.component_name, self.Efficiency, LoadTypes.ANY, Units.ANY,
+            output_description="Efficiency of the step: heat taken from the room, or delivered to it, over the electricity; 0 when off."
         )
 
-        # Connect default inputs
+        self.greatest_cooling_power_channel: cp.ComponentOutput = self.add_output(
+            self.component_name, self.GreatestCoolingPowerInWatt, LoadTypes.COOLING, Units.WATT,
+            output_description="Heat the device can take from the room at full power at the current outdoor temperature, in W.",
+        )
+        self.greatest_heating_power_channel: cp.ComponentOutput = self.add_output(
+            self.component_name, self.GreatestHeatingPowerInWatt, LoadTypes.HEATING, Units.WATT,
+            output_description=(
+                "Heat the device can deliver to the room at full power at the current outdoor temperature, in W; 0 for a device "
+                "that only cools."
+            ),
+        )
+        self.minimum_power_share_channel: cp.ComponentOutput = self.add_output(
+            self.component_name, self.MinimumPowerShare, LoadTypes.ANY, Units.FRACTION,
+            output_description="The smallest share of its greatest power at which the device runs without stopping.",
+        )
+        self.part_load_command = PartLoadCommand(
+            self,
+            requested_ratio_input_name=self.RequestedPartLoadRatio,
+            actual_ratio_output_name=self.ActualPartLoadRatio,
+            device_description="the air conditioner",
+        )
+
         self.add_default_connections(self.get_default_connections_from_weather())
+        self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_controller())
 
-    def get_default_connections_from_weather(self) -> List[cp.ComponentConnection]:
-        """Connect to default weather component for outside temperature."""
+    @classmethod
+    def get_default_connections_from_weather(cls) -> List[cp.ComponentConnection]:
+        """Return the connection of the outdoor air temperature."""
+        return [cp.ComponentConnection(cls.OutdoorAirTemperature, "Weather", "TemperatureOutside")]
+
+    @classmethod
+    def get_default_connections_from_building(cls) -> List[cp.ComponentConnection]:
+        """Return the connection of the indoor air temperature the current step ends with."""
+        return [cp.ComponentConnection(cls.TemperatureIndoorAir, "Building", "TemperatureIndoorAir")]
+
+    @classmethod
+    def get_default_connections_from_controller(cls) -> List[cp.ComponentConnection]:
+        """Return the connections of the power signal and the requested part-load ratio."""
         return [
-            cp.ComponentConnection(
-                self.OutdoorAirTemperature,
-                "Weather",
-                "TemperatureOutside",
-            )
+            cp.ComponentConnection(name, "AirConditionerController", name)
+            for name in (cls.ModulatingPowerSignal, cls.RequestedPartLoadRatio)
         ]
 
-    def get_default_connections_from_controller(self) -> List[cp.ComponentConnection]:
-        """Connect to default controller for power modulation signal."""
-        return [
-            cp.ComponentConnection(
-                self.ModulatingPowerSignal,
-                "AirConditionerController",
-                "ModulatingPowerSignal",
-            )
-        ]
+    @classmethod
+    def get_cost_capex(cls, config: AirConditionerConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
+        """Return the investment and the CO2 footprint of the older cost calculation, for the simulated period.
 
-    @staticmethod
-    def get_cost_capex(
-        config: AirConditionerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:
-        """Return capital expenditure (CAPEX) and CO2 footprint for the simulation duration."""
+        Args:
+            config: The unit's configuration; the older calculation reads nothing from it.
+            simulation_parameters: The run's parameters, whose length the costs are prorated to.
+        """
+        del config
         prorated = prorate_to_simulated_period(
-            investment_in_euro=config.investment_costs_in_euro,
-            co2_footprint_in_kg=config.co2_emissions_kg_co2_eq,
-            maintenance_in_euro_per_year=config.maintenance_costs_in_euro_per_year,
-            lifetime_in_years=config.lifetime_in_years,
+            investment_in_euro=cls.INVESTMENT_COST_IN_EURO,
+            co2_footprint_in_kg=cls.CO2_FOOTPRINT_IN_KG,
+            maintenance_in_euro_per_year=0.0,
+            lifetime_in_years=cls.LIFETIME_IN_YEARS,
             simulation_parameters=simulation_parameters,
         )
-
         return CapexCostDataClass(
-            capex_investment_cost_in_euro=config.investment_costs_in_euro,
-            device_co2_footprint_in_kg=config.co2_emissions_kg_co2_eq,
-            lifetime_in_years=config.lifetime_in_years,
+            capex_investment_cost_in_euro=cls.INVESTMENT_COST_IN_EURO,
+            device_co2_footprint_in_kg=cls.CO2_FOOTPRINT_IN_KG,
+            lifetime_in_years=cls.LIFETIME_IN_YEARS,
             capex_investment_cost_for_simulated_period_in_euro=prorated.investment_for_simulated_period_in_euro,
             device_co2_footprint_for_simulated_period_in_kg=prorated.co2_footprint_for_simulated_period_in_kg,
-            maintenance_costs_in_euro_per_year=config.maintenance_costs_in_euro_per_year,
-            maintenance_cost_per_simulated_period_in_euro=prorated.maintenance_for_simulated_period_in_euro,
             kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
         )
 
@@ -623,140 +633,127 @@ class AirConditioner(cp.PhysicsComponent):
 
         return opex_cost_data_class
 
-    def build(self) -> None:
-        """Initialize internal variables using values from air conditioner database."""
-
-        # Fit polynomials to simulate continuous values based on temperature
-        self.eer_coef = np.polyfit(
-            self.config.t_out_cooling_ref, self.config.eer_ref, 1
-        )
-        self.cooling_capacity_coef = np.polyfit(
-            self.config.t_out_cooling_ref, self.config.cooling_capacity_ref, 1
-        )
-        self.cop_coef = np.polyfit(
-            self.config.t_out_heating_ref, self.config.cop_ref, 1
-        )
-        self.heating_capacity_coef = np.polyfit(
-            self.config.t_out_heating_ref, self.config.heating_capacity_ref, 1
-        )
-
-    # Interpolation functions
-    def _calculate_energy_efficiency_ratio(self, t_out):
-        return np.polyval(self.eer_coef, t_out)
-
-    def _calculate_cooling_capacity(self, t_out):
-        return np.polyval(self.cooling_capacity_coef, t_out)
-
-    def _calculate_coefficient_of_performance(self, t_out):
-        return np.polyval(self.cop_coef, t_out)
-
-    def _calculate_heating_capacity(self, t_out):
-        return np.polyval(self.heating_capacity_coef, t_out)
-
-    def _calculate_electricity_consumption(
-        self, thermal_energy: float, efficiency: float
+    def efficiency(
+        self, *, is_heating: bool, indoor_air_temperature_in_celsius: float, outdoor_air_temperature_in_celsius: float
     ) -> float:
-        """Return electricity usage based on energy and efficiency."""
-        if efficiency == 0:
-            return 0
-        return abs(thermal_energy / efficiency)
+        """Return the heat moved over the electricity drawn at full power, dimensionless.
+
+        At a rating point it is the efficiency of that point. For example, a unit with an EER of 3.75 at 35 °C has 3.75 there
+        with 27 °C indoors, and less with a cooler room, because the refrigerant then evaporates colder.
+
+        Args:
+            is_heating: Whether the unit heats; it cools otherwise.
+            indoor_air_temperature_in_celsius: The indoor air temperature of the pass, in °C.
+            outdoor_air_temperature_in_celsius: The outdoor air temperature of the pass, in °C.
+        """
+        curve = self.heating_curve if is_heating else self.cooling_curve
+        law = RefrigerantCycle.coefficient_of_performance if is_heating else RefrigerantCycle.energy_efficiency_ratio
+        return law(
+            indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
+            outdoor_air_temperature_in_celsius=outdoor_air_temperature_in_celsius,
+            eta_carnot=curve.quality_grade_at(outdoor_air_temperature_in_celsius),
+            **self.config.carnot_parameters(),
+        )
+
+    def warn_once_when_the_minimal_lift_takes_effect(
+        self, *, cooled_air_temperature_in_celsius: float, heated_air_temperature_in_celsius: float
+    ) -> None:
+        """Log one warning per run the first time the minimum refrigerant lift replaces the lift of the two air temperatures.
+
+        For example, cooling a room at 24 °C with 10 °C outdoors gives a lift of 8 K, below the 10 K minimum.
+
+        Args:
+            cooled_air_temperature_in_celsius: The air the unit takes heat from, in °C.
+            heated_air_temperature_in_celsius: The air the unit gives heat to, in °C.
+        """
+        if self.minimal_refrigerant_lift_warning_logged:
+            return
+        lift_in_kelvin = RefrigerantCycle.refrigerant_lift_in_kelvin(
+            cooled_air_temperature_in_celsius=cooled_air_temperature_in_celsius,
+            heated_air_temperature_in_celsius=heated_air_temperature_in_celsius,
+            evaporator_approach_in_kelvin=self.config.evaporator_approach_in_kelvin,
+            condenser_approach_in_kelvin=self.config.condenser_approach_in_kelvin,
+        )
+        if lift_in_kelvin >= self.config.minimal_refrigerant_lift_in_kelvin:
+            return
+        log.warning(
+            f"{self.component_name}: pumping heat from {cooled_air_temperature_in_celsius:.1f} °C to "
+            f"{heated_air_temperature_in_celsius:.1f} °C gives a refrigerant lift of {lift_in_kelvin:.2f} K, below the model's "
+            f"minimum of {self.config.minimal_refrigerant_lift_in_kelvin} K, so the efficiency is that at the minimum. The "
+            "minimum is a limit of the model, not of the device; this warning is logged once per run."
+        )
+        self.minimal_refrigerant_lift_warning_logged = True
 
     def write_to_report(self) -> List[str]:
         """Output relevant info to final simulation report."""
-        return self.air_conditioner_config.get_string_dict()
+        return self.config.get_string_dict()
 
-    # Simulation hooks
-    def i_prepare_simulation(self):
-        """Prepares the simulation."""
-        pass
+    def i_prepare_simulation(self) -> None:
+        """Do nothing: the unit has nothing to prepare."""
 
-    def i_save_state(self):
-        """Saves the state."""
-        pass
+    def i_save_state(self) -> None:
+        """Do nothing: the unit has no memory."""
 
-    def i_restore_state(self):
-        """Restore the previous state."""
-        pass
+    def i_restore_state(self) -> None:
+        """Do nothing: the unit has no memory."""
 
-    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues):
-        """Doublechecks."""
-        pass
+    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
+        """Do nothing: the energy balance checks the unit's ports."""
 
-    def i_simulate(
-        self,
-        timestep: int,
-        stsv: cp.SingleTimeStepValues,
-        force_convergence: bool,
-    ):
-        """Simulate air conditioner behavior for one timestep."""
-        if force_convergence:
-            pass
+    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
+        """Publish the heat and the electricity of the pass, and the limits the controller decides within.
 
-        air_temperature_deg_c = stsv.get_input_value(self.t_out_channel)
-        modulation_signal = stsv.get_input_value(
-            self.modulating_power_signal_channel
-        )
+        Args:
+            timestep: The step.
+            stsv: The values of the pass.
+            force_convergence: Not read: the unit is physics and calculates in a forced pass as in any other.
 
-        efficiency = 0
-        thermal_power_delivered_w = 0
+        Raises:
+            ValueError: If the controller asks for more than the unit's full power, or for a ratio outside [0, 1].
+        """
+        outdoor_in_celsius = stsv.get_input_value(self.t_out_channel)
+        indoor_in_celsius = stsv.get_input_value(self.indoor_air_temperature_channel)
+        signal = stsv.get_input_value(self.modulating_power_signal_channel)
+        PartLoadRule.validated_ratio(abs(signal), self.modulating_power_signal_channel.fullname)
+        ratio = self.part_load_command.requested_ratio(stsv)
+        greatest_cooling_power_in_watt = self.cooling_curve.capacity_in_watt_at(outdoor_in_celsius)
+        greatest_heating_power_in_watt = self.heating_curve.capacity_in_watt_at(outdoor_in_celsius)
 
-        if modulation_signal > 0:
-            # Heating mode
-            efficiency = self._calculate_coefficient_of_performance(
-                air_temperature_deg_c
+        greatest_power_in_watt = greatest_heating_power_in_watt if signal > 0.0 else greatest_cooling_power_in_watt
+        # positive while the unit heats, negative while it cools
+        heat_in_watt = greatest_power_in_watt * signal * ratio
+        efficiency = 0.0
+        electricity_in_watt = 0.0
+        if heat_in_watt != 0.0:
+            is_heating = heat_in_watt > 0.0
+            efficiency = self.efficiency(
+                is_heating=is_heating,
+                indoor_air_temperature_in_celsius=indoor_in_celsius,
+                outdoor_air_temperature_in_celsius=outdoor_in_celsius,
             )
-            thermal_power_delivered_w = (
-                self._calculate_heating_capacity(air_temperature_deg_c)
-                * self.config.scale_factor
-                * modulation_signal
+            self.warn_once_when_the_minimal_lift_takes_effect(
+                cooled_air_temperature_in_celsius=outdoor_in_celsius if is_heating else indoor_in_celsius,
+                heated_air_temperature_in_celsius=indoor_in_celsius if is_heating else outdoor_in_celsius,
             )
-        elif modulation_signal < 0:
-            # Cooling mode
-            efficiency = self._calculate_energy_efficiency_ratio(
-                air_temperature_deg_c
-            )
-            thermal_power_delivered_w = (
-                self._calculate_cooling_capacity(air_temperature_deg_c)
-                * self.config.scale_factor
-                * modulation_signal
-            )
+            electricity_in_watt = abs(heat_in_watt) / efficiency
+        delivered_in_watt = max(0.0, heat_in_watt)
+        drawn_in_watt = max(0.0, -heat_in_watt)
+        hours_per_timestep = self.my_simulation_parameters.seconds_per_timestep / self.SECONDS_PER_HOUR
 
-        electrical_power_consumption_w = (
-            self._calculate_electricity_consumption(
-                thermal_power_delivered_w, efficiency
-            )
-        )
-        electrical_energy_consumption_wh = (
-            electrical_power_consumption_w
-            * self.my_simulation_parameters.seconds_per_timestep
-            / 3.6e3
-        )
-        thermal_energy_delivered_wh = (
-            thermal_power_delivered_w
-            * self.my_simulation_parameters.seconds_per_timestep
-            / 3.6e3
-        )
-
-        # Write outputs
         stsv.set_output_value(self.eer_channel, efficiency)
-        stsv.set_output_value(self.electrical_power_consumption_channel, electrical_power_consumption_w)
-        stsv.set_output_value(
-            self.electrical_power_consumption_for_cooling_channel,
-            electrical_power_consumption_w if thermal_power_delivered_w < 0 else 0.0,
-        )
-        stsv.set_output_value(self.electrical_energy_consumption_channel, electrical_energy_consumption_wh)
-        stsv.set_output_value(self.thermal_power_generation_channel, thermal_power_delivered_w)
-        stsv.set_output_value(self.heat_delivered_channel, max(0.0, thermal_power_delivered_w))
-        stsv.set_output_value(self.heat_drawn_for_cooling_channel, max(0.0, -thermal_power_delivered_w))
-        stsv.set_output_value(
-            self.heat_from_ambient_channel,
-            thermal_power_delivered_w - electrical_power_consumption_w if thermal_power_delivered_w > 0 else 0.0,
-        )
-        stsv.set_output_value(
-            self.heat_to_ambient_channel,
-            electrical_power_consumption_w - thermal_power_delivered_w if thermal_power_delivered_w < 0 else 0.0,
-        )
-        stsv.set_output_value(self.thermal_energy_generation_channel, thermal_energy_delivered_wh)
+        stsv.set_output_value(self.electrical_power_consumption_channel, electricity_in_watt)
+        stsv.set_output_value(self.electrical_power_consumption_for_cooling_channel, electricity_in_watt if drawn_in_watt > 0.0 else 0.0)
+        stsv.set_output_value(self.electrical_energy_consumption_channel, electricity_in_watt * hours_per_timestep)
+        stsv.set_output_value(self.thermal_power_generation_channel, heat_in_watt)
+        stsv.set_output_value(self.heat_delivered_channel, delivered_in_watt)
+        stsv.set_output_value(self.heat_drawn_for_cooling_channel, drawn_in_watt)
+        stsv.set_output_value(self.heat_from_ambient_channel, delivered_in_watt - electricity_in_watt if delivered_in_watt > 0.0 else 0.0)
+        stsv.set_output_value(self.heat_to_ambient_channel, drawn_in_watt + electricity_in_watt if drawn_in_watt > 0.0 else 0.0)
+        stsv.set_output_value(self.thermal_energy_generation_channel, heat_in_watt * hours_per_timestep)
+        stsv.set_output_value(self.greatest_cooling_power_channel, greatest_cooling_power_in_watt)
+        stsv.set_output_value(self.greatest_heating_power_channel, greatest_heating_power_in_watt)
+        stsv.set_output_value(self.minimum_power_share_channel, self.config.minimum_power_share)
+        self.part_load_command.publish_actual_ratio(stsv, ratio if heat_in_watt != 0.0 else 0.0)
 
     def get_component_kpi_entries(
         self,
@@ -818,571 +815,393 @@ class AirConditioner(cp.PhysicsComponent):
 @dataclass_json
 @dataclass
 class AirConditionerControllerConfig(ConfigBase):
-    """Configuration of the air conditioner's controller: a hysteresis band and run times.
+    """Configuration of the air conditioner's controller: a hysteresis band, a ramp and two cycling times.
 
-    The controller holds the indoor air at the room thermostat's effective heating set point
-    while it heats and at its effective cooling set point while it cools; the two set points
-    belong to the thermostat (:class:`hisim.components.room_thermostat.RoomThermostat`), which
-    the controller reads every step. An idle unit switches on when the air leaves the comfort
-    band between the two set points: heating below the heating set point only inside the heating
-    season, cooling above the cooling set point only outside it. It switches off only once the air is
-    :attr:`hysteresis_in_kelvin` back inside it: with a 20/24 °C band, heating stops above
-    20 + 1 = 21 °C, cooling below 24 - 1 = 23 °C. While it runs, the controller ramps the
-    unit's power by the distance from the set point it holds, so the air settles on that set point instead of drooping
-    below it; :attr:`ramp_time_to_full_power_at_one_kelvin_s` says how fast. The two minimum
-    times keep the unit running, or keep it off, for a while whatever the air says, so it
-    does not chatter on and off.
+    The set temperatures belong to the room thermostat (:class:`hisim.components.room_thermostat.RoomThermostat`). A cooling
+    unit starts above the effective cooling set temperature and stops :attr:`hysteresis_in_kelvin` below it; a heating unit
+    starts below the effective heating set temperature and stops as far above it. With a band of 20 to 24 °C and a hysteresis
+    of 1 K, cooling stops at 23 °C and heating at 21 °C.
 
-    The named default is :meth:`preset_standard`::
+    The ramp and the two times act in steps of up to
+    :attr:`hisim.simulationparameters.SimulationParameters.part_load_above_seconds`; a longer step is about as long as they
+    are. The named default is :meth:`preset_standard`::
 
         AirConditionerControllerConfig.preset_standard("AirConditionerController")
-
-    Nothing here is derived from the building. These are the cycling limits of the machine, so
-    no field is sizable and the preset takes nothing but the instance name.
     """
 
     MAIN_CLASS = "hisim.components.air_conditioner.AirConditionerController"
 
     component_id: ComponentID
-    #: Shortest time the unit stays in heating or cooling once it has started, in seconds.
-    #: Rounded down to whole time steps, so a value below one time step imposes nothing. 0
-    #: means no minimum; a negative or non-finite time is refused.
-    minimum_runtime_s: float = 1800.0
-    #: Shortest time the unit stays off once it has stopped, in seconds, rounded down the
-    #: same way. Together with the runtime it is what stops the unit chattering on and off
-    #: around the set point.
-    minimum_idle_time_s: float = 900.0
-    #: Width of the hysteresis band, in kelvin: how far back inside the comfort band the air
-    #: must be before a running unit stops. Heating stops above the effective heating set point
-    #: plus ``hysteresis_in_kelvin`` and cooling below the effective cooling set point minus it.
-    hysteresis_in_kelvin: float = 1.0
-    #: How fast the unit's power follows the air, in seconds: the time the controller takes
-    #: to ramp the power from zero to full while the air stays one kelvin on the wrong side of
-    #: the set point it holds. Two kelvin ramp twice as fast; on the right side the power
-    #: ramps down the same way.
-    ramp_time_to_full_power_at_one_kelvin_s: float = 1800.0
+    #: Shortest time the unit runs once it has started, in seconds; 0 means no minimum.
+    minimum_runtime_s: float = field(default=1800.0, metadata={"unit": Units.SECONDS})
+    #: Shortest time the unit rests once it has stopped, in seconds; 0 means no minimum.
+    minimum_idle_time_s: float = field(default=900.0, metadata={"unit": Units.SECONDS})
+    #: How far beyond the set temperature the air must get before a running unit stops, in K.
+    hysteresis_in_kelvin: float = field(default=1.0, metadata={"unit": Units.KELVIN})
+    #: The time in which the power share rises from 0 to 1 while the air stays one kelvin on the wrong side of the set
+    #: temperature, in seconds. Two kelvin ramp twice as fast; on the right side the share falls the same way.
+    ramp_time_to_full_power_at_one_kelvin_s: float = field(default=1800.0, metadata={"unit": Units.SECONDS})
+
+    def __post_init__(self) -> None:
+        """Refuse a value the control law has no meaning for.
+
+        Raises:
+            ValueError: If the hysteresis or the ramp time is not finite and positive, or a minimum time is not finite or
+                negative.
+        """
+        for name in ("hysteresis_in_kelvin", "ramp_time_to_full_power_at_one_kelvin_s"):
+            if not math.isfinite(getattr(self, name)) or getattr(self, name) <= 0.0:
+                raise ValueError(f"The air conditioner's controller needs a finite {name} above 0, not {getattr(self, name)!r}.")
+        for name in ("minimum_runtime_s", "minimum_idle_time_s"):
+            if not math.isfinite(getattr(self, name)) or getattr(self, name) < 0.0:
+                raise ValueError(f"The air conditioner's controller needs a finite {name} of at least 0 s, not {getattr(self, name)!r}.")
 
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> "AirConditionerControllerConfig":
-        """The cycling limits the fleet runs with, around the band of the house's room thermostat.
-
-        The field defaults are one kelvin of hysteresis (with a 20/24 °C band, heating stops
-        above 21 °C, cooling below 23 °C), half an hour from zero to full power per kelvin of
-        deviation, and the unit held for half an hour once it starts and a quarter of an hour
-        once it stops.
+        """Return the fleet's controller: 1 K of hysteresis, 30 minutes of ramp per kelvin and of running, 15 of rest.
 
         Args:
             name: Instance name of the controller in the simulation.
-
-        Returns:
-            The configuration, fully concrete -- the class has no sizable field.
         """
         return cls(component_id=ComponentID(name=name))
 
 
 class AirConditionerControllerMode(str, Enum):
-    """What the controller asks of the air conditioner: heat, cool or stay off.
-
-    A ``str`` enum so that the values read as the plain words in logs and compare equal to
-    them.
-    """
+    """What the controller asks of the air conditioner: heat, cool or stay off."""
 
     HEATING = "heating"
     COOLING = "cooling"
     OFF = "off"
 
 
-class AirConditionerControllerState:
-    """What the controller remembers from one time step to the next.
+class AirConditionerControllerState(NamedTuple):
+    """Everything the controller remembers from one time step to the next, and everything it publishes."""
 
-    The controller commits this state at the end of every time step (``i_save_state``) and
-    every pass of the next step starts again from that committed copy (``i_restore_state``),
-    so nothing a pass changes here can leak into the next pass of the same step.
-
-    Attributes:
-        mode: Whether the unit heats, cools or is off.
-        activation_time_step: The time step the unit last started heating or cooling.
-        deactivation_time_step: The time step the unit last stopped.
-        power_fraction: Share of the unit's capacity it runs at, from 0 to 1; 0 when off.
-        indoor_air_temperature_deg_c: The indoor air temperature the controller read at the
-            end of the step, in °C, or ``None`` before the first step. The next step decides
-            on it.
-    """
-
-    def __init__(
-        self,
-        mode: AirConditionerControllerMode,
-        activation_time_step: int,
-        deactivation_time_step: int,
-        power_fraction: float,
-        indoor_air_temperature_deg_c: Optional[float] = None,
-    ) -> None:
-        """Builds the state from its five values.
-
-        Args:
-            mode: Whether the unit heats, cools or is off.
-            activation_time_step: The time step the unit last started.
-            deactivation_time_step: The time step the unit last stopped.
-            power_fraction: Share of the unit's capacity it runs at, from 0 to 1.
-            indoor_air_temperature_deg_c: The indoor air temperature last read, in °C, or
-                ``None`` if none has been read yet.
-        """
-        self.mode = mode
-        self.activation_time_step = activation_time_step
-        self.deactivation_time_step = deactivation_time_step
-        self.power_fraction = power_fraction
-        self.indoor_air_temperature_deg_c = indoor_air_temperature_deg_c
-
-    def clone(self) -> "AirConditionerControllerState":
-        """Returns an independent copy of this state.
-
-        Returns:
-            A new state with the same five values.
-        """
-        return AirConditionerControllerState(
-            self.mode,
-            self.activation_time_step,
-            self.deactivation_time_step,
-            self.power_fraction,
-            self.indoor_air_temperature_deg_c,
-        )
+    #: Whether the unit heats, cools or is off.
+    mode: AirConditionerControllerMode
+    #: The share of its greatest power the unit runs at, from its minimum share to 1; 0 when off.
+    power_share: float
+    #: The part of the step the unit runs at that share, from 0 to 1; 1 in steps short enough for the ramp, 0 when off.
+    part_load_ratio: float
+    #: The time from the start of the step in which the mode last changed to the end of this one, in seconds.
+    seconds_since_change: float
 
 
-class AirConditionerController(cp.L1ControllerComponent):
-    """Controller that holds the indoor air at a heating or a cooling set point with an air conditioner.
+class AirConditionerController(ExplicitStateController[AirConditionerControllerState], cp.L1ControllerComponent):
+    """Holds the room air at its heating or cooling set temperature with an air conditioner.
 
-    Like a digital room thermostat, the controller samples the indoor air temperature once per
-    time step and holds its signal for the next step: every step it decides on the temperature
-    the building reported at the end of the previous step, together with what it committed
-    then. Each pass of a step therefore sends the same signal, the controller needs no extra
-    convergence passes, and the result does not depend on how the step's iteration starts.
+    The controller decides on the room of the current step. The building tells it the temperature the air would end the step
+    at without the unit, and how far one watt moves it; the unit tells it its greatest power and its minimum power share.
+    With these it knows in advance what every power share would do, so its decision does not depend on whether the unit
+    already runs in the pass, and the passes of a step agree on one result.
 
-    It decides in two parts:
+    The unit cools only outside the heating season and heats only inside it; when the season changes, it stops at once. Both
+    directions follow the same two rules, stated in the *excess*, how far the air without the unit lies on the wrong side of
+    the set temperature:
 
-    * **Mode, with hysteresis and minimum times.** The set points are the room thermostat's
-      effective band, read every step. Heating and cooling are separated by the heating curve's
-      ``HeatingSeason``, never by set-point ordering: an idle unit starts heating below the
-      heating set point (20 °C) only inside the heating season, and starts cooling above the
-      cooling set point (24 °C) only outside it, once it has been off for the minimum idle
-      time. A heating unit stops once the air is above the
-      heating set point plus the hysteresis (21 °C), a cooling unit once it is below the
-      cooling set point minus the hysteresis (23 °C), and neither stops before the minimum
-      runtime. It also stops only from its lowest power, :attr:`MINIMUM_POWER_FRACTION`:
-      while the air is back inside the band but the power is still higher, the power keeps
-      ramping down instead (a soft stop). Stopping from high power would drop the air by the
-      unit's whole same-step effect, about 4.7 K at full power (see below), and the minimum
-      idle time would then hold it there. The soft stop always ends: back inside the band the
-      deviation from the held set point is at least the hysteresis, so each step lowers the
-      power by at least ``hysteresis * min(dt, 450 s) / t_ramp`` (1/30 at 60 s with the
-      preset's 1 K and 1800 s). From full power down to the minimum is a fall of 0.9, so with
-      steps of at most 450 s the minimum is reached within ``0.9 * t_ramp * 1 K / hysteresis`` of
-      the air staying there: 27 minutes with the preset, 4.5 hours with a hysteresis of
-      0.1 K. A longer step ramps only as far as a 450 s step, which stretches that time by
-      ``dt / 450 s`` (54 minutes with the preset at 900 s steps). If the air falls back below
-      the hysteresis edge first, the unit is simply regulating again. A hysteresis of zero
-      would take that bound away and is refused.
-    * **Power, ramped by the distance from the set point it holds.** While running, the
-      power fraction changes each step by ``(T_set - T) * min(dt, 450 s) / t_ramp`` when
-      heating and by ``(T - T_set) * min(dt, 450 s) / t_ramp`` when cooling, with ``T`` the
-      sampled indoor air temperature, ``dt`` the step length, 450 s the value of
-      :attr:`LONGEST_RAMPED_STEP_S` (see below) and ``t_ramp``
-      :attr:`AirConditionerControllerConfig.ramp_time_to_full_power_at_one_kelvin_s`, and
-      stays between :attr:`MINIMUM_POWER_FRACTION` and 1. Below the set point the power
-      rises, above it the power falls, so the air settles on the set point whatever the
-      load, rather than at a load-dependent distance below it as with a power proportional
-      to the deviation.
+    * in steps of up to ``part_load_above_seconds`` the unit runs like a real one, with a minimum power, a ramp, a minimum run
+      time and a minimum idle time (:meth:`next_power_share`);
+    * in longer steps, which are about as long as those times, it runs the share of the step that brings the air to where the
+      short steps hold it on average (:meth:`part_load_signal_and_ratio`).
 
-    Why the power ramps instead of following the deviation directly: the building's indoor air
-    node answers the unit's power within the same time step (about 0.6 K per kW in the
-    air-conditioned house, some 4.7 K at full power for a unit sized to 0.8 of its heating
-    load). A power proportional to the deviation that is steep enough to hold the set point
-    within half a kelvin would overshoot that answer every step and oscillate; one flat enough
-    to be stable leaves the air kelvins below the set point. The ramp settles in about
-    ``t_ramp / (4.7 K)``, some six minutes with the preset.
-
-    For the same reason a step longer than :attr:`LONGEST_RAMPED_STEP_S` (7.5 minutes) ramps
-    only as far as a 7.5-minute step would. One step's ramp, times that same-step answer, must
-    stay below 2 K per kelvin of deviation, or every step overshoots further than the last:
-    4.7 K × 450 s / 1800 s = 1.2 is stable, while the 900 s cap the controller first had gave
-    2.35, and the air-conditioned house at 15-minute steps chattered (2,814 heating starts a
-    year).
-
-    The output ``ModulatingPowerSignal`` is the power fraction with a sign: positive for
-    heating, negative for cooling, 0 when off.
+    For example, with 24 °C as the cooling set temperature, 26.6 °C without the unit and a full power that takes 1.66 K off,
+    the excess is 2.6 K and a long step runs at full power.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
-    TemperatureIndoorAir: ClassVar[str] = "TemperatureIndoorAir"
+    # Inputs
+    TemperatureIndoorAirWithoutAirConditionerInCelsius: ClassVar[str] = "TemperatureIndoorAirWithoutAirConditionerInCelsius"
+    IndoorAirResponseToHeatInKelvinPerWatt: ClassVar[str] = "IndoorAirResponseToHeatInKelvinPerWatt"
+    GreatestCoolingPowerInWatt: ClassVar[str] = "GreatestCoolingPowerInWatt"
+    GreatestHeatingPowerInWatt: ClassVar[str] = "GreatestHeatingPowerInWatt"
+    MinimumPowerShare: ClassVar[str] = "MinimumPowerShare"
     EffectiveSetHeatingTemperatureInCelsius: ClassVar[str] = "EffectiveSetHeatingTemperatureInCelsius"
     EffectiveSetCoolingTemperatureInCelsius: ClassVar[str] = "EffectiveSetCoolingTemperatureInCelsius"
     #: 1 on a day of the heating season, 0 otherwise, as the heating curve publishes it.
     HeatingSeason: ClassVar[str] = "HeatingSeason"
-    ElectricityInput: ClassVar[str] = "ElectricityInput"
-    OperatingState: ClassVar[str] = "OperatingState"
+
+    # Outputs
     ModulatingPowerSignal: ClassVar[str] = "ModulatingPowerSignal"
+    RequestedPartLoadRatio: ClassVar[str] = "RequestedPartLoadRatio"
 
-    #: Lowest share of its capacity the unit runs at while heating or cooling. Inverter units
-    #: cannot modulate down to zero; below this the unit cycles on and off instead.
-    MINIMUM_POWER_FRACTION: ClassVar[float] = 0.1
-    #: Longest step length, in seconds, whose full length the power ramp follows. A longer
-    #: step changes the power only as much as a step of this length would, which keeps the
-    #: loop stable at 15-minute and hourly steps (see the class docstring for the 2 K bound).
-    LONGEST_RAMPED_STEP_S: ClassVar[float] = 450.0
-
-    @utils.measure_execution_time
     def __init__(
         self,
         my_simulation_parameters: SimulationParameters,
         config: AirConditionerControllerConfig,
         my_display_config: DisplayConfig = DisplayConfig(),
-    ):
-        """Builds the controller, converts its minimum times to time steps and starts it off.
-
-        The unit starts off and free to start at once; the first step only samples the air,
-        so the earliest start is the second step.
-
-        Args:
-            my_simulation_parameters: The simulation's parameters; their step length turns the
-                minimum times into whole time steps and scales the power ramp.
-            config: The controller's configuration.
-            my_display_config: How the controller shows in reports.
-
-        Raises:
-            ValueError: If the hysteresis is not a finite positive number; the soft stop needs it to
-                end (see the class docstring). If the ramp time is not a finite number of seconds above
-                0; the power changes by the step length over it, so 0 divides by zero and a negative
-                time lowers the power of a unit whose room is too cold. If the minimum runtime or idle
-                time is negative or not finite; a negative time would silently mean no minimum.
-        """
-        if not math.isfinite(config.hysteresis_in_kelvin) or config.hysteresis_in_kelvin <= 0.0:
-            raise ValueError(
-                "The air conditioner's controller needs a finite positive hysteresis, got "
-                f"{config.hysteresis_in_kelvin} K: "
-                "a running unit ramps down to its minimum power before it stops, and only a positive "
-                "hysteresis bounds how long that takes."
-            )
-        ramp_time_s = config.ramp_time_to_full_power_at_one_kelvin_s
-        if not math.isfinite(ramp_time_s) or ramp_time_s <= 0.0:
-            raise ValueError(
-                "The air conditioner's controller needs a finite ramp_time_to_full_power_at_one_kelvin_s above "
-                f"0 s, got {ramp_time_s!r} s: the power changes each step by the step length over this time, so 0 "
-                "divides by zero and a negative time lowers the power while the room is on the wrong side of the "
-                "set point."
-            )
-        for field_name, seconds in (
-            ("minimum_runtime_s", config.minimum_runtime_s),
-            ("minimum_idle_time_s", config.minimum_idle_time_s),
-        ):
-            if not math.isfinite(seconds) or seconds < 0.0:
-                raise ValueError(
-                    f"The air conditioner's controller needs {field_name} to be a finite time of at least 0 s, got "
-                    f"{seconds!r} s: 0 means no minimum, and a negative time would silently mean no minimum as well."
-                )
-
-        self.config = config
+    ) -> None:
+        """Initialize the controller with a unit that is off and has rested long enough to start."""
         self.my_simulation_parameters = my_simulation_parameters
-
-        self.minimum_runtime_in_timesteps = int(
-            config.minimum_runtime_s
-            / my_simulation_parameters.seconds_per_timestep
-        )
-        self.minimum_resting_time_in_timesteps = int(
-            config.minimum_idle_time_s
-            / my_simulation_parameters.seconds_per_timestep
-        )
-        #: Change of the power fraction per time step and kelvin of deviation.
-        self.power_fraction_change_per_kelvin_and_timestep = (
-            min(my_simulation_parameters.seconds_per_timestep, self.LONGEST_RAMPED_STEP_S)
-            / config.ramp_time_to_full_power_at_one_kelvin_s
-        )
-
-        component_name = self.get_component_name()
+        self.config: AirConditionerControllerConfig = config
         super().__init__(
-            component_name, my_simulation_parameters, config, my_display_config
+            name=self.get_component_name(),
+            my_simulation_parameters=my_simulation_parameters,
+            my_config=config,
+            my_display_config=my_display_config,
         )
 
-        self.state = AirConditionerControllerState(
-            AirConditionerControllerMode.OFF,
-            activation_time_step=0,
-            deactivation_time_step=-self.minimum_resting_time_in_timesteps,
-            power_fraction=0.0,
-        )
-        self.previous_state = self.state.clone()
+        def temperature_input(name: str) -> cp.ComponentInput:
+            """Add a mandatory temperature input, in °C."""
+            return self.add_input(self.component_name, name, LoadTypes.TEMPERATURE, Units.CELSIUS, True)
 
-        self.add_connections()
-
-    def add_connections(self):
-        """Registers the component's inputs and outputs."""
-        self.indoor_air_temperature_channel = self.add_input(
-            self.component_name,
-            self.TemperatureIndoorAir,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+        self.temperature_without_unit_channel = temperature_input(self.TemperatureIndoorAirWithoutAirConditionerInCelsius)
+        self.effective_set_heating_temperature_channel = temperature_input(self.EffectiveSetHeatingTemperatureInCelsius)
+        self.effective_set_cooling_temperature_channel = temperature_input(self.EffectiveSetCoolingTemperatureInCelsius)
+        self.indoor_air_response_channel = self.add_input(
+            self.component_name, self.IndoorAirResponseToHeatInKelvinPerWatt, LoadTypes.ANY, Units.KELVIN_PER_WATT, True
         )
-        self.effective_set_heating_temperature_channel = self.add_input(
-            self.component_name,
-            self.EffectiveSetHeatingTemperatureInCelsius,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+        self.greatest_cooling_power_channel = self.add_input(
+            self.component_name, self.GreatestCoolingPowerInWatt, LoadTypes.COOLING, Units.WATT, True
         )
-        self.effective_set_cooling_temperature_channel = self.add_input(
-            self.component_name,
-            self.EffectiveSetCoolingTemperatureInCelsius,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+        self.greatest_heating_power_channel = self.add_input(
+            self.component_name, self.GreatestHeatingPowerInWatt, LoadTypes.HEATING, Units.WATT, True
+        )
+        self.minimum_power_share_channel = self.add_input(
+            self.component_name, self.MinimumPowerShare, LoadTypes.ANY, Units.FRACTION, True
         )
         self.heating_season_channel = self.add_input(
-            self.component_name,
-            self.HeatingSeason,
-            LoadTypes.ANY,
-            Units.BINARY,
-            True,
+            self.component_name, self.HeatingSeason, LoadTypes.ANY, Units.BINARY, True
         )
-
         self.operation_modulating_signal_channel = self.add_output(
-            self.component_name,
-            self.ModulatingPowerSignal,
-            LoadTypes.ANY,
-            Units.PERCENT,
-            output_description="Power modulation signal for the air conditioner",
+            self.component_name, self.ModulatingPowerSignal, LoadTypes.ANY, Units.PERCENT,
+            output_description=(
+                "The share of its greatest power the air conditioner runs at, from -1 to 1: positive while it heats, negative "
+                "while it cools, 0 when off."
+            ),
         )
-
-        self.add_default_connections(
-            self.get_default_connections_from_building()
+        self.requested_part_load_ratio_channel = self.add_output(
+            self.component_name, self.RequestedPartLoadRatio, LoadTypes.ANY, Units.FRACTION,
+            output_description="The part of the step the air conditioner is to run at that share, from 0 to 1; 0 when off.",
         )
+        self.add_default_connections(self.get_default_connections_from_building())
+        self.add_default_connections(self.get_default_connections_from_air_conditioner())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
 
-    def get_default_connections_from_building(self) -> List[cp.ComponentConnection]:
-        """Connects the component's input to the building temperature."""
-        log.information(
-            "Setting building default connections in AirConditionerController"
+    @classmethod
+    def get_default_connections_from_building(cls) -> List[cp.ComponentConnection]:
+        """Return the connections of the air without the unit and of its response."""
+        return [
+            cp.ComponentConnection(name, "Building", name)
+            for name in (cls.TemperatureIndoorAirWithoutAirConditionerInCelsius, cls.IndoorAirResponseToHeatInKelvinPerWatt)
+        ]
+
+    @classmethod
+    def get_default_connections_from_air_conditioner(cls) -> List[cp.ComponentConnection]:
+        """Return the connections of the unit's greatest powers and its minimum power share."""
+        return [
+            cp.ComponentConnection(name, "AirConditioner", name)
+            for name in (cls.GreatestCoolingPowerInWatt, cls.GreatestHeatingPowerInWatt, cls.MinimumPowerShare)
+        ]
+
+    @classmethod
+    def get_default_connections_from_room_thermostat(cls) -> List[cp.ComponentConnection]:
+        """Return the connections of the effective heating and cooling set temperatures."""
+        return [
+            cp.ComponentConnection(name, "RoomThermostat", name)
+            for name in (cls.EffectiveSetHeatingTemperatureInCelsius, cls.EffectiveSetCoolingTemperatureInCelsius)
+        ]
+
+    @classmethod
+    def get_default_connections_from_heating_curve(cls) -> List[cp.ComponentConnection]:
+        """Return the connection of the heating season."""
+        return [cp.ComponentConnection(cls.HeatingSeason, "HeatingCurveController", cls.HeatingSeason)]
+
+    @staticmethod
+    def next_power_share(
+        *,
+        excess_without_unit_in_kelvin: float,
+        full_power_effect_in_kelvin: float,
+        minimum_power_share: float,
+        power_share_before: float,
+        seconds_since_change: float,
+        minimum_runtime_in_seconds: float,
+        minimum_idle_time_in_seconds: float,
+        hysteresis_in_kelvin: float,
+        share_change_per_kelvin: float,
+    ) -> float:
+        """Return the power share of a step in which the unit runs like a real one, 0 when it is off.
+
+        * A unit that is off starts at its minimum share once it has rested long enough and the air without it would end the
+          step on the wrong side of the set temperature.
+        * A running unit stops once it has run long enough, is down at its minimum share and would even there take the air
+          beyond the hysteresis.
+        * Any other running unit ramps: the share changes by ``share_change_per_kelvin`` for each kelvin by which the air
+          misses the set temperature at the *end* of the step. That air follows from the share itself, excess minus share
+          times full-power effect, so the ramp is solved for the share, which keeps it stable at any step length.
+
+        For example, with an excess of 1 K, an effect of 1.66 K, a share of 0.65 before and a change of 1/30 per kelvin, the
+        share becomes (0.65 + 1/30) / (1 + 1.66/30) = 0.6475, and with a minimum of 0.65 it stays at 0.65.
+
+        Args:
+            excess_without_unit_in_kelvin: How far the air would end the step on the wrong side of the set temperature without
+                the unit, in K: above it for a cooling unit, below it for a heating one. Negative on the right side.
+            full_power_effect_in_kelvin: How far the unit moves the air at full power within the step, in K.
+            minimum_power_share: The smallest share the unit runs at.
+            power_share_before: The share of the step before; 0 when the unit was off.
+            seconds_since_change: The time since the unit last started or stopped, in seconds.
+            minimum_runtime_in_seconds: The shortest time the unit runs.
+            minimum_idle_time_in_seconds: The shortest time the unit rests.
+            hysteresis_in_kelvin: How far beyond the set temperature a running unit stops, in K.
+            share_change_per_kelvin: The step length over the ramp time, the change of the share per kelvin.
+
+        Returns:
+            The share, 0 or from the minimum share to 1.
+        """
+        if power_share_before <= 0.0:
+            may_start = seconds_since_change >= minimum_idle_time_in_seconds and excess_without_unit_in_kelvin > 0.0
+            return minimum_power_share if may_start else 0.0
+        if (
+            seconds_since_change >= minimum_runtime_in_seconds
+            and power_share_before <= minimum_power_share
+            and excess_without_unit_in_kelvin - minimum_power_share * full_power_effect_in_kelvin < -hysteresis_in_kelvin
+        ):
+            return 0.0
+        share = (power_share_before + share_change_per_kelvin * excess_without_unit_in_kelvin) / (
+            1.0 + share_change_per_kelvin * full_power_effect_in_kelvin
         )
-        return [
-            cp.ComponentConnection(
-                self.TemperatureIndoorAir,
-                "Building",
-                "TemperatureIndoorAir",
-            )
-        ]
+        return min(1.0, max(minimum_power_share, share))
 
     @staticmethod
-    def get_default_connections_from_room_thermostat() -> List[cp.ComponentConnection]:
-        """Return the connections of the room thermostat's effective heating and cooling set points.
+    def part_load_signal_and_ratio(
+        *,
+        excess_without_unit_in_kelvin: float,
+        full_power_effect_in_kelvin: float,
+        minimum_power_share: float,
+        hysteresis_in_kelvin: float,
+    ) -> Tuple[float, float]:
+        """Return the power share and the part of the step in which a unit in a long step runs at it; (0, 0) when it is off.
 
-        Returns:
-            The two connections.
+        The step ends where the short steps (:meth:`next_power_share`) hold the air on average, and that depends on whether
+        the unit modulates or cycles:
+
+        * If the share that ends the step at the set temperature is at least the minimum share, the unit modulates and holds
+          the set temperature.
+        * Below it the unit cycles at its minimum share. The air swings between the set temperature, where the unit starts, and
+          the point where it stops: the hysteresis beyond the set temperature, or further if the minimum power alone takes the
+          room further, because the unit has to run for its minimum time. The step ends in the middle of that swing, and runs
+          at most the minimum share.
+
+        For example, with a hysteresis of 1 K, 1.66 K at full power and a minimum share of 0.35, an excess of 0.83 K gives a
+        share of 0.5 and the air ends at the set temperature. An excess of -0.2 K asks for (-0.2 + 0.5) / 1.66 = 0.18 of full
+        power, so the unit runs at 0.35 for half of the step.
+
+        Args:
+            excess_without_unit_in_kelvin: How far the air would end the step on the wrong side of the set temperature without
+                the unit, in K; negative on the right side.
+            full_power_effect_in_kelvin: How far the unit moves the air at full power within the step, in K, above 0.
+            minimum_power_share: The smallest share the unit runs at.
+            hysteresis_in_kelvin: How far beyond the set temperature a running unit stops, in K.
         """
-        return [
-            cp.ComponentConnection(
-                AirConditionerController.EffectiveSetHeatingTemperatureInCelsius,
-                "RoomThermostat",
-                "EffectiveSetHeatingTemperatureInCelsius",
-            ),
-            cp.ComponentConnection(
-                AirConditionerController.EffectiveSetCoolingTemperatureInCelsius,
-                "RoomThermostat",
-                "EffectiveSetCoolingTemperatureInCelsius",
-            ),
-        ]
+        swing_in_kelvin = max(hysteresis_in_kelvin, minimum_power_share * full_power_effect_in_kelvin)
+        modulating_share = excess_without_unit_in_kelvin / full_power_effect_in_kelvin
+        cycling_share = (excess_without_unit_in_kelvin + 0.5 * swing_in_kelvin) / full_power_effect_in_kelvin
+        landing_share = max(modulating_share, min(minimum_power_share, cycling_share))
+        if landing_share <= 0.0:
+            return 0.0, 0.0
+        return StartOfStepPartLoadRule.signal_and_ratio(landing_signal_step=landing_share, minimal_signal=minimum_power_share)
+
+    def initial_state(self) -> AirConditionerControllerState:
+        """Return a unit that is off and has rested long enough to start."""
+        return AirConditionerControllerState(AirConditionerControllerMode.OFF, 0.0, 0.0, math.inf)
+
+    def decide(
+        self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: AirConditionerControllerState
+    ) -> AirConditionerControllerState:
+        """Return the mode, the power share and the part of the step for the room of this pass.
+
+        Args:
+            timestep: The step; the decision does not depend on it.
+            stsv: The values of the pass.
+            state: The state at the end of the step before.
+        """
+        del timestep
+        air_without_unit_in_celsius = stsv.get_input_value(self.temperature_without_unit_channel)
+        if stsv.get_input_value(self.heating_season_channel) > 0.5:
+            mode = AirConditionerControllerMode.HEATING
+            excess_in_kelvin = stsv.get_input_value(self.effective_set_heating_temperature_channel) - air_without_unit_in_celsius
+            greatest_power_in_watt = stsv.get_input_value(self.greatest_heating_power_channel)
+        else:
+            mode = AirConditionerControllerMode.COOLING
+            excess_in_kelvin = air_without_unit_in_celsius - stsv.get_input_value(self.effective_set_cooling_temperature_channel)
+            greatest_power_in_watt = stsv.get_input_value(self.greatest_cooling_power_channel)
+        full_power_effect_in_kelvin = greatest_power_in_watt * stsv.get_input_value(self.indoor_air_response_channel)
+        minimum_power_share = stsv.get_input_value(self.minimum_power_share_channel)
+
+        share, ratio = 0.0, 0.0
+        # No effect: the unit does not work in this direction, or no pass of the run has told its power and the room yet.
+        if full_power_effect_in_kelvin > 0.0:
+            if self.my_simulation_parameters.runs_part_load():
+                share, ratio = self.part_load_signal_and_ratio(
+                    excess_without_unit_in_kelvin=excess_in_kelvin,
+                    full_power_effect_in_kelvin=full_power_effect_in_kelvin,
+                    minimum_power_share=minimum_power_share,
+                    hysteresis_in_kelvin=self.config.hysteresis_in_kelvin,
+                )
+            elif state.mode in (mode, AirConditionerControllerMode.OFF):
+                share = self.next_power_share(
+                    excess_without_unit_in_kelvin=excess_in_kelvin,
+                    full_power_effect_in_kelvin=full_power_effect_in_kelvin,
+                    minimum_power_share=minimum_power_share,
+                    power_share_before=state.power_share,
+                    seconds_since_change=state.seconds_since_change,
+                    minimum_runtime_in_seconds=self.config.minimum_runtime_s,
+                    minimum_idle_time_in_seconds=self.config.minimum_idle_time_s,
+                    hysteresis_in_kelvin=self.config.hysteresis_in_kelvin,
+                    share_change_per_kelvin=(
+                        self.my_simulation_parameters.seconds_per_timestep / self.config.ramp_time_to_full_power_at_one_kelvin_s
+                    ),
+                )
+                ratio = 1.0 if share > 0.0 else 0.0
+        if share <= 0.0:
+            mode = AirConditionerControllerMode.OFF
+        seconds_before_step = state.seconds_since_change if mode == state.mode else 0.0
+        return AirConditionerControllerState(
+            mode=mode,
+            power_share=share,
+            part_load_ratio=ratio,
+            seconds_since_change=seconds_before_step + self.my_simulation_parameters.seconds_per_timestep,
+        )
+
+    def publish(self, *, stsv: cp.SingleTimeStepValues, state: AirConditionerControllerState) -> None:
+        """Write the signed power share and the part of the step of a state.
+
+        Args:
+            stsv: The values of the pass.
+            state: The state whose outputs are written.
+        """
+        stsv.set_output_value(self.operation_modulating_signal_channel, self.signed_power_share(state))
+        stsv.set_output_value(self.requested_part_load_ratio_channel, state.part_load_ratio)
 
     @staticmethod
-    def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:
-        """Return the connection of the heating season from the heating curve.
-
-        Returns:
-            The one connection of ``HeatingSeason``.
-        """
-        return [
-            cp.ComponentConnection(
-                AirConditionerController.HeatingSeason,
-                "HeatingCurveController",
-                "HeatingSeason",
-            ),
-        ]
+    def signed_power_share(state: AirConditionerControllerState) -> float:
+        """Return the power share of a state as the unit reads it: positive for heating, negative for cooling, 0 when off."""
+        return -state.power_share if state.mode == AirConditionerControllerMode.COOLING else state.power_share
 
     def i_prepare_simulation(self) -> None:
-        """Prepares the simulation."""
-        pass
+        """Do nothing: the controller has nothing to prepare."""
 
-    def i_save_state(self) -> None:
-        """Commits the state the last pass of the previous step left, for every pass of this step."""
-        self.previous_state = self.state.clone()
-
-    def i_restore_state(self) -> None:
-        """Starts the pass from the committed state, discarding whatever an earlier pass of this step wrote."""
-        self.state = self.previous_state.clone()
-
-    def i_doublecheck(
-        self, timestep: int, stsv: cp.SingleTimeStepValues
-    ) -> None:
-        """Doublechecks."""
-        pass
+    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
+        """Do nothing: the controller moves no energy."""
 
     def write_to_report(self) -> List[str]:
-        """Writes to report."""
-
-        return self.config.get_string_dict() + ["Air Conditioner Controller"]
+        """Return the configuration for the report."""
+        return self.config.get_string_dict()
 
     @staticmethod
-    def get_cost_capex(
-        config: AirConditionerControllerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        # Returns default class, as controller itself has no opex cost
+    def get_cost_capex(config: AirConditionerControllerConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
+        """Return no cost: the controller is part of the unit."""
+        del config, simulation_parameters
         return CapexCostDataClass.get_default_capex_cost_data_class()
 
-    def get_cost_opex(
-        self, all_outputs: List[cp.ComponentOutput], postprocessing_results: pd.DataFrame
-    ) -> OpexCostDataClass:
-        """Returns opex costs of component."""
-
-        # Returns default class, as controller itself has no opex cost
+    def get_cost_opex(self, all_outputs: List[cp.ComponentOutput], postprocessing_results: pd.DataFrame) -> OpexCostDataClass:
+        """Return no cost: the unit books the electricity."""
         return OpexCostDataClass.get_default_opex_cost_data_class()
 
     def get_component_kpi_entries(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
+        self, all_outputs: List[cp.ComponentOutput], postprocessing_results: pd.DataFrame
     ) -> List[KpiEntry]:
-        """Calculates KPIs for the respective component and return all KPI entries as list."""
+        """Return no KPI: the unit reports what it delivered and drew."""
         return []
-
-    def i_simulate(
-        self,
-        timestep: int,
-        stsv: cp.SingleTimeStepValues,
-        force_convergence: bool,
-    ) -> None:
-        """Sends this step's signal, decided on the committed state, and samples the air for the next step.
-
-        The decision reads only :attr:`previous_state`, the state committed at the end of the
-        previous step, so every pass of a step sends the same signal; forced convergence
-        changes nothing. The indoor air temperature this pass reads is stored in the working
-        state, and the last pass's value is what the next step decides on.
-
-        Args:
-            timestep: Index of the time step being simulated.
-            stsv: The step's values; the indoor air temperature is read from it and the
-                signal written to it.
-            force_convergence: Unused; the signal is the same in every pass anyway.
-        """
-        decided_state = self.decide(
-            self.previous_state,
-            timestep,
-            heating_set_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
-            cooling_set_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
-            is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
-        )
-        decided_state.indoor_air_temperature_deg_c = stsv.get_input_value(
-            self.indoor_air_temperature_channel
-        )
-        self.state = decided_state
-        stsv.set_output_value(
-            self.operation_modulating_signal_channel,
-            self.get_signed_power_fraction(decided_state),
-        )
-
-    @staticmethod
-    def get_signed_power_fraction(state: AirConditionerControllerState) -> float:
-        """Encodes a state as the signal the air conditioner reads.
-
-        Args:
-            state: The state to encode.
-
-        Returns:
-            The power fraction, positive when heating, negative when cooling, 0 when off.
-        """
-        if state.mode == AirConditionerControllerMode.HEATING:
-            return state.power_fraction
-        if state.mode == AirConditionerControllerMode.COOLING:
-            return -state.power_fraction
-        return 0.0
-
-    def decide(
-        self,
-        committed_state: AirConditionerControllerState,
-        timestep: int,
-        *,
-        heating_set_temperature_in_celsius: float,
-        cooling_set_temperature_in_celsius: float,
-        is_heating_season: bool,
-    ) -> AirConditionerControllerState:
-        """Decides mode and power for this step from the state committed at the end of the previous one.
-
-        A function of its arguments and the controller's fixed configuration: besides its
-        arguments it reads only the hysteresis of :attr:`config`, the minimum runtime and idle
-        time in steps and the power change per
-        kelvin and step, all fixed when the controller is built. It reads the sampled indoor
-        air temperature in ``committed_state`` and returns a new state, changing neither
-        ``committed_state`` nor the controller, so the same arguments always give the same
-        state. Before the first sample (the first step) the unit stays as it is. For the
-        rules, see the class docstring.
-
-        Args:
-            committed_state: The state committed at the end of the previous step.
-            timestep: Index of the time step being decided.
-            heating_set_temperature_in_celsius: The room thermostat's effective heating set point
-                of this step, in °C.
-            cooling_set_temperature_in_celsius: The room thermostat's effective cooling set point
-                of this step, in °C.
-            is_heating_season: Whether this step belongs to the heating season, the heating
-                curve's ``HeatingSeason``; an idle unit may start heating only inside it and
-                cooling only outside it.
-
-        Returns:
-            The state for this step; its sampled temperature is still the committed one, for
-            the caller to overwrite with this step's reading.
-        """
-        decided_state = committed_state.clone()
-        indoor_air_temperature_deg_c = committed_state.indoor_air_temperature_deg_c
-        if indoor_air_temperature_deg_c is None:
-            return decided_state
-
-        hysteresis_in_kelvin = self.config.hysteresis_in_kelvin
-
-        if committed_state.mode == AirConditionerControllerMode.OFF:
-            if timestep - committed_state.deactivation_time_step < self.minimum_resting_time_in_timesteps:
-                return decided_state
-            if is_heating_season and indoor_air_temperature_deg_c < heating_set_temperature_in_celsius:
-                decided_state.mode = AirConditionerControllerMode.HEATING
-            elif not is_heating_season and indoor_air_temperature_deg_c > cooling_set_temperature_in_celsius:
-                decided_state.mode = AirConditionerControllerMode.COOLING
-            else:
-                return decided_state
-            decided_state.activation_time_step = timestep
-            decided_state.power_fraction = 0.0
-        else:
-            may_stop = timestep - committed_state.activation_time_step >= self.minimum_runtime_in_timesteps
-            heating = committed_state.mode == AirConditionerControllerMode.HEATING
-            back_inside_band = (
-                indoor_air_temperature_deg_c > heating_set_temperature_in_celsius + hysteresis_in_kelvin
-                if heating
-                else indoor_air_temperature_deg_c < cooling_set_temperature_in_celsius - hysteresis_in_kelvin
-            )
-            at_minimum_power = committed_state.power_fraction <= self.MINIMUM_POWER_FRACTION
-            if may_stop and back_inside_band and at_minimum_power:
-                decided_state.mode = AirConditionerControllerMode.OFF
-                decided_state.deactivation_time_step = timestep
-                decided_state.power_fraction = 0.0
-                return decided_state
-
-        if decided_state.mode == AirConditionerControllerMode.HEATING:
-            deviation_in_kelvin = heating_set_temperature_in_celsius - indoor_air_temperature_deg_c
-        else:
-            deviation_in_kelvin = indoor_air_temperature_deg_c - cooling_set_temperature_in_celsius
-        decided_state.power_fraction = min(
-            max(
-                decided_state.power_fraction
-                + deviation_in_kelvin * self.power_fraction_change_per_kelvin_and_timestep,
-                self.MINIMUM_POWER_FRACTION,
-            ),
-            1.0,
-        )
-        return decided_state

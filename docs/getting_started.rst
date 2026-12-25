@@ -62,7 +62,7 @@ include:
 
 * :file:`2021_15minutely_plots.simulation.json` — 15-minute resolution with plots
 * :file:`2021_minutely_plots.simulation.json` — 1-minute resolution with plots
-* :file:`2021_15minutely_noplots.simulation.json` — 15-minute resolution, KPIs, costs and the CSV files for comparing scenarios
+* :file:`2021_15minutely_noplots.simulation.json` — 15-minute resolution with KPIs, costs and the outputs for comparing scenarios, no plots
 * :file:`2021_hourly_report.simulation.json` — hourly resolution with full PDF report
 
 View the Results

@@ -299,7 +299,7 @@ class TestPlanSideFigures:
     def test_the_plan_counts_the_installations_it_makes_with_their_ids(self, result):
         """Horizon 20, the heat pump comes in year 0: the boiler's two replacements are not made, the kept tank's one is.
 
-        The heat pump is bought and replaced in year 16; the tank stands in both evaluations and counts for the active one.
+        The heat pump is bought and replaced in year 16; the tank stands in both evaluations and counts for the one installed.
         """
         one = UncertainValue.exact(1.0)
         first = replace(
@@ -328,6 +328,16 @@ class TestPlanSideFigures:
         assert PlanSideFigures.installations(first, 0, 0, {"Boiler": 1.0}, installed) == {"Boiler": 1}
         assert PlanSideFigures.installations(second, 1, 5, {"HeatPump": 1.0}, installed) == {"HeatPump": 1}
 
+    def test_a_subject_two_stages_install_cites_both(self, result):
+        """The first stage buys the pump, the second renews it; each rests on records the other does not cite."""
+        first = replace(self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 1)},
+                                    embodied_provenance_ids_by_subject={"HeatPump": [1]}), replacement_flows=[])
+        second = replace(self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 1)},
+                                     embodied_provenance_ids_by_subject={"HeatPump": [2]}), replacement_flows=[("HeatPump", 16, UncertainValue.exact(1.0))])
+        co2 = PlanSideFigures.splice_co2([first, second], [0, 5], [{"HeatPump": 1.0}, {}], StageYears.of_plan([0, 5], 20))
+        assert co2.embodied_by_subject_in_kg == {"HeatPump": 2000.0}
+        assert co2.embodied_provenance_ids_by_subject == {"HeatPump": [1, 2]}
+
     def test_a_plan_of_one_stage_holds_the_mass_of_its_own_evaluation(self, result):
         """The reference is one stage priced alone, so both ways of counting must agree on it."""
         own = result.lifecycle_co2_result
@@ -339,7 +349,7 @@ class TestPlanSideFigures:
 
     def test_a_stage_after_the_horizon_installs_nothing(self, result):
         """Its purchase is never made."""
-        stage = self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 1)})
+        stage = replace(self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 1)}), replacement_flows=[])
         assert PlanSideFigures.installations(stage, 1, 21, {"HeatPump": 1.0}, (0,) * 21) == {"HeatPump": 0}
 
     def test_the_sunk_cost_ids_join_over_stages(self, result):

@@ -2,8 +2,9 @@
 
 Every money KPI of a plan is a filter of its spliced timeline, so its inputs are the records its entries cite. Three
 figures are not: the CO2 masses, the sunk cost written off and the heat the levelized cost of heat divides by. Each is
-composed here from the stages' own evaluations, by the same active-year rule the timeline is spliced with, together
-with the ids of the records it rests on, which all point into the plan's one ledger (cost provenance spec §4.6).
+composed here from the stages' own evaluations, by the rules the timeline is spliced with: what a year uses follows the
+stage active in it, what is bought or renewed the stage installed in it. With each figure stand the ids of the records
+it rests on, which all point into the plan's one ledger (cost provenance spec §4.6).
 
 Example: a plan whose package (stage 1) is bought in year 1, so that its baseline (stage 0) is active in year 1 and the
 package in years 2 to 20, has the baseline's operational CO2 in year 1 and the package's afterwards; its gas mass cites the baseline's gas
@@ -73,7 +74,7 @@ class PlanSideFigures:
             installed: The last stage installed in each horizon year 0..T.
 
         Returns:
-            Subject -> number of installations, for every subject whose embodied mass the evaluation states.
+            Subject -> number of installations, for every subject the evaluation states a basis of its embodied mass for.
         """
         own = Counter(subject for subject, _year, _amount in result.replacement_flows)
         surviving = Counter(subject for subject, _year, _amount in cls.surviving_replacements(result, index, from_year, charged, installed))
@@ -88,7 +89,7 @@ class PlanSideFigures:
     def splice_co2(
         cls, per_stage: Sequence[LifecycleCostResult], from_years: Sequence[int], charged_by_stage: Sequence[Mapping[str, float]], years: StageYears
     ) -> LifecycleCo2Result:
-        """Compose the plan's CO2 accounting from the stages', by the same active-year rule, with its ledger ids.
+        """Compose the plan's CO2 accounting from the stages', with its ledger ids.
 
         Masses are not cash flows, so they are composed here. Operational emissions of year `y` are the active stage's.
         Embodied emissions are the mass of one installation times the installations the plan makes (`installations`),

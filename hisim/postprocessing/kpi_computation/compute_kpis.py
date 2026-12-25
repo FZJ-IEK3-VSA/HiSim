@@ -28,8 +28,7 @@ class KpiGenerator(KpiPreparation):
         (entries whose building is one of the ``DistrictNames`` members) the aggregated
         district KPIs are built with ``create_overall_district_kpi``. The
         unsorted KPI collection is then grouped by KPI tag
-        (``sort_kpi_collection_according_to_kpi_tags``) and formatted into the
-        report table (``return_table_for_report``).
+        (``sort_kpi_collection_according_to_kpi_tags``).
         """
         super().__init__(
             post_processing_data_transfer=self.post_processing_data_transfer,
@@ -46,8 +45,6 @@ class KpiGenerator(KpiPreparation):
         self.kpi_collection_dict_sorted = self.sort_kpi_collection_according_to_kpi_tags(
             kpi_collection_dict_unsorted=self.kpi_collection_dict_unsorted
         )
-
-        self.return_table_for_report()
 
     def create_kpi_collection(self, building_objects_in_district: str) -> None:
         """Create kpi collection and write back into post processing data transfer.
@@ -294,40 +291,6 @@ class KpiGenerator(KpiPreparation):
             kpi_tag=KpiTagEnumClass.GENERAL,
             name="Overall self-sufficiency according to solar htw berlin in district",
         )
-
-    def return_table_for_report(self) -> List[List[str]]:
-        """Return a table with all kpis for the report.
-
-        Builds a list of rows from the tag-sorted KPI collection
-        (``kpi_collection_dict_sorted``). Each row has the columns
-        ``["Object", "KPI", "Value", "Unit"]``; numeric KPI values are rounded
-        to two decimal places and a KPI without a value reads ``n/a``. The cells
-        are not wrapped here: the report sets every cell as a paragraph, which
-        wraps a long KPI name between words (a hard cut every 80 characters split
-        words, e.g. "tempera" / "ture"). The table is returned but not persisted
-        on the instance.
-        """
-        sorted_collection = self.kpi_collection_dict_sorted
-        if sorted_collection is None:
-            raise RuntimeError("The KPI report table is built from the tag-sorted collection, which is not sorted yet.")
-        table: List[List[str]] = []
-        table.append(["Object", "KPI", "Value", "Unit"])
-        for building_object in self.building_objects_in_district_list:
-            for kpi_tag, kpi_entries in sorted_collection[building_object].items():
-                table.append([f"{building_object}", f"{kpi_tag}", "", ""])
-                table.append(["--------", "--------------------", "", ""])
-                for kpi_name, kpi_entry in kpi_entries.items():
-                    value = kpi_entry["value"]
-                    if value is None:
-                        value = "n/a"
-                    elif not isinstance(value, str):
-                        value = round(value, 2)
-
-                    unit = kpi_entry["unit"]
-                    table.append([f"{building_object}", f"{kpi_name}: ", f"{value}", f"{unit}"])
-                table.append(["", "", "", ""])
-
-        return table
 
     def sort_kpi_collection_according_to_kpi_tags(
         self, kpi_collection_dict_unsorted: Dict[str, Dict[str, Dict[str, Any]]]

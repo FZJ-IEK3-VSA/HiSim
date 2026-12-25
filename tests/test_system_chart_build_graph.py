@@ -673,3 +673,11 @@ def test_the_charts_refuse_a_run_without_cumulative_results(
     with pytest.raises(ValueError, match="MAKE_NETWORK_CHARTS"):
         chart.make_chart()
     assert not requested
+
+
+@pytest.mark.base
+def test_system_chart_entry_fields() -> None:
+    """Ensure SystemChartEntry stores file_path and caption by field order."""
+    entry = system_chart.SystemChartEntry(file_path="/tmp/chart.png", caption="My Chart")
+    assert entry.file_path == "/tmp/chart.png"
+    assert entry.caption == "My Chart"

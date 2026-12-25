@@ -37,22 +37,16 @@ Execution flow
    ``hisim/setup_rules/meters.py``). A run whose balance fails writes the balance report first when
    ``EXPORT_ENERGY_BALANCE`` or ``PLOT_SANKEY`` asks for it, and draws its Sankey figure for ``PLOT_SANKEY``.
 1. **Plots** -- line, carpet, single-day, and (for near-year-long runs) monthly bar charts
-   are generated and collected as report image entries.
+   are generated.
 2. **Exports** -- the result ``DataFrame`` is written to CSV and/or Pickle.
 3. **Network charts** -- system/connection diagrams showing how component outputs feed
    into inputs are produced.
-4. **PDF report** -- a :class:`~hisim.postprocessing.reportgenerator.ReportGenerator` is
-   instantiated and simulation parameters, components, outputs, and network charts are
-   written into it.
-5. **Costs and KPIs** -- OPEX, CAPEX, and key-performance-indicator computations run and
-   are written to the open report when one exists. The KPI table is the report's last
-   chapter; the PDF is then built once
-   (:meth:`~hisim.postprocessing.reportgenerator.ReportGenerator.build`).
-6. **Database and scenario evaluation** -- CSV generation for the housing database and
+4. **Costs and KPIs** -- lifecycle costs, OPEX, CAPEX, and key-performance-indicator
+   computations run and write their exports and KPI collections.
+5. **Database and scenario evaluation** -- CSV generation for the housing database and
    pyam-style output preparation for scenario evaluation.
-7. **JSON outputs** -- component configurations, scenario-evaluation configs, and KPIs
-   (including the building-sizer format) are written to JSON files.
-8. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
+6. **JSON outputs** -- KPIs (including the building-sizer format) are written to JSON files.
+7. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged
    and never fail the run.
@@ -75,7 +69,6 @@ import pandas as pd
 
 from hisim import log
 from hisim import utils
-from hisim.component import ComponentOutput
 from hisim.components.weather import Weather
 from hisim.postprocessing.chart_selection import ChartSelection
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
@@ -87,9 +80,8 @@ from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import RunResults
 
 if TYPE_CHECKING:
-    from hisim.postprocessing import reportgenerator
     from hisim.postprocessing.energy_balance import EnergyBalanceReport
-    from hisim.postprocessing.report_image_entries import ReportImageEntry, SystemChartEntry
+    from hisim.postprocessing.system_chart import SystemChartEntry
 
 
 #: KPI that only a ``Building`` component produces. The building-sizer JSON normalizes almost
@@ -184,17 +176,14 @@ class PostProcessor:
     ``ppdt.post_processing_options``, a list of
     :class:`~hisim.postprocessingoptions.PostProcessingOptions` members; all output files
     are written into ``ppdt.simulation_parameters.result_directory``. See :meth:`run` for
-    the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports, a
-    PDF report, housing-database and scenario-evaluation CSVs, and JSON files for component
-    configurations and KPIs).
+    the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
+    housing-database and scenario-evaluation CSVs, and KPI JSON files).
     """
 
     @utils.measure_execution_time
     def __init__(self) -> None:
         """Initializes the post processing."""
         self.dirname: str
-        self.chapter_counter: int = 1
-        self.figure_counter: int = 1
         self.result_data_folder_for_scenario_evaluation: str = ""
         self.model: str = "HiSim"
         self.scenario: str = ""
@@ -275,8 +264,8 @@ class PostProcessor:
         option triggers a corresponding step and disabled options are skipped. The list is
         taken as given; no environment variable narrows it. Depending on the
         enabled options, this method writes files into
-        ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports, a PDF
-        report, housing-database CSVs, scenario-evaluation outputs, and KPI JSON files),
+        ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports,
+        housing-database CSVs, scenario-evaluation outputs, and KPI JSON files),
         generates plot images (line, carpet,
         single-day, monthly bar, and network charts), and may open the result directory in
         the system file explorer.
@@ -294,11 +283,6 @@ class PostProcessor:
             described above.
 
         Raises:
-            ValueError: If ``WRITE_COMPONENTS_TO_REPORT``, ``WRITE_ALL_OUTPUTS_TO_REPORT``,
-                or ``WRITE_NETWORK_CHARTS_TO_REPORT`` is enabled while
-                ``GENERATE_PDF_REPORT`` is not, because the report object would be ``None``;
-                and if ``WRITE_NETWORK_CHARTS_TO_REPORT`` is enabled while ``MAKE_NETWORK_CHARTS``
-                is not, because no network chart would have been drawn.
             UndeclaredSetupKindError: If the run carries no setup kind.
             SetupRuleViolation: Listing every fault of the setup rules after the run, before anything is written
                 (:meth:`judge_the_results`).
@@ -327,33 +311,30 @@ class PostProcessor:
                 read_energy_balance=lambda: self.check_energy_balance(ppdt),
             ),
         )
-        report_image_entries: List[ReportImageEntry] = []
-        report: Optional[reportgenerator.ReportGenerator] = None
-        system_chart_entries: List[SystemChartEntry] = []
         building_objects_in_district_list = self.get_building_objects_in_district(ppdt)
         # Which outputs get charts: not the constant ones and not those declaring the aggregation
-        # NONE; the report lists both with the reason. The exports below still write every output.
+        # NONE. The exports below still write every output.
         chart_selection = ChartSelection.of_results(ppdt.all_outputs, ppdt.results)
 
         # Make plots
         if PostProcessingOptions.PLOT_LINE in ppdt.post_processing_options:
             log.information("Making line plots.")
             start = timer()
-            self.make_line_plots(ppdt, chart_selection, report_image_entries=report_image_entries)
+            self.make_line_plots(ppdt, chart_selection)
             end = timer()
             duration = end - start
             log.information("Making line plots took " + f"{duration:1.2f}s.")
         if PostProcessingOptions.PLOT_CARPET in ppdt.post_processing_options:
             log.information("Making carpet plots.")
             start = timer()
-            self.make_carpet_plots(ppdt, chart_selection, report_image_entries=report_image_entries)
+            self.make_carpet_plots(ppdt, chart_selection)
             end = timer()
             duration = end - start
             log.information("Making carpet plots took " + f"{duration:1.2f}s.")
         if PostProcessingOptions.PLOT_SINGLE_DAYS in ppdt.post_processing_options:
             log.information("Making single day plots.")
             start = timer()
-            self.make_single_day_plots(0, ppdt, chart_selection, report_image_entries=report_image_entries)
+            self.make_single_day_plots(0, ppdt, chart_selection)
             end = timer()
             duration = end - start
             log.information("Making single day plots took " + f"{duration:1.2f}s.")
@@ -367,7 +348,7 @@ class PostProcessor:
         ):
             log.information("Making monthly bar charts.")
             start = timer()
-            self.make_monthly_bar_charts(ppdt, chart_selection, report_image_entries=report_image_entries)
+            self.make_monthly_bar_charts(ppdt, chart_selection)
             end = timer()
             duration = end - start
             log.information("Making monthly bar plots took " + f"{duration:1.2f}s.")
@@ -390,73 +371,10 @@ class PostProcessor:
         if PostProcessingOptions.MAKE_NETWORK_CHARTS in ppdt.post_processing_options:
             log.information("Computing network charts.")
             start = timer()
-            system_chart_entries = self.make_network_charts(ppdt)
+            self.make_network_charts(ppdt)
             end = timer()
             duration = end - start
             log.information("Computing network charts took " + f"{duration:1.2f}s.")
-        # Generate Pdf report
-        if PostProcessingOptions.GENERATE_PDF_REPORT in ppdt.post_processing_options:
-            log.information("Making PDF report and writing simulation parameters to report.")
-            start = timer()
-            report_generator_class = _load_attribute(
-                "hisim.postprocessing.reportgenerator",
-                "ReportGenerator",
-            )
-            report = report_generator_class(dirpath=ppdt.simulation_parameters.result_directory)
-            self.write_simulation_parameters_to_report(ppdt, report)
-            end = timer()
-            duration = end - start
-            log.information(
-                "Making PDF report and writing simulation parameters to report took " + f"{duration:1.2f}s."
-            )
-
-        if PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT in ppdt.post_processing_options:
-            log.information("Writing components to report.")
-            start = timer()
-            if report is not None:
-                self.write_components_to_report(ppdt, report, report_image_entries)
-                self.write_outputs_without_charts_to_report(report, chart_selection)
-            else:
-                raise ValueError(
-                    "report is None but should be a ReportGenerator object. "
-                    "You probably need to set the GENERATE_PDF_REPORT option."
-                )
-            end = timer()
-            duration = end - start
-            log.information("Writing components to report took " + f"{duration:1.2f}s.")
-
-        if PostProcessingOptions.WRITE_ALL_OUTPUTS_TO_REPORT in ppdt.post_processing_options:
-            log.information("Writing all outputs to report.")
-            start = timer()
-            if report is not None:
-                self.write_all_outputs_to_report(ppdt, report)
-            else:
-                raise ValueError(
-                    "report is None but should be a ReportGenerator object. "
-                    "You probably need to set the GENERATE_PDF_REPORT option."
-                )
-            end = timer()
-            duration = end - start
-            log.information("Writing all outputs to report took " + f"{duration:1.2f}s.")
-        if PostProcessingOptions.WRITE_NETWORK_CHARTS_TO_REPORT in ppdt.post_processing_options:
-            log.information("Writing network charts to report.")
-            start = timer()
-            if PostProcessingOptions.MAKE_NETWORK_CHARTS not in ppdt.post_processing_options:
-                # Without it no chart was attempted, and the chapter would blame a missing Graphviz.
-                raise ValueError(
-                    "WRITE_NETWORK_CHARTS_TO_REPORT needs MAKE_NETWORK_CHARTS, which draws the charts it writes. "
-                    "Set MAKE_NETWORK_CHARTS as well."
-                )
-            if report is not None:
-                self.write_network_charts_to_report(ppdt, report, system_chart_entries=system_chart_entries)
-            else:
-                raise ValueError(
-                    "report is None but should be a ReportGenerator object. "
-                    "You probably need to set the GENERATE_PDF_REPORT option."
-                )
-            end = timer()
-            duration = end - start
-            log.information("Writing network charts to report took " + f"{duration:1.2f}s.")
         # Parallel lifecycle cost engine (roadmap/cost_spec.md §10): strictly additive, writes only new
         # files. It runs BEFORE the legacy COMPUTE_OPEX/COMPUTE_CAPEX blocks because the legacy
         # get_cost_capex mutates component configs as a side effect (overwrite_config_values...)
@@ -468,44 +386,35 @@ class PostProcessor:
 
         if PostProcessingOptions.COMPUTE_OPEX in ppdt.post_processing_options:
             log.information(
-                "Computing and writing operational costs and C02 emissions produced in operation to report."
+                "Computing operational costs and C02 emissions produced in operation."
             )
             start = timer()
-            self.compute_and_write_opex_costs_to_report(ppdt, report, building_objects_in_district_list)
+            self.compute_opex_costs(ppdt, building_objects_in_district_list)
             end = timer()
             duration = end - start
             log.information(
-                "Computing and writing operational costs and C02 emissions produced in operation to report took "
+                "Computing operational costs and C02 emissions produced in operation took "
                 + f"{duration:1.2f}s."
             )
         if PostProcessingOptions.COMPUTE_CAPEX in ppdt.post_processing_options:
             log.information(
-                "Computing and writing investment costs and C02 emissions from production of devices to report."
+                "Computing investment costs and C02 emissions from production of devices."
             )
             start = timer()
-            self.compute_and_write_capex_costs_to_report(ppdt, report, building_objects_in_district_list)
+            self.compute_capex_costs(ppdt, building_objects_in_district_list)
             end = timer()
             duration = end - start
             log.information(
-                "Computing and writing investment costs and C02 emissions from production of devices to report took "
+                "Computing investment costs and C02 emissions from production of devices took "
                 + f"{duration:1.2f}s."
             )
         if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
-            log.information("Computing KPIs and writing to report if option is chosen.")
+            log.information("Computing KPIs.")
             start = timer()
-            ppdt = self.compute_kpis_and_write_to_report_and_to_ppdt(ppdt, report, building_objects_in_district_list)
+            ppdt = self.compute_kpis_to_ppdt(ppdt, building_objects_in_district_list)
             end = timer()
             duration = end - start
-            log.information("Computing and writing KPIs to report took " + f"{duration:1.2f}s.")
-
-        # Every chapter is in the report now (the KPI table is the last one); the PDF is written once, here
-        if report is not None:
-            log.information("Building the PDF report.")
-            start = timer()
-            report.build()
-            end = timer()
-            duration = end - start
-            log.information("Building the PDF report took " + f"{duration:1.2f}s.")
+            log.information("Computing KPIs took " + f"{duration:1.2f}s.")
 
         # Shadow-mode parity (roadmap/cost_spec.md §9.7): compares the legacy CSVs written above
         # (read-only) against the facts the lifecycle engine captured BEFORE the legacy path
@@ -529,7 +438,7 @@ class PostProcessor:
         ):
             log.information("Making special single day plots for a single day calculation for testing.")
             start = timer()
-            self.make_special_one_day_debugging_plots(ppdt, chart_selection, report_image_entries=report_image_entries)
+            self.make_special_one_day_debugging_plots(ppdt, chart_selection)
             end = timer()
             duration = end - start
             log.information(
@@ -573,17 +482,15 @@ class PostProcessor:
         self,
         ppdt: PostProcessingDataTransfer,
         chart_selection: ChartSelection,
-        report_image_entries: List[ReportImageEntry],
     ) -> None:
         """Make the single-day chart of every charted output, for a run of one day at one minute.
 
         Like the other charts, it leaves out the constant outputs and those declaring ``NONE``
-        (:class:`ChartSelection`); the report lists them.
+        (:class:`ChartSelection`).
 
         Args:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
-            report_image_entries: The list the entry of every chart is appended to.
         """
         # A special-case arm once compared full_name against a hard-coded "Dummy" component
         # that nothing in the repository constructs; the branch could never fire and was
@@ -602,8 +509,7 @@ class PostProcessor:
                 output_description=output.output_description,
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
-            my_entry = my_days.plot(close=True)
-            report_image_entries.append(my_entry)
+            my_days.plot(close=True)
 
     def make_csv_export(self, ppdt: PostProcessingDataTransfer) -> None:
         """Exports all data to CSV."""
@@ -619,7 +525,6 @@ class PostProcessor:
         self,
         ppdt: PostProcessingDataTransfer,
         chart_selection: ChartSelection,
-        report_image_entries: List[ReportImageEntry],
     ) -> None:
         """Make the monthly bar chart of every charted output.
 
@@ -628,7 +533,6 @@ class PostProcessor:
         Args:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
-            report_image_entries: The list the entry of every chart is appended to.
         """
         assert ppdt.results_monthly is not None
         charts_module = importlib.import_module("hisim.postprocessing.charts")
@@ -642,15 +546,13 @@ class PostProcessor:
                 figure_format=ppdt.simulation_parameters.figure_format,
                 aggregation=output.aggregation,
             )
-            my_entry = my_bar.plot(data_in_self_units=ppdt.results_monthly.iloc[:, index])
-            report_image_entries.append(my_entry)
+            my_bar.plot(data_in_self_units=ppdt.results_monthly.iloc[:, index])
 
     def make_single_day_plots(
         self,
         day_in_window: int,
         ppdt: PostProcessingDataTransfer,
         chart_selection: ChartSelection,
-        report_image_entries: List[ReportImageEntry],
     ) -> None:
         """Makes one plot per charted output of one day of the run.
 
@@ -659,7 +561,6 @@ class PostProcessor:
                 names it by its calendar date.
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
-            report_image_entries: The list the entry of every plot is appended to.
         """
         chart_single_day_class = _load_attribute("hisim.postprocessing.chart_singleday", "ChartSingleDay")
         for index, output in chart_selection.charted_outputs:
@@ -675,21 +576,18 @@ class PostProcessor:
                 output_description=output.output_description,
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
-            my_entry = my_days.plot(close=True)
-            report_image_entries.append(my_entry)
+            my_days.plot(close=True)
 
     def make_carpet_plots(
         self,
         ppdt: PostProcessingDataTransfer,
         chart_selection: ChartSelection,
-        report_image_entries: List[ReportImageEntry],
     ) -> None:
         """Make the carpet plot of every charted output.
 
         Args:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
-            report_image_entries: The list the entry of every plot is appended to.
         """
         charts_module = importlib.import_module("hisim.postprocessing.charts")
         for index, output in chart_selection.charted_outputs:
@@ -703,26 +601,23 @@ class PostProcessor:
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
 
-            my_entry = my_carpet.plot(
+            my_carpet.plot(
                 xdims=int((ppdt.simulation_parameters.end_date - ppdt.simulation_parameters.start_date).days),
                 data_in_self_units=ppdt.results.iloc[:, index],
                 window_start=ppdt.simulation_parameters.start_date,
             )
-            report_image_entries.append(my_entry)
 
     @utils.measure_memory_leak
     def make_line_plots(
         self,
         ppdt: PostProcessingDataTransfer,
         chart_selection: ChartSelection,
-        report_image_entries: List[ReportImageEntry],
     ) -> None:
         """Make the line chart of every charted output.
 
         Args:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
-            report_image_entries: The list the entry of every chart is appended to.
         """
         charts_module = importlib.import_module("hisim.postprocessing.charts")
         for index, output in chart_selection.charted_outputs:
@@ -736,8 +631,7 @@ class PostProcessor:
                 output_description=output.output_description,
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
-            my_entry = my_line.plot(data_in_self_units=ppdt.results.iloc[:, index])
-            report_image_entries.append(my_entry)
+            my_line.plot(data_in_self_units=ppdt.results.iloc[:, index])
             del my_line
 
     @utils.measure_execution_time
@@ -846,216 +740,12 @@ class PostProcessor:
 
         return shortend_path
 
-    def write_simulation_parameters_to_report(
-        self, ppdt: PostProcessingDataTransfer, report: reportgenerator.ReportGenerator
-    ) -> None:
-        """Write simulation parameters to report."""
-        lines = ["The following information was used to configure the HiSim Building Simulation."]
-        simulation_parameters_list = ppdt.simulation_parameters.get_unique_key_as_list()
-        lines += simulation_parameters_list
-        self.write_new_chapter_with_text_content_to_report(
-            report=report,
-            lines=lines,
-            headline=". Simulation Parameters",
-        )
-
-    def write_components_to_report(
+    def compute_kpis_to_ppdt(
         self,
         ppdt: PostProcessingDataTransfer,
-        report: reportgenerator.ReportGenerator,
-        report_image_entries: List[ReportImageEntry],
-    ) -> None:
-        """Writes information about the components used in the simulation to the simulation report."""
-
-        def write_image_entry_to_report_for_one_component(
-            component: Any, report_image_entries_for_component: List[ReportImageEntry]
-        ) -> None:
-            """Write image entries for a single component to the report.
-
-            Sorts entries by output type, optionally writes component configuration,
-            then iterates over sorted entries writing output descriptions and figures.
-
-            Args:
-                component: Component name to process.
-                report_image_entries_for_component: List of image entries for this component.
-            """
-
-            sorted_entries: List[ReportImageEntry] = sorted(
-                report_image_entries_for_component, key=lambda x: x.output_type
-            )
-            output_explanations = []
-
-            output_type_counter = 1
-            report.add_spacer()
-            report.write_heading_with_style_heading_one([str(self.chapter_counter) + ". " + component])
-            if PostProcessingOptions.INCLUDE_CONFIGS_IN_PDF_REPORT in ppdt.post_processing_options:
-                for wrapped_component in ppdt.wrapped_components:
-                    if wrapped_component.my_component.component_name == component:
-                        report.write_with_normal_alignment(
-                            ["The following information was used to configure the component."]
-                        )
-                        component_content = wrapped_component.my_component.write_to_report()
-                        report.write_with_normal_alignment(component_content)
-
-            if PostProcessingOptions.INCLUDE_IMAGES_IN_PDF_REPORT in ppdt.post_processing_options:
-                entry: ReportImageEntry
-                for entry in sorted_entries:
-                    # write output description only once for each output type
-                    if entry.output_type not in output_explanations:
-                        output_explanations.append(entry.output_type)
-                        report.write_heading_with_style_heading_two(
-                            [
-                                str(self.chapter_counter)
-                                + "."
-                                + str(output_type_counter)
-                                + " "
-                                + entry.component_name
-                                + " Output: "
-                                + entry.output_type
-                            ]
-                        )
-                        if entry.output_description is None:
-                            raise ValueError("Component had no description: " + str(entry.component_name))
-                        report.write_with_normal_alignment([entry.output_description])
-                        output_type_counter = output_type_counter + 1
-                    report.write_figures_to_report(entry.file_path)
-                    report.write_with_center_alignment([self.figure_caption(self.figure_counter, entry)])
-                    report.add_spacer()
-                    self.figure_counter = self.figure_counter + 1
-            report.page_break()
-            self.chapter_counter = self.chapter_counter + 1
-
-        # sort report image entries
-        component_names = []
-        for report_image_entry in report_image_entries:
-            if report_image_entry.component_name not in component_names:
-                component_names.append(report_image_entry.component_name)
-
-        for component in component_names:
-            output_types = []
-            report_image_entries_for_component = []
-            for report_image_entry in report_image_entries:
-                if report_image_entry.component_name == component:
-                    report_image_entries_for_component.append(report_image_entry)
-                    if report_image_entry.output_type not in output_types:
-                        output_types.append(report_image_entry.output_type)
-
-            write_image_entry_to_report_for_one_component(component, report_image_entries_for_component)
-
-    #: What each chart class draws, by the first part of its file name (``Chart.type`` in lower case),
-    #: for the figure captions of the report: the charts of one output differ only in this.
-    CHART_KINDS_BY_FILE_PREFIX: Dict[str, str] = {
-        "line": "line chart over the run",
-        "carpet": "carpet plot by day and time of day",
-        "days": "single day",
-        "bar": "monthly bar chart",
-    }
-
-    @classmethod
-    def figure_caption(cls, figure_number: int, entry: ReportImageEntry) -> str:
-        """Return the report caption of one output chart, naming what kind of chart it is.
-
-        The line chart, the carpet plot, the single-day plot and the monthly bar chart of an output
-        all show the same component and output, so the caption adds the kind of chart, read from
-        the file name the chart class gives it. Example: ``Fig. 4: PVSystem ElectricityOutput,
-        monthly bar chart``. A file name with no known prefix gets no kind.
-
-        Args:
-            figure_number: The running number of the figure in the report.
-            entry: The chart's report entry.
-
-        Returns:
-            The caption.
-        """
-        caption = f"Fig. {figure_number}: {entry.component_name} {entry.output_type}"
-        prefix = os.path.basename(entry.file_path).split("_", 1)[0].split(".", 1)[0]
-        kind = cls.CHART_KINDS_BY_FILE_PREFIX.get(prefix)
-        return caption if kind is None else f"{caption}, {kind}"
-
-    def write_outputs_without_charts_to_report(
-        self, report: reportgenerator.ReportGenerator, chart_selection: ChartSelection
-    ) -> None:
-        """Write the chapter listing the outputs that got no charts, each with the reason.
-
-        An output gets no charts when it kept one value over the whole run ("constant at 0") or
-        declares no aggregate ("no aggregate declared", e.g. a controller mode or a sun angle; see
-        :class:`ChartSelection`). The chapter follows the chapters of the charted outputs, so no
-        output disappears from the report silently. Nothing is written when every output was charted.
-
-        Args:
-            report: The report.
-            chart_selection: The run's chart selection.
-        """
-        outputs_without_charts = chart_selection.outputs_without_charts
-        if not outputs_without_charts:
-            return
-        constant_count = len(chart_selection.constant_outputs)
-        self.write_new_chapter_with_table_to_report(
-            report=report,
-            table_as_list_of_list=chart_selection.outputs_without_charts_table(),
-            headline=". Outputs Without Charts",
-            comment=[
-                f"These outputs get no charts. Constant over the run: {constant_count}. No aggregate declared: "
-                f"{len(outputs_without_charts) - constant_count} (a controller mode, a timer that restarts at every "
-                "switch or an angle of the sun, of which no monthly value means anything). The time series of every "
-                "output are in the result files."
-            ],
-        )
-
-    def write_all_outputs_to_report(
-        self, ppdt: PostProcessingDataTransfer, report: reportgenerator.ReportGenerator
-    ) -> None:
-        """Write all outputs to report."""
-        all_output_names: List[Optional[str]]
-        all_output_names = []
-        output: ComponentOutput
-        for output in ppdt.all_outputs:
-            all_output_names.append(output.full_name + " [" + output.unit + "]")
-        self.write_new_chapter_with_text_content_to_report(
-            report=report,
-            lines=all_output_names,
-            headline=". All Outputs",
-        )
-
-    def write_network_charts_to_report(
-        self,
-        ppdt: PostProcessingDataTransfer,
-        report: reportgenerator.ReportGenerator,
-        system_chart_entries: List[SystemChartEntry],
-    ) -> None:
-        """Write the network charts of the run into the report, as one chapter with a caption per chart.
-
-        Example: a run with Graphviz installed gets a chapter "System Network Charts" with four
-        figures, each fitted to the page. The caller makes sure ``MAKE_NETWORK_CHARTS`` was set, so an
-        empty list means Graphviz drew no chart, and the chapter says so instead of staying blank.
-
-        Args:
-            ppdt: The run's post-processing data; its result directory holds the chart files.
-            report: The open report generator the chapter is added to.
-            system_chart_entries: The charts ``MAKE_NETWORK_CHARTS`` drew, with their captions.
-        """
-        report.write_heading_with_style_heading_one([str(self.chapter_counter) + ". System Network Charts"])
-        if not system_chart_entries:
-            # Said in the report itself, since the reason (Graphviz missing) is otherwise only in the log
-            report.write_with_normal_alignment(
-                ["No network chart could be drawn in this run; the log says why (usually Graphviz is not installed)."]
-            )
-        for entry in system_chart_entries:
-            report.write_figure_fitted_to_page(
-                os.path.join(ppdt.simulation_parameters.result_directory, entry.file_path)
-            )
-            report.write_with_center_alignment([f"Fig. {self.figure_counter}: {entry.caption}"])
-            self.figure_counter = self.figure_counter + 1
-        self.chapter_counter = self.chapter_counter + 1
-        report.page_break()
-
-    def compute_kpis_and_write_to_report_and_to_ppdt(
-        self,
-        ppdt: PostProcessingDataTransfer,
-        report: Optional[reportgenerator.ReportGenerator],
         building_objects_in_district_list: list,
     ) -> PostProcessingDataTransfer:
-        """Computes KPI's and writes them to report and to ppdt kpi collection."""
+        """Computes KPIs and stores them on the post-processing data transfer object."""
         # initialize kpi data class and compute all kpi values
         kpi_generator_class = _load_attribute(
             "hisim.postprocessing.kpi_computation.compute_kpis",
@@ -1064,35 +754,22 @@ class PostProcessor:
         kpi_data_class = kpi_generator_class(
             post_processing_data_transfer=ppdt, building_objects_in_district_list=building_objects_in_district_list
         )
-        # write kpi table to report if option is chosen
-        if PostProcessingOptions.GENERATE_PDF_REPORT in ppdt.post_processing_options:
-            kpi_table = kpi_data_class.return_table_for_report()
-            if report is not None:
-                self.write_new_chapter_with_table_to_report(
-                    report=report,
-                    table_as_list_of_list=kpi_table,
-                    headline=". KPIs",
-                    comment=[],
-                )
-            else:
-                raise ValueError("report is None but should be a ReportGenerator object.")
 
         # write kpi dict collection into ppdt
         ppdt.kpi_collection_dict = kpi_data_class.kpi_collection_dict_sorted
         return ppdt
 
-    def compute_and_write_opex_costs_to_report(
+    def compute_opex_costs(
         self,
         ppdt: PostProcessingDataTransfer,
-        report: Optional[reportgenerator.ReportGenerator],
         building_objects_in_district_list: list,
     ) -> None:
-        """Computes OPEX costs and operational CO2-emissions and writes them to report and csv."""
+        """Computes OPEX costs and operational CO2-emissions and writes them to CSV."""
         opex_calculation = _load_attribute(
             "hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation",
             "opex_calculation",
         )
-        opex_compute_return = opex_calculation(
+        opex_calculation(
             components=ppdt.wrapped_components,
             all_outputs=ppdt.all_outputs,
             postprocessing_results=ppdt.results,
@@ -1100,74 +777,21 @@ class PostProcessor:
             building_objects_in_district_list=building_objects_in_district_list,
         )
 
-        # write capex to report if option is chosen
-        if PostProcessingOptions.GENERATE_PDF_REPORT in ppdt.post_processing_options:
-            if report is not None:
-                self.write_new_chapter_with_table_to_report(
-                    report=report,
-                    table_as_list_of_list=opex_compute_return,
-                    headline=". Operational Costs and Emissions for simulated period",
-                    comment=[
-                        "\n",
-                        "Comments:",
-                        "Operational Costs are the sum of fuel costs and maintenance costs for the devices, calculated for the simulated period.",
-                        "Emissions are fuel emissions emitted during the simulated period.",
-                        "Consumption for Diesel_Car in l, for EV in kWh.",
-                    ],
-                )
-            else:
-                raise ValueError("report is None but should be a ReportGenerator object.")
-
-    def compute_and_write_capex_costs_to_report(
+    def compute_capex_costs(
         self,
         ppdt: PostProcessingDataTransfer,
-        report: Optional[reportgenerator.ReportGenerator],
         building_objects_in_district_list: list,
     ) -> None:
-        """Computes CAPEX costs and CO2-emissions for production of devices and writes them to report and csv."""
+        """Computes CAPEX costs and CO2-emissions for production of devices and writes them to CSV."""
         capex_calculation = _load_attribute(
             "hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation",
             "capex_calculation",
         )
-        capex_compute_return = capex_calculation(
+        capex_calculation(
             components=ppdt.wrapped_components,
             simulation_parameters=ppdt.simulation_parameters,
             building_objects_in_district_list=building_objects_in_district_list,
         )
-        # write capex to report if option is chosen
-        if PostProcessingOptions.GENERATE_PDF_REPORT in ppdt.post_processing_options:
-            if report is not None:
-                self.write_new_chapter_with_table_to_report(
-                    report=report,
-                    table_as_list_of_list=capex_compute_return,
-                    headline=". Investment Cost and CO2-Emissions of devices for simulated period",
-                    comment=["Values for Battery are calculated with lifetime in cycles instead of lifetime in years"],
-                )
-            else:
-                raise ValueError("report is None but should be a ReportGenerator object.")
-
-    def write_new_chapter_with_text_content_to_report(
-        self, report: reportgenerator.ReportGenerator, lines: List, headline: str
-    ) -> None:
-        """Write new chapter with headline and some general information e.g. KPIs to report."""
-        report.write_heading_with_style_heading_one([str(self.chapter_counter) + headline])
-        report.write_with_normal_alignment(lines)
-        self.chapter_counter = self.chapter_counter + 1
-        report.page_break()
-
-    def write_new_chapter_with_table_to_report(
-        self,
-        report: reportgenerator.ReportGenerator,
-        table_as_list_of_list: List,
-        headline: str,
-        comment: List,
-    ) -> None:
-        """Write new chapter with headline and a table to report."""
-        report.write_heading_with_style_heading_one([str(self.chapter_counter) + headline])
-        report.write_tables_to_report(table_as_list_of_list)
-        report.write_with_normal_alignment(comment)
-        self.chapter_counter = self.chapter_counter + 1
-        report.page_break()
 
     def open_dir_in_file_explorer(self, ppdt: PostProcessingDataTransfer) -> None:
         """Opens files in given path.

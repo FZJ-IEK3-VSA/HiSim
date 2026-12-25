@@ -223,7 +223,15 @@ class SimulationParametersReader:
         """
         decoded: List[PostProcessingOptions] = []
         for name in written:
-            option = getattr(PostProcessingOptions, str(name), None)
+            option_name = str(name)
+            retired_reason = PostProcessingOptions.retired_reason(option_name)
+            if retired_reason is not None:
+                raise EnergySystemFormatError(
+                    EnergySystemErrorId.MALFORMED_BLOCK,
+                    location,
+                    f"'{option_name}' is a retired post-processing option ({retired_reason}); remove it from post_processing_options.",
+                )
+            option = getattr(PostProcessingOptions, option_name, None)
             if not isinstance(option, PostProcessingOptions):
                 raise EnergySystemFormatError(
                     EnergySystemErrorId.MALFORMED_BLOCK,
@@ -231,7 +239,7 @@ class SimulationParametersReader:
                     f"'{name}' is not a post-processing option.",
                     alternatives=[entry.name for entry in PostProcessingOptions],
                     alternatives_label="options",
-                    offending_value=str(name),
+                    offending_value=option_name,
                 )
             decoded.append(option)
         return decoded

@@ -167,7 +167,7 @@ Two ways to wire components together:
 Each `*.energy_system.yaml` describes one house or test rig: its components, what each reads, and its sizes. Flat files name every component; composed files (`*.composed.energy_system.yaml`) import tested assemblies from `energy_systems/assemblies/`. `examples/economics/` holds two worked cost calculations in Python. The period, the time step and the results to write live in separate simulation-parameter files.
 
 ### Post-processing (`hisim/postprocessing/`)
-`PostProcessor` is invoked after simulation. Behavior is controlled by `PostProcessingOptions` flags set on `SimulationParameters`. Key options: `COMPUTE_KPIS`, `PLOT_LINE`, `EXPORT_TO_CSV`, `GENERATE_PDF_REPORT`. KPI computation lives in `postprocessing/kpi_computation/`. Results land in a `results/` subdirectory next to the scenario file.
+`PostProcessor` is invoked after simulation. Behavior is controlled by `PostProcessingOptions` flags set on `SimulationParameters`. Key options: `COMPUTE_KPIS`, `PLOT_LINE`, `EXPORT_TO_CSV`, `EXPORT_ENERGY_BALANCE`. KPI computation lives in `postprocessing/kpi_computation/`. Results land in a `results/` subdirectory next to the scenario file.
 
 ### Where a run may write (`hisim/write_guard.py`, `hisim/calculation_scope.py`)
 Every calculation -- `hisim_main`, `run_energy_system`, the RenoVisor run, the economics

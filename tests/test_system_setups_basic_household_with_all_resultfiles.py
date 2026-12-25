@@ -22,8 +22,8 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
     """One day with representative result-file generating options.
 
     Runs a one-day simulation of the basic household setup with a broad set of
-    post-processing options enabled (CSV/PKL export, PDF report, JSON exports
-    for KPIs / configs, scenario-evaluation output) and verifies
+    post-processing options enabled (CSV/PKL export, network charts, JSON exports
+    for KPIs, scenario-evaluation output) and verifies
     that the enabled options actually produce their expected result files.
     Without these assertions the test would only check that nothing raised.
     """
@@ -36,11 +36,6 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
             PostProcessingOptions.EXPORT_RESULTS_IN_ONE_FILE,
             PostProcessingOptions.EXPORT_MONTHLY_RESULTS,
             PostProcessingOptions.MAKE_NETWORK_CHARTS,
-            PostProcessingOptions.GENERATE_PDF_REPORT,
-            PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT,
-            PostProcessingOptions.WRITE_ALL_OUTPUTS_TO_REPORT,
-            PostProcessingOptions.WRITE_NETWORK_CHARTS_TO_REPORT,
-            PostProcessingOptions.INCLUDE_CONFIGS_IN_PDF_REPORT,
             PostProcessingOptions.COMPUTE_OPEX,
             PostProcessingOptions.COMPUTE_CAPEX,
             PostProcessingOptions.COMPUTE_KPIS,
@@ -76,13 +71,6 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
     assert any(results_dir.rglob("*.pkl")), "no PKL result files produced"
     assert (results_dir / "all_results.pkl").is_file(), (
         f"all_results.pkl not found in result directory: {results_dir}"
-    )
-
-    # --- PDF report ---------------------------------------------------------
-    # GENERATE_PDF_REPORT produces report.pdf in the result directory.
-    assert any(results_dir.rglob("*.pdf")), "no PDF report produced"
-    assert (results_dir / "report.pdf").is_file(), (
-        f"report.pdf not found in result directory: {results_dir}"
     )
 
     # --- JSON outputs -------------------------------------------------------

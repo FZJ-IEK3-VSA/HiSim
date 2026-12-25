@@ -63,7 +63,6 @@ include:
 * :file:`2021_15minutely_plots.simulation.json` — 15-minute resolution with plots
 * :file:`2021_minutely_plots.simulation.json` — 1-minute resolution with plots
 * :file:`2021_15minutely_noplots.simulation.json` — 15-minute resolution, KPIs and CSV only
-* :file:`2021_hourly_report.simulation.json` — hourly resolution with full PDF report
 
 View the Results
 ----------------
@@ -77,7 +76,6 @@ Depending on the post-processing options, this directory contains:
 * Sankey energy-flow diagrams
 * Monthly bar charts
 * CSV exports of all time-series outputs
-* A PDF summary report with component descriptions and key performance indicators
 
 All result file names include the simulation start time to avoid
 overwriting previous runs.

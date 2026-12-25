@@ -53,12 +53,6 @@ The `post_processing_options` array accepts any combination of the following str
 | `EXPORT_MONTHLY_RESULTS`                        | Export monthly aggregates to CSV                                    |
 | `EXPORT_RESULTS_IN_ONE_FILE`                    | Combine all outputs into a single file                              |
 | `MAKE_NETWORK_CHARTS`                           | Generate component wiring diagrams                                  |
-| `GENERATE_PDF_REPORT`                           | Generate a PDF summary report                                       |
-| `WRITE_COMPONENTS_TO_REPORT`                    | Include component descriptions in the PDF report                    |
-| `WRITE_ALL_OUTPUTS_TO_REPORT`                   | Include all output plots in the PDF report                          |
-| `WRITE_NETWORK_CHARTS_TO_REPORT`                | Include wiring diagrams in the PDF report                           |
-| `INCLUDE_CONFIGS_IN_PDF_REPORT`                 | Include component configurations in the PDF report                  |
-| `INCLUDE_IMAGES_IN_PDF_REPORT`                  | Include images in the PDF report                                    |
 | `COMPUTE_OPEX`                                  | Calculate operational expenditure costs                             |
 | `COMPUTE_CAPEX`                                 | Calculate capital expenditure costs                                 |
 | `COMPUTE_KPIS`                                  | Calculate key performance indicators                                |
@@ -80,4 +74,3 @@ The `post_processing_options` array accepts any combination of the following str
 | `2021_15minutely_plots.simulation.json`                 | 15 min     | Line, carpet, single-day and monthly plots |
 | `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs and CSV export only                   |
 | `2021_15minutely_noplots_buildingsizer.simulation.json` | 15 min     | KPIs for building sizer                    |
-| `2021_hourly_report.simulation.json`                    | 60 min     | Full PDF report with KPIs                  |

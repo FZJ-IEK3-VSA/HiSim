@@ -435,11 +435,10 @@ class SavedChartResolution:
 
     The output charts (line, carpet, single day, monthly bar; through :class:`ChartFontsAndSize`)
     and the lifecycle cost charts (``hisim.economics.report_plots``) are drawn at this resolution.
-    A chart's size in inches and its font sizes in points do not depend on it, so the PDF report,
-    which places a figure at its size in inches, shows it at the same size whatever the value;
-    only the number of pixels changes. Example: a 6 x 4 inch line chart is 1800 x 1200 pixels at
-    300 dpi. 300 dpi is the usual print resolution; at 600 dpi a full-year run wrote 143 MB of
-    time-series images and a 201 MB report for no visible gain.
+    A chart's size in inches and its font sizes in points do not depend on it, so only the number
+    of pixels changes. Example: a 6 x 4 inch line chart is 1800 x 1200 pixels at 300 dpi. 300 dpi
+    is the usual print resolution; at 600 dpi a full-year run wrote 143 MB of time-series images
+    for no visible gain.
     """
 
     #: Dots per inch of every saved chart.

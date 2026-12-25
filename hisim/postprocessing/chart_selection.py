@@ -10,15 +10,14 @@ over time. Two kinds of output get no line, carpet, single-day or monthly bar ch
   a controller mode, a timer that restarts at every switch, an angle of the sun. No monthly value
   of it means anything, and by the owner's decision of 2026-10-15 it gets no charts at all.
 
-The report lists every such output once, with the reason, so no output disappears from the report
-silently. The CSV and pickle exports are not affected: they always contain every output.
+The CSV and pickle exports are not affected: they always contain every output.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import ClassVar, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import pandas as pd
 
@@ -47,7 +46,7 @@ class OutputWithoutCharts:
         return self.constant_value is not None
 
     def reason(self) -> str:
-        """Return why the output has no charts, as the report states it.
+        """Return why the output has no charts.
 
         A constant value is written with six significant digits, e.g. ``constant at -10000`` or
         ``constant at 0.123457``. A negative zero, which a component computing ``-1 * 0.0``
@@ -61,24 +60,13 @@ class OutputWithoutCharts:
         value_without_negative_zero = self.constant_value + 0.0
         return f"constant at {value_without_negative_zero:.6g}"
 
-    def report_row(self) -> List[str]:
-        """Return the output's row in the report's table of outputs without charts.
-
-        Returns:
-            The component, the output, the unit and the reason, as text.
-        """
-        return [self.component_name, self.field_name, self.unit, self.reason()]
-
 
 class ChartSelection:
-    """The outputs of one run that get charts, and those the report lists instead.
+    """The outputs of one run that get charts, and those that do not.
 
     Built once per run from the result table (:meth:`of_results`); the line, carpet, single-day
     and monthly bar charts all draw :attr:`charted_outputs` and nothing else.
     """
-
-    #: The header row of the report's table of outputs without charts.
-    REPORT_TABLE_HEADER: ClassVar[Tuple[str, ...]] = ("Component", "Output", "Unit", "Reason")
 
     def __init__(
         self,
@@ -130,11 +118,3 @@ class ChartSelection:
             else:
                 charted_outputs.append((index, output))
         return cls(charted_outputs, outputs_without_charts)
-
-    def outputs_without_charts_table(self) -> List[List[str]]:
-        """Return the report's table of outputs without charts, header row first.
-
-        Returns:
-            One row per output without charts, in the order of the result table.
-        """
-        return [list(self.REPORT_TABLE_HEADER)] + [output.report_row() for output in self.outputs_without_charts]

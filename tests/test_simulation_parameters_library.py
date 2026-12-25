@@ -15,13 +15,14 @@ from typing import ClassVar, List
 
 import pytest
 
+from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.energy_system.parameters_format import (
     ParameterFileName,
     ParameterFileWriter,
     ParameterNormalisation,
 )
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.postprocessingoptions import PostProcessingOptions, RETIRED_POST_PROCESSING_OPTIONS
 
 
 class Library:
@@ -116,3 +117,37 @@ def test_the_library_covers_the_run_shapes_the_repository_talks_about() -> None:
     assert "one_week_minutely_kpis_costs.simulation.yaml" in names
     assert "2021_15min_kpis_costs_scenarios.simulation.yaml" in names
     assert "2021_minutely_kpis_costs_export.simulation.yaml" in names
+
+
+@pytest.mark.base
+def test_every_shipped_json_parameter_file_loads_only_live_options() -> None:
+    """Every ``energy_systems/parameters/*.simulation.json`` loads cleanly without retired options."""
+    json_dir = Path(__file__).resolve().parent.parent / "energy_systems" / "parameters"
+    json_files = sorted(json_dir.glob("*.simulation.json"))
+    assert json_files, f"no JSON parameter files in {json_dir}"
+    for path in json_files:
+        parameters = SimulationParametersReader.read(path)
+        for option in parameters.post_processing_options:
+            assert isinstance(PostProcessingOptions(option), PostProcessingOptions)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("retired_option", sorted(RETIRED_POST_PROCESSING_OPTIONS))
+def test_retired_post_processing_option_is_refused_by_name(retired_option: str) -> None:
+    """A parameter file naming a retired option is refused with a message stating it was retired."""
+    document = {
+        "start_date": "2021-01-01T00:00:00",
+        "end_date": "2021-01-02T00:00:00",
+        "seconds_per_timestep": 900,
+        "post_processing_options": [retired_option],
+    }
+    with pytest.raises(EnergySystemFormatError, match="retired"):
+        SimulationParametersReader.build(document, "retired_test.simulation.yaml")
+
+
+@pytest.mark.base
+def test_retired_post_processing_option_numbers_are_never_reused() -> None:
+    """Wire numbers of retired options stay gaps in PostProcessingOptions forever."""
+    live_numbers = {int(option) for option in PostProcessingOptions}
+    retired_numbers = {9, 10, 11, 12, 14, 15, 21, 25}
+    assert live_numbers.isdisjoint(retired_numbers)

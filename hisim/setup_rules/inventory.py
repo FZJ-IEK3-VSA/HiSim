@@ -1056,7 +1056,7 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="run.post_processing_options", nature=RuleNature.LAW, when="post-processing", enforcement="E",
-            checks="report writers need GENERATE_PDF_REPORT; KPI JSON needs COMPUTE_KPIS; network charts need MAKE_NETWORK_CHARTS and dot",
+            checks="KPI JSON needs COMPUTE_KPIS; network charts need MAKE_NETWORK_CHARTS and dot",
             lives="PostProcessor.run and siblings",
         ),
         RuleRecord(

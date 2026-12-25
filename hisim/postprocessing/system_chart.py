@@ -3,6 +3,7 @@
 import shutil
 import subprocess  # nosec B404 -- runs Graphviz's dot with a fixed argument list, no shell
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 from typing import Optional
@@ -14,7 +15,19 @@ from hisim import log
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.loadtypes import OutputAggregation, Units
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.postprocessing.report_image_entries import SystemChartEntry
+
+
+@dataclass
+class SystemChartEntry:
+    """Describe a single rendered system/network chart.
+
+    Attributes:
+        file_path: Filesystem path to the rendered chart image file.
+        caption: Human-readable caption describing the chart.
+    """
+
+    file_path: str
+    caption: str
 
 
 def _cumulative_unit_for_sum(unit: Units) -> str:

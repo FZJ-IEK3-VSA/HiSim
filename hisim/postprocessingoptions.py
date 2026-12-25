@@ -2,10 +2,24 @@
 
 This module provides the PostProcessingOptions IntEnum class which defines various options
 for enabling or disabling specific post-processing features such as plotting, exporting,
-report generation, and KPI calculations.
+and KPI calculations.
 """
 from enum import IntEnum, unique
-from typing import Iterable
+from typing import Final, Iterable, Mapping, Optional
+
+
+#: Option names that were retired and are refused by name when a parameter file still lists them.
+#: Their integer wire values are documented on :class:`PostProcessingOptions` and are never reused.
+RETIRED_POST_PROCESSING_OPTIONS: Final[Mapping[str, str]] = {
+    "GENERATE_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
+    "WRITE_COMPONENTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
+    "WRITE_ALL_OUTPUTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
+    "WRITE_NETWORK_CHARTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
+    "INCLUDE_CONFIGS_IN_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
+    "INCLUDE_IMAGES_IN_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
+    "WRITE_COMPONENT_CONFIGS_TO_JSON": "the v1 scenario.json writer was retired (F-9, #774)",
+    "WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON": "the v1 scenario.json writer was retired (F-9, #774)",
+}
 
 
 @unique
@@ -14,11 +28,19 @@ class PostProcessingOptions(IntEnum):
     """Enum class for enabling / disabling parts of the post processing.
 
     The numbers are the wire form: a stored option set names them, so a number is never reused
-    for a different option. 21 and 25 are therefore gaps rather than free numbers -- they were
-    ``WRITE_COMPONENT_CONFIGS_TO_JSON`` and ``WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON``,
-    which wrote the v1 ``scenario.json`` and retired with its writer on 2026-09-18 (F-9), the
-    reader of that format having gone in #708. A new option takes the next number after the
-    highest, so an old option set can never come back meaning something else.
+    for a different option. Several numbers are therefore gaps rather than free numbers:
+
+    - 9, 10, 11, 12, 14 and 15 were ``GENERATE_PDF_REPORT``, ``WRITE_COMPONENTS_TO_REPORT``,
+      ``WRITE_ALL_OUTPUTS_TO_REPORT``, ``WRITE_NETWORK_CHARTS_TO_REPORT``,
+      ``INCLUDE_CONFIGS_IN_PDF_REPORT`` and ``INCLUDE_IMAGES_IN_PDF_REPORT``, which built the
+      retired PDF report (``hisim-retire-pdf-report-be23``).
+    - 21 and 25 were ``WRITE_COMPONENT_CONFIGS_TO_JSON`` and
+      ``WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON``, which wrote the v1 ``scenario.json``
+      and retired with its writer on 2026-09-18 (F-9), the reader of that format having gone
+      in #708.
+
+    A new option takes the next number after the highest, so an old option set can never come
+    back meaning something else.
     """
 
     PLOT_LINE = 1
@@ -29,13 +51,7 @@ class PostProcessingOptions(IntEnum):
     OPEN_DIRECTORY_IN_EXPLORER = 6
     EXPORT_TO_CSV = 7
     MAKE_NETWORK_CHARTS = 8
-    GENERATE_PDF_REPORT = 9
-    WRITE_COMPONENTS_TO_REPORT = 10
-    WRITE_ALL_OUTPUTS_TO_REPORT = 11
-    WRITE_NETWORK_CHARTS_TO_REPORT = 12
     PLOT_SPECIAL_TESTING_SINGLE_DAY = 13
-    INCLUDE_CONFIGS_IN_PDF_REPORT = 14
-    INCLUDE_IMAGES_IN_PDF_REPORT = 15
     PROVIDE_DETAILED_ITERATION_LOGGING = 16
     COMPUTE_OPEX = 17
     COMPUTE_CAPEX = 18
@@ -63,6 +79,11 @@ class PostProcessingOptions(IntEnum):
     # beside cost_audit.csv; the only lifecycle cost file that needs matplotlib without the report.
     # Implies COMPUTE_LIFECYCLE_COSTS.
     LIFECYCLE_COST_AUDIT_HEATMAP = 31
+
+    @staticmethod
+    def retired_reason(name: str) -> Optional[str]:
+        """Return why ``name`` was retired, or ``None`` if it is not a retired option name."""
+        return RETIRED_POST_PROCESSING_OPTIONS.get(name)
 
     @staticmethod
     def requests_lifecycle_costs(options: Iterable[int]) -> bool:

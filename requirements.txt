@@ -2,7 +2,6 @@ numpy
 pandas==3.1.2
 matplotlib
 seaborn
-reportlab
 pvlib # ==0.10.2
 oemof.thermal
 openpyxl

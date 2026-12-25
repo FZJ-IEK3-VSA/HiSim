@@ -489,7 +489,7 @@ class CiStarter:
             return self.checkout.merge_main(listed.head_sha, keeps_ci)
         return None
 
-    def _decide(
+    def _decide(  # pylint: disable=too-many-return-statements  # one return per reason to wait or to start
         self, listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot], reason: Optional[str], missing: Tuple[str, ...], is_next: bool
     ) -> Decision:
         """Decide about a pull request without an unfinished run, whose checks are known.

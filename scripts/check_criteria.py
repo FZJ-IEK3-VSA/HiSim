@@ -393,7 +393,7 @@ class CriteriaCheck:
         return isinstance(owner, ast.Attribute) and owner.attr == "mark" and isinstance(owner.value, ast.Name) and owner.value.id == "pytest"
 
     @classmethod
-    def _criterion_nodes(cls, expression: ast.AST) -> List[ast.AST]:
+    def _criterion_nodes(cls, expression: ast.AST) -> List[ast.AST]:  # pylint: disable=too-many-return-statements  # one per form of a mark
         """Return criterion marker calls or bare attributes in an expression (lists, ``+``, ``pytest.param``)."""
         if isinstance(expression, ast.Call):
             if cls._is_mark_attr(expression.func, "criterion"):

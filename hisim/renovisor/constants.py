@@ -464,7 +464,7 @@ class ComfortGrades:
       above 26 °C (DIN 4108-2, summer climate region B), on the same scale: :attr:`SUMMER` *is*
       :attr:`SUMMER_HEAT_PROTECTION`, so the two grades agree by construction. In a house
       without an air conditioner it is the overheating of the building alone, whose occupants open the windows; in one
-      with an air conditioner it is what the unit leaves over, with the windows shut. Its last
+      with an air conditioner it is what the unit and, in the heating season, the open windows leave over. Its last
       limit is 1200 K·h/a, DIN 4108-2's requirement for homes: 1 means "would fail it".
 
     A value on a limit takes the better grade. Every limit here is HiSim's proposal, chosen with

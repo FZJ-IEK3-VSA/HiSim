@@ -95,8 +95,6 @@ class WriteRole(str, Enum):
     SITE_BUILDING_WINDOW_AREA = "site.Building.window_area_in_m2"
     SITE_BUILDING_DOOR_AREA = "site.Building.door_area_in_m2"
 
-    SITE_BUILDING_OPENING_WINDOWS = "site.Building.enable_opening_windows"
-
     SITE_ROOM_SET_TEMPERATURE = "site.RoomThermostat.set_heating_temperature_in_celsius"
     SITE_ROOM_COOLING_SET_TEMPERATURE = "site.RoomThermostat.set_cooling_temperature_in_celsius"
     SITE_EMITTER_HEATING_SYSTEM = "site.HeatDistributionController.heating_system"
@@ -382,7 +380,6 @@ class ComposedRoleTable:
             WriteRole.SITE_BUILDING_FLOOR_AREA: FieldTarget(names.building, "floor_area_in_m2"),
             WriteRole.SITE_BUILDING_WINDOW_AREA: FieldTarget(names.building, "window_area_in_m2"),
             WriteRole.SITE_BUILDING_DOOR_AREA: FieldTarget(names.building, "door_area_in_m2"),
-            WriteRole.SITE_BUILDING_OPENING_WINDOWS: FieldTarget(names.building, "enable_opening_windows"),
             WriteRole.SITE_ROOM_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_heating_temperature_in_celsius"),
             WriteRole.SITE_ROOM_COOLING_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_cooling_temperature_in_celsius"),
             WriteRole.SITE_EMITTER_HEATING_SYSTEM: FieldTarget(names.heat_distribution_controller, "heating_system"),

@@ -218,8 +218,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
     # Inputs -> heating curve
     #: 1 on a day of the heating season, else 0: the heating curve's daily signal. The theoretical demand heats only in
-    #: the heating season and cools only outside it, and the occupants open the windows only outside it, so every
-    #: building reads it (mandatory). An L2 signal into physics, under the same listed exception as the room band.
+    #: the heating season and cools only outside it, and the occupants leave the cooling to a cooling device outside
+    #: it, so every building reads it (mandatory). An L2 signal into physics, under the same listed exception as the room band.
     HeatingSeason = "HeatingSeason"
 
     # Outputs
@@ -1032,14 +1032,11 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_delivered_channel)
-        removed_by_air_conditioner_in_watt = 0.0
-        if self.heat_removed_by_air_conditioner_channel.source_output is not None:
-            removed_by_air_conditioner_in_watt = stsv.get_input_value(self.heat_removed_by_air_conditioner_channel)
-        # each device is read for itself, since the heat of another would hide a small cooling
-        if min(thermal_power_delivered_in_watt, -removed_by_air_conditioner_in_watt) < 0.0 and self.buildingconfig.enable_opening_windows:
-            raise ValueError(
-                f"A device cools {self.component_name!r} in timestep {timestep} although its occupants open the windows: set enable_opening_windows to false."
-            )
+        has_air_conditioner = self.heat_removed_by_air_conditioner_channel.source_output is not None
+        removed_by_air_conditioner_in_watt = stsv.get_input_value(self.heat_removed_by_air_conditioner_channel) if has_air_conditioner else 0.0
+        # read before the heat of the CHP is added, which would hide a small cooling
+        if thermal_power_delivered_in_watt < 0.0 and self.buildingconfig.enable_opening_windows and not self.buildingconfig.heating_device_also_cools:
+            raise ValueError(f"The heating device of {self.component_name!r} cools in timestep {timestep} beside opening windows: set heating_device_also_cools to true.")
         if self.thermal_power_chp_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_chp_channel)
         thermal_power_delivered_in_watt -= removed_by_air_conditioner_in_watt
@@ -1077,17 +1074,20 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         window_open_share_of_step = 0.0
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
-        # the occupants may open the windows and, by default (``both_set_points_every_step=False``), which of the two
-        # set temperatures the theoretical demand holds.
+        # a cooling device may run and, by default (``both_set_points_every_step=False``), which of the two set
+        # temperatures the theoretical demand holds.
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
+        # The thermostat owns the room band and has already applied both L2 shifts to its effective set point.
+        set_heating_temperature_modified_in_celsius = stsv.get_input_value(self.effective_set_heating_temperature_channel)
 
-        # The decision reads the state the step starts from and signals no pass moves, so it is the same in every pass.
-        # The share follows this pass's heat flows; it is continuous in them, so the passes settle.
-        window_closing_temperature_in_celsius = self.buildingconfig.window_closing_temperature_in_celsius
+        # The decision reads the state the step starts from and signals, never this pass's heat flows, so no device flips it
+        # by reacting to the room. The share follows this pass's heat flows; it is continuous in them, so the passes settle.
+        aired_temperature_in_celsius = self.buildingconfig.aired_temperature_in_celsius(is_heating_season, set_heating_temperature_modified_in_celsius)
         windows_are_open = self.buildingconfig.enable_opening_windows is True and self.occupants_have_the_windows_open(
             windows_were_open=self.state.windows_are_open,
-            is_heating_season=is_heating_season,
-            window_closing_temperature_in_celsius=window_closing_temperature_in_celsius,
+            a_device_may_cool=not is_heating_season and (has_air_conditioner or self.buildingconfig.heating_device_also_cools),
+            window_closing_temperature_in_celsius=self.buildingconfig.window_closing_temperature_in_celsius,
+            aired_temperature_in_celsius=aired_temperature_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             indoor_air_temperature_in_celsius=indoor_air_temperature_at_start_of_step_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
@@ -1099,7 +1099,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             window_open_share_of_step = self.window_open_share_of_step(
                 air_temperature_with_shut_windows_in_celsius=step_result[2],
                 air_temperature_with_open_windows_in_celsius=fully_open_result[2],
-                window_closing_temperature_in_celsius=window_closing_temperature_in_celsius,
+                window_closing_temperature_in_celsius=aired_temperature_in_celsius,
                 outside_temperature_in_celsius=temperature_outside_in_celsius,
             )
             if window_open_share_of_step == 1.0:
@@ -1142,9 +1142,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             * (next_thermal_mass_temperature_in_celsius - previous_thermal_mass_temperature_in_celsius)
             / SECONDS_PER_HOUR
         )
-
-        # The thermostat owns the room band and has already applied both L2 shifts to its effective set point.
-        set_heating_temperature_modified_in_celsius = stsv.get_input_value(self.effective_set_heating_temperature_channel)
 
         try:
             theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
@@ -1356,8 +1353,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         cls,
         *,
         windows_were_open: bool,
-        is_heating_season: bool,
+        a_device_may_cool: bool,
         window_closing_temperature_in_celsius: float,
+        aired_temperature_in_celsius: float,
         set_cooling_temperature_in_celsius: float,
         indoor_air_temperature_in_celsius: float,
         outside_temperature_in_celsius: float,
@@ -1365,21 +1363,24 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         """Return whether the occupants have the windows open in this step.
 
         They open them when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN` above the cooling set
-        temperature. Once open, the windows stay open below it too, as long as the previous step left them open
-        (:attr:`BuildingState.windows_are_open`). Open or not, they are shut in the heating season, when the outside
+        temperature and above the temperature they air down to. Once open, the windows stay open below it too, as long as the previous step left them open
+        (:attr:`BuildingState.windows_are_open`). Open or not, they are shut on a day a device may cool, when the outside
         is not cooler than the room, and when the cooling set temperature does not lie above the closing temperature.
         For example, with a 22 °C closing temperature, a 25 °C cooling set temperature and 18 °C outside, the windows
         open at 25.5 °C, are still open at 22 °C and do not open at 24 °C.
 
         The previous step leaves them open while the room would rise above the closing temperature with shut windows.
         The room air itself cannot decide that: airing holds it at the closing temperature while the walls are still
-        warm, and shut windows would let it rise at once. Every argument is fixed when the step starts, so the answer
-        is the same in every pass of the step.
+        warm, and shut windows would let it rise at once. Every argument is fixed when the step starts or a signal,
+        so the room's own reaction to the heating or to the airing cannot flip the answer between the passes.
 
         Args:
             windows_were_open: Whether the previous step left the windows open.
-            is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
-            window_closing_temperature_in_celsius: The room air temperature the occupants air toward, in °C.
+            a_device_may_cool: Whether the house has a cooling device and the day is outside the heating season. In the
+                season such a device rests, and the occupants air as in any house.
+            window_closing_temperature_in_celsius: The configured closing temperature, in °C.
+            aired_temperature_in_celsius: The room air temperature the occupants air down to in this step, in °C: the
+                closing temperature, or a higher one in the heating season.
             set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
             indoor_air_temperature_in_celsius: The indoor air temperature at the start of the step, in °C.
             outside_temperature_in_celsius: The outside temperature, in °C.
@@ -1388,12 +1389,12 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             True if the windows are open, provided the configuration enables opening them.
         """
         return (
-            not is_heating_season
+            not a_device_may_cool
             and window_closing_temperature_in_celsius < set_cooling_temperature_in_celsius
             and outside_temperature_in_celsius < indoor_air_temperature_in_celsius
             and (
                 windows_were_open
-                or set_cooling_temperature_in_celsius < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
+                or max(set_cooling_temperature_in_celsius, aired_temperature_in_celsius) < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
             )
         )
 

@@ -161,7 +161,7 @@ class TestTheTranslatedHouse:
     """What the translator writes and reports."""
 
     def test_the_house_s_own_unit_is_written_and_reported(self) -> None:
-        """5.0 at 25 °C is written as 3.33 at 35 °C, and the windows are shut."""
+        """5.0 at 25 °C is written as 3.33 at 35 °C, and the occupants may open the windows as in the house without a unit."""
         document = Units.house({"type_of_system": "split", "cooling_rating_points": [Units.point(25, 5.0, 3500)]})
         system = translate(document)
 
@@ -169,7 +169,7 @@ class TestTheTranslatedHouse:
         config = config_of(system, Units.UNIT)
         assert config["nominal_cooling_power_w"] == 3500.0
         assert config["rated_energy_efficiency_ratio"] == pytest.approx(10.0 / 3.0)
-        assert config_of(system, "Building")["enable_opening_windows"] is False
+        assert config_of(system, "Building")["enable_opening_windows"] is True
         for option in ("type_of_system", "cooling_rating_points"):
             line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.{option}")
             assert line is not None and line.status is ReportStatus.USED and "imports.cooling" in str(line.target), option

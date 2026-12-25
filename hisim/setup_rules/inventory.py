@@ -1103,7 +1103,7 @@ class Inventory:
                 "controllers read HeatingSeason from the heating curve, which decides it from the weather's three-day "
                 "past mean at the configured heating limit (default 15 °C); every building reads it too, mandatory "
                 "(CB-06, EF-31): its demand heats only in the heating season and cools only outside it, and its "
-                "occupants open the windows only outside it"
+                "occupants leave the windows shut beside a cooling device only outside it"
             ),
             lives=(
                 "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "

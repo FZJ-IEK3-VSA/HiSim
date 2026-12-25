@@ -609,7 +609,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   cooling points is taken to be of 2000 W with 3.75, reported `defaulted` and priced at that size, also when it states
   heating points. A planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
   simulated. The occupants of a house with a
-  simulated unit keep the windows shut in summer.
+  simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.
 

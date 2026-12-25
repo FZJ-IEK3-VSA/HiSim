@@ -217,6 +217,34 @@ def test_a_change_of_season_stops_the_unit_at_once(mode: Mode, is_heating_season
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(("set_temperature_in_celsius", "hysteresis_in_kelvin"), [(23.0, 1.0), (25.0, 1.5)])
+def test_the_thermostat_and_the_configured_hysteresis_decide_when_it_switches(
+    set_temperature_in_celsius: float, hysteresis_in_kelvin: float
+) -> None:
+    """It starts just above the set temperature, runs down to the hysteresis below it and stops beyond.
+
+    The unit at its minimum takes 0.8 K off. Catches a controller that works with the default values whatever it is given.
+    """
+    config = AirConditionerControllerConfig(component_id=ComponentID(name="Controller"), hysteresis_in_kelvin=hysteresis_in_kelvin)
+    rested = AirConditionerControllerState(Mode.OFF, 0.0, 0.0, 900.0)
+    running = AirConditionerControllerState(Mode.COOLING, 0.4, 1.0, 1800.0)
+    lowest_in_celsius = set_temperature_in_celsius - hysteresis_in_kelvin + 0.8
+    signals = []
+    for air_in_celsius, state in (
+        (set_temperature_in_celsius, rested),
+        (set_temperature_in_celsius + 0.1, rested),
+        (lowest_in_celsius + 0.01, running),
+        (lowest_in_celsius - 0.01, running),
+    ):
+        step = OneStep(AirConditionerController(SimulationParameters.one_day_only(2021, 60), config))
+        assert isinstance(step.component, AirConditionerController)
+        step.component.state_at_step_start = state
+        inputs = Decision.inputs(air_in_celsius, False, EffectiveSetCoolingTemperatureInCelsius=set_temperature_in_celsius)
+        signals.append(step.run(inputs)[AirConditionerController.ModulatingPowerSignal])
+    assert signals == [0.0, -0.4, -0.4, 0.0]
+
+
+@pytest.mark.base
 def test_a_unit_that_stopped_for_the_season_rests_before_it_starts_the_other_way() -> None:
     """In the step of the change it is off although the new direction is needed, and 900 s after the stop it starts."""
     step = Decision.controller()

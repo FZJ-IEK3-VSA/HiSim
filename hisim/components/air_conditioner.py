@@ -24,7 +24,7 @@ from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
-from hisim.part_load import PartLoadCommand, StartOfStepPartLoadRule
+from hisim.part_load import PartLoadCommand, PartLoadRule, StartOfStepPartLoadRule
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
@@ -707,10 +707,14 @@ class AirConditioner(cp.PhysicsComponent):
             timestep: The step.
             stsv: The values of the pass.
             force_convergence: Not read: the unit is physics and calculates in a forced pass as in any other.
+
+        Raises:
+            ValueError: If the controller asks for more than the unit's full power, or for a ratio outside [0, 1].
         """
         outdoor_in_celsius = stsv.get_input_value(self.t_out_channel)
         indoor_in_celsius = stsv.get_input_value(self.indoor_air_temperature_channel)
         signal = stsv.get_input_value(self.modulating_power_signal_channel)
+        PartLoadRule.validated_ratio(abs(signal), self.modulating_power_signal_channel.fullname)
         ratio = self.part_load_command.requested_ratio(stsv)
         greatest_cooling_power_in_watt = self.cooling_curve.capacity_in_watt_at(outdoor_in_celsius)
         greatest_heating_power_in_watt = self.heating_curve.capacity_in_watt_at(outdoor_in_celsius)

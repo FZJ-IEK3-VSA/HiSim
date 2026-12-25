@@ -178,6 +178,25 @@ class TestTheCosts:
         assert (Houses.MANAGER not in report["costless_subjects"]) is is_bought_by_the_measure
         assert (EnergyManagement.MEASURE in report["costless_subjects"]) is not is_bought_by_the_measure
 
+    def test_an_energy_management_system_the_building_has_is_the_energy_manager(self) -> None:
+        """The measure buys nothing in a house whose heating control already is an energy management system."""
+        house = Houses.house(self.HEAT_PUMP)
+        house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = {"type_of_system": EnergyManagement.MANAGING_CONTROLS}
+        report = translate(Houses.planned(house)).report.to_json()
+
+        assert set(report["costless_subjects"]) >= {Houses.MANAGER, EnergyManagement.MEASURE}
+        assert report["subject_notes"][EnergyManagement.MEASURE] == EnergyManagement.NOTHING_BOUGHT_NOTE.format(system=EnergyManagement.CONTROLS_MEASURE)
+
+    def test_a_planned_battery_does_not_make_the_building_s_energy_manager_free(self) -> None:
+        """The house without the plan has an energy manager and no battery, so it pays for the renewal of the manager."""
+        document = Houses.planned(Houses.house(self.HEAT_PUMP, own={}), {"id": "battery_system", "options": Houses.BATTERY})
+        del document["package"]["measures"][0]
+        system = translate(document)
+
+        assert system.economic_context is not None and system.economic_context.existing_assets is not None
+        entry = system.economic_context.existing_assets.find(ComponentType.ENERGY_MANAGEMENT_SYSTEM)
+        assert entry is not None and entry.replacement_cost_override_in_euro is None
+
 
 @pytest.mark.system_setups
 class TestASunnyDay:

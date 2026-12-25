@@ -1,7 +1,7 @@
 """Which figures of `economics_result.json` leave out the energy effect of a measure HiSim does not simulate.
 
-A measure that changes energy use but has no physics in HiSim yet is priced: hydraulic balancing lowers the use, an
-air conditioner raises it. Its investment, maintenance and replacements are in every figure, while the energy the plan
+A measure that changes energy use but has no physics in HiSim yet is priced: hydraulic balancing lowers the use, a
+dehumidifier raises it. Its investment, maintenance and replacements are in every figure, while the energy the plan
 is priced with is simulated without it. The document states every figure anyway, since each is a real price of the plan
 with its energy as simulated, and marks exactly those that would be others if the effect were simulated.
 """

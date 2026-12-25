@@ -538,7 +538,7 @@ real one cannot show (§9.3).
 cylinder's solar coil),
 `dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
-`supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
+`supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
 wallbox) and `cooling/simple_air_conditioner` (a split unit and its controller). 
 **The composed houses.** Twelve houses of this directory are composed of these assemblies and have golden references.

@@ -192,6 +192,16 @@
         ],
         "reasoning": "Methods 2 and 3. Modules made in China, assessment of 2026: 367.9 to 446.2 kg per kW with ecoinvent material factors, 593.0 to 719.4 with factors adjusted to China; 500 taken. Inverter 5 kW about 220 kg / 4 = 55; mounting 9 kg aluminium x 5.57 = 50; cables and installation 42.1 (KBOB). Total 647. KBOB's 1,260 for a small roof system rests on older modules and contains replacement and disposal, so it is not used. The inverter figure is an own estimate.",
         "agrees": true
+      },
+      "owner_decision": {
+        "value": {
+          "min": 380,
+          "best_estimate": 460,
+          "max": 850
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Yes, 460 kg everywhere (Recommended)",
+        "source_id": "src_owner_decision_2026_12_22"
       }
     },
     {

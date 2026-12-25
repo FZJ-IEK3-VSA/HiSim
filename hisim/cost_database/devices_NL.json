@@ -147,7 +147,7 @@
       "fixed_operation_cost_in_euro_per_year": 0,
       "service_life_in_years": 26.0,
       "embodied_co2": {
-        "value": 583,
+        "value": 460,
         "per_unit": "kW"
       },
       "vat_rate": 0.0,
@@ -244,7 +244,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kW peak, at 4 kWp, with inverter and mounting, 0 % VAT. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB234, WB419), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: embodied_co2; the batch file holds both estimates. The price per kW holds at 4; another size costs that job's price times (size / 4)^0.834. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
+      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kW peak, at 4 kWp, with inverter and mounting, 0 % VAT. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB234, WB419), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: embodied_co2; the batch file holds both estimates. The price per kW holds at 4; another size costs that job's price times (size / 4)^0.834. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves. The embodied CO2, 460 instead of 583 kg per kW, is the project owner's decision for every country, because the modules are the same; it was no check of the sources."
     },
     {
       "component_type": "BATTERY",

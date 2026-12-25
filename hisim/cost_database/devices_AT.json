@@ -237,27 +237,133 @@
       "fixed_operation_cost_in_euro_per_year": 0,
       "service_life_in_years": 27,
       "embodied_co2": {
-        "value": 110,
+        "value": 460,
         "per_unit": "kW"
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
       "price_scope": "installed",
       "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]}
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_at_solar_panel_co2",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        }
       },
-      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
+      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The embodied CO2, 460 instead of 110 kg per kW, is the project owner's decision for every country, because the modules are the same; it was no check of the sources."
     },
     {
       "component_type": "BATTERY",

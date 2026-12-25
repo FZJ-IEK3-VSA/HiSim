@@ -27,8 +27,6 @@ class ReadyRule:
     LABEL = "ready to merge"
     LABEL_COLOR = "0e8a16"
     LABEL_DESCRIPTION = "Reviewed, no open question, CI green on this content, targets main without conflicts"
-    #: The reviewer sets one of these once every finding is settled, and takes it off when the content changes.
-    REVIEWED_LABEL_PREFIX = "reviewed:"
     MAIN = "main"
     #: What GitHub says about conflicts until it has worked them out.
     UNKNOWN = "UNKNOWN"
@@ -44,7 +42,7 @@ class ReadyRule:
         missing = []
         if pull_request.is_draft:
             missing.append("it is a draft")
-        if not any(label.startswith(cls.REVIEWED_LABEL_PREFIX) for label in pull_request.labels):
+        if not pull_request.is_reviewed:
             missing.append("no review")
         if PanelRule.LABEL in pull_request.labels:
             missing.append(f"the review panel is not done, '{PanelRule.LABEL}' is still set")

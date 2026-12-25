@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 #: The workflows whose success shows that the CI ran on a pull request. Each reports one also when the pull request
 #: changes nothing it tests, so all three must have succeeded before a merge.
@@ -44,6 +44,14 @@ class PullRequestSnapshot:
     labels: Tuple[str, ...]
     checks: Tuple[CheckItem, ...]
     mergeable: str = "UNKNOWN"  # what GitHub says about conflicts: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
+
+    #: The reviewer sets one of these once every finding is settled, and takes it off when the content changes.
+    REVIEWED_LABEL_PREFIX: ClassVar[str] = "reviewed:"
+
+    @property
+    def is_reviewed(self) -> bool:
+        """Whether somebody has reviewed it and settled the findings, for example with the label ``reviewed: opus``."""
+        return any(label.startswith(self.REVIEWED_LABEL_PREFIX) for label in self.labels)
 
 
 @dataclass(frozen=True)

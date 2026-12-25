@@ -1234,7 +1234,7 @@ class SolarThermalSystem(PhysicsComponent):
         # of oemof.thermal's flat_plate_precalc without its first stage, the sun's position, which the
         # weather publishes -- see i_prepare_simulation.
         # Some more info on the equation:
-        # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters #noqa
+        # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters
         # The irradiance on the collector plane needs the weather and the sun only, so it is worked
         # out once per timestep and shared by the timestep's convergence iterations.
         plane_of_array_key = (

@@ -173,7 +173,7 @@ def _load_smart_appliances_file() -> Dict[str, Any]:
     return data
 
 
-def load_smart_appliance(name: str) -> Any:  # noqa
+def load_smart_appliance(name: str) -> Any:
     """Load a single smart appliance entry by name.
 
     The smart-devices database is parsed once per process (see
@@ -197,7 +197,7 @@ def load_smart_appliance(name: str) -> Any:  # noqa
     return copy.deepcopy(_load_smart_appliances_file()[name])
 
 
-def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:  # noqa
+def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:
     """Returns the paths for the SQL exported files from the Load Profile Generator.
 
     Args:
@@ -221,7 +221,7 @@ def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:  # 
     raise ValueError("Target export from Load Profile Generator does not exist")
 
 
-def measure_execution_time(my_function):  # noqa
+def measure_execution_time(my_function):
     """Utility function that works as decorator for measuring execution time.
 
     Args:
@@ -246,7 +246,7 @@ def measure_execution_time(my_function):  # noqa
     return function_wrapper_for_measuring_execution_time
 
 
-def measure_memory_leak(my_function):  # noqa
+def measure_memory_leak(my_function):
     """Decorator that measures RSS memory delta before/after a call.
 
     Logs the difference in MB via ``log.trace``. Intended for profiling
@@ -276,7 +276,7 @@ def measure_memory_leak(my_function):  # noqa
     return function_wrapper_for_measuring_memory_leak
 
 
-def measure_memory_leak_with_error(my_function):  # noqa
+def measure_memory_leak_with_error(my_function):
     """Decorator that measures RSS memory delta and raises if it exceeds 100 MB.
 
     Logs the difference in MB via ``log.information`` and raises

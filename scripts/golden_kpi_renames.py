@@ -285,7 +285,7 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
             ),
             (
                 "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # noqa: E501  # pylint: disable=line-too-long
+                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # pylint: disable=line-too-long
             ),
             (
                 "BUI1.Solar Thermal.Total thermal energy delivered",
@@ -320,7 +320,7 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
             ),
             (
                 "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # noqa: E501  # pylint: disable=line-too-long
+                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # pylint: disable=line-too-long
             ),
             (
                 "BUI1.Solar Thermal.Total thermal energy delivered",

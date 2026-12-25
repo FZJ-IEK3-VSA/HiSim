@@ -501,7 +501,7 @@ class _FunctionLaw(SizingLaw):
         return self.fields
 
 
-def Self(field_name: str) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid-name
+def Self(field_name: str) -> SizingLaw:  # pylint: disable=invalid-name
     """Builds a term reading the final value of the named sibling field of the same config.
 
     Written in title case because it reads as a keyword in a formula —
@@ -513,7 +513,7 @@ def Self(field_name: str) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid
     return _SelfTerm(field_name)
 
 
-def Min(first: SizingLaw, second: SizingLaw) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid-name
+def Min(first: SizingLaw, second: SizingLaw) -> SizingLaw:  # pylint: disable=invalid-name
     """Returns the smaller of two laws' values, the binary minimum of the law algebra.
 
     Written in title case like :func:`Sum` and :func:`Self`. For example,
@@ -528,7 +528,7 @@ def Min(first: SizingLaw, second: SizingLaw) -> SizingLaw:  # noqa: N802  # pyli
     return _MinimumLaw(first, second)
 
 
-def Many(term: SizingLaw) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid-name
+def Many(term: SizingLaw) -> SizingLaw:  # pylint: disable=invalid-name
     """Wraps one fact term so that the law reads it from *every* provider of the fact.
 
     The result has no value of its own and is written inside its aggregation, :func:`Sum`. It
@@ -542,7 +542,7 @@ def Many(term: SizingLaw) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid
     return _ManyTerm(term.field_name)
 
 
-def Sum(term: SizingLaw) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid-name
+def Sum(term: SizingLaw) -> SizingLaw:  # pylint: disable=invalid-name
     """Adds up a many read over every provider of its fact (§6, D10).
 
     The one aggregation of a many read. The result is a law like any other, so it scales, clamps

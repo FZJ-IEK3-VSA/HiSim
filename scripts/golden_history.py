@@ -87,10 +87,10 @@ import matplotlib
 matplotlib.use("Agg")  # no display anywhere this runs -- must precede the pyplot import
 
 # pylint: disable=wrong-import-position
-from matplotlib import pyplot as plt  # noqa: E402
-import plotly.graph_objects as go  # type: ignore[import-untyped]  # noqa: E402
-from plotly.offline import get_plotlyjs  # type: ignore[import-untyped]  # noqa: E402
-from plotly.subplots import make_subplots  # type: ignore[import-untyped]  # noqa: E402
+from matplotlib import pyplot as plt
+import plotly.graph_objects as go  # type: ignore[import-untyped]
+from plotly.offline import get_plotlyjs  # type: ignore[import-untyped]
+from plotly.subplots import make_subplots  # type: ignore[import-untyped]
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:

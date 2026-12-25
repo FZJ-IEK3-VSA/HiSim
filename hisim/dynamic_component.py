@@ -111,7 +111,7 @@ class DynamicConnectionOutput:
     source_tags: List[Union[lt.ComponentType, lt.InandOutputType]]
     source_weight: int
     source_load_type: lt.LoadTypes
-    source_unit: lt.Units  # noqa
+    source_unit: lt.Units
     source_component_class: Optional[str]
     #: The prefix the port was named from, the name without its weight. ``None`` for a port
     #: named by one of the declarative format's dispatch templates, which has no such form.

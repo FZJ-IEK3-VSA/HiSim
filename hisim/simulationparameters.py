@@ -323,7 +323,7 @@ class SimulationParameters:
         if post_processing_options is None:
             post_processing_options = []
         self.post_processing_options: List[int] = list(post_processing_options)
-        self.logging_level: int = logging_level  # Info # noqa
+        self.logging_level: int = logging_level  # Info
         self.result_directory: str = result_directory
         self.skip_finished_results: bool = skip_finished_results
         self.surplus_control = surplus_control

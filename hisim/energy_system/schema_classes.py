@@ -69,7 +69,7 @@ class ComponentClassScan:
             ordered by their dotted path so that two exports of the same repository state
             produce byte-identical files.
         """
-        from hisim.component import Component  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # component tree imported on demand
+        from hisim.component import Component  # pylint: disable=import-outside-toplevel  # component tree imported on demand
 
         package = importlib.import_module(cls.COMPONENTS_PACKAGE)
         found: Dict[str, type] = {}

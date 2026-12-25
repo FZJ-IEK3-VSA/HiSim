@@ -4,6 +4,9 @@ A price per square metre holds for one thickness. Used for every thickness it ma
 thickest one always looks best. This module turns a price at its reference thickness into the price at the installed
 thickness: a fixed part (scaffolding, fixing, finish), which stays, plus an amount per centimetre, which grows.
 
+The best estimate grows by the amount in euro; the lower and the upper end are multiplied by their own ratio, which keeps
+the lower end of a thin layer above zero.
+
 The amounts stand in `insulation_price_growth.yaml` beside this module, one row per measure and group of materials,
 in euro per square metre without VAT::
 
@@ -11,14 +14,14 @@ in euro per square metre without VAT::
     rows:
     - measure: rafter_insulation
       materials: [stone_wool, glass_wool]
-      fixed_in_euro_per_m2: 85.5
+      fixed_in_euro_per_m2: 83.6
       amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 1.43, max: 1.8}
       from_a_price_series: true
-      basis: "RVO WB230 at 14 cm and WB264 at 17 cm"
+      basis: "RVO WB230 105.56 at 14 cm, WB264 109.86 at 17 cm."
       provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_...]}
 
 `from_a_price_series` is false for an amount one AI agent estimated because no source prices the job at two
-thicknesses; those amounts still need a second, blind estimate.
+thicknesses, or its two prices contradict each other; those amounts still need a second, blind estimate.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.apply import MeasureRegistry
+from hisim.renovisor.envelope import UValueComposer
 from hisim.renovisor.request import MaterialTable
 from hisim.renovisor.vocabulary import Country
 
@@ -50,22 +54,21 @@ class PriceGrowth:
         reference_thickness_in_mm: The thickness the price holds for.
         price_at_reference_in_euro_per_m2: The whole price there.
         amount_per_cm_in_euro_per_m2: What each further centimetre adds.
+        from_a_price_series: Whether that amount comes from prices at several thicknesses; else one AI agent estimated it.
     """
 
     reference_thickness_in_mm: float
     price_at_reference_in_euro_per_m2: float
     amount_per_cm_in_euro_per_m2: UncertainValue
-
-    #: Millimetres in one centimetre.
-    MM_PER_CM: ClassVar[float] = 10.0
+    from_a_price_series: bool
 
     def __post_init__(self) -> None:
-        """Refuse a price whose growing part alone, at the upper amount per centimetre, is more than the whole price.
+        """Refuse a price whose growing part alone, at the upper amount per centimetre, is at least the whole price.
 
         Raises:
             CostDataError: If nothing would be left for the fixed part, so that a thin layer would cost less than nothing.
         """
-        growing = self.amount_per_cm_in_euro_per_m2.maximum * self.reference_thickness_in_mm / self.MM_PER_CM
+        growing = self.amount_per_cm_in_euro_per_m2.maximum * self.reference_thickness_in_mm / UValueComposer.MM_PER_CM
         if growing >= self.price_at_reference_in_euro_per_m2:
             raise CostDataError(
                 f"{self.amount_per_cm_in_euro_per_m2.maximum:g} EUR/m2 per cm over {self.reference_thickness_in_mm:g} mm is {growing:g} EUR/m2, "
@@ -77,20 +80,19 @@ class PriceGrowth:
 
         The best estimate uses the best amount per centimetre; the band spans the lower and the upper amount.
         """
-        extra_in_cm = (thickness_in_mm - self.reference_thickness_in_mm) / self.MM_PER_CM
+        extra_in_cm = (thickness_in_mm - self.reference_thickness_in_mm) / UValueComposer.MM_PER_CM
         amount = self.amount_per_cm_in_euro_per_m2
         ends = [1.0 + extra_in_cm * end / self.price_at_reference_in_euro_per_m2 for end in (amount.minimum, amount.maximum)]
         best = 1.0 + extra_in_cm * amount.best_estimate / self.price_at_reference_in_euro_per_m2
         return UncertainValue(best_estimate=best, minimum=min(ends), maximum=max(ends))
 
     def price_at(self, band_in_euro_per_m2: UncertainValue, thickness_in_mm: float) -> UncertainValue:
-        """Return a price band that holds for the reference thickness, at another one: each end times its end of :meth:`factor`."""
-        factor = self.factor(thickness_in_mm)
-        return UncertainValue(
-            best_estimate=band_in_euro_per_m2.best_estimate * factor.best_estimate,
-            minimum=band_in_euro_per_m2.minimum * factor.minimum,
-            maximum=band_in_euro_per_m2.maximum * factor.maximum,
-        )
+        """Return a price band that holds for the reference thickness, at another one: each end times its end of :meth:`factor`.
+
+        Example: 25 / 43 / 66 EUR/m2 for mineral wool below a Dutch basement ceiling hold for 115 mm. At 230 mm the best
+        estimate is 21 EUR higher, 64; the lower end is 25 x 1.39 = 35 and the upper end 66 x 1.615 = 107.
+        """
+        return band_in_euro_per_m2.multiply_band(self.factor(thickness_in_mm))
 
 
 @dataclass(frozen=True)
@@ -137,7 +139,7 @@ class InsulationPriceGrowth:
         """Hold checked rows; :meth:`load` builds them from a file.
 
         Raises:
-            CostDataError: If an insulation measure lacks a row for one of its materials or has two.
+            CostDataError: Unless the rows name every material of every insulation measure exactly once, and nothing else.
         """
         self.vat_rate_by_country: Dict[Country, float] = dict(vat_rate_by_country)
         self.rows: Tuple[PriceGrowthRow, ...] = tuple(rows)
@@ -218,14 +220,15 @@ class InsulationPriceGrowth:
 
         The overlay states whole jobs, some with much work beside the insulation, so the amount is added in euro and
         everything else stays. Example: the Dutch floor of 135 EUR/m2, which holds taking up the old floor, grows by
-        2 to 3 EUR per centimetre and not by a share of its 135.
+        2.42 EUR per centimetre of XPS, VAT included, and not by a share of its 135.
 
         Raises:
             CostDataError: If the country has no VAT rate here or the amount leaves no fixed part (:class:`PriceGrowth`).
         """
         if country not in self.vat_rate_by_country:
             raise CostDataError(f"{self.FILENAME} states no VAT rate for {country.value}, so the amount per centimetre has no price there.")
-        amount = self.row_for(measure_id, material_id).amount_per_cm_in_euro_per_m2
+        row = self.row_for(measure_id, material_id)
+        amount = row.amount_per_cm_in_euro_per_m2
         gross = 1.0 + self.vat_rate_by_country[country]
         return PriceGrowth(
             reference_thickness_in_mm=reference_thickness_in_mm,
@@ -233,6 +236,7 @@ class InsulationPriceGrowth:
             amount_per_cm_in_euro_per_m2=UncertainValue(
                 best_estimate=amount.best_estimate * gross, minimum=amount.minimum * gross, maximum=amount.maximum * gross
             ),
+            from_a_price_series=row.from_a_price_series,
         )
 
     def of_stated_price(self, measure_id: str, material_id: str, price_in_euro_per_m2: float, reference_thickness_in_mm: float) -> PriceGrowth:
@@ -246,7 +250,7 @@ class InsulationPriceGrowth:
         """
         row = self.row_for(measure_id, material_id)
         amount = row.amount_per_cm_in_euro_per_m2
-        reference_in_cm = reference_thickness_in_mm / PriceGrowth.MM_PER_CM
+        reference_in_cm = reference_thickness_in_mm / UValueComposer.MM_PER_CM
         minimum, best, maximum = (
             price_in_euro_per_m2 * end / (row.fixed_in_euro_per_m2 + end * reference_in_cm) for end in (amount.minimum, amount.best_estimate, amount.maximum)
         )
@@ -254,4 +258,5 @@ class InsulationPriceGrowth:
             reference_thickness_in_mm=reference_thickness_in_mm,
             price_at_reference_in_euro_per_m2=price_in_euro_per_m2,
             amount_per_cm_in_euro_per_m2=UncertainValue(best_estimate=best, minimum=minimum, maximum=maximum),
+            from_a_price_series=row.from_a_price_series,
         )

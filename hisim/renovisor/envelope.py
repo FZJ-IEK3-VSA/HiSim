@@ -41,6 +41,8 @@ class UValueComposer:
 
     #: Millimetres in a metre, for turning a layer thickness into a length.
     MM_PER_M: ClassVar[float] = 1000.0
+    #: Millimetres in a centimetre, for the prices and footprints stated per centimetre of a layer.
+    MM_PER_CM: ClassVar[float] = 10.0
 
     @classmethod
     def resistance(cls, thickness_in_mm: float, conductivity_in_watt_per_meter_per_kelvin: float) -> float:

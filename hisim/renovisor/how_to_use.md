@@ -413,7 +413,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   changes the electricity only). The document ends
   with `input_values`, `input_sources` and `value_inputs` in the shape of `economics_result.json`'s
   (`hisim/renovisor/result_inputs.py`): the operational CO2 lists per carrier its emission factor and the energy
-  bought, the embodied carbon per layer the material's footprint and the area it covers. Its ids are the
+  bought, the embodied carbon per layer the material's footprint, the thickness it holds for, the installed thickness
+  and the area it covers. Its ids are the
   document's own, 0, 1, 2, ... in order of first citation, because the records come from two ledgers; no input
   names a stage. The spec, schema, name tables and example are `cost-inputs.*` of the interface bundle
   (`hisim/renovisor/interface/`), and the sections are validated against `cost-inputs.schema.json`.
@@ -695,13 +696,16 @@ they overlap, name a material the measure does not take, state a scope other tha
 unknown source. Without a block and a row the measure stays unpriced.
 
 The price of an insulation layer follows its thickness. A price per square metre holds for one thickness: a row states
-it as `reference_thickness_in_mm`, and the request's block, which names none, is taken to hold for the measure's usual
+it as `reference_thickness_in_mm`, and the price of the request's block, which names none, is taken to hold for the measure's usual
 thickness (the default table). `hisim/renovisor/insulation_price_growth.yaml` states per measure and material a fixed
 part and an amount per centimetre. A row's price grows by that amount with the country's VAT, the request's by the share
-of the job that grows, so a low price keeps a positive fixed part. Example: 50 to 70 EUR/m2 for EPS on the facade are
-taken for 100 mm and become 61.4 instead of 60 EUR/m2 at 120 mm. The subject's `note`, its `override_source` and a line
-`house.building.insulation.<measure>_price_in_euro_per_m2` of the mapping report say so. An amount without a series of
-prices behind it is one AI agent's estimate (`from_a_price_series: false`).
+of the job that grows, so a low price keeps a positive fixed part. The best estimate grows by the amount in euro; the
+lower and the upper end are multiplied by their own ratio, which keeps the lower end of a thin layer above zero. Example:
+50 to 70 EUR/m2 for EPS on the facade are taken for 100 mm and become 51.0 to 72.3 EUR/m2 at 120 mm, the best estimate
+61.4 instead of 60. The subject's `note`, its `override_source` and a line
+`house.building.insulation.<measure>_price_in_euro_per_m2` of the mapping report say so, and where the amount comes from:
+one without a series of prices behind it is one AI agent's estimate (`from_a_price_series: false`). The price of
+`external_foundation_insulation`, which is not simulated, does not depend on its thickness.
 
 The embodied CO2 of an insulation layer is one figure in every document: its material's footprint at the installed
 thickness over the area (`layers.LayerCarbon`). The economics book it for the measure's cost subject as

@@ -305,7 +305,7 @@ never shows an identifier:
 | `existing_assets.<row>.<field>` | "Existing", the row's display name, the field's text | `Existing gas boiler, installation year` |
 | `simulation.<carrier>.energy_bought`, `.energy_sold` and `.billed_peak`, `simulation.useful_heat_delivered` | fixed texts | `Electricity bought per year` |
 | `<cost item>.<field>` | the display name of the cost row the item is priced as, or, for a measure without a cost row, HiSim's name of the measure (§9.2), the field's text | `Photovoltaics, size`; `Hot water tank and pipe insulation, quoted price` |
-| `materials.<material>.co2_footprint_...`, `envelope.<element>.area_in_m2` | the contract's own name of the material (`name` in `materials.yaml`) or HiSim's name of the element, the field's text | `EPS Rigid board, CO2 footprint per m2`; `Facade, area` |
+| `materials.<material>.<field>` (the CO2 footprint, the thickness it holds for, the installed thickness), `envelope.<element>.area_in_m2` | the contract's own name of the material (`name` in `materials.yaml`) or HiSim's name of the element, the field's text | `EPS Rigid board, CO2 footprint per m2`; `EPS Rigid board, installed thickness`; `Facade, area` |
 
 **The name tables are keyed by segment, with templates** (frontend addition (a) of #145).
 `cost-input-names.json` holds one table per kind of segment of a `parameter` — row names
@@ -437,8 +437,8 @@ bought and takes its factors from the cost database.
 
 HiSim records the inputs of `result.json` in two places: the operational CO2 KPI's in the
 cost engine's ledger of the perspective the KPI is read from (`brownfield_net`), the
-embodied CO2 KPI's in a small ledger of the KPI block, because those are request values the
-cost engine never sees. Both ledgers number their records from 0, so their indices overlap.
+embodied CO2 KPI's in a small ledger of the KPI block, because the cost engine never
+sees those. Both ledgers number their records from 0, so their indices overlap.
 
 The frontend sees none of this. The writer of `result.json` copies the cited records of
 both ledgers into the one `input_values` table and numbers them 0, 1, 2, ... in order of

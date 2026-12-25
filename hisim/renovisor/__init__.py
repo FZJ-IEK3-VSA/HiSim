@@ -123,4 +123,5 @@ the translator's own build rather than a user's request.
 #: database has a row for them: beside a heat pump they are designed for 45/35 °C instead of floor heating's 35/28 °C, so the heat pump uses more
 #: electricity, and the capability document announces them as ``used``. Insulation of the basement's walls counts the assumed area of those
 #: walls, on the inside with the floor, in its cost and its embodied CO2, no longer the ground floor's area.
+#: The price and the embodied CO2 of an insulation layer follow its installed thickness.
 TRANSLATOR_VERSION: str = "6.4.0"

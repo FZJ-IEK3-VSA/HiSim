@@ -22,7 +22,7 @@ pytestmark = pytest.mark.base
 class TestTheGrowth:
     """`PriceGrowth`: a fixed part that stays and an amount per centimetre that grows."""
 
-    GROWTH = PriceGrowth(100.0, 200.0, UncertainValue(best_estimate=4.0, minimum=2.0, maximum=6.0))
+    GROWTH = PriceGrowth(100.0, 200.0, UncertainValue(best_estimate=4.0, minimum=2.0, maximum=6.0), from_a_price_series=True)
 
     def test_the_price_at_its_own_thickness_is_the_price(self) -> None:
         """No band is widened where nothing is moved."""
@@ -43,7 +43,7 @@ class TestTheGrowth:
     def test_an_amount_that_eats_the_whole_price_is_refused(self) -> None:
         """20 EUR per centimetre over 10 cm would leave nothing of 200 EUR for scaffolding and finish."""
         with pytest.raises(CostDataError, match="no fixed part"):
-            PriceGrowth(100.0, 200.0, UncertainValue.exact(20.0))
+            PriceGrowth(100.0, 200.0, UncertainValue.exact(20.0), from_a_price_series=True)
 
 
 class TestTheShippedTable:
@@ -71,6 +71,27 @@ class TestTheShippedTable:
             for material_id in row.material_ids or ():
                 assert row.growth(material_id).factor(2.0 * float(row.reference_thickness_in_mm or 0.0)).minimum > 1.0, row.key
 
+    def test_a_fixed_part_is_the_dutch_price_less_the_insulation(self) -> None:
+        """The fixed parts are computed from the Dutch rows of the overlay, so a price or a thickness changed in one file alone fails here."""
+        gross = 1.0 + self.TABLE.vat_rate_by_country[Country.NL]
+        rows = [row for row in EnvelopeCostOverlay.shipped().rows if row.country is Country.NL and row.reference_thickness_in_mm is not None]
+        assert {(row.measure_id, material_id) for row in rows for material_id in row.material_ids or ()} == {
+            (row.measure_id, material_id) for row in self.TABLE.rows for material_id in row.material_ids
+        }
+        for row in rows:
+            for material_id in row.material_ids or ():
+                growth = self.TABLE.row_for(row.measure_id, material_id)
+                insulation = growth.amount_per_cm_in_euro_per_m2.best_estimate * float(row.reference_thickness_in_mm or 0.0) / 10.0
+                expected = row.price_in_euro_per_m2.best_estimate / gross - insulation
+                assert growth.fixed_in_euro_per_m2 == pytest.approx(expected, abs=0.06), (row.key, material_id)
+
+    def test_the_growth_says_whether_a_price_series_gives_its_amount(self) -> None:
+        """EPS on a facade has a series, hemp there is an estimate; a price of the overlay and one of the request both say so."""
+        for material_id, from_a_series in (("eps_rigid_board", True), ("hemp_semi_flexible_mats", False)):
+            of_row = self.TABLE.of_row_price(Country.NL, "external_insulation", material_id, 262.0, 120.0)
+            of_request = self.TABLE.of_stated_price("external_insulation", material_id, 60.0, 100.0)
+            assert (of_row.from_a_price_series, of_request.from_a_price_series) == (from_a_series, from_a_series)
+
     def test_a_price_of_the_overlay_grows_by_an_amount_with_vat(self) -> None:
         """EPS on a Dutch facade: 2.55 EUR/m2 per cm and 21 % VAT, so 12 cm more add 37 EUR."""
         growth = self.TABLE.of_row_price(Country.NL, "external_insulation", "eps_rigid_board", 262.0, 120.0)
@@ -93,7 +114,7 @@ class TestTheShippedTable:
             table.of_row_price(Country.ES, "external_insulation", "eps_rigid_board", 262.0, 120.0)
 
     def test_a_stated_price_grows_by_the_share_of_the_job_that_grows(self) -> None:
-        """A price far below a whole job keeps a positive fixed part: 11.5 EUR/m2 for a cavity of 10 cm is 7.6 at 5 cm."""
+        """A price far below a whole job keeps a positive fixed part: 11.5 EUR/m2 for a cavity of 10 cm is 6.9 at 5 cm."""
         growth = self.TABLE.of_stated_price("cavity_wall_insulation", "stone_wool", 11.5, 100.0)
         row = self.TABLE.row_for("cavity_wall_insulation", "stone_wool")
         expected = 11.5 * (row.fixed_in_euro_per_m2 + 1.8 * 5) / (row.fixed_in_euro_per_m2 + 1.8 * 10)

@@ -462,7 +462,7 @@ class KpiBlock:
             ``kpis.``.
         inputs: Field name -> the records of its inputs, in the order of their ids in the ledger they come from: the
             operational CO2's emission factors and energy bought from the cost engine's ledger, the embodied carbon's
-            request footprints and element areas from a ledger of the block's own, since the cost engine never sees
+            footprints, thicknesses and areas from a ledger of the block's own, since the cost engine never sees
             them. A field without recorded inputs is absent; `result_inputs.ResultInputs` lists them in ``result.json``.
     """
 
@@ -913,7 +913,7 @@ class KpiBuilder:
         ``co2_footprint_a1_a3_c3_c4_kg_m2`` is an EN 15804+A2 figure per square metre at the
         thickness for U = 0.3, so the product is the footprint, scaled to the installed
         thickness, times the element's area. A
-        material whose request object carries no footprint, or a layer whose element area
+        material whose row states no footprint, or not the thickness it holds for, or a layer whose element area
         neither the realized record nor the request states, makes the whole field absent -- a
         partial sum over some of a building's insulation would read as the whole building's
         carbon.
@@ -935,7 +935,7 @@ class KpiBuilder:
         if without:
             self._absent(
                 KpiField.EMBODIED_CO2,
-                "the request states no co2_footprint_a1_a3_c3_c4_kg_m2 for "
+                "the contract's material table states no co2_footprint_a1_a3_c3_c4_kg_m2, or not the thickness_for_u_0_3_cm it holds for, for "
                 + ", ".join(layer.describe() for layer in without),
             )
             return None
@@ -1245,7 +1245,7 @@ class KpiSchema:
     #: a building's insulation would read as the whole building's carbon, so it is all or nothing.
     EMBODIED_CO2_WHEN: ClassVar[str] = (
         "absent when the package insulates nothing, or when a layer's element area or its "
-        "material's CO2 footprint is unknown"
+        "material's CO2 footprint, or the thickness that footprint holds for, is unknown"
     )
 
     #: When the comfort grades are absent: they need a whole year, winter and summer, and a finite

@@ -17,7 +17,7 @@ from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.kpis import KpiField
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
-from hisim.renovisor.request import House, Material
+from hisim.renovisor.request import House, Layer, Material
 from hisim.renovisor.vocabulary import ThermalElement
 
 from tests.renovisor.test_kpis import a_material, build, document_of, layers_of, measure_paths_of, one_day
@@ -81,7 +81,7 @@ class TestTheRecords:
         assert (installed.parameter, installed.value, installed.unit) == (f"materials.{plaster.asp_id}.installed_thickness_in_cm", 3.0, "cm")
 
     def test_a_stated_thickness_points_at_its_own_field(self):
-        """Not at the material's, whose row says nothing about how thick the layer is."""
+        """Not at the material's, whose row states only the thickness its footprint holds for."""
         _, installed = layers_of(_layer()).all()[0].thickness_records()
         assert installed.origin is ParameterOrigin.REQUEST
         assert (installed.source_text, installed.request_pointer) == (
@@ -95,9 +95,21 @@ class TestTheRecords:
         assert "which states none: the default the mapping report names" in (installed.source_text or "")
 
     def test_a_footprint_without_its_thickness_gives_no_figure(self):
-        """The footprint alone does not say for which layer it holds, so the figure is absent and nothing is recorded."""
+        """The footprint alone does not say for which layer it holds, so the figure is absent and no thickness is recorded."""
         layer = layers_of(_layer(material=Material(asp_id="x", thermal_conductivity_w_mk=0.04, co2_footprint_a1_a3_c3_c4_kg_m2=5.0))).all()[0]
         assert layer.embodied_co2_in_kg() is None and layer.thickness_records() == ()
+
+    def test_a_thickness_without_its_footprint_gives_no_figure(self):
+        """The row of flax states the thickness for U = 0.3 and no footprint."""
+        layer = layers_of(_layer(material=Material.of("flax_flexible_insulation_blankets"))).all()[0]
+        assert layer.material.thickness_for_u_0_3_cm is not None and layer.material.co2_footprint_a1_a3_c3_c4_kg_m2 is None
+        assert layer.footprint_in_kg_per_m2() is None and layer.embodied_co2_in_kg() is None and layer.thickness_records() == ()
+
+    def test_the_house_document_keeps_the_material(self):
+        """The renovated house stores each layer as an object; read back, its material has every property, the thickness included."""
+        addition = _layer(material=Material.of("eps_rigid_board"))
+        assert addition.material.thickness_for_u_0_3_cm is not None
+        assert Layer.from_dict(addition.to_house()).material == addition.material
 
     def test_the_area_carries_the_statement_it_was_resolved_with(self):
         """The test areas are 100 m2, stated by "a test"."""

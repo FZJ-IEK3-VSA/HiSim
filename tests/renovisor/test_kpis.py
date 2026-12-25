@@ -16,7 +16,7 @@ import datetime
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import pytest
 
@@ -271,14 +271,17 @@ def test_embodied_carbon_is_the_request_materials_footprint_times_the_element_ar
     assert value["provenance"] == Provenance.SIMULATED.value
 
 
-def test_embodied_carbon_is_absent_when_the_request_states_no_footprint() -> None:
-    """A material whose row states no CO2 footprint makes the figure absent, not zero."""
+@pytest.mark.parametrize("footprint_in_kg_per_m2, thickness_in_cm", [(None, None), (None, 11.8), (21.2, None)])
+def test_embodied_carbon_is_absent_without_a_footprint_or_its_thickness(footprint_in_kg_per_m2: Optional[float], thickness_in_cm: Optional[float]) -> None:
+    """A row without a CO2 footprint, or without the thickness it holds for, makes the figure absent, not zero; the reason names both fields."""
     layers = layers_of(
         AddedLayer(
             element=ThermalElement.FACADE,
             placement="external_wall_external",
             thickness_in_mm=100,
-            material=Material(asp_id="pir", thermal_conductivity_w_mk=0.022),
+            material=Material(
+                asp_id="pir", thermal_conductivity_w_mk=0.022, co2_footprint_a1_a3_c3_c4_kg_m2=footprint_in_kg_per_m2, thickness_for_u_0_3_cm=thickness_in_cm
+            ),
             measure_id="external_insulation",
         )
     )
@@ -286,8 +289,8 @@ def test_embodied_carbon_is_absent_when_the_request_states_no_footprint() -> Non
     block = build(document_of({}), one_day(), layers)
 
     assert KpiField.EMBODIED_CO2.value not in block.values
-    reasons = {entry.field: entry.reason for entry in block.missing}
-    assert "co2_footprint_a1_a3_c3_c4_kg_m2" in reasons[f"kpis.{KpiField.EMBODIED_CO2.value}"]
+    reason = next(entry.reason for entry in block.missing if entry.field == f"kpis.{KpiField.EMBODIED_CO2.value}")
+    assert "states no co2_footprint_a1_a3_c3_c4_kg_m2, or not the thickness_for_u_0_3_cm it holds for" in reason
 
 
 def test_a_package_without_an_envelope_measure_has_no_embodied_carbon_field() -> None:

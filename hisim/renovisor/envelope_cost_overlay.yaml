@@ -23,7 +23,8 @@
 # Loader and checks: hisim/renovisor/envelope_cost_overlay.py.
 
 # Ireland: 33 rows of the batch 2026-12-21_ie_envelope_overlay, two AI estimates each that agree and that no person has checked. The
-# thickness each price assumes stands in the batch file, hisim/cost_database/estimates/2026-12-21_ie_envelope_overlay.json.
+# thickness each price assumes stands in the batch file, hisim/cost_database/estimates/2026-12-21_ie_envelope_overlay.json;
+# `reference_thickness_in_mm` is the middle of the thicknesses the first estimate names.
 
 - country: IE
   measure: internal_thermal_plaster_insulation
@@ -290,7 +291,10 @@
   provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_2026_12_21_ie_envelope_overlay]}
 
 # The Netherlands: 55 rows of the batch 2026-12-22_nl_envelope_overlay, two AI estimates each that agree and that no person has checked. The
-# thickness each price assumes stands in the batch file, hisim/cost_database/estimates/2026-12-22_nl_envelope_overlay.json.
+# thickness each price assumes stands in the batch file, hisim/cost_database/estimates/2026-12-22_nl_envelope_overlay.json;
+# `reference_thickness_in_mm` is the thickness the first estimate names, the middle where it names a range and the first where it
+# names one per material (120 mm for EPS or 100 mm for phenolic foam gives 120), but for three rows: 140 mm for mineral
+# wool on an attic floor, which the first estimate raised its price to, and 130 mm for the warm roof in PIR of 81 to 142 mm or EPS of 160 mm.
 
 - country: NL
   measure: external_insulation

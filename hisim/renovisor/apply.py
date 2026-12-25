@@ -432,13 +432,13 @@ class MeasureRegistry:
 
     #: The note every ``material`` option carries: the row's conductivity is physics, the rest is data.
     MATERIAL_NOTE: ClassVar[str] = (
-        "the materials.yaml row's conductivity used; heat capacity, density, CO2 footprint and lifespan recorded only"
+        "the materials.yaml row's conductivity used; heat capacity, density, CO2 footprint with its thickness and lifespan recorded only"
     )
 
     #: The note of a ``material`` option beside a declared conductivity, which overrides the row's.
     DECLARED_MATERIAL_NOTE: ClassVar[str] = (
-        "the declared conductivity used instead of the row's; heat capacity, density, CO2 footprint and lifespan "
-        "of the materials.yaml row recorded only"
+        "the declared conductivity used instead of the row's; heat capacity, density, CO2 footprint with its thickness and "
+        "lifespan of the materials.yaml row recorded only"
     )
 
     #: The heating facts that described the generator a heating_system measure replaces: its flow

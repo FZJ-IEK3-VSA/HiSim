@@ -660,7 +660,8 @@ rather than editing an old one — old basis years keep reproducing their publis
   "component_type": "HEAT_PUMP",             // ComponentType enum name
   "valid_from_year": 2026,
   "specific_investment": {"value": {"min": 1100, "best_estimate": 1500, "max": 2100}, "per_unit": "kW"},
-  "scaling_exponent": null,                  // economies of scale: cost = c0 * size^exp; linear if null
+  "scaling_exponent": null,                  // economies of scale; linear if null. With 0.6 and "at_size": 8 beside "per_unit",
+                                             // the price per kW holds at 8 kW and cost = price * 8 * (size / 8)^0.6
   "fixed_installation_cost_in_euro": 0,
   "planning_cost_in_euro": 0,                // energy consultant, permits — subsidy-eligible
   "removal_cost_in_euro": 0,                 // disposal of THIS device type when it gets replaced

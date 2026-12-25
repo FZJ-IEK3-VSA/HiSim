@@ -323,157 +323,6 @@
     "unit": "kWh",
     "value": 10702.102227728055
   },
-  "BUI1.Costs.Costs of grid electricity for simulated period": {
-    "building": "BUI1",
-    "name": "Costs of grid electricity for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": -1423.61077
-  },
-  "BUI1.Costs.Costs of grid gas for simulated period": {
-    "building": "BUI1",
-    "name": "Costs of grid gas for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 0.0
-  },
-  "BUI1.Costs.Costs of other heating fuels for simulated period": {
-    "building": "BUI1",
-    "name": "Costs of other heating fuels for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 1687.45
-  },
-  "BUI1.Costs.Energy grid costs for simulated period": {
-    "building": "BUI1",
-    "name": "Energy grid costs for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 263.83923000000004
-  },
-  "BUI1.Costs.Investment costs for equipment only heatpump per simulated period": {
-    "building": "BUI1",
-    "name": "Investment costs for equipment only heatpump per simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 0.0
-  },
-  "BUI1.Costs.Investment costs for equipment only heatpump per simulated period minus subsidies": {
-    "building": "BUI1",
-    "name": "Investment costs for equipment only heatpump per simulated period minus subsidies",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 0.0
-  },
-  "BUI1.Costs.Investment costs for equipment per simulated period": {
-    "building": "BUI1",
-    "name": "Investment costs for equipment per simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 1741.62
-  },
-  "BUI1.Costs.Investment costs for equipment per simulated period minus subsidies": {
-    "building": "BUI1",
-    "name": "Investment costs for equipment per simulated period minus subsidies",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 1642.39
-  },
-  "BUI1.Costs.Investment costs for equipment without heatpump per simulated period": {
-    "building": "BUI1",
-    "name": "Investment costs for equipment without heatpump per simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 1741.62
-  },
-  "BUI1.Costs.Investment costs for equipment without heatpump per simulated period minus subsidies": {
-    "building": "BUI1",
-    "name": "Investment costs for equipment without heatpump per simulated period minus subsidies",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 1642.39
-  },
-  "BUI1.Costs.Investment costs upfront for equipment period minus subsidies": {
-    "building": "BUI1",
-    "name": "Investment costs upfront for equipment period minus subsidies",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 40293.43
-  },
-  "BUI1.Costs.Maintenance costs for simulated period": {
-    "building": "BUI1",
-    "name": "Maintenance costs for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 659.54
-  },
-  "BUI1.Costs.Maintenance costs only heatpump for simulated period": {
-    "building": "BUI1",
-    "name": "Maintenance costs only heatpump for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 0.0
-  },
-  "BUI1.Costs.Maintenance costs without heatpump for simulated period": {
-    "building": "BUI1",
-    "name": "Maintenance costs without heatpump for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 659.54
-  },
-  "BUI1.Costs.Total costs for simulated period": {
-    "building": "BUI1",
-    "name": "Total costs for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 2565.7692300000003
-  },
-  "BUI1.Costs.Total costs only heatpump for simulated period": {
-    "building": "BUI1",
-    "name": "Total costs only heatpump for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 0.0
-  },
-  "BUI1.Costs.Total costs without heatpump for simulated period": {
-    "building": "BUI1",
-    "name": "Total costs without heatpump for simulated period",
-    "source": null,
-    "tag": "Costs",
-    "unit": "EUR",
-    "value": 2565.7692300000003
-  },
-  "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (ElectricityMeter)": {
-    "building": "BUI1",
-    "name": "CO2 footprint of electricity consumption from grid",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ElectricityMeter",
-      "name": "ElectricityMeter",
-      "path": []
-    },
-    "tag": "Electricity Meter",
-    "unit": "kg",
-    "value": 7.211899999999999
-  },
   "BUI1.Electricity Meter.Max power from grid (ElectricityMeter)": {
     "building": "BUI1",
     "name": "Max power from grid",
@@ -564,21 +413,6 @@
     "unit": "kW",
     "value": 0.0
   },
-  "BUI1.Electricity Meter.Opex costs of electricity consumption from grid (ElectricityMeter)": {
-    "building": "BUI1",
-    "name": "Opex costs of electricity consumption from grid",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ElectricityMeter",
-      "name": "ElectricityMeter",
-      "path": []
-    },
-    "tag": "Electricity Meter",
-    "unit": "Euro",
-    "value": -1423.61077
-  },
   "BUI1.Electricity Meter.Total energy from grid (ElectricityMeter)": {
     "building": "BUI1",
     "name": "Total energy from grid",
@@ -608,78 +442,6 @@
     "tag": "Electricity Meter",
     "unit": "kWh",
     "value": 18976.04643012773
-  },
-  "BUI1.Emissions.CO2 footprint for equipment only heatpump per simulated period": {
-    "building": "BUI1",
-    "name": "CO2 footprint for equipment only heatpump per simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 0.0
-  },
-  "BUI1.Emissions.CO2 footprint for equipment per simulated period": {
-    "building": "BUI1",
-    "name": "CO2 footprint for equipment per simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 316.16
-  },
-  "BUI1.Emissions.CO2 footprint for equipment without heatpump per simulated period": {
-    "building": "BUI1",
-    "name": "CO2 footprint for equipment without heatpump per simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 316.16
-  },
-  "BUI1.Emissions.CO2 footprint of grid electricity for simulated period": {
-    "building": "BUI1",
-    "name": "CO2 footprint of grid electricity for simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 7.211899999999999
-  },
-  "BUI1.Emissions.CO2 footprint of grid gas for simulated period": {
-    "building": "BUI1",
-    "name": "CO2 footprint of grid gas for simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 0.0
-  },
-  "BUI1.Emissions.CO2 footprint of other heating fuels for simulated period": {
-    "building": "BUI1",
-    "name": "CO2 footprint of other heating fuels for simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 4655.68
-  },
-  "BUI1.Emissions.Total CO2 emissions for simulated period": {
-    "building": "BUI1",
-    "name": "Total CO2 emissions for simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 4979.0519
-  },
-  "BUI1.Emissions.Total CO2 emissions only heatpump for simulated period": {
-    "building": "BUI1",
-    "name": "Total CO2 emissions only heatpump for simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 0.0
-  },
-  "BUI1.Emissions.Total CO2 emissions without heatpump for simulated period": {
-    "building": "BUI1",
-    "name": "Total CO2 emissions without heatpump for simulated period",
-    "source": null,
-    "tag": "Emissions",
-    "unit": "kg",
-    "value": 4979.0519
   },
   "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery (L2EMSElectricityController)": {
     "building": "BUI1",
@@ -725,51 +487,6 @@
     "tag": "Energy Management System",
     "unit": "kWh",
     "value": 1435.7643854237858
-  },
-  "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)": {
-    "building": "BUI1",
-    "name": "OPEX - CO2 Footprint",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "FuelMeter",
-      "name": "FuelMeter",
-      "path": []
-    },
-    "tag": "Fuel Meter",
-    "unit": "kg",
-    "value": 4655.68
-  },
-  "BUI1.Fuel Meter.OPEX - Energy costs (FuelMeter)": {
-    "building": "BUI1",
-    "name": "OPEX - Energy costs",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "FuelMeter",
-      "name": "FuelMeter",
-      "path": []
-    },
-    "tag": "Fuel Meter",
-    "unit": "EUR",
-    "value": 1687.45
-  },
-  "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)": {
-    "building": "BUI1",
-    "name": "OPEX - Maintenance costs",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "FuelMeter",
-      "name": "FuelMeter",
-      "path": []
-    },
-    "tag": "Fuel Meter",
-    "unit": "EUR",
-    "value": 0.0
   },
   "BUI1.Fuel Meter.Total energy consumption (FuelMeter)": {
     "building": "BUI1",
@@ -1207,36 +924,6 @@
     "unit": "kWh",
     "value": 10695.625679609939
   },
-  "BUI1.Oil Boiler.CAPEX - CO2 Footprint (ConventionalOilBoiler)": {
-    "building": "BUI1",
-    "name": "CAPEX - CO2 Footprint",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ConventionalOilBoiler",
-      "name": "ConventionalOilBoiler",
-      "path": []
-    },
-    "tag": "Oil Boiler",
-    "unit": "kg",
-    "value": 164.89
-  },
-  "BUI1.Oil Boiler.CAPEX - Investment cost (ConventionalOilBoiler)": {
-    "building": "BUI1",
-    "name": "CAPEX - Investment cost",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ConventionalOilBoiler",
-      "name": "ConventionalOilBoiler",
-      "path": []
-    },
-    "tag": "Oil Boiler",
-    "unit": "EUR",
-    "value": 6609.38
-  },
   "BUI1.Oil Boiler.Energy Oil consumption for doemstic hot water (ConventionalOilBoiler)": {
     "building": "BUI1",
     "name": "Energy Oil consumption for doemstic hot water",
@@ -1267,51 +954,6 @@
     "unit": "kWh",
     "value": 11565.1
   },
-  "BUI1.Oil Boiler.OPEX - CO2 Footprint (ConventionalOilBoiler)": {
-    "building": "BUI1",
-    "name": "OPEX - CO2 Footprint",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ConventionalOilBoiler",
-      "name": "ConventionalOilBoiler",
-      "path": []
-    },
-    "tag": "Oil Boiler",
-    "unit": "kg",
-    "value": 4655.68
-  },
-  "BUI1.Oil Boiler.OPEX - Fuel costs (ConventionalOilBoiler)": {
-    "building": "BUI1",
-    "name": "OPEX - Fuel costs",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ConventionalOilBoiler",
-      "name": "ConventionalOilBoiler",
-      "path": []
-    },
-    "tag": "Oil Boiler",
-    "unit": "EUR",
-    "value": 1687.4450559534002
-  },
-  "BUI1.Oil Boiler.OPEX - Maintenance costs (ConventionalOilBoiler)": {
-    "building": "BUI1",
-    "name": "OPEX - Maintenance costs",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ConventionalOilBoiler",
-      "name": "ConventionalOilBoiler",
-      "path": []
-    },
-    "tag": "Oil Boiler",
-    "unit": "EUR",
-    "value": 330.47
-  },
   "BUI1.Oil Boiler.Thermal energy delivered for domestic hot water (ConventionalOilBoiler)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",
@@ -1341,36 +983,6 @@
     "tag": "Oil Boiler",
     "unit": "kWh",
     "value": 11071.7
-  },
-  "BUI1.Oil Boiler.Total CO2 Footprint (CAPEX for simulated period + OPEX) (ConventionalOilBoiler)": {
-    "building": "BUI1",
-    "name": "Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ConventionalOilBoiler",
-      "name": "ConventionalOilBoiler",
-      "path": []
-    },
-    "tag": "Oil Boiler",
-    "unit": "kg",
-    "value": 4664.84
-  },
-  "BUI1.Oil Boiler.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (ConventionalOilBoiler)": {
-    "building": "BUI1",
-    "name": "Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-    "source": {
-      "assembly": null,
-      "import": null,
-      "instance": null,
-      "member": "ConventionalOilBoiler",
-      "name": "ConventionalOilBoiler",
-      "path": []
-    },
-    "tag": "Oil Boiler",
-    "unit": "EUR",
-    "value": 2385.1050559534006
   },
   "BUI1.Oil Boiler.Total Oil consumption (energy) (ConventionalOilBoiler)": {
     "building": "BUI1",

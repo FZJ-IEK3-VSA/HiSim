@@ -58,8 +58,6 @@ def _make_building_sizer_simulation_parameters(result_directory: str) -> Simulat
     my_simulation_parameters.post_processing_options.append(
         PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION
     )
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_KPIS)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON)
     return my_simulation_parameters

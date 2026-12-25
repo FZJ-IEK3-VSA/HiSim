@@ -754,53 +754,33 @@ class AirConditioner(cp.PhysicsComponent):
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
-        assert isinstance(self.config, AirConditionerConfig)
-        capex_dataclass = self.get_cost_capex(
-            self.config, self.my_simulation_parameters
-        )
-
+        electricity_consumption_kwh: Optional[float] = None
         thermal_energy_delivered_cooling_in_kwh = 0.0
         thermal_energy_delivered_heating_in_kwh = 0.0
         for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.field_name == self.ThermalEnergyDelivered
-                and output.unit == Units.WATT_HOUR
-            ):
+            if output.component_name != self.component_name or output.unit != Units.WATT_HOUR:
+                continue
+            if output.field_name == self.ElectricalEnergyConsumption:
+                electricity_consumption_kwh = round(sum(postprocessing_results.iloc[:, index]) * 1e-3, 1)
+            elif output.field_name == self.ThermalEnergyDelivered:
                 series = postprocessing_results.iloc[:, index]
                 thermal_energy_delivered_cooling_in_kwh = round(series[series < 0].sum() * 1e-3, 1)
                 thermal_energy_delivered_heating_in_kwh = round(series[series > 0].sum() * 1e-3, 1)
-                break
+        assert electricity_consumption_kwh is not None
 
         kpi_specs = [
-            ("Electrical energy consumption", "kWh", opex_dataclass.total_consumption_in_kwh),
+            ("Electrical energy consumption", "kWh", electricity_consumption_kwh),
             ("Thermal energy delivered - cooling", "kWh", thermal_energy_delivered_cooling_in_kwh),
             ("Thermal energy delivered - heating", "kWh", thermal_energy_delivered_heating_in_kwh),
-            ("CAPEX - Investment cost", "EUR", capex_dataclass.capex_investment_cost_in_euro),
-            ("CAPEX - CO2 Footprint", "kg", capex_dataclass.device_co2_footprint_in_kg),
-            ("OPEX - Electricity costs", "EUR", opex_dataclass.opex_energy_cost_in_euro),
-            ("OPEX - Maintenance costs", "EUR", opex_dataclass.opex_maintenance_cost_in_euro),
-            ("OPEX - CO2 Footprint", "kg", opex_dataclass.co2_footprint_in_kg),
-            (
-                "Total Costs (CAPEX for simulated period + OPEX energy and maintenance)",
-                "EUR",
-                capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-                + opex_dataclass.opex_energy_cost_in_euro
-                + opex_dataclass.opex_maintenance_cost_in_euro,
-            ),
-            (
-                "Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-                "kg",
-                capex_dataclass.device_co2_footprint_for_simulated_period_in_kg
-                + opex_dataclass.co2_footprint_in_kg,
-            ),
         ]
         return [
-            KpiEntry(name=name, unit=unit, value=value, tag=opex_dataclass.kpi_tag, description=self.component_name)
+            KpiEntry(
+                name=name,
+                unit=unit,
+                value=value,
+                tag=KpiTagEnumClass.AIR_CONDITIONER,
+                description=self.component_name,
+            )
             for name, unit, value in kpi_specs
         ]
 

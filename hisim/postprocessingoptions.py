@@ -5,20 +5,24 @@ for enabling or disabling specific post-processing features such as plotting, ex
 and KPI calculations.
 """
 from enum import IntEnum, unique
+from types import MappingProxyType
 from typing import Final, Iterable, Mapping, Optional
 
 #: Option names that were retired and are refused by name when a parameter file still lists them.
 #: Their integer wire values are documented on :class:`PostProcessingOptions` and are never reused.
-RETIRED_POST_PROCESSING_OPTIONS: Final[Mapping[str, str]] = {
+RETIRED_POST_PROCESSING_OPTIONS: Final[Mapping[str, str]] = MappingProxyType({
     "GENERATE_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
     "WRITE_COMPONENTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
     "WRITE_ALL_OUTPUTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
     "WRITE_NETWORK_CHARTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
     "INCLUDE_CONFIGS_IN_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
     "INCLUDE_IMAGES_IN_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
+    "COMPUTE_OPEX": "the legacy OPEX/CAPEX cost path was retired in favor of hisim.economics (hisim-legacy-cost-cutover-7300)",
+    "COMPUTE_CAPEX": "the legacy OPEX/CAPEX cost path was retired in favor of hisim.economics (hisim-legacy-cost-cutover-7300)",
     "WRITE_COMPONENT_CONFIGS_TO_JSON": "the v1 scenario.json writer was retired (F-9, #774)",
+    "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER": "the legacy building-sizer KPI JSON writer was retired with the legacy cost path (hisim-legacy-cost-cutover-7300)",
     "WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON": "the v1 scenario.json writer was retired (F-9, #774)",
-}
+})
 
 
 @unique
@@ -33,10 +37,14 @@ class PostProcessingOptions(IntEnum):
       ``WRITE_ALL_OUTPUTS_TO_REPORT``, ``WRITE_NETWORK_CHARTS_TO_REPORT``,
       ``INCLUDE_CONFIGS_IN_PDF_REPORT`` and ``INCLUDE_IMAGES_IN_PDF_REPORT``, which built the
       retired PDF report (``hisim-retire-pdf-report-be23``).
+    - 17 and 18 were ``COMPUTE_OPEX`` and ``COMPUTE_CAPEX``, which ran the retired legacy
+      cost calculation replaced by ``hisim.economics`` (``hisim-legacy-cost-cutover-7300``).
     - 21 and 25 were ``WRITE_COMPONENT_CONFIGS_TO_JSON`` and
       ``WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON``, which wrote the v1 ``scenario.json``
       and retired with its writer on 2026-09-18 (F-9), the reader of that format having gone
       in #708.
+    - 22 was ``WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER``, which wrote the legacy building-sizer
+      KPI JSON and retired with the legacy cost path (``hisim-legacy-cost-cutover-7300``).
 
     A new option takes the next number after the highest, so an old option set can never come
     back meaning something else.
@@ -52,13 +60,8 @@ class PostProcessingOptions(IntEnum):
     MAKE_NETWORK_CHARTS = 8
     PLOT_SPECIAL_TESTING_SINGLE_DAY = 13
     PROVIDE_DETAILED_ITERATION_LOGGING = 16
-    COMPUTE_OPEX = 17
-    COMPUTE_CAPEX = 18
     COMPUTE_KPIS = 19
     PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION = 20
-    # A run without a Building component writes no sizer JSON at all: its KPIs carry no
-    # conditioned floor area, which every per-m2 field of that file is normalized by.
-    WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER = 22
     WRITE_KPIS_TO_JSON = 23
     EXPORT_TO_PKL = 24
     EXPORT_MONTHLY_RESULTS = 26

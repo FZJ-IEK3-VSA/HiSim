@@ -76,7 +76,7 @@ published KPI names until the Phase-7 cutover. This engine is opt-in
 (`PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS`) and writes only new files:
 
 `lifecycle_costs.json`, `component_costs.json/.csv`, `cash_flow_timeline.csv`,
-`lifecycle_kpis.json`, `cost_audit.csv`, `cost_parity_report.csv`, `economic_inputs.json`,
+`lifecycle_kpis.json`, `cost_audit.csv`, `economic_inputs.json`,
 `cost_provenance.json`. The ledger heatmap `cost_audit_timeline_heatmap.png` is opt-in
 (`PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP`).
 

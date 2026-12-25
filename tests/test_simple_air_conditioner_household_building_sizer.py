@@ -293,8 +293,6 @@ def test_the_setup_completes_a_kpi_run_in_which_the_residents_warm_the_house_and
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_OPEX,
     ]
     with CalculationScope.open(label=str(_ENERGY_SYSTEM_YAML), run_directory=str(result_path)):
         simulate_energy_system(_ENERGY_SYSTEM_YAML, sim_params)

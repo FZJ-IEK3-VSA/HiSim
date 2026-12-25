@@ -807,13 +807,7 @@ def test_get_component_kpi_entries() -> None:
     assert "Thermal energy delivered - cooling" in kpi_by_name
     assert kpi_by_name["Thermal energy delivered - cooling"].value == pytest.approx(-4.0)
 
-    # CAPEX investment cost KPI = 1500.0 EUR
-    assert "CAPEX - Investment cost" in kpi_by_name
-    assert kpi_by_name["CAPEX - Investment cost"].value == 1500.0
-
-    # OPEX electricity costs KPI = 1.0 * 0.3005 = 0.3005 EUR
-    assert "OPEX - Electricity costs" in kpi_by_name
-    assert kpi_by_name["OPEX - Electricity costs"].value == pytest.approx(1.0 * 0.3005)
+    assert set(kpi_by_name) == {"Electrical energy consumption", "Thermal energy delivered - cooling"}
 
 
 @pytest.mark.base

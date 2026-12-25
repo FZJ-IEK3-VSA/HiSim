@@ -82,10 +82,8 @@ def test_the_bridge_setup_path_is_absolute() -> None:
 @utils.measure_execution_time
 @pytest.mark.extendedbase
 def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
-    """One-day simulation; the lifecycle engine writes its exports next to the legacy CSVs."""
+    """One-day simulation; the lifecycle engine writes its complete export set."""
     my_simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 60)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
     # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports;
     # LIFECYCLE_COST_AUDIT_HEATMAP adds the opt-in ledger heatmap beside cost_audit.csv.
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_REPORT)
@@ -190,11 +188,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
 
     result_directory = Path(my_sim._simulation_parameters.result_directory)  # pylint: disable=W0212
 
-    # Legacy outputs are still written (the parallel engine never touches them).
-    assert (result_directory / "investment_cost_co2_footprint.csv").is_file()
-    assert (result_directory / "operational_costs_co2_footprint.csv").is_file()
-
-    # The new engine wrote its exports (§10 rule 3).
+    # The lifecycle cost engine wrote its exports.
     for file_name in (
         "lifecycle_costs.json",
         "component_costs.json",
@@ -204,7 +198,6 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         "economic_inputs.json",
         "cost_provenance.json",
         "cost_audit.csv",
-        "cost_parity_report.csv",
         # The audit's own figure, written only with LIFECYCLE_COST_AUDIT_HEATMAP.
         "cost_audit_timeline_heatmap.png",
         # LIFECYCLE_COST_REPORT outputs. The per-perspective charts carry the perspective they

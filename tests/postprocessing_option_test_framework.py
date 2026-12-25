@@ -32,11 +32,6 @@ if str(REPO_ROOT) not in sys.path:
 
 
 DEPENDENCIES_BY_OPTION: dict[PostProcessingOptions, tuple[PostProcessingOptions, ...]] = {
-    PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER: (
-        PostProcessingOptions.COMPUTE_OPEX,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_KPIS,
-    ),
     PostProcessingOptions.WRITE_KPIS_TO_JSON: (PostProcessingOptions.COMPUTE_KPIS,),
     PostProcessingOptions.EXPORT_MONTHLY_RESULTS: (PostProcessingOptions.EXPORT_TO_CSV,),
     PostProcessingOptions.EXPORT_RESULTS_IN_ONE_FILE: (PostProcessingOptions.EXPORT_TO_CSV,),
@@ -47,10 +42,7 @@ OPTIONS_USING_SINGLE_DAY_MINUTELY_BASELINE = {
 }
 
 OPTIONS_USING_HOUSEHOLD_BASELINE = {
-    PostProcessingOptions.COMPUTE_OPEX,
-    PostProcessingOptions.COMPUTE_CAPEX,
     PostProcessingOptions.COMPUTE_KPIS,
-    PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER,
     PostProcessingOptions.WRITE_KPIS_TO_JSON,
 }
 

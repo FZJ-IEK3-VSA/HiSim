@@ -110,9 +110,9 @@ def test_the_library_covers_the_run_shapes_the_repository_talks_about() -> None:
     names = {path.name for path in Library.files()}
 
     assert "one_day_15min_export.simulation.yaml" in names
-    assert "one_week_minutely_kpis_costs.simulation.yaml" in names
-    assert "2021_15min_kpis_costs_scenarios.simulation.yaml" in names
-    assert "2021_minutely_kpis_costs_export.simulation.yaml" in names
+    assert "one_week_minutely_kpis.simulation.yaml" in names
+    assert "2021_15min_kpis_scenarios.simulation.yaml" in names
+    assert "2021_minutely_kpis_export.simulation.yaml" in names
 
 
 @pytest.mark.base
@@ -145,5 +145,5 @@ def test_retired_post_processing_option_is_refused_by_name(retired_option: str) 
 def test_retired_post_processing_option_numbers_are_never_reused() -> None:
     """Wire numbers of retired options stay gaps in PostProcessingOptions forever."""
     live_numbers = {int(option) for option in PostProcessingOptions}
-    retired_numbers = {9, 10, 11, 12, 14, 15, 21, 25}
+    retired_numbers = {9, 10, 11, 12, 14, 15, 17, 18, 21, 22, 25}
     assert live_numbers.isdisjoint(retired_numbers)

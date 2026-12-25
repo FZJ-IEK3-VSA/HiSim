@@ -227,8 +227,6 @@ class TwoArrays:
         "country": "DE",
         "logging_level": 3,
         "post_processing_options": [
-            "COMPUTE_CAPEX",
-            "COMPUTE_OPEX",
             "COMPUTE_KPIS",
             "WRITE_KPIS_TO_JSON",
             "COMPUTE_LIFECYCLE_COSTS",

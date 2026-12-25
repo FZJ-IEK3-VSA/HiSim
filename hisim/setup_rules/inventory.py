@@ -1069,10 +1069,6 @@ class Inventory:
             note="the HTW Berlin definitions are a prosumer household's, noted",
         ),
         RuleRecord(
-            rule_id="run.building_sizer_kpi_json", nature=RuleNature.BUILDING, when="post-processing", enforcement="E",
-            checks="a building object has a positive conditioned floor area", lives="PostProcessor.write_kpis_to_json_for_building_sizer",
-        ),
-        RuleRecord(
             rule_id="run.scenario_kpis_read_bui1", nature=RuleNature.RESIDENTIAL, when="post-processing", enforcement="E (KeyError)",
             checks="write_kpis_in_dict reads the default building label", lives="PostProcessor.write_kpis_in_dict", note="R-shaped (one house); a district bead",
         ),

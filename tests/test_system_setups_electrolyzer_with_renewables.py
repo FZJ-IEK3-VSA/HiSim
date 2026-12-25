@@ -87,28 +87,16 @@ def fixture_isolated_result_directory() -> Iterator[str]:
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_electrolyzer_with_renewables(isolated_result_directory: str) -> None:
-    """Test the electrolyzer with renewables energy system for a single day, costs and KPIs included.
+    """Test the electrolyzer with renewables energy system for a single day, KPIs included.
 
     Runs the energy system defined in ``energy_systems/electrolyzer_with_renewables.energy_system.yaml``
     using one-day simulation parameters (year=2021, 60 seconds per timestep) and verifies
     that the simulation not only completes without raising but actually produces its output
     artefacts in the results directory. Pinning the result directory, the ``finished.flag``
-    completion marker and the simulation log turns this into a real smoke test of the full run.
-
-    The parameters come from :class:`tests.functions_for_testing.SetupTestParameters`, which
-    switches on COMPUTE_OPEX, COMPUTE_CAPEX and the two KPI options. That matters here
-    specifically: those three run *before* the KPIs in post-processing, and until the
-    transformer/rectifier and the electrolyzer had cost models a stock all-options run of this
-    setup died in COMPUTE_OPEX before any KPI was computed. The cost tables asserted below are
-    what catches that regression -- the log and the flag alone would not, because they are
-    written even by a run whose cost stage was never asked to answer.
-
-    WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER is switched on here on top of those options because
-    this setup has no Building component: the sizer writer used to die on the missing
-    "Conditioned floor area" KPI, and now skips the building object with a log line instead.
+    completion marker, the simulation log, and ``all_kpis.json`` turns this into a real smoke test
+    of the full run.
     """
     sim_params = SetupTestParameters.one_day_with_kpis(year=2021, seconds_per_timestep=60)
-    sim_params.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER)
     # Route results into the isolated, test-scoped directory provided by the fixture so
     # that stale artefacts from a previous run cannot mask a regression and so the test
     # cleans up after itself.
@@ -137,41 +125,9 @@ def test_electrolyzer_with_renewables(isolated_result_directory: str) -> None:
     assert any(results_dir.iterdir()), (
         f"Result directory is empty: {results_dir}"
     )
-    # The cost stages write one table each (semicolon-separated, one header row, the component
-    # name in the leading "Component" column), and only if they were reached and answered. Both
-    # devices have to appear by name and with figures above zero: a component whose cost model
-    # went missing again would either raise or drop out of the table, and one that answered zero
-    # would understate the system total while still looking like an answer. This is what tells
-    # those apart from a run that merely finished.
-    operational_costs = pd.read_csv(results_dir / "operational_costs_co2_footprint.csv", sep=";")
-    investment_costs = pd.read_csv(results_dir / "investment_cost_co2_footprint.csv", sep=";")
-    for component in (TRANSFORMER_COMPONENT_NAME, ELECTROLYZER_COMPONENT_NAME):
-        opex_row = _cost_row(operational_costs, component, "operational_costs_co2_footprint.csv")
-        assert opex_row["Costs of energy consumption [EUR]"] > 0.0, (
-            f"{component} reports no energy cost in operational_costs_co2_footprint.csv"
-        )
-        assert opex_row["CO2-emissions of energy consumption [kg]"] > 0.0, (
-            f"{component} reports no energy CO2 in operational_costs_co2_footprint.csv"
-        )
-        capex_row = _cost_row(investment_costs, component, "investment_cost_co2_footprint.csv")
-        assert capex_row["Investment [EUR]"] > 0.0, (
-            f"{component} reports no investment in investment_cost_co2_footprint.csv"
-        )
-        assert capex_row["Device CO2-footprint [kg]"] > 0.0, (
-            f"{component} reports no device CO2 in investment_cost_co2_footprint.csv"
-        )
-    # WRITE_KPIS_TO_JSON is on, so the KPI stage after the cost stages ran too.
+    # WRITE_KPIS_TO_JSON is on, so the KPI stage ran and wrote all_kpis.json.
     assert (results_dir / "all_kpis.json").is_file(), (
         f"all_kpis.json missing in results directory: {results_dir}"
-    )
-    # No Building means no conditioned floor area, so the building-sizer writer has nothing to
-    # normalize by: it must skip the building object out loud rather than write a file or raise.
-    assert not list(results_dir.glob("*_kpi_config_for_building_sizer.json")), (
-        f"A building-sizer KPI JSON was written for a setup without a Building: {results_dir}"
-    )
-    simulation_log = (results_dir / "hisim_simulation.log").read_text(encoding="utf-8")
-    assert "Skipping the building-sizer KPI JSON" in simulation_log, (
-        f"The skipped building object was not reported in the simulation log: {results_dir}"
     )
 
 

@@ -376,14 +376,6 @@ def test_house(
         building="BUI1", tag="Residents", name="Residents' total warm water energy consumption"
     )
 
-    opex_costs_for_heat_in_euro = finder.value(  # pylint: disable=unused-variable
-        building="BUI1", tag="Heating Meter", name="Opex costs of heat consumption from grid"
-    )
-
-    co2_footprint_due_to_heat_use_in_kg = finder.value(  # pylint: disable=unused-variable
-        building="BUI1", tag="Heating Meter", name="CO2 footprint of heat consumption from grid"
-    )
-
     # The HeatingMeter measures only the space-heating circuit (see comment above), so its
     # total heat consumption has to match the thermal energy delivered by the heat distribution
     # system. The domestic-hot-water energy is tracked separately and is not part of this
@@ -398,5 +390,3 @@ def test_house(
     assert heat_consumption_in_kilowatt_hour > 0
     assert heat_consumption_for_space_heating_in_kilowatt_hour > 0
     assert heat_consumption_for_domestic_hot_water_in_kilowatt_hour >= 0
-    assert opex_costs_for_heat_in_euro >= 0
-    assert co2_footprint_due_to_heat_use_in_kg >= 0

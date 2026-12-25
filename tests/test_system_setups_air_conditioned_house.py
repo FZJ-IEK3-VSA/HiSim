@@ -46,8 +46,8 @@ def test_air_conditioned_house(tmp_path: Path) -> None:
     """Run the air-conditioned house for one day and check its KPIs are complete.
 
     Loads the energy system from ``energy_systems/air_conditioned_house.energy_system.yaml``
-    and executes a one-day simulation at 60-second timesteps with ``COMPUTE_KPIS``,
-    ``WRITE_KPIS_TO_JSON``, ``COMPUTE_CAPEX`` and ``COMPUTE_OPEX`` enabled.
+    and executes a one-day simulation at 60-second timesteps with ``COMPUTE_KPIS`` and
+    ``WRITE_KPIS_TO_JSON`` enabled.
 
     The post-processing options matter more than the run itself. A setup can
     complete every timestep and still fail the moment KPIs are computed -- which
@@ -66,8 +66,6 @@ def test_air_conditioned_house(tmp_path: Path) -> None:
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_OPEX,
     ]
     with CalculationScope.open(label=str(ENERGY_SYSTEM_YAML), run_directory=sim_params.result_directory):
         built = simulate_energy_system(ENERGY_SYSTEM_YAML, sim_params)

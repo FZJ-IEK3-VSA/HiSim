@@ -383,22 +383,6 @@ def test_postprocessing_option_provide_detailed_iteration_logging() -> None:
         log.current_logger().reset()
 
 
-def test_postprocessing_option_compute_opex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
-    """Test that PostProcessingOptions.COMPUTE_OPEX produces the operational costs and CO2 footprint CSV file."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_OPEX,
-        expected_files=["operational_costs_co2_footprint.csv"],
-    )
-
-
-def test_postprocessing_option_compute_capex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
-    """Test that PostProcessingOptions.COMPUTE_CAPEX produces the investment cost and CO2 footprint CSV file."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_CAPEX,
-        expected_files=["investment_cost_co2_footprint.csv"],
-    )
-
-
 def test_postprocessing_option_compute_kpis(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
     """Test that PostProcessingOptions.COMPUTE_KPIS computes key performance indicators and logs them."""
     postprocessing_option_framework.run(PostProcessingOptions.COMPUTE_KPIS, expected_files=["hisim_simulation.log"])
@@ -416,16 +400,6 @@ def test_postprocessing_option_prepare_outputs_for_scenario_evaluation(
             "result_data_for_scenario_evaluation/monthly_*_days.csv",
             "result_data_for_scenario_evaluation/yearly_*_days.csv",
         ],
-    )
-
-
-def test_postprocessing_option_write_kpis_to_json_for_building_sizer(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER produces the KPI config JSON for the BuildingSizer."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER,
-        expected_files=["*_kpi_config_for_building_sizer.json"],
     )
 
 

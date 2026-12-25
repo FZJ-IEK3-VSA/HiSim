@@ -326,20 +326,18 @@ class SetupTestParameters:
     OPTIONS: ClassVar[Tuple[PostProcessingOptions, ...]] = (
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_OPEX,
     )
 
     @classmethod
     def one_day_with_kpis(cls, year: int = 2021, seconds_per_timestep: int = 60) -> SimulationParameters:
-        """Return one-day parameters that compute KPIs and costs.
+        """Return one-day parameters that compute KPIs.
 
         Args:
             year: the simulation year.
             seconds_per_timestep: the resolution.
 
         Returns:
-            SimulationParameters: one day, with the KPI and cost options enabled.
+            SimulationParameters: one day, with the KPI options enabled.
         """
         parameters = SimulationParameters.one_day_only(year=year, seconds_per_timestep=seconds_per_timestep)
         parameters.post_processing_options.extend(cls.OPTIONS)

@@ -164,10 +164,8 @@ class ParameterFileName:
             (
                 "COMPUTE_KPIS",
                 "WRITE_KPIS_TO_JSON",
-                "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER",
             ),
         ),
-        ("costs", ("COMPUTE_OPEX", "COMPUTE_CAPEX")),
         ("lifecycle", ("COMPUTE_LIFECYCLE_COSTS", "LIFECYCLE_COST_REPORT", "LIFECYCLE_COST_AUDIT_HEATMAP")),
         ("balance", ("EXPORT_ENERGY_BALANCE",)),
         (

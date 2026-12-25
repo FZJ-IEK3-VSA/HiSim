@@ -620,7 +620,8 @@
             "properties": {
               "preset": {
                 "enum": [
-                  "samsung_ac120"
+                  "samsung_ac120",
+                  "cooling_only_split"
                 ]
               },
               "constructor": {

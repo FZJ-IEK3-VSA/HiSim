@@ -161,10 +161,10 @@ def test_an_unknown_catalogue_unit_is_refused_with_the_known_ones() -> None:
     ],
 )
 def test_the_lifecycle_costs_are_those_of_the_kind_and_the_size(kind: lt.AirConditionerType, asset_class: lt.ComponentType) -> None:
-    """The kind names the asset class and the cooling power at 35 °C the size, also when that is no rating point."""
+    """The kind names the asset class and the point nearest 35 °C the size; at the same distance the warmer point counts."""
     points = [AirConditionerRatingPoint(30.0, 8000.0, 4.0), AirConditionerRatingPoint(40.0, 7000.0, 3.0)]
     facts = FactsExtractors.BY_CLASS_NAME["AirConditioner"](Units.with_points(cooling_points=points, air_conditioner_type=kind))
-    assert facts is not None and (facts.asset_class, facts.size, facts.size_unit) == (asset_class, 7.5, lt.Units.KILOWATT)
+    assert facts is not None and (facts.asset_class, facts.size, facts.size_unit) == (asset_class, 7.0, lt.Units.KILOWATT)
 
 
 @pytest.mark.base

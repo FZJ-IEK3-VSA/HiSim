@@ -143,12 +143,16 @@ class AirConditionerConfig(ConfigBase):
 
     @property
     def nominal_cooling_power_in_watt(self) -> float:
-        """Return the cooling power at 35 °C outdoors, in W, the size by which units are sold and priced."""
-        return AirConditioner.value_at_temperature(
-            outdoor_temperature_in_celsius=self.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS,
-            point_temperatures_in_celsius=[point.outdoor_temperature_in_celsius for point in self.cooling_points],
-            point_values=[point.capacity_in_watt for point in self.cooling_points],
-        )
+        """Return the capacity of the cooling point nearest 35 °C outdoors, in W, the size by which units are sold and priced.
+
+        A size is always a stated one, never a value between two points. Example: 4000 W at 30 °C and 3000 W at 40 °C is a
+        unit of 3000 W, because at the same distance the warmer point counts.
+        """
+        rating_in_celsius = self.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
+        return min(
+            self.cooling_points,
+            key=lambda point: (abs(point.outdoor_temperature_in_celsius - rating_in_celsius), -point.outdoor_temperature_in_celsius),
+        ).capacity_in_watt
 
     def carnot_parameters(self) -> Dict[str, float]:
         """Return the two approaches and the minimum lift, each in K, as the arguments the Carnot law takes."""
@@ -209,6 +213,17 @@ class AirConditionerConfig(ConfigBase):
             name: The instance name, which becomes the configuration's component identity.
         """
         return cls.for_device(name, manufacturer="Samsung", model_name="AC120HBHFKH/SA - AC120HCAFKH/SA")
+
+    @preset(note='Daikin FTXP20N + RXP20N, "Product flyer" ECPEN23-046, cooling only')
+    @classmethod
+    def preset_cooling_only_split(cls, name: str) -> "AirConditionerConfig":
+        """Return a 2 kW split unit that only cools, with the nominal efficiency of 3.75 of Daikin's FTXP20N + RXP20N.
+
+        Args:
+            name: The instance name, which becomes the configuration's component identity.
+        """
+        point = AirConditionerRatingPoint(cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS, 2000.0, 3.75)
+        return cls(ComponentID(name=name), cooling_points=[point], minimum_power_share=cls.minimum_power_share_of_size(point.capacity_in_watt))
 
     @constructor
     @classmethod
@@ -807,14 +822,14 @@ class AirConditionerControllerConfig(ConfigBase):
 
     component_id: ComponentID
     #: Shortest time the unit runs once it has started, in seconds; 0 means no minimum.
-    minimum_runtime_s: float = 1800.0
+    minimum_runtime_s: float = field(default=1800.0, metadata={"unit": Units.SECONDS})
     #: Shortest time the unit rests once it has stopped, in seconds; 0 means no minimum.
-    minimum_idle_time_s: float = 900.0
+    minimum_idle_time_s: float = field(default=900.0, metadata={"unit": Units.SECONDS})
     #: How far beyond the set temperature the air must get before a running unit stops, in K.
-    hysteresis_in_kelvin: float = 1.0
+    hysteresis_in_kelvin: float = field(default=1.0, metadata={"unit": Units.KELVIN})
     #: The time in which the power share rises from 0 to 1 while the air stays one kelvin on the wrong side of the set
     #: temperature, in seconds. Two kelvin ramp twice as fast; on the right side the share falls the same way.
-    ramp_time_to_full_power_at_one_kelvin_s: float = 1800.0
+    ramp_time_to_full_power_at_one_kelvin_s: float = field(default=1800.0, metadata={"unit": Units.SECONDS})
 
     def __post_init__(self) -> None:
         """Refuse a value the control law has no meaning for.

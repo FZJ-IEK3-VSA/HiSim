@@ -25,13 +25,14 @@ class EnergyManagerOwner:
 
     Args:
         measure_id: The measure that installs the system, e.g. ``battery_system``.
-        house_block: The block of the house model whose installation year the manager shares.
+        house_block: The block of the house model whose installation year the manager shares, or None for a system the request
+            gives no installation year.
         asset_class: The class whose service life the manager follows.
         note: The sentence on the manager's row of the costs.
     """
 
     measure_id: str
-    house_block: str
+    house_block: Optional[str]
     asset_class: ComponentType
     note: str
 
@@ -55,7 +56,7 @@ class EnergyManagement:
         "nothing of its own (no investment, maintenance or renewal cost); its row states its dates and no money",
     )
     CONTROLS: ClassVar[EnergyManagerOwner] = EnergyManagerOwner(
-        measure_id=CONTROLS_MEASURE, house_block=HousePaths.TEMPERATURE_CONTROL, asset_class=ComponentType.ENERGY_MANAGEMENT_SYSTEM,
+        measure_id=CONTROLS_MEASURE, house_block=None, asset_class=ComponentType.ENERGY_MANAGEMENT_SYSTEM,
         note="the energy management system of the measure temperature_control_system does this work, so no second one is bought",
     )
 

@@ -217,6 +217,14 @@ class TestTheCosts:
         report = translate(Houses.planned(house, control)).report.to_json()
         assert (Houses.MANAGER not in report["costless_subjects"]) is is_bought_by_the_measure
 
+    def test_an_energy_manager_of_the_heating_control_is_dated_at_mid_life(self) -> None:
+        """The request has no installation year for a heating control, so the report claims none."""
+        house = Houses.house(self.HEAT_PUMP, own={})
+        house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = {"type_of_system": EnergyManagement.MANAGING_CONTROLS}
+        line = translate(house).report.line(f"economic_context.existing_assets.{Houses.MANAGER}")
+        assert line is not None and line.note is not None
+        assert "states no installation year" in line.note and "temperature_control" not in line.note
+
     def test_a_planned_battery_does_not_make_the_building_s_energy_manager_free(self) -> None:
         """The house without the plan has an energy manager and no battery, so it pays for the renewal of the manager.
 

@@ -507,9 +507,9 @@ def battery_present(
     if planned_options is not None:
         sources["package.measures[battery_system]"] = dict(planned_options)
     rule = (
-        "The battery stays because the house has one."
+        "The energy system has a battery because the house has one already or the package installs one."
         if present
-        else "The battery is left out because the house has none."
+        else "The battery is left out because the house has none and the package installs none."
     )
     return ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, sources, rule)
 

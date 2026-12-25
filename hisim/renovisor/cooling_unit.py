@@ -6,11 +6,11 @@ unit that is priced is the unit that is simulated.
 
 import math
 from dataclasses import dataclass
-from typing import Any, ClassVar, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request_bounds import BoundsTable
+from hisim.renovisor.request_bounds import BoundsTable, as_float, is_number
 
 
 class CoolingCapacities(NamedTuple):
@@ -44,6 +44,8 @@ class CoolingUnit:
     #: The options that say what the unit is.
     TYPE: ClassVar[str] = "type_of_system"
     COOLING_POINTS: ClassVar[str] = "cooling_rating_points"
+    #: The two lists of rating points, one per mode.
+    RATING_POINTS: ClassVar[Tuple[str, ...]] = (COOLING_POINTS, "heating_rating_points")
     #: The fields of a rating point.
     OUTDOOR_TEMPERATURE: ClassVar[str] = "outdoor_temperature_in_celsius"
     EFFICIENCY: ClassVar[str] = "efficiency"
@@ -188,16 +190,54 @@ class CoolingUnit:
             measures: The package's measures.
         """
         house = (inventory.get("already_performed_measures") or {}).get(cls.MEASURE)
-        units = [(InventoryPaths.occurrence(cls.MEASURE), house)]
-        units += [(f"package.measures[{index}].options", entry.get("options")) for index, entry in enumerate(measures) if entry.get("id") == cls.MEASURE]
+        units = [(InventoryPaths.occurrence(cls.MEASURE), house), *cls._planned(measures)]
         return [(f"{path}.{cls.COOLING_POINTS}{field}", reason) for path, options in units for field, reason in cls._refused_fields(options)]
+
+    @classmethod
+    def _planned(cls, measures: Sequence[Mapping[str, Any]]) -> List[Tuple[str, Any]]:
+        """Return the request path and the options of every unit the package plans."""
+        return [
+            (f"{InventoryPaths.package_measure(index)}.options", entry.get("options"))
+            for index, entry in enumerate(measures) if entry.get("id") == cls.MEASURE
+        ]
+
+    @classmethod
+    def repeated_in_plan(cls, measures: Sequence[Mapping[str, Any]]) -> List[Tuple[str, str]]:
+        """Return the repeated temperatures (:meth:`repeated_temperatures`) of the units the package plans.
+
+        Args:
+            measures: The package's measures.
+        """
+        return [problem for path, options in cls._planned(measures) for problem in cls.repeated_temperatures(options, path)]
+
+    @classmethod
+    def repeated_temperatures(cls, options: Any, path: str) -> List[Tuple[str, str]]:
+        """Return every rating point at the outdoor temperature of an earlier one of its mode, as request path and reason.
+
+        The catalogue refuses such a pair: it identifies a point by its temperature and gives the order of the points no
+        meaning. Example: of 3000 W and 4000 W, both at 35 °C, the second is returned, since nothing says which one holds.
+
+        Args:
+            options: The unit's options as the request states them, not checked yet.
+            path: The request path of the options.
+        """
+        repeated: List[Tuple[str, str]] = []
+        for option in cls.RATING_POINTS:
+            points = options.get(option) if isinstance(options, Mapping) else None
+            seen: Dict[Any, int] = {}
+            for index, point in enumerate(points if isinstance(points, list) else []):
+                temperature = point.get(cls.OUTDOOR_TEMPERATURE) if isinstance(point, Mapping) else None
+                if is_number(temperature) and seen.setdefault(temperature, index) != index:
+                    reason = f"two {option} at {temperature} °C (beside {option}[{seen[temperature]}])"
+                    repeated.append((f"{path}.{option}[{index}].{cls.OUTDOOR_TEMPERATURE}", reason))
+        return repeated
 
     @classmethod
     def _refused_fields(cls, options: Any) -> List[Tuple[str, str]]:
         """Return the fields of one unit's simulated cooling point that are refused, e.g. ``[1].efficiency``, each with the reason.
 
-        An evaporative cooler is not judged, and neither is a unit with a point that lacks a number, which another check
-        refuses. An efficiency at an outdoor temperature outside the accepted range is not judged either: the temperature is
+        An evaporative cooler is not judged, and neither is a unit with a point that lacks a finite number, which another
+        check refuses. An efficiency at an outdoor temperature outside the accepted range is not judged either: the temperature is
         refused on its own, and the conversion to 35 °C does not hold there.
 
         Args:
@@ -208,7 +248,7 @@ class CoolingUnit:
         points = options.get(cls.COOLING_POINTS)
         numbers = (cls.OUTDOOR_TEMPERATURE, cls.EFFICIENCY, cls.CAPACITY)
         if not isinstance(points, list) or not all(
-            isinstance(point, Mapping) and all(isinstance(point.get(name), (int, float)) for name in numbers) for point in points
+            isinstance(point, Mapping) and all(is_number(point.get(name)) and math.isfinite(as_float(point[name])) for name in numbers) for point in points
         ):
             return []
         simulated = cls.nominal_point(options)

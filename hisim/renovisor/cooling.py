@@ -168,7 +168,6 @@ class AirConditioning:
         Args:
             state: The translation; its house model, its writer and its report are used.
         """
-        cls._report_type_of_null(state)
         options = state.raw.get(HousePaths.AIR_CONDITIONING)
         planned = state.planned(cls.MEASURE) is not None
         unit = cls._unit(state, options, planned) if CoolingUnit.is_simulated(options) else None
@@ -181,7 +180,10 @@ class AirConditioning:
             measure = next(line for line in state.applied.measures if line.id == cls.MEASURE)
             next(line for line in measure.options if line.name == CoolingUnit.COOLING_POINTS).note = note_of_the_size
         path = InventoryPaths.occurrence(cls.MEASURE)
-        if options is None or planned or not isinstance(state.stated(path), Mapping):
+        if planned:
+            cls._report_replaced_type_of_null(state)
+            return
+        if options is None or not isinstance(state.stated(path), Mapping):
             return
         lines = {CoolingUnit.TYPE: (ReportStatus.APPROXIMATED, cls.NOT_SIMULATED_NOTE)} if unit is None else cls.option_lines(options)
         for name, (status, note) in lines.items():
@@ -191,6 +193,8 @@ class AirConditioning:
                 state.report.defaulted(leaf, unit.nominal_cooling_power_in_watt, note_of_the_size, target=target)
             elif state.stated(leaf) is not None:
                 state.report.field(leaf, status, target=target, value=state.stated(leaf), note=note)
+            elif unit is not None:
+                state.report.defaulted(leaf, CoolingUnit.DEFAULT_TYPE, str(note), target=target)
 
     @classmethod
     def _unit(cls, state: Any, options: Mapping[str, Any], planned: bool) -> CoolingUnit:
@@ -204,10 +208,10 @@ class AirConditioning:
         return CoolingUnit.for_load(HouseCoolingLoad.in_watt(editor, state.writer.names, state.house.occupancy.number_of_residents))
 
     @classmethod
-    def _report_type_of_null(cls, state: Any) -> None:
-        """Report the type of the house's own unit when the request states it as null, which says that nobody knows it.
+    def _report_replaced_type_of_null(cls, state: Any) -> None:
+        """Report the type of the unit a plan replaces when the request states it as null, which says that nobody knows it.
 
-        Example: ``{"type_of_system": null}`` is a split unit, as is a unit without the key, also when a plan replaces it.
+        Example: ``{"type_of_system": null}`` is a split unit in the house before the package, as is a unit without the key.
         """
         leaf = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.TYPE)
         if state.present(leaf) and state.stated(leaf) is None:

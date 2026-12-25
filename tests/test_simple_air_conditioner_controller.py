@@ -81,6 +81,24 @@ def test_controller_turns_on_when_temperature_above_upper_deadband() -> None:
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(
+    ("committed_state", "temperature_in_celsius", "expected_signal"),
+    [(0, 21.1, -1.0), (0, 20.9, 0.0), (1, 18.9, 0.0), (1, 19.1, -1.0)],
+)
+def test_controller_switches_at_the_configured_setpoint_and_deadband(
+    committed_state: int, temperature_in_celsius: float, expected_signal: float
+) -> None:
+    """Catches thresholds that ignore the configuration: a 20 °C setpoint with 1 K switches on above 21 and off below 19 °C."""
+    config = SimpleAirConditionerControllerConfig(
+        component_id=ComponentID(name="SimpleAirConditionerController"), setpoint_temperature_c=20.0, deadband_k=1.0
+    )
+    controller = SimpleAirConditionerController(my_simulation_parameters=_make_simulation_parameters(), config=config)
+    controller.state = SimpleAirConditionerControllerState(committed_state, temperature_in_celsius)
+
+    assert _run_controller_timestep(controller, 1, temperature_in_celsius) == pytest.approx(expected_signal)
+
+
+@pytest.mark.base
 def test_controller_turns_off_when_temperature_below_lower_deadband() -> None:
     """Inside temp below setpoint - deadband (23.5 °C) sampled at the previous step commands off (0.0)."""
     my_simulation_parameters = _make_simulation_parameters()

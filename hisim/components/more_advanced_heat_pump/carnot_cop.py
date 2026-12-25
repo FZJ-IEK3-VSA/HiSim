@@ -134,6 +134,67 @@ class CarnotEfficiencyCop:
         )
 
     @classmethod
+    def harmonic_mean_cop_over_temperature_range(
+        cls,
+        source_type: HeatSourceType,
+        *,
+        source_temperature_in_celsius: float,
+        start_return_temperature_in_celsius: float,
+        end_return_temperature_in_celsius: float,
+        lift_in_kelvin: float,
+        maximal_outlet_temperature_in_celsius: float,
+    ) -> float:
+        """Return the exact heat-weighted effective COP as a mixed tank warms from ``start`` to ``end`` °C.
+
+        Each joule ``dQ = C dT`` enters the tank at return temperature ``T`` and costs ``dQ / cop(T_src, u(T))``
+        of electrical energy with capped outlet ``u(T) = min(T + lift, maximal_outlet)``, so the step's effective
+        COP is the harmonic mean of ``cop(T_src, u(T))`` over ``[start, end]``, evaluated in closed form across
+        the minimal-lift and outlet-cap breakpoints (bead ``hisim-3y10``).
+
+        Args:
+            source_type: The kind of source, which picks ``eta`` and ``d``.
+            source_temperature_in_celsius: Source temperature, °C.
+            start_return_temperature_in_celsius: Tank temperature at the start of the step, °C.
+            end_return_temperature_in_celsius: Tank temperature at the end of the step, °C.
+            lift_in_kelvin: Target condenser temperature lift above the tank return, K (>= 0).
+            maximal_outlet_temperature_in_celsius: Upper cap on the compressor outlet temperature, °C.
+
+        Returns:
+            The effective (harmonic-mean) COP over the temperature rise, dimensionless.
+        """
+        t_low = min(start_return_temperature_in_celsius, end_return_temperature_in_celsius)
+        t_high = max(start_return_temperature_in_celsius, end_return_temperature_in_celsius)
+        span = t_high - t_low
+        if span <= 1e-9:
+            outlet_c = min(t_low + lift_in_kelvin, maximal_outlet_temperature_in_celsius)
+            return cls.cop(source_type, source_temperature_in_celsius, max(outlet_c, t_low))
+
+        eta = cls.CARNOT_EFFICIENCY[source_type]
+        offset_k = cls.TEMPERATURE_OFFSET_IN_KELVIN[source_type]
+        zero_k = cls.ZERO_CELSIUS_IN_KELVIN
+        cap_break = maximal_outlet_temperature_in_celsius - lift_in_kelvin
+        min_lift_break = source_temperature_in_celsius + cls.MINIMAL_LIFT_IN_KELVIN - lift_in_kelvin
+
+        cuts = sorted({t_low, t_high} | {b for b in (cap_break, min_lift_break) if t_low < b < t_high})
+        integral_inv_cop = 0.0
+        for a, b in zip(cuts[:-1], cuts[1:], strict=True):
+            mid = 0.5 * (a + b)
+            if mid >= cap_break:
+                outlet_c = max(maximal_outlet_temperature_in_celsius, mid)
+                integral_inv_cop += (b - a) / cls.cop(source_type, source_temperature_in_celsius, outlet_c)
+            else:
+                u_a = a + lift_in_kelvin
+                u_b = b + lift_in_kelvin
+                log_ratio = math.log((u_b + zero_k) / (u_a + zero_k))
+                if mid <= min_lift_break:
+                    integral_inv_cop += ((cls.MINIMAL_LIFT_IN_KELVIN + offset_k) / eta) * log_ratio
+                else:
+                    integral_inv_cop += (
+                        (u_b - u_a) - (source_temperature_in_celsius + zero_k - offset_k) * log_ratio
+                    ) / eta
+        return span / integral_inv_cop
+
+    @classmethod
     def source_type_of(cls, group: float) -> HeatSourceType:
         """Return the source type of a device group (1 to 6).
 

@@ -47,7 +47,16 @@ Owner, 2026-10-09:
    safety limit.
 4. **The buffer-less distribution loop is computed quasi-steady above its turnover criterion** (§8).
 5. **Open points are measured, not assumed**: restarts missed inside a coarse step, the heat pump's COP above 63 °C,
-   cycling losses.
+   cycling losses. *Amended 2026-12-25 (hisim-3y10):* measured over full year 2021 across four composed twins at 60 s,
+   900 s and 3600 s (§11). (1) Missed DHW restarts add at most +0.11 % (900 s) / +0.26 % (3600 s) of annual DHW demand
+   as unmet heat and leave DHW heat within 0.4 % — accepted. (2) Evaluating the heat pump's DHW Carnot COP at the
+   exponentially biased step mean `T_bar` inflated DHW compressor electricity by +1.22 % at 900 s and +9.41 % / +9.86 %
+   at 3600 s; above 600 s `MoreAdvancedHeatPumpHPLib` now evaluates the closed-form harmonic-mean Carnot COP over the
+   tank's `[T_start, T_end]` rise (`CarnotEfficiencyCop.harmonic_mean_cop_over_temperature_range`), keeping 60 s
+   bit-identical and bringing every energy figure of both heat-pump twins within 1 % of 60 s at both 900 s and 3600 s.
+   (3) Heat-pump `C_d` was retired in favor of explicit start-up loss per start (`roadmap/heat_pump_model_rework_spec.md`
+   decision 5, `roadmap/heat_pump_modulation_spec.md` §4.6); boiler part-load efficiency above 30 % is active
+   (`hisim-ef6u`), and below-30 % cycling is resolution-independent (38.8 % of SH fuel at 60 s vs 37.0 % at 900 s).
 
 Owner, 2026-10-10, replacing the prototype's design of 2026-10-09 (heat-to-target lines published by the store):
 
@@ -573,6 +582,25 @@ predefined occupancy on the composed twins, legacy `T_start` anchor → exact `T
 At 900 s every solar partial step (0 forced across both solar twins) and every heat-pump DHW partial step (0 forced)
 converges without a forced pass, and gas-boiler DHW forced partial steps drop by 91 % (35 → 3 and 32 → 3).
 
+**Part-load open points vs 60 s reference (hisim-3y10), measured 2026-12-25**, full year 2021 with the predefined
+occupancy on the four composed twins (`60 s` reference → `900 s` / `3600 s` relative drift; heat-pump twins show
+`T_bar` → closed-form `[T_start, T_end]` harmonic-mean DHW COP above 600 s):
+
+| twin, step | SH heat | DHW primary heat | solar heat | total electricity or fuel | SH elec / fuel | DHW elec / fuel | unmet DHW (60 s → coarse) |
+|---|---|---|---|---|---|---|---|
+| heat pump, 900 s | +0.03 % | -0.02 % | – | +0.26 % → **+0.01 %** | +0.04 % | +0.88 % → **-0.08 %** | 8.45 → 11.55 kWh |
+| heat pump, 3600 s | -0.86 % | -0.00 % | – | +2.11 % → **-0.22 %** | -0.32 % | +8.84 % → **+0.05 %** | 8.45 → 14.48 kWh |
+| heat pump + solar, 900 s | +0.04 % | -0.10 % | -0.09 % | +0.08 % → **-0.11 %** | -0.02 % | +0.51 % → **-0.53 %** | 10.28 → 13.21 kWh |
+| heat pump + solar, 3600 s | -0.73 % | -0.40 % | +0.14 % | +1.57 % → **-0.42 %** | -0.29 % | +9.79 % → **-0.99 %** | 10.28 → 17.70 kWh |
+| gas, 900 s | +0.02 % | -0.01 % | – | +0.45 % | +0.62 % | -0.13 % | 0.02 → 0.00 kWh |
+| gas, 3600 s | -1.42 % | -0.06 % | – | -0.66 % | -0.85 % | -0.01 % | 0.02 → 0.01 kWh |
+| gas + solar, 900 s | +0.01 % | +0.28 % | -0.59 % | +0.54 % | +0.61 % | +0.20 % | 0.00 → 0.00 kWh |
+| gas + solar, 3600 s | -1.18 % | +0.09 % | -0.39 % | -0.48 % | -0.62 % | +0.17 % | 0.00 → 0.00 kWh |
+
+With the closed-form `[T_start, T_end]` harmonic-mean DHW COP above 600 s, every energy figure of both heat-pump twins
+lies within 1 % of 60 s at both 900 s and 3600 s (3600 s DHW electricity: +8.84 % → +0.05 % on heat pump, +9.79 % →
+-0.99 % on heat pump + solar; total electricity: +2.11 % → -0.22 % and +1.57 % → -0.42 %).
+
 
 ## 12. Beads
 
@@ -591,5 +619,5 @@ Epic hisim-hydronics-fxix.
 | hisim-bq3h (P3) | solar priority as a control strategy | – |
 | hisim-ign9 (P2) | the space-heating buffer, after stage D (hisim-hydronics-fxix.5): the boiler and district heating with decision 21, the heat pump's space heating with decision 22 | stage D |
 | hisim-6ehm (P1, closed) | the modulating boiler's swing above 600 s: it lands the buffer by its control signal (decision 21, amended 2026-12-01 and 2026-12-05) | #1314 |
-| hisim-3y10 (P2) | the open points of decision 5 | measured on the old stack (#915 to #918) |
+| hisim-3y10 (P2, closed) | the open points of decision 5: measured vs 60 s; closed-form `[T_start, T_end]` DHW COP above 600 s | 2026-12-25 |
 | hisim-w510 (P4) | room-temperature devices (parent hisim-component-physics-4g9) | – |

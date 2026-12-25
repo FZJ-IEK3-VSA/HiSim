@@ -660,6 +660,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The space-heating buffer's temperature at the start of the step, a committed value no pass of the step moves.
     #: The heat pump publishes its space-heating electricity at full and at minimum load at it.
     SpaceHeatingStorageTemperatureAtStartOfStepInCelsius = "SpaceHeatingStorageTemperatureAtStartOfStepInCelsius"
+    DHWStorageTemperatureAtStartOfStepInCelsius = "DHWStorageTemperatureAtStartOfStepInCelsius"
+    DHWStorageTemperatureAtEndOfStepInCelsius = "DHWStorageTemperatureAtEndOfStepInCelsius"
     #: The compressor starts the space-heating controller estimates for this step above the part-load threshold, which
     #: the heat pump adds to its start counters.
     CompressorStartsInStep = "CompressorStartsInStep"
@@ -1115,6 +1117,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 unit=Units.KG_PER_SEC,
                 mandatory=False,
                 fluid_loop=self.hot_water_loop.flow_in,
+            )
+            self.t_in_secondary_dhw_start_channel: ComponentInput = self.add_input(
+                self.component_name, self.DHWStorageTemperatureAtStartOfStepInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, False
+            )
+            self.t_in_secondary_dhw_end_channel: ComponentInput = self.add_input(
+                self.component_name, self.DHWStorageTemperatureAtEndOfStepInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, False
             )
 
             self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentInput = self.add_input(
@@ -1751,131 +1759,44 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
         return connections
 
-    def get_default_connections_from_heat_pump_controller_dhw(
-        self,
-    ):
+    def get_default_connections_from_heat_pump_controller_dhw(self):
         """Get default connections."""
-        connections = []
-        hpc_dhw_classname = "MoreAdvancedHeatPumpHPLibControllerDHW"
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW,
-                hpc_dhw_classname,
-                "StateDHW",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius,
-                hpc_dhw_classname,
-                "SupplyTemperatureSetForDHWInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius,
-                hpc_dhw_classname,
-                "SupplyTemperatureSetWithoutRaiseInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioDhw,
-                hpc_dhw_classname,
-                "RequestedPartLoadRatioDhw",
-            )
-        )
-        return connections
+        hpc = "MoreAdvancedHeatPumpHPLibControllerDHW"
+        return [
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW, hpc, "StateDHW"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius, hpc, "SupplyTemperatureSetForDHWInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius, hpc, "SupplyTemperatureSetWithoutRaiseInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioDhw, hpc, "RequestedPartLoadRatioDhw"),
+        ]
 
-    def get_default_connections_from_weather(
-        self,
-    ):
+    def get_default_connections_from_weather(self):
         """Get default connections."""
-        connections = []
-        weather_classname = "Weather"
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.TemperatureAmbient,
-                weather_classname,
-                "TemperatureOutside",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius,
-                weather_classname,
-                "TemperatureOutside",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.RelativeHumidityOutsideInPercent,
-                weather_classname,
-                "RelativeHumidity",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.PressureOutsideInPascal,
-                weather_classname,
-                "Pressure",
-            )
-        )
-        return connections
+        w = "Weather"
+        return [
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureAmbient, w, "TemperatureOutside"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius, w, "TemperatureOutside"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.RelativeHumidityOutsideInPercent, w, "RelativeHumidity"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.PressureOutsideInPascal, w, "Pressure"),
+        ]
 
-    def get_default_connections_from_simple_hot_water_storage(
-        self,
-    ):
+    def get_default_connections_from_simple_hot_water_storage(self):
         """Get simple hot water storage default connections."""
-        connections = []
-        hws_classname = "SimpleHotWaterStorage"
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH,
-                hws_classname,
-                "WaterTemperatureToHeatGenerator",
-            )
-        )
-        # the machine's own flow, passed back by the buffer: the space-heating loop's fourth wire
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.ReturningMassFlowSH,
-                hws_classname,
-                "WaterMassFlowRateToHeatGenerator",
-            )
-        )
-        # the buffer's committed start temperature, at which the machine publishes its space-heating power range
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius,
-                hws_classname,
-                "WaterTemperatureAtStartOfStepInCelsius",
-            )
-        )
-        return connections
+        hws = "SimpleHotWaterStorage"
+        return [
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH, hws, "WaterTemperatureToHeatGenerator"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowSH, hws, "WaterMassFlowRateToHeatGenerator"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, hws, "WaterTemperatureAtStartOfStepInCelsius"),
+        ]
 
-    def get_default_connections_from_simple_dhw_storage(
-        self,
-    ):
+    def get_default_connections_from_simple_dhw_storage(self):
         """Get simple dhw water storage default connections."""
-        connections = []
         dhw_classname = "SimpleDHWStorage"
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW,
-                dhw_classname,
-                "StepMeanWaterTemperatureToHeatGeneratorInCelsius",
-            )
-        )
-        # the machine's own hot-water flow, passed back by the tank's primary coil: the loop's fourth wire
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.ReturningMassFlowDHW,
-                dhw_classname,
-                "WaterMassFlowRateToHeatGenerator",
-            )
-        )
-        return connections
+        return [
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW, dhw_classname, "StepMeanWaterTemperatureToHeatGeneratorInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowDHW, dhw_classname, "WaterMassFlowRateToHeatGenerator"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius, dhw_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius, dhw_classname, "WaterTemperatureAtEndOfStepInCelsius"),
+        ]
 
     #: The smallest rated thermal power a configuration may state, in W. The buffer beside the machine is sized
     #: from the power, and a rated power below 1 W would give it a vanishing volume.
@@ -2881,6 +2802,16 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             temperature_outside_in_celsius=stsv.get_input_value(self.temperature_outside_channel),
             relative_humidity_in_percent=stsv.get_input_value(self.relative_humidity_outside_channel),
             pressure_in_pascal=stsv.get_input_value(self.pressure_outside_channel),
+            hot_water_tank_start_temperature_in_celsius=(
+                stsv.get_input_value(self.t_in_secondary_dhw_start_channel)
+                if with_hot_water and self.t_in_secondary_dhw_start_channel.source_output is not None
+                else None
+            ),
+            hot_water_tank_end_temperature_in_celsius=(
+                stsv.get_input_value(self.t_in_secondary_dhw_end_channel)
+                if with_hot_water and self.t_in_secondary_dhw_end_channel.source_output is not None
+                else None
+            ),
         ).validate_air_source_temperatures(self.defrosts)
 
     def operation_in_mode(
@@ -3149,6 +3080,31 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             outlet_temperature_in_celsius=outlet_in_celsius,
             mode=1,
         )
+        max_compressor_outlet = self.maximal_outlet_temperature_for_dhw_in_celsius(conditions)
+        if (
+            self.my_simulation_parameters.runs_part_load()
+            and conditions.hot_water_tank_start_temperature_in_celsius is not None
+            and conditions.hot_water_tank_end_temperature_in_celsius is not None
+            and conditions.hot_water_tank_end_temperature_in_celsius > conditions.hot_water_tank_start_temperature_in_celsius
+            and outlet_in_celsius <= max_compressor_outlet
+        ):
+            t_start_c = conditions.hot_water_tank_start_temperature_in_celsius
+            t_end_c = conditions.hot_water_tank_end_temperature_in_celsius
+            lift_k = max(pumped.supply_temperature_in_celsius - return_in_celsius, 0.0)
+            cap_c = min(self.config.maximal_dhw_supply_temperature_in_celsius, conditions.hot_water_supply_set_temperature_in_celsius, max_compressor_outlet)
+            mid_outlet_c = min(0.5 * (t_start_c + t_end_c) + lift_k, cap_c)
+            eff_cop = (
+                CarnotEfficiencyCop.harmonic_mean_cop_over_temperature_range(
+                    self.heatpump.source_type,
+                    source_temperature_in_celsius=conditions.source_temperature_in_celsius,
+                    start_return_temperature_in_celsius=t_start_c,
+                    end_return_temperature_in_celsius=t_end_c,
+                    lift_in_kelvin=lift_k,
+                    maximal_outlet_temperature_in_celsius=cap_c,
+                )
+                * self.scop_calibration.factor(mid_outlet_c)
+            )
+            results = results._replace(cop=eff_cop, electrical_power_in_watt=results.thermal_power_in_watt / eff_cop)
         heating = self.rod_assisted_heating(
             conditions,
             results,
@@ -3159,9 +3115,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 required_outlet_temperature_in_celsius=outlet_in_celsius,
                 required_outlet_temperature_without_raise_in_celsius=outlet_without_raise_in_celsius,
             ),
-            compressor_maximal_outlet_temperature_in_celsius=(
-                self.maximal_outlet_temperature_for_dhw_in_celsius(conditions)
-            ),
+            compressor_maximal_outlet_temperature_in_celsius=max_compressor_outlet,
             frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
         )
         return HeatPumpOperation.hot_water(

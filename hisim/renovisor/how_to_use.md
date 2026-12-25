@@ -895,7 +895,7 @@ value, but saves nothing. A landlord's rent increase also begins the year after 
 stays when the next stage starts.
 
 `energy_prices` states what the household pays in year 1, per carrier (`ELECTRICITY`,
-`NATURAL_GAS`, `HEATING_OIL`, `PELLETS`, `WOOD_CHIPS`, `DISTRICT_HEATING`, `HYDROGEN`, `DIESEL`, and
+`NATURAL_GAS`, `LPG`, `HEATING_OIL`, `PELLETS`, `WOOD_CHIPS`, `DISTRICT_HEATING`, `HYDROGEN`, `DIESEL`, and
 `ELECTRICITY_FEED_IN` for the feed-in rate):
 
 ```json
@@ -908,7 +908,7 @@ stays when the next stage starts.
 
 Each value is a number or a band; either field may be left out and keeps the database's value.
 The working price is the **all-in** price, carbon included: where the engine books a carbon price
-separately (Irish gas, oil and district heating), it takes the year-1 carbon price off the stated
+separately (Irish gas, LPG, oil and district heating), it takes the year-1 carbon price off the stated
 price, so year 1 costs exactly what was stated and later years follow the working price's
 escalation plus the CO2 path; a stated price below that carbon price is refused. The standing
 charge replaces the fixed annual charge and escalates with `general`; the feed-in price is the

@@ -622,10 +622,11 @@ class TestCalorificBasisOfPriceRows:
     CONTEXT = "energy_prices_XX.json:carrier@2026"
 
     def test_every_shipped_fuel_row_states_the_basis_hisim_reports_its_fuel_on(self, database):
-        """Gas and hydrogen on the GCV, oil, pellets, wood chips and diesel on the NCV; nothing else has a basis."""
+        """Gas, LPG and hydrogen on the GCV, oil, pellets, wood chips and diesel on the NCV; nothing else has a basis."""
         expected = {
             EnergyCarrier.NATURAL_GAS: lt.CalorificBasis.GROSS,
             EnergyCarrier.HYDROGEN: lt.CalorificBasis.GROSS,
+            EnergyCarrier.LPG: lt.CalorificBasis.GROSS,
             EnergyCarrier.HEATING_OIL: lt.CalorificBasis.NET,
             EnergyCarrier.PELLETS: lt.CalorificBasis.NET,
             EnergyCarrier.WOOD_CHIPS: lt.CalorificBasis.NET,
@@ -640,6 +641,7 @@ class TestCalorificBasisOfPriceRows:
         [
             (EnergyCarrier.NATURAL_GAS, lt.CalorificBasis.GROSS),
             (EnergyCarrier.HYDROGEN, lt.CalorificBasis.GROSS),
+            (EnergyCarrier.LPG, lt.CalorificBasis.GROSS),
             (EnergyCarrier.HEATING_OIL, lt.CalorificBasis.NET),
             (EnergyCarrier.PELLETS, lt.CalorificBasis.NET),
             (EnergyCarrier.WOOD_CHIPS, lt.CalorificBasis.NET),
@@ -889,3 +891,17 @@ class TestMaintenanceRateRange:
                 size_unit=lt.Units.ANY,
                 maintenance_rate_override=rate,
             )
+
+
+class TestTheIrishLpgPrice:
+    """SEAI's price of bulk LPG, stated so that the first year's bill is what a household pays."""
+
+    def test_the_first_years_price_is_seais(self, database):
+        """The working price and the CO2 price the engine adds make up 17.59 ct per kWh of GCV."""
+        entry = database.get_energy_price(EnergyCarrier.LPG, 2026, "IE")
+        carbon_price = dict(database.co2_price_paths[("IE", "central")].points)[2026] / 1000.0
+        assert entry.working_price_in_euro_per_kwh.best_estimate + carbon_price * entry.emission_factor_in_kg_per_kwh == pytest.approx(0.1759, abs=5e-5)
+
+    def test_the_emission_factor_is_seais_mass_per_litre_over_the_gross_heating_value(self, database):
+        """1.568 kg of CO2 per litre over 7.09 kWh of GCV per litre, both SEAI's."""
+        assert database.get_energy_price(EnergyCarrier.LPG, 2026, "IE").emission_factor_in_kg_per_kwh == round(1.568 / 7.09, 4)

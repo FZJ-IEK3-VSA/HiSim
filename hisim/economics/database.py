@@ -514,6 +514,8 @@ class CostDatabase:
         {
             EnergyCarrier.NATURAL_GAS: LoadTypes.GAS,
             EnergyCarrier.HYDROGEN: LoadTypes.GREEN_HYDROGEN,
+            # LPG is burned by the simulated gas boiler and its row quotes kWh, on the gross calorific value as natural gas.
+            EnergyCarrier.LPG: LoadTypes.GAS,
             EnergyCarrier.HEATING_OIL: LoadTypes.OIL,
             EnergyCarrier.PELLETS: LoadTypes.PELLETS,
             EnergyCarrier.WOOD_CHIPS: LoadTypes.WOOD_CHIPS,

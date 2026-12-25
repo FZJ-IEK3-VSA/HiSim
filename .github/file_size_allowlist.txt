@@ -30,7 +30,7 @@ files:
 - {file: "hisim/renovisor/capabilities.py", count: 1627, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/economics.py", count: 1001, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/request.py", count: 2026, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/translate.py", count: 1653, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/translate.py", count: 1652, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/setup_rules/inventory.py", count: 1326, bead: "hisim-repo-cleanup-o6a"}
 - {file: "scripts/ci_usage_report.py", count: 892, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/assemblies/test_harness.py", count: 1055, bead: "hisim-repo-cleanup-o6a"}

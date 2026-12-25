@@ -137,6 +137,7 @@
     "WOOD_CHIPS": "wood chips",
     "DISTRICT_HEATING": "district heat",
     "HYDROGEN": "hydrogen",
+    "LPG": "liquefied petroleum gas",
     "DIESEL": "diesel"
   },
   "device_fields": {

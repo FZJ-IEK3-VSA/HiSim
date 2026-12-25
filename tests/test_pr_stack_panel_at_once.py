@@ -95,7 +95,7 @@ def test_one_without_an_answer_holds_up_no_other(stack: Stack, monkeypatch: pyte
 
 
 def test_too_many_questions_end_the_look_at_once(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
-    """GitHub would refuse the next question too, for the panel's rule as for the CI."""
+    """The next question would be refused too, for the panel's rule as for the CI."""
     asked: List[int] = []
 
     def refuse(_self: Any, pr_number: int) -> Any:

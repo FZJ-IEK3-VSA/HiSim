@@ -310,7 +310,9 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
     outputs = ControllerPass.outputs(
         controller,
         {
-            controller_class.TheoreticalThermalBuildingDemand: 3000.0,
+            controller_class.TemperatureIndoorAir: 19.0,
+            controller_class.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+            controller_class.EffectiveSetCoolingTemperatureInCelsius: 25.0,
             controller_class.HeatingSeason: 1.0,
             controller_class.TemperatureIndoorAirAtStartOfStepInCelsius: 20.0,
             controller_class.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 12.0,
@@ -341,6 +343,8 @@ def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
         ),
     )
     buffer = {
+        controller_class.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+        controller_class.EffectiveSetCoolingTemperatureInCelsius: 25.0,
         controller_class.HeatingSeason: 1.0,
         controller_class.TemperatureIndoorAirAtStartOfStepInCelsius: 20.0,
         controller_class.ActualPartLoadRatio: 1.0,
@@ -349,7 +353,7 @@ def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
         controller,
         {
             **buffer,
-            controller_class.TheoreticalThermalBuildingDemand: 3000.0,
+            controller_class.TemperatureIndoorAir: 19.0,
             controller_class.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 12.0,
             controller_class.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius: 30.0,
         },
@@ -358,7 +362,7 @@ def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
         controller,
         {
             **buffer,
-            controller_class.TheoreticalThermalBuildingDemand: 0.0,
+            controller_class.TemperatureIndoorAir: 25.0,
             controller_class.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 16.0,
             controller_class.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius: 30.0,
         },

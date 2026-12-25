@@ -66,6 +66,7 @@ components:
     config:
       heating_system: FLOORHEATING
     inputs:
+      - RoomThermostat
       - HeatDistributionSystem
       - HeatingCurveController
       - Building

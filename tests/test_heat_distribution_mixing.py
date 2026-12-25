@@ -136,15 +136,22 @@ def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_
     """Catches a component that caps only its KPI, publishes the emitter flow, or books heat on the wrong side."""
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
     cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
-    step = rig.step(valve_state=1, supply_in_celsius=50.0, demand_in_watt=3000.0, room_in_celsius=20.0)
+    step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
     outputs = step.outputs
     return_temperature_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
     drawn_in_kg_per_second = outputs[HeatDistribution.WaterMassFlowHDS]
     delivered_in_watt = outputs[HeatDistribution.ThermalPowerDelivered]
+    expected_delivered = HeatDistribution.exchange_with_the_building(
+        emitter_law=rig.hds.emitter_law,
+        supply_temperature_in_celsius=cap_in_celsius,
+        room_temperature_in_celsius=20.0,
+        mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
+        is_heating=True,
+    ).thermal_power_delivered_in_watt
 
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == cap_in_celsius
-    assert delivered_in_watt == pytest.approx(3000.0)
+    assert delivered_in_watt == pytest.approx(expected_delivered)
     assert drawn_in_kg_per_second < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert drawn_in_kg_per_second == pytest.approx(
         HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - return_temperature_in_celsius) / (50.0 - return_temperature_in_celsius)
@@ -166,7 +173,7 @@ def test_a_shut_valve_behind_a_hot_inlet_returns_the_capped_supply() -> None:
     maximal flow temperature.
     """
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
-    outputs = rig.step(valve_state=0, supply_in_celsius=50.0, demand_in_watt=0.0, room_in_celsius=20.0).outputs
+    outputs = rig.step(valve_state=0, supply_in_celsius=50.0, room_in_celsius=20.0).outputs
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == rig.hds.maximal_emitter_supply_temperature_in_celsius
     assert outputs[HeatDistribution.WaterTemperatureOutput] == rig.hds.maximal_emitter_supply_temperature_in_celsius
@@ -178,13 +185,13 @@ def test_a_shut_valve_behind_a_hot_inlet_returns_the_capped_supply() -> None:
 def test_a_step_below_the_limit_is_bit_identical_to_the_unmixed_law() -> None:
     """Catches a cap, a mixing division or a changed exchange applied when the inlet needs no mixing."""
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
-    step = rig.step(valve_state=1, supply_in_celsius=35.0, demand_in_watt=3000.0, room_in_celsius=20.0)
+    step = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
     expected = HeatDistribution.exchange_with_the_building(
         emitter_law=rig.hds.emitter_law,
         supply_temperature_in_celsius=35.0,
         room_temperature_in_celsius=20.0,
         mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-        ideal_demand_in_watt=3000.0,
+        is_heating=True,
     )
     outputs = step.outputs
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == 35.0
@@ -206,7 +213,7 @@ def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() ->
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
     cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
     for _ in range(2):
-        step = rig.step(valve_state=1, supply_in_celsius=50.0, demand_in_watt=3000.0, room_in_celsius=20.0)
+        step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
     outputs = step.outputs
     return_temperature_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
     expected_in_kg_per_second = (
@@ -225,11 +232,11 @@ def test_a_chain_without_a_buffer_publishes_flow_temperatures_and_heat_of_one_st
     the first step's values, flow 0 with heat 0, and only the third publishes the design flow with its heat.
     """
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
-    rig.step(valve_state=0, supply_in_celsius=35.0, demand_in_watt=3000.0, room_in_celsius=20.0)
-    opened = rig.step(valve_state=1, supply_in_celsius=35.0, demand_in_watt=3000.0, room_in_celsius=20.0).outputs
+    rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0)
+    opened = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert opened[HeatDistribution.WaterMassFlowHDS] == 0.0
     assert opened[HeatDistribution.ThermalPowerDelivered] == 0.0
-    running = rig.step(valve_state=1, supply_in_celsius=35.0, demand_in_watt=3000.0, room_in_celsius=20.0).outputs
+    running = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert running[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert running[HeatDistribution.ThermalPowerDelivered] == pytest.approx(
         HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
@@ -280,8 +287,8 @@ class NonPumpingRig:
         """
         values = {
             HeatDistribution.State: 1,
+            HeatDistribution.ValveOpening: 1.0,
             HeatDistribution.WaterTemperatureInput: supply_in_celsius,
-            HeatDistribution.TheoreticalThermalBuildingDemand: 3000.0,
             HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
             HeatDistribution.RequestedPartLoadRatio: 1.0,
             HeatDistribution.WaterMassFlowInput: flow_in_kg_per_second,

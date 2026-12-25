@@ -105,6 +105,7 @@ components:
       emitter_design_load_in_watt: 8499.711000000001 # sized from self.heating_load_of_building_in_watt=7727.01, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING, self.emitter_design_supply_class=CONVENTIONAL
       cooling_enabled: false
     inputs:
+      - room_thermostat
       - building
       - heating_curve
     sizing_sources:
@@ -201,7 +202,7 @@ components:
       energy_carrier: boiler.energy_carrier # unique provider, written for re-execution
   meter:
     class: hisim.components.electricity_meter.ElectricityMeter
-    config: # built from preset: standard
+    config: {} # built from preset: standard
     inputs:
       - from: occupancy
         tags:

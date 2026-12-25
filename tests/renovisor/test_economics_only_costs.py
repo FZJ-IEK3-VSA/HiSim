@@ -71,13 +71,16 @@ def request_with(
 ) -> Request:
     """Return the mockup with *entries* added to its package and the inventory changed as given.
 
+    The mockup's own insulation of the hot-water tank is left out, so that the subjects are those of *entries* alone.
+
     Args:
         entries: Package measures to add.
         stage_zero: ``already_performed_measures`` keys to set.
         general: ``building_config.general`` keys to set.
     """
     document = copy.deepcopy(ContractFiles.request_mockup())
-    document["package"]["measures"].extend(copy.deepcopy(list(entries)))
+    others = [measure for measure in document["package"]["measures"] if measure["id"] != "hot_water_tank_and_pipe_insulation"]
+    document["package"]["measures"] = [*others, *copy.deepcopy(list(entries))]
     document["home_inventory"]["already_performed_measures"].update(stage_zero or {})
     document["home_inventory"]["building_config"]["general"].update(general or {})
     return Request.parse(document)
@@ -139,9 +142,9 @@ class TestTheTable:
 
     def test_the_table_covers_exactly_the_economics_only_measures(self) -> None:
         """A measure without an entry would have no subject; an entry without a spec would never run."""
-        assert set(EconomicsOnlyCosts.COSTS) == set(EconomicsOnly.SPECS)
+        assert set(EconomicsOnlyCosts.COSTS) == set(EconomicsOnly.SPECS) | {"hot_water_tank_and_pipe_insulation"}
 
-    @pytest.mark.parametrize("measure_id", sorted(EconomicsOnlyCosts.COSTS))
+    @pytest.mark.parametrize("measure_id", sorted(EconomicsOnly.SPECS))
     def test_the_spec_s_priced_options_are_exactly_the_ones_a_part_reads(self, measure_id: str) -> None:
         """The report calls every ``priced_by`` option ``used``: the foundation insulation's material was, and nothing read it."""
         read = {name for part in EconomicsOnlyCosts.COSTS[measure_id].parts for name in (part.choice.option, part.when, part.option) if name}
@@ -253,6 +256,9 @@ class TestWhatEachMeasureBuys:
         "dehumidifier": (
             {"type_of_system": "ventilating_dehumidifier"}, [("dehumidifier", ComponentType.DEHUMIDIFIER_VENTILATING, 1.0, Units.ANY, 1, False)]
         ),
+        "hot_water_tank_and_pipe_insulation": (
+            {}, [("hot_water_tank_and_pipe_insulation", ComponentType.HOT_WATER_TANK_AND_PIPE_INSULATION, 1.0, Units.ANY, 1, False)]
+        ),
         "hydraulic_balancing": ({}, [("hydraulic_balancing", ComponentType.HYDRAULIC_BALANCING, 1.0, Units.ANY, 1, True)]),
         "radiator_reflector_panels": ({}, [("radiator_reflector_panels", ComponentType.RADIATOR_REFLECTOR_PANELS, 1.0, Units.ANY, 1, False)]),
         "low_energy_lighting": ({}, [("low_energy_lighting", ComponentType.LOW_ENERGY_LIGHTING, 1.0, Units.ANY, 1, False)]),
@@ -308,7 +314,7 @@ class TestTheSizeBases:
         facts = facts_of({"id": "window_shading", "options": {"type_of_system": "inside_manual", "area_in_m2": 12.5}})
 
         assert (facts.size, facts.size_unit) == (12.5, Units.SQUARE_METER)
-        assert facts.stated_provenance["size"].request_pointer == "/package/measures/5/options/area_in_m2"
+        assert facts.stated_provenance["size"].request_pointer == "/package/measures/4/options/area_in_m2"
 
     def test_an_unstated_area_falls_back_to_the_element(self) -> None:
         """Without ``area_in_m2`` the shading covers every window the Building simulates."""
@@ -447,7 +453,7 @@ class TestTheSizeBases:
             request_with({"id": "vehicles", **occurrence})
 
         assert [(problem.path, problem.code) for problem in refusal.value.problems] == [
-            ("package.measures[5].options.cars", ProblemCode.MEASURE_OPTION_MISSING)
+            ("package.measures[4].options.cars", ProblemCode.MEASURE_OPTION_MISSING)
         ]
 
     def test_a_planned_car_without_a_drivetrain_is_refused(self) -> None:
@@ -457,7 +463,7 @@ class TestTheSizeBases:
             request_with({"id": "vehicles", "options": cars}, stage_zero={"vehicles": cars})
 
         assert [(problem.path, problem.code) for problem in refusal.value.problems] == [
-            ("package.measures[5].options.cars[1].drivetrain", ProblemCode.MEASURE_OPTION_MISSING)
+            ("package.measures[4].options.cars[1].drivetrain", ProblemCode.MEASURE_OPTION_MISSING)
         ]
 
     def test_no_electric_car_charged_at_home_buys_nothing(self) -> None:
@@ -560,7 +566,7 @@ class TestThePrice:
 
         assert investment is not None
         assert (investment.minimum, investment.best_estimate, investment.maximum) == pytest.approx((3460.0, 5190.0, 6920.0))
-        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/5/cost"
+        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/4/cost"
         assert not facts.price_is_unknown
 
     def test_a_band_prices_a_class_without_a_row(self) -> None:
@@ -580,6 +586,14 @@ class TestThePrice:
         facts = facts_of({"id": "shallow_air_tightness_measures"})
 
         assert (facts.investment_cost_override_in_euro, facts.price_is_unknown) == (None, False)
+
+    def test_the_tank_insulation_is_one_job_and_simulated(self) -> None:
+        """Its price is a row of the cost database, and its savings are in the energy bill, so it is no economics-only measure."""
+        facts = facts_of({"id": "hot_water_tank_and_pipe_insulation"})
+
+        assert (facts.asset_class, facts.size, facts.one_off) == (ComponentType.HOT_WATER_TANK_AND_PIPE_INSULATION, 1.0, False)
+        assert not facts.price_is_unknown
+        assert "hot_water_tank_and_pipe_insulation" not in EconomicsOnly.SPECS
 
     def test_a_class_without_a_row_is_unpriced_and_names_the_missing_row(self) -> None:
         """A database without a chimney row: zero investment flagged unknown, the engine's fallback life, the row named."""
@@ -603,7 +617,7 @@ class TestThePrice:
         facts, _assets, result = built(request_with({"id": "dehumidifier"}))
 
         assert facts["dehumidifier"].asset_class is ComponentType.DEHUMIDIFIER_STAND_ALONE
-        assert [(path, value) for path, value, _note in result.approximations] == [("package.measures[5].options.type_of_system", "DEHUMIDIFIER_STAND_ALONE")]
+        assert [(path, value) for path, value, _note in result.approximations] == [("package.measures[4].options.type_of_system", "DEHUMIDIFIER_STAND_ALONE")]
 
     def test_the_house_s_own_value_chooses_the_class_of_a_like_for_like_renewal(self) -> None:
         """A roof covering that states no type renews the house's slate as slate."""
@@ -640,8 +654,8 @@ class TestTheEngine:
 
         assert CostDatabase().has_device_entry(facts.asset_class, "IE")
         assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((20.0 * area_in_m2, 40.0 * area_in_m2), abs=0.5)
-        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/5/cost"
-        assert ("package.measures[5].cost", House.BAND, True) in EconomicContextBuilder.cost_blocks(request.document)
+        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/4/cost"
+        assert ("package.measures[4].cost", House.BAND, True) in EconomicContextBuilder.cost_blocks(request.document)
 
     def test_an_unpriced_subject_without_a_row_resolves_at_zero(self) -> None:
         """The overrides a rowless class needs are all there, so the engine books it rather than failing."""

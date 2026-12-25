@@ -403,9 +403,6 @@ class EconomicsOnlyCosts:
         "temperature_control_system": MeasureCost((
             CostPart(ClassChoice("type_of_system", TEMPERATURE_CONTROLS, ComponentType.SMART_HEATING_CONTROLS), SizeBasis.ONE_UNIT, Renewal.NEW),
         )),
-        "optimize_behaviour_for_self_consumption_of_pv": MeasureCost(
-            (), nothing_bought="a change of behaviour, not a purchase: it costs nothing to carry out"
-        ),
         "other_electricity_generation": MeasureCost((
             CostPart(ClassChoice(None, {}, ComponentType.WINDTURBINE), SizeBasis.CAPACITY, Renewal.REGISTER_WHEN_PRESENT,
                      suffix="wind", when="rated_power_wind_in_watt", option="rated_power_wind_in_watt"),
@@ -556,11 +553,10 @@ class EconomicsOnlyCosts:
 
     def _declare_without_parts(self, measure_id: str, cost: MeasureCost, result: Any) -> None:
         """Give a measure none of whose parts applies its subject: costless when that means nothing is bought."""
-        result.subjects[measure_id] = measure_id
         if cost.nothing_bought is not None:
-            result.costless_subjects.append(measure_id)
-            result.subject_notes[measure_id] = cost.nothing_bought
+            result.declare_nothing_bought(measure_id, cost.nothing_bought)
             return
+        result.subjects[measure_id] = measure_id
         result.unpriced_subjects.append(measure_id)
         result.subject_notes[measure_id] = self.UNSTATED_PARTS_NOTE.format(options=", ".join(str(part.when) for part in cost.parts))
 

@@ -129,10 +129,11 @@ class TestTheWriterOnAComposedFile:
         """The battery and its energy manager leave together, with every optional binding that names them; the file still expands."""
         opened = OpenFile(Composed.GAS)
 
-        chosen = opened.writer.set_present(WriteRole.BATTERY_PRESENT, False, source="request", note="none", provenance=Composed.PROVENANCE)
+        for role in (WriteRole.BATTERY_PRESENT, WriteRole.ENERGY_MANAGER_PRESENT):
+            assert opened.writer.set_present(role, False, source="request", note="none", provenance=Composed.PROVENANCE) == "absent"
 
         model = opened.editor.build()
-        assert chosen == "metered_directly" and not {"battery", "control"} & set(model.imports)
+        assert not {"battery", "control"} & set(model.imports)
         entries: List[Any] = [*model.components.values(), *model.imports.values()]
         partners = [partner for entry in entries for partner in entry.verbs.optional_bind.values()]
         assert not [partner for partner in partners if partner.split(".")[0] in ("battery", "control")]
@@ -149,7 +150,7 @@ class TestWhatATranslationMayNotChange:
         "'components.RoomThermostat.optional-bind'": lambda document: document["components"]["RoomThermostat"].pop("optional-bind"),
         "imports: it adds second": lambda document: document["imports"].update(second=document["imports"]["pv"]),
         "imports: it removes non-optional import(s) dhw": lambda document: document["imports"].pop("dhw"),
-        "battery and control must be": lambda document: document["imports"].pop("battery"),
+        "a battery needs the control import": lambda document: document["imports"].pop("control"),
         "'imports.heating.assembly'": lambda document: document["imports"]["heating"].update(assembly="heating/oil_boiler"),
         "imports.battery.instances: it adds second": lambda document: document["imports"]["battery"]["instances"].update(second={}),
         "'imports.dhw.bind'": lambda document: document["imports"]["dhw"].update(bind={"circuit": "heating.space_heating"}),

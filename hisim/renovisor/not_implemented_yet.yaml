@@ -636,8 +636,9 @@
 # --- Ventilation, controls, appliances, behaviour
 
 - measure: optimize_behaviour_for_self_consumption_of_pv
-  note: No energy management system without a battery yet.
-  tracked: hisim-renovisor-translator-epc.3
+  when: heating.type_of_system not in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: HiSim's energy manager shifts heat pumps only, so a house without a heat pump is simulated and priced without it.
+  tracked: hisim-controllable-lpg-devices-e8e9
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 

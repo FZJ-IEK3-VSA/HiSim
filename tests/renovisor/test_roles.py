@@ -50,9 +50,9 @@ class TestRoleTablesAndNames:
         assert set(mapped) == set(WriteRole)
 
     def test_every_value_written_can_be_read_in_the_expanded_system(self) -> None:
-        """A constructor and the presence of the battery are no single field; every other role names one."""
+        """A constructor and the presence of a device are no single field; every other role names one."""
         table = ComposedRoleTable(ComposedNames.SHARED)
-        not_fields = set(ComposedRoleTable.CONSTRUCTORS) | {WriteRole.BATTERY_PRESENT}
+        not_fields = set(ComposedRoleTable.CONSTRUCTORS) | {WriteRole.BATTERY_PRESENT, WriteRole.ENERGY_MANAGER_PRESENT}
         for role in set(WriteRole) - not_fields:
             assert table.field_target(role, generator_class="GenericBoiler").field_name
         for role in not_fields:
@@ -149,9 +149,11 @@ class TestRoleWriter:
         with pytest.raises(KeyError):
             writer.swap(WriteRole.SITE_WEATHER_CONSTRUCTOR, {"location": "DE_Aachen"}, source="address.country", note="says nothing", provenance={})
 
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE) == "ems_with_battery"
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE) == "present"
         assert editor.has_import("battery") and editor.has_import("control")
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE) == "metered_directly"
-        assert not editor.has_import("battery") and not editor.has_import("control")
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE) == "absent"
+        assert not editor.has_import("battery") and editor.has_import("control")
+        assert writer.set_present(WriteRole.ENERGY_MANAGER_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE) == "absent"
+        assert not editor.has_import("control")
         assert writer.target_of(WriteRole.BATTERY_PRESENT) == "imports.battery"
         assert writer.target_of(WriteRole.PV_POWER) == "imports.pv.instances.pv_system.power_in_watt"

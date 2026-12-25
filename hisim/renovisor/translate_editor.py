@@ -407,8 +407,8 @@ class ImportRule:
         illegal_drops = sorted(dropped - cls.OPTIONAL_IMPORTS)
         if illegal_drops:
             raise TranslateError(f"imports: it removes non-optional import(s) {', '.join(illegal_drops)}")
-        if ("battery" in dropped) != ("control" in dropped):
-            raise TranslateError("imports: battery and control must be dropped or kept together")
+        if "control" in dropped and "battery" not in dropped:
+            raise TranslateError("imports: a battery needs the control import, so control may only be dropped with it")
 
         for key in base:
             if key in cls.MUTABLE_TOP_LEVEL_KEYS:

@@ -152,4 +152,7 @@ the translator's own build rather than a user's request.
 #: ``temperature_setpoints`` now sets too, and the house's windows stay shut. An evaporative cooler and a unit that only heats
 #: are priced and not simulated, as before. The unit is priced by its capacity at 35 °C instead of its largest one, and one
 #: that states no size at the 2 kW it is simulated with.
-TRANSLATOR_VERSION: str = "7.4.0"
+#: ``7.5.0`` the measure ``optimize_behaviour_for_self_consumption_of_pv`` is simulated in a house with a heat pump and
+#: photovoltaics: a house without a battery gets an energy manager, which runs the heat pump on surplus solar power and is priced as
+#: a device. In a house without a heat pump the measure stays ``not_implemented_yet``.
+TRANSLATOR_VERSION: str = "7.5.0"

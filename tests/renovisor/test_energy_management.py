@@ -1,0 +1,201 @@
+"""The energy manager of a RenoVisor house without a battery: which houses have one, what it costs and what it does on a sunny day."""
+
+import copy
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+
+import pytest
+
+from hisim.loadtypes import ComponentType
+from hisim.renovisor.economics import RealizedTwin
+from hisim.renovisor.energy_management import EnergyManagement
+from hisim.renovisor.translate import TranslatedSystem
+from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
+from tests.renovisor.test_air_conditioning import OneDay
+from tests.renovisor.test_translate import baseline, translate
+
+
+class Houses:
+    """Houses with the measure, by their heat generator and their devices."""
+
+    #: The name of the energy manager in the translated file.
+    MANAGER: ClassVar[str] = "control-EMS"
+    OCCURRENCES: ClassVar[str] = "already_performed_measures"
+    #: The faces of the arrays: one of 8 kW, an array that states nothing, and no array.
+    EIGHT_KILOWATT: ClassVar[Tuple[Mapping[str, Any], ...]] = ({"power_in_watt": 8000},)
+    UNSTATED: ClassVar[Tuple[Mapping[str, Any], ...]] = ()
+    NO_ARRAY: ClassVar[None] = None
+    BATTERY: ClassVar[Mapping[str, Any]] = {"capacity_in_kwh": 8}
+
+    @classmethod
+    def house(
+        cls, generator: HeatGenerator, *, faces: Optional[Tuple[Mapping[str, Any], ...]] = UNSTATED,
+        battery: Optional[Mapping[str, Any]] = None, own: Any = None,
+    ) -> Dict[str, Any]:
+        """Return the mockup's house with the generator and the devices; `own` is what the inventory says of the measure."""
+        photovoltaics = None if faces is None else {"faces": [dict(face) for face in faces]} if faces else {}
+        return baseline(
+            {
+                f"{cls.OCCURRENCES}.heating_system.type_of_system": generator.value,
+                f"{cls.OCCURRENCES}.photovoltaic_system": photovoltaics,
+                f"{cls.OCCURRENCES}.battery_system": battery,
+                f"{cls.OCCURRENCES}.{EnergyManagement.MEASURE}": own,
+            }
+        )
+
+    @staticmethod
+    def planned(document: Mapping[str, Any], *others: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return a document whose package holds the measure and others beside it."""
+        with_plan = copy.deepcopy(dict(document))
+        with_plan["package"]["measures"] = [{"id": EnergyManagement.MEASURE, "options": {}}, *copy.deepcopy(list(others))]
+        return with_plan
+
+    @staticmethod
+    def imports(system: TranslatedSystem) -> List[str]:
+        """Return which of the array, the battery and the energy manager the file has."""
+        return [name for name in ("pv", "battery", "control") if name in system.model.imports]
+
+
+@pytest.mark.base
+class TestWhichHousesHaveOne:
+    """A house with a heat pump and photovoltaics; a battery brings an energy manager anyway."""
+
+    @pytest.mark.parametrize("generator", HeatGenerator.heat_pumps(), ids=lambda generator: generator.value)
+    def test_a_heat_pump_beside_photovoltaics_gets_one(self, generator: HeatGenerator) -> None:
+        """The measure adds the energy manager, whether the building has it already or a plan carries it out."""
+        without = translate(Houses.house(generator))
+        own = translate(Houses.house(generator, own={}))
+        planned = translate(Houses.planned(Houses.house(generator)))
+
+        assert Houses.imports(without) == ["pv"]
+        assert Houses.imports(own) == Houses.imports(planned) == ["pv", "control"]
+        assert own.model.components == planned.model.components
+        line = own.report.line(f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.MEASURE}")
+        assert line is not None and (line.status, line.note) == (ReportStatus.APPROXIMATED, EnergyManagement.NOTE)
+        assert planned.report.measures()[0]["status"] == ReportStatus.APPROXIMATED.value
+
+    @pytest.mark.parametrize("battery", [None, Houses.BATTERY], ids=["no battery", "battery"])
+    @pytest.mark.parametrize(
+        "generator, faces",
+        [
+            (HeatGenerator.CONDENSING_GAS_HEATING, Houses.UNSTATED),
+            (HeatGenerator.DISTRICT_HEATING, Houses.UNSTATED),
+            (HeatGenerator.ELECTRIC_HEATING, Houses.UNSTATED),
+            (HeatGenerator.CONDENSING_GAS_HEATING, Houses.NO_ARRAY),
+        ],
+        ids=["gas", "district heating", "electric heating", "gas without photovoltaics"],
+    )
+    def test_the_measure_changes_nothing_in_other_houses_and_says_so(
+        self, generator: HeatGenerator, faces: Optional[Tuple[Mapping[str, Any], ...]], battery: Optional[Mapping[str, Any]]
+    ) -> None:
+        """The energy system is the one without the measure, nothing is bought, and the line is ``not_implemented_yet``."""
+        house = Houses.house(generator, faces=faces, battery=battery)
+        without, planned = translate(house), translate(Houses.planned(house))
+        own = translate(Houses.house(generator, faces=faces, battery=battery, own={}))
+
+        for system in (planned, own):
+            assert (system.model.components, system.model.imports) == (without.model.components, without.model.imports)
+        assert planned.report.measures()[0]["status"] == ReportStatus.NOT_IMPLEMENTED_YET.value
+        assert EnergyManagement.MEASURE not in planned.report.to_json()["subjects"].values()
+        line = own.report.line(f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.MEASURE}")
+        assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
+
+    def test_a_house_that_says_it_has_none_is_understood(self) -> None:
+        """``none`` in the inventory leaves the energy manager out and is ``used``."""
+        system = translate(Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP, own="none"))
+        line = system.report.line(f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.MEASURE}")
+        assert Houses.imports(system) == ["pv"]
+        assert line is not None and line.status is ReportStatus.USED
+
+    def test_the_package_as_a_whole_decides(self) -> None:
+        """A gas house that gets a heat pump and photovoltaics in the same package gets the energy manager, in whatever order."""
+        gas = Houses.house(HeatGenerator.CONDENSING_GAS_HEATING, faces=Houses.NO_ARRAY)
+        others = (
+            {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
+            {"id": "photovoltaic_system", "options": {"faces": [dict(Houses.EIGHT_KILOWATT[0])]}},
+        )
+        assert Houses.imports(translate(Houses.planned(gas, *others))) == ["pv", "control"]
+        assert Houses.imports(translate(Houses.planned(gas, others[1]))) == ["pv"]
+
+    @pytest.mark.parametrize("battery", [None, Houses.BATTERY], ids=["no battery", "battery"])
+    def test_without_photovoltaics_nothing_changes_and_nothing_is_bought(self, battery: Optional[Mapping[str, Any]]) -> None:
+        """There is no surplus to use: the file is the one without the measure, whose row says why it carries no money."""
+        house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP, faces=Houses.NO_ARRAY, battery=battery)
+        without, planned = translate(house), translate(Houses.planned(house))
+        report = planned.report.to_json()
+
+        assert (planned.model.components, planned.model.imports) == (without.model.components, without.model.imports)
+        assert EnergyManagement.MEASURE in report["costless_subjects"]
+        note = EnergyManagement.NO_SURPLUS_NOTE if battery is None else EnergyManagement.NOTHING_BOUGHT_NOTE.format(system="battery_system")
+        assert report["subject_notes"][EnergyManagement.MEASURE] == note
+
+
+@pytest.mark.base
+class TestTheCosts:
+    """The energy manager is paid for once."""
+
+    HEAT_PUMP: ClassVar[HeatGenerator] = HeatGenerator.AIR_SOURCE_HEAT_PUMP
+
+    def test_without_a_battery_the_measure_buys_a_device(self) -> None:
+        """The simulated energy manager is the subject of the measure, priced as one ``ENERGY_MANAGEMENT_SYSTEM``."""
+        system = translate(Houses.planned(Houses.house(self.HEAT_PUMP)))
+        report = system.report.to_json()
+
+        assert report["subjects"][Houses.MANAGER] == EnergyManagement.MEASURE
+        assert Houses.MANAGER not in report["costless_subjects"] and EnergyManagement.MEASURE not in report["subjects"]
+        facts = RealizedTwin.of(system.model).facts_of_component(Houses.MANAGER)
+        assert facts is not None and facts.asset_class is ComponentType.ENERGY_MANAGEMENT_SYSTEM
+        assert system.economic_context is not None
+        assert Houses.MANAGER not in system.economic_context.costless_subjects
+
+    def test_the_building_s_own_is_registered_and_not_bought(self) -> None:
+        """A house that has it already pays only for its renewal."""
+        system = translate(Houses.house(self.HEAT_PUMP, own={}))
+        assert system.economic_context is not None and system.economic_context.existing_assets is not None
+        entry = system.economic_context.existing_assets.find(ComponentType.ENERGY_MANAGEMENT_SYSTEM)
+        assert entry is not None and entry.replacement_cost_override_in_euro is None
+        assert system.report.to_json()["subjects"].get(Houses.MANAGER) is None
+
+    @pytest.mark.parametrize("in_plan", [True, False], ids=["planned battery", "building's battery"])
+    def test_with_a_battery_nothing_is_bought(self, in_plan: bool) -> None:
+        """The battery brings the energy manager, so the measure has a row of its own without money."""
+        house = Houses.house(self.HEAT_PUMP, battery=None if in_plan else Houses.BATTERY)
+        others = [{"id": "battery_system", "options": Houses.BATTERY}] if in_plan else []
+        report = translate(Houses.planned(house, *others)).report.to_json()
+
+        assert set(report["costless_subjects"]) == {Houses.MANAGER, EnergyManagement.MEASURE}
+        assert report["subjects"][EnergyManagement.MEASURE] == EnergyManagement.MEASURE
+        assert report["subjects"].get(Houses.MANAGER) == ("battery_system" if in_plan else None)
+        assert "battery_system" in report["subject_notes"][EnergyManagement.MEASURE]
+
+    @pytest.mark.parametrize(
+        "kind, is_bought_by_the_measure", [("energy_management_system", False), ("smart_heating_control_system", True)]
+    )
+    def test_a_planned_energy_management_system_is_not_bought_twice(self, kind: str, is_bought_by_the_measure: bool) -> None:
+        """The heating control of the same package may be the energy manager already; a smart thermostat is not."""
+        control = {"id": "temperature_control_system", "options": {"type_of_system": kind}}
+        report = translate(Houses.planned(Houses.house(self.HEAT_PUMP), control)).report.to_json()
+        assert (Houses.MANAGER not in report["costless_subjects"]) is is_bought_by_the_measure
+        assert (EnergyManagement.MEASURE in report["costless_subjects"]) is not is_bought_by_the_measure
+
+
+@pytest.mark.system_setups
+class TestASunnyDay:
+    """A heat pump and 8 kW of photovoltaics, without a battery, on a sunny day in April."""
+
+    DAY: ClassVar[str] = "2019-04-20"
+
+    def test_the_heat_pump_runs_on_the_surplus(self, tmp_path: Path) -> None:
+        """With the measure the heat pump's set points rise with the surplus, and the house sells less electricity."""
+        house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP, faces=Houses.EIGHT_KILOWATT)
+        days = {}
+        for name, document in (("without", house), ("with", Houses.planned(house))):
+            (tmp_path / name).mkdir()
+            days[name] = OneDay(document, self.DAY, tmp_path / name)
+
+        sold = {name: day.energy_in_kilowatt_hour("grid-ElectricityMeter", "ElectricityToGridInWatt") for name, day in days.items()}
+        assert sold["with"] < sold["without"] - 3.0
+        manager, meter = days["with"], "grid-ElectricityMeter"
+        assert manager.series(Houses.MANAGER, "BuildingTemperatureModifierInKelvin").max() > 0.0
+        exchange = manager.series(meter, "ElectricityToGridInWatt") - manager.series(meter, "ElectricityFromGridInWatt")
+        assert manager.series(Houses.MANAGER, "TotalElectricityToOrFromGrid").to_numpy() == pytest.approx(exchange.to_numpy(), abs=1.0)

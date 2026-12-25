@@ -857,7 +857,8 @@ class TestTheDocument:
         # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater,
         # and the building's collector supplies (dhw_only and dhw_and_space_heating) approximated beside a
         # planned collector that states either supplies value (hisim-planned-collector-beside-stated-supplies-c566).
-        assert len(found) == 14 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 211
+        # The use of surplus solar power beside each of the three heat pumps ends the sum.
+        assert len(found) == 14 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 + 3 == 214
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -2137,5 +2138,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 211
+        assert len(cases) == 214
         assert not failures

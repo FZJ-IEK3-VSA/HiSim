@@ -34,7 +34,7 @@ It applies to people and agents alike.
    - A title or text with a marker like `[skip ci]` blocks the label: a squash merge takes the text over, and `main` would
      get no CI.
 
-   `follow --wait` does all this every 90 seconds and looks at the label `ready to merge` every two minutes. A failed CI, a conflict or a run that
+   `follow --wait` looks for free runners every minute and renews the label `ready to merge` every 30 seconds. A failed CI, a conflict or a run that
    did not start or was cancelled twice is printed with `needs_a_person`; an agent that watches the output is woken by it. After each merge it prepares the next pull request, and before the push
    it runs the test files both sides changed.
 4. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes

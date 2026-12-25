@@ -680,10 +680,10 @@ def test_two_batteries_lie_inside_each_other(chp_layout: Layout) -> None:
     assert ParameterBuilder.lateral_input_rank(graph, discharge["Bat1"]) == pytest.approx(-0.2)
     assert ParameterBuilder.lateral_input_rank(graph, next(f for f in graph.node("M").flows if f.label == "CHP2.out")) == pytest.approx(8.0)
     paths = {name: Repair.chain_to_root(parameters, name) for name in ("Bat1", "Bat2", "House", "M")}
-    assert Repair.is_nearer_sibling(graph, parameters, paths["Bat2"], paths["Bat1"])
-    assert not Repair.is_nearer_sibling(graph, parameters, paths["Bat1"], paths["Bat2"])
-    assert not Repair.is_nearer_sibling(graph, parameters, paths["Bat1"], paths["House"])
-    assert not Repair.is_nearer_sibling(graph, parameters, paths["Bat1"], paths["M"])
+    assert Repair.is_shallower_sibling(graph, parameters, paths["Bat2"], paths["Bat1"])
+    assert not Repair.is_shallower_sibling(graph, parameters, paths["Bat1"], paths["Bat2"])
+    assert not Repair.is_shallower_sibling(graph, parameters, paths["Bat1"], paths["House"])
+    assert not Repair.is_shallower_sibling(graph, parameters, paths["Bat1"], paths["M"])
     assert chp_layout.drawing is not None
     drawn = chp_layout.drawing.drawn
     assert drawn["Bat2"].centre[1] > drawn["Bat1"].centre[1] and drawn["Bat2"].centre[0] < drawn["Bat1"].centre[0]

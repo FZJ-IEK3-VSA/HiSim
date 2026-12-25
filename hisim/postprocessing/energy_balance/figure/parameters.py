@@ -643,7 +643,8 @@ class ParameterBuilder:
         Cross-link inputs on a lateral side go the other way round, smallest nearest the
         trunk: the source stacks them largest first from its frame's top, and the connectors nest without crossing only
         when the largest enters farthest from the trunk (the household's two heat flows into the building). The inputs
-        from the node's own children go in the order of the children (``lateral_input_rank``).
+        from the node's own children go in the order of the children (``lateral_input_rank``); equal ones by the name of the
+        other end, so the charge and the discharge of two equal batteries keep the same order.
         A cross-link at the head of a node that hangs below its parent goes below every other output there, away from
         the parent's row, so the connector starts free instead of enclosed (the electricity of a CHP under the hydrogen
         meter, beside its heat). At a node above the row, a hot-water tank, it stays on top.
@@ -671,7 +672,7 @@ class ParameterBuilder:
             if flow.kind is FlowKind.LINK:
                 rank = ParameterBuilder.SLOT_RANK.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(ParameterBuilder.SLOT_RANK))
                 is_lateral_input = flow.is_input and params.orientation != 0
-                return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow) if is_lateral_input else -flow.magnitude_kwh, params.flow_id
+                return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow) if is_lateral_input else -flow.magnitude_kwh, f"{flow.other_end}|{params.flow_id}"
             return (3 if flow.kind is FlowKind.RESIDUAL else 2), 0, -flow.magnitude_kwh, params.flow_id
 
         return [f.flow_id for f in sorted(flows, key=key)]

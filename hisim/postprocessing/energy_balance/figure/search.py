@@ -315,13 +315,14 @@ class Repair:
         return max(0.0, fixed_high - moving_low + margin)
 
     @staticmethod
-    def is_nearer_sibling(graph: DrawnGraph, parameters: Parameters, path: Sequence[str], other_path: Sequence[str]) -> bool:
-        """Return whether a branch hangs nearer its parent's trunk than a sibling of the same role on the same side.
+    def is_shallower_sibling(graph: DrawnGraph, parameters: Parameters, path: Sequence[str], other_path: Sequence[str]) -> bool:
+        """Return whether a branch stays shallow against a sibling of the same role on the same side of their parent.
 
-        The nearer one stays shallow and the farther one goes deeper: a battery gives back on the side of the trunk's
-        tail, so the deeper battery's band runs under the shallow one. The other way round it would cross the line that
-        feeds its neighbour. Example: of two batteries below a meter, the one charged more is stacked nearest the trunk
-        and stays.
+        Of two children the parent feeds, the one nearest the trunk stays: a battery gives back on the side of the
+        trunk's tail, so the deeper battery's band runs under the shallow one. Of two sources that feed the parent, the
+        one farthest from the trunk stays: a source stretches away from the trunk, over the bands of the farther ones.
+        The other way round a sibling would cross the band of its neighbour. Example: of two batteries below a meter the
+        one charged more is stacked nearest the trunk and stays; of two PV systems above it the one nearest the trunk goes higher.
 
         Args:
             graph: The drawn graph, for the roles.
@@ -338,7 +339,9 @@ class Repair:
         if graph.roles[branch.component] is not graph.roles[other.component] or flow.orientation != other_flow.orientation or flow.orientation == 0:
             return False
         # The library stacks a frame's top in list order from the trunk and its bottom in reversed order.
-        return (parent.index(flow.flow_id) - parent.index(other_flow.flow_id)) * flow.orientation < 0
+        is_nearer = (parent.index(flow.flow_id) - parent.index(other_flow.flow_id)) * flow.orientation < 0
+        feeds_parent = flow.value_kwh > 0
+        return is_nearer != feeds_parent
 
     @staticmethod
     def band_move(
@@ -349,11 +352,11 @@ class Repair:
         Of the two, the later one in the build order moves. In another tree than the earlier one, its tree slides away
         from the chain until clear; in the same tree, the tree connection of its branch below the common ancestor is
         lengthened until its subtree clears the other by ``node_margin`` (siblings are staggered in depth). Of two
-        siblings of one role on one side, the one farther from the trunk moves (``is_nearer_sibling``).
+        siblings of one role on one side, ``is_shallower_sibling`` names the one that stays.
         """
         first, second = sorted(pair, key=parameters.position)
         path_first, path_second = Repair.chain_to_root(parameters, first), Repair.chain_to_root(parameters, second)
-        if Repair.is_nearer_sibling(graph, parameters, path_second, path_first):
+        if Repair.is_shallower_sibling(graph, parameters, path_second, path_first):
             first, second, path_first, path_second = second, first, path_second, path_first
         box_first = TreePlacement.box_of(drawn, [first])
         if path_first[-1] != path_second[-1]:

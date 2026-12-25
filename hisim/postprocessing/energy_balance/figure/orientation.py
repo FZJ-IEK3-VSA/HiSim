@@ -314,8 +314,9 @@ class Orientation:
 
         Electricity from a PV or another source without inputs comes into the tail, or from the north when the meter
         hangs from another node or a larger source stands in front of it (:meth:`tail_source`), whose band holds the
-        tail: both at the tail, the source would lie under that band. Grid import comes from the north when a PV or
-        another node feeds the tail, else into the tail; grid export goes north from the chain's root, else to the head;
+        tail: both at the tail, the source would lie under that band. Grid import comes from the north when a PV
+        feeds the meter or the meter hangs from another node, else into the tail, there beside another source (a wind
+        park's transformer) if there is one; grid export goes north from the chain's root, else to the head;
         electricity to a collector or a cooler (both above the chain) goes north, to a generator or converter on the
         chain to the head.
         """

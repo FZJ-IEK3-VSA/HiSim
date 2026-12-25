@@ -1090,7 +1090,7 @@ class Inventory:
         RuleRecord(
             rule_id="house.room_temperature_controllers_need_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks=(
-                "room-temperature controllers need a building: mandatory indoor temperature: AirConditionerController, SimpleAirConditioner, L1CHPController, "
+                "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, SimpleAirConditioner, L1CHPController, "
                 "IdealizedElectricHeaterController"
             ),
             lives="hisim/components/air_conditioner.py, simple_air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
@@ -1160,13 +1160,13 @@ class Inventory:
         RuleRecord(
             rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build / step", enforcement="E",
             checks=(
-                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; by default "
+                "comfort bands: the air conditioner's finite, positive hysteresis; by default "
                 "the building's two set points may overlap because its demand heats only in the heating season and cools "
                 "only outside it, whereas with both_set_points_every_step effective heating <= cooling is enforced on "
                 "every step"
             ),
             lives=(
-                "hisim/components/air_conditioner.py:AirConditionerController.__init__, "
+                "hisim/components/air_conditioner.py:AirConditionerControllerConfig.__post_init__, "
                 "building/building.py:Building.set_temperature_held_in_celsius"
             ),
             note="the band's values by use",

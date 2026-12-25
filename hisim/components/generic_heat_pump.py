@@ -860,8 +860,7 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
     components and sends signal to the heat pump for
     activation or deactivation.
 
-    Like :class:`hisim.components.air_conditioner.AirConditionerController`, it samples the
-    building's thermal-mass temperature and the electricity balance once per step and decides
+    It samples the building's thermal-mass temperature and the electricity balance once per step and decides
     the next step on the sample committed at the end of the previous step. Every pass of a step
     therefore sends the same signal, and the result does not depend on how the step's iteration
     starts.

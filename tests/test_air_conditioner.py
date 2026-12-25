@@ -94,13 +94,14 @@ def test_heat_and_electricity_follow_the_power_share_and_the_part_of_the_step(si
 
 
 @pytest.mark.base
-def test_the_unit_calculates_in_a_forced_pass_like_in_any_other() -> None:
+def test_the_unit_calculates_in_a_forced_pass_like_in_any_other(monkeypatch: pytest.MonkeyPatch) -> None:
     """The unit is physics: a forced pass that repeated the last heat beside a new signal would book wrong electricity."""
-    step = OneStep(AirConditioner(OneStep.parameters(), Units.with_points()))
+    unit = AirConditioner(OneStep.parameters(), Units.with_points())
+    step = OneStep(unit)
     inputs = {"TemperatureOutside": 30.0, "TemperatureIndoorAir": 24.0, "ModulatingPowerSignal": -0.8, "RequestedPartLoadRatio": 1.0}
     free = step.run(inputs)
-    original = step.component.i_simulate
-    step.component.i_simulate = lambda timestep, stsv, _force: original(timestep, stsv, True)  # type: ignore[method-assign]
+    simulate = unit.i_simulate
+    monkeypatch.setattr(unit, "i_simulate", lambda timestep, stsv, _force: simulate(timestep, stsv, True))
     assert step.run(inputs) == free
 
 

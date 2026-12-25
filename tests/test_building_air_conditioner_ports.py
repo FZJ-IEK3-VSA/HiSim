@@ -76,14 +76,14 @@ def test_the_response_is_the_derivative_of_the_solved_step(extra_conductance_in_
 
     def air_in_celsius(heat_in_watt: float) -> float:
         """Return the solved indoor air temperature, in °C, with this heat to the air node, in W."""
-        return building.calc_crank_nicolson(
+        return float(building.calc_crank_nicolson(
             internal_heat_gains_in_watt=300.0,
             solar_heat_gains_in_watt=800.0,
             outside_temperature_in_celsius=30.0,
             thermal_mass_temperature_prev_in_celsius=25.0,
             thermal_power_delivered_in_watt=heat_in_watt,
             ventilation_conductance_in_watt_per_kelvin=conductance,
-        )[2]
+        )[2])
 
     assert building.indoor_air_response_in_kelvin_per_watt(conductance) == pytest.approx(
         (air_in_celsius(0.0) - air_in_celsius(-1000.0)) / 1000.0, rel=1e-9

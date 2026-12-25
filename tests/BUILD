@@ -18,7 +18,8 @@ python_tests(
     overrides={
         "test_advanced_battery_bslib.py": {"dependencies": ["simulation_parameters:files"]},
         "test_advanced_fuel_cell.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_air_conditioner.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_air_conditioner.py": {"dependencies": ["hisim/inputs:smart_devices", "simulation_parameters:files"]},
+        "test_air_conditioner_controller.py": {"dependencies": ["simulation_parameters:files", "tests/goldens:files"]},
         "test_air_conditioner_sizing.py": {"dependencies": ["hisim/inputs:smart_devices", "simulation_parameters:files"]},
         "test_battery_controller.py": {"dependencies": ["simulation_parameters:files"]},
         "test_battery_installation_location.py": {"dependencies": ["simulation_parameters:files"]},

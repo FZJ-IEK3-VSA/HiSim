@@ -1,6 +1,5 @@
 """The air conditioner's controller: its two rules, its seasons, its memory and one solved step with the unit and the building."""
 
-import dataclasses
 from typing import Any, ClassVar, Dict, List, Tuple
 
 import pytest
@@ -294,7 +293,7 @@ def test_the_signal_carries_the_direction(mode: Mode, expected: float) -> None:
 def test_a_controller_configuration_without_a_meaning_is_refused(field_name: str, value: float) -> None:
     """Each wrong value raises when the configuration is built, with a message that names its field."""
     with pytest.raises(ValueError, match=field_name):
-        dataclasses.replace(AirConditionerControllerConfig.preset_standard("Controller"), **{field_name: value})
+        AirConditionerControllerConfig(component_id=ComponentID(name="Controller"), **{field_name: value})  # type: ignore[arg-type]
 
 
 class SolvedStep:

@@ -651,7 +651,7 @@ class TestTheRules:
     def test_the_unsupported_country_sentence_names_the_country(self) -> None:
         """The request's refusal and the document's entry share it."""
         assert SemanticChecks.unsupported_country_message("ES") == (
-            "a dwelling in 'ES' cannot be calculated yet: HiSim has house types and weather for Spain, but no prices"
+            "a dwelling in 'ES' cannot be calculated yet: HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"
         )
         assert SemanticChecks.unsupported_country_message("DE").startswith("'DE' has no TABULA '.N.' building typology")
 

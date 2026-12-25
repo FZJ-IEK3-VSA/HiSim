@@ -2753,7 +2753,7 @@ class SemanticChecks:
     #: The countries HiSim has houses and weather for and still refuses, each with the reason its refusal gives.
     #: Deleting a row accepts the country: a request then has to state its region, if it has any, and the capability
     #: document lists it, provided its probe states a region (``ProbeSet.VALUE_PRELUDE``).
-    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim has house types and weather for Spain, but no prices"}
+    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"}
 
     @classmethod
     def accepted_countries(cls) -> Tuple[str, ...]:
@@ -2788,8 +2788,8 @@ class SemanticChecks:
         """Return why a country the request schema admits is refused, the sentence of its ``location.country.unsupported``.
 
         The refurbishment-variants document names each such country with the same sentence, so the
-        two say the same thing. Example: for ``"ES"`` it says that HiSim has no prices for Spain, and for ``"DE"`` it
-        begins ``'DE' has no TABULA '.N.' building typology``.
+        two say the same thing. Example: for ``"ES"`` it names what HiSim does not simulate for Spain yet, and for
+        ``"DE"`` it begins ``'DE' has no TABULA '.N.' building typology``.
         """
         gap = f"'{country}' has no TABULA '.N.' building typology, reviewed design temperature or weather station in HiSim"
         reason = cls.NOT_SERVED_YET.get(country)

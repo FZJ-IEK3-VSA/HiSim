@@ -51,14 +51,14 @@ def note_of(system: Any, path: str) -> str:
 class TestTheRefusal:
     """What a real request gets today."""
 
-    def test_a_complete_spanish_request_is_refused_for_the_missing_prices(self) -> None:
+    def test_a_complete_spanish_request_is_refused_for_its_unsimulated_summer(self) -> None:
         """Houses, weather and region are there, so the country is the one problem."""
         with pytest.raises(RequestError) as caught:
             Request.parse(spanish("ES-BI"))
 
         (problem,) = caught.value.problems
         assert problem.code is ProblemCode.LOCATION_COUNTRY_UNSUPPORTED
-        assert "no prices" in problem.message
+        assert "does not simulate closed shutters and air conditioning" in problem.message
         assert problem.accepted == ("IE", "NL")
 
 

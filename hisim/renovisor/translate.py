@@ -67,9 +67,9 @@ from hisim.renovisor.translate_editor import (
 class BaseFiles:
     """Which composed base file one heat generator runs, and whether its boiler has to be exchanged for the other type.
 
-    Two generators run a base file whose boiler is of the other type, so its heating assembly is exchanged:
-    ``conventional_gas_heating`` takes ``heating/gas_conventional_boiler`` in the gas file and
-    ``condensing_oil_heating`` takes ``heating/oil_condensing_boiler`` in the oil file. Every other generator that
+    Three generators run a base file whose boiler is of the other type, so its heating assembly is exchanged:
+    ``conventional_gas_heating`` and ``conventional_lpg_heating`` take ``heating/gas_conventional_boiler`` in the gas
+    file and ``condensing_oil_heating`` takes ``heating/oil_condensing_boiler`` in the oil file. Every other generator that
     shares a file with another is an approximation the whitelist carries a note for, not a change of the file.
     """
 
@@ -1378,8 +1378,8 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
         return
     if heating.flow_temperature_in_celsius is None:
         state.report.approximated(
-            path,
-            "a measure of the package replaced the generator or the emitters this value described; a new heat "
+            path, value=state.stated(path),
+            note="a measure of the package replaced the generator or the emitters this value described; a new heat "
             "pump is rated at its emitters' design-day supply, and no other generator has a flow-temperature field",
         )
         return
@@ -1814,14 +1814,14 @@ def _hot_water(state: _TranslationState) -> None:
     else:
         entry = state.whitelist.match(Unmapped.measure(f"hot_water_system.type_of_system={word}", word), state.raw)
         if entry is not None:
-            state.report.not_implemented_yet(path, entry.note, value=word)
+            state.report.not_implemented_yet(path, entry.note, value=state.stated(path) or word)
         else:
             note = (
                 SelectsNothing.HOT_WATER_COMBI
                 if word == "from_space_heating_combi"
                 else SelectsNothing.hot_water_supply(hot_water.supply.value if hot_water and hot_water.supply else None)
             )
-            state.report.approximated(path, note, target=target, value=word)
+            state.report.approximated(path, note, target=target, value=state.stated(path) or word)
     if hot_water is not None:
         _hot_water_storage(state, hot_water)
     _tank_insulation(state, hot_water)
@@ -1835,7 +1835,7 @@ def _hot_water_storage(state: _TranslationState, hot_water: Any) -> None:
     state.writer.write(
         WriteRole.DHW_STORAGE_VOLUME, hot_water.volume_heating_water_storage_in_liter, source=path,
         note="the stated storage volume pins the field HiSim would otherwise size",
-        provenance=write_provenance.dhw_storage_volume(state.stated, path, state.planned_options("hot_water_system")),
+        provenance=write_provenance.dhw_storage_volume(state.stated, path),
     )
     sent_volume = state.stated(path) if state.stated(path) is not None else hot_water.volume_heating_water_storage_in_liter
     state.report.used(path, state.writer.target_of(WriteRole.DHW_STORAGE_VOLUME), value=sent_volume)
@@ -2113,8 +2113,8 @@ def _battery(state: _TranslationState) -> None:
     capacity_path = InventoryPaths.occurrence_option("battery_system", "capacity_in_kwh")
     capacity_target = state.writer.target_of(WriteRole.BATTERY_CAPACITY)
     if battery.custom_battery_capacity_generic_in_kilowatt_hour is not None:
-        capacity = battery.custom_battery_capacity_generic_in_kilowatt_hour
-        rule = None if state.present(capacity_path) or (planned_bat is not None and "capacity_in_kwh" in planned_bat) else (
+        sent_capacity = state.stated(capacity_path) if planned_bat is None else planned_bat.get("capacity_in_kwh")
+        capacity, rule = battery.custom_battery_capacity_generic_in_kilowatt_hour, None if sent_capacity is not None else (
             f"absent from the request; read back from the stated power at {BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh"
         )
     else:

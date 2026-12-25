@@ -954,7 +954,7 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         line = next(option for option in applied.measures[0].options if option.name == "supplies")
         assert line.status is ReportStatus.DEFAULTED
         assert line.note == MeasureRegistry.SOLAR_THERMAL_DEFAULT_NOTE.format(default="dhw_only")
-        assert applied.measures[0].targets == ["groups.solar_thermal.enabled"]
+        assert applied.measures[0].targets == ["imports.solar"]
 
     def test_a_plan_without_a_heating_setpoint_keeps_the_houses(self) -> None:
         """The catalogue: "A plan that leaves it unset keeps the heating setpoint in place".

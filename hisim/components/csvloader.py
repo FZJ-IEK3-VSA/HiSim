@@ -206,7 +206,7 @@ class CSVLoader(cp.DataSourceComponent):
         Multiplication factor, in case an amplification of
         the data is required
 
-    Attributes
+    Attributes:
     ----------
     column_values_in_loaded_unit: np.ndarray
         The loaded profile values as a float array, indexed by the
@@ -225,7 +225,7 @@ class CSVLoader(cp.DataSourceComponent):
         :attr:`column_values_in_loaded_unit` when producing the output (mirrors
         ``CSVLoaderConfig.multiplier``).
 
-    Notes
+    Notes:
     -----
     ``column_values_in_loaded_unit`` was previously named
     ``self.column`` (issue #758) and then ``self.column_values``. The
@@ -513,13 +513,13 @@ class CSVLoader(cp.DataSourceComponent):
         but this alias is kept as a backward-compatible shim for any
         downstream code that may still introspect component state.
 
-        Returns
+        Returns:
         -------
         np.ndarray
             The loaded profile values (same object as
             :attr:`column_values_in_loaded_unit`).
 
-        Warns
+        Warns:
         -----
         DeprecationWarning
             Always, on every access. Use :attr:`column_values_in_loaded_unit` instead.
@@ -546,13 +546,13 @@ class CSVLoader(cp.DataSourceComponent):
         This alias is kept as a backward-compatible shim for any
         downstream code that may still reference ``column_values``.
 
-        Returns
+        Returns:
         -------
         np.ndarray
             The loaded profile values (same object as
             :attr:`column_values_in_loaded_unit`).
 
-        Warns
+        Warns:
         -----
         DeprecationWarning
             Always, on every access. Use

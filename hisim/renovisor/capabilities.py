@@ -2146,7 +2146,7 @@ class Conditions:
         pattern = cls.term_pattern()
         terms: List[Dict[str, Any]] = []
         for path, value in changes.items():
-            if path == own or path.startswith(f"{own}.") or path.startswith(f"{own}]"):
+            if path == own or path.startswith((f"{own}.", f"{own}]")):
                 continue
             if value is None or not pattern.match(path):
                 raise ValueError(

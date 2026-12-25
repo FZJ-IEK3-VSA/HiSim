@@ -2,7 +2,7 @@
 
 import json
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -117,7 +117,7 @@ class Repository:
                 for name, conclusion in self.by_hand.get(path.split("head_sha=")[1].split("&")[0], [])
             ])
         elif "/actions/runs?status=" in path:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             out = "\n".join(
                 json.dumps([number, event, branch, (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")])
                 for number, event, branch, minutes in self.runs.get(path.split("status=")[1].split("&")[0], [])
@@ -153,7 +153,7 @@ def test_one_that_is_in_the_ci_is_passed_over() -> None:
     assert (result["in_ci"], result["started"]) == (["branch-1"], 2)
 
 
-NOW = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 1, 12, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
@@ -185,7 +185,7 @@ def test_the_load_is_that_of_the_whole_repository() -> None:
     load = CiClient(repo="o/r", runner=repository.answer).load()
     assert (load.branches, load.waiting_jobs, load.free_runners) == (frozenset("ab"), 6, 5)
     assert load.newest_run is not None
-    assert timedelta(minutes=19) < datetime.now(timezone.utc) - load.newest_run < timedelta(minutes=22)
+    assert timedelta(minutes=19) < datetime.now(UTC) - load.newest_run < timedelta(minutes=22)
 
 
 def test_without_room_no_pull_request_is_asked_for() -> None:

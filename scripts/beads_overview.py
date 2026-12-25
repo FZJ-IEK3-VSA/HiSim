@@ -24,7 +24,7 @@ import subprocess  # nosec B404 -- runs the local br binary with fixed arguments
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 KINDS: Tuple[str, ...] = ("bug", "feature", "task", "chore", "docs", "question", "epic")
@@ -176,7 +176,7 @@ def _parse_time(stamp: str) -> Optional[datetime]:
     except ValueError:
         return None
     micro = int((rest + "000000")[:6]) if rest.isdigit() else 0
-    return parsed.replace(microsecond=micro, tzinfo=timezone.utc)
+    return parsed.replace(microsecond=micro, tzinfo=UTC)
 
 
 def kind_problem(bead: Bead) -> Optional[str]:
@@ -310,7 +310,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--stale-days", type=int, default=STALE_DAYS, help="days without update that count as stale")
     parser.add_argument("--gap-limit", type=int, default=10, help="beads listed per gap (the count is always full)")
     args = parser.parse_args(argv)
-    overview = build(fetch(), datetime.now(timezone.utc), args.stale_days)
+    overview = build(fetch(), datetime.now(UTC), args.stale_days)
     if args.json:
         print(json.dumps(to_json(overview), indent=2))
     else:

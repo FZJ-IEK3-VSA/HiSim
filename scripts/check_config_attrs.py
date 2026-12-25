@@ -35,7 +35,7 @@ resolve in the source tree, and it allows the serialisation API that the
 
 Gate: BLOCKING in CI (see ``.github/workflows/quality.yml``).
 
-Examples
+Examples:
 --------
     python scripts/check_config_attrs.py                    # hisim, examples, tests
     python scripts/check_config_attrs.py --root . hisim

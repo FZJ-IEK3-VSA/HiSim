@@ -1021,7 +1021,7 @@ def read_dwd_try_data(filepath: str, year: int) -> pd.DataFrame:
     # else read from .dat and calculate DNI etc.
     else:
         # get data
-        data = pd.read_csv(filepath + ".dat", sep=r"\s+", skiprows=list(range(0, 31)))
+        data = pd.read_csv(filepath + ".dat", sep=r"\s+", skiprows=list(range(31)))
 
         data.index = pd.date_range(f"{year}-01-01 00:30:00", periods=8760, freq="h", tz="Europe/Berlin")
         data["GHI"] = data["D"] + data["B"]
@@ -1499,12 +1499,12 @@ def calculate_direct_normal_irradiance_in_watt_per_square_meter(
         so that the divisor cannot approach zero toward the horizon or go negative past it. Must lie
         strictly between 0 and 90.
 
-    Returns
+    Returns:
     -------
     dni_in_watt_per_square_meter: pd.Series
         Direct normal irradiance in W/m²
 
-    Raises
+    Raises:
     ------
     ValueError
         If ``zenith_tol_in_degrees`` is not strictly between 0 and 90, or if the result contains NaN, which

@@ -502,7 +502,7 @@ class TestTheDocumentShape:
         """
         assert document["engine"]["economics_version"] == "cost-spec-v2"
         commit = document["engine"]["hisim_commit"]
-        assert commit is None or isinstance(commit, str) and commit.strip() == commit
+        assert commit is None or (isinstance(commit, str) and commit.strip() == commit)
 
     def test_the_document_states_schema_version_eight(self, document):
         """Version 8: every ``by_subject`` row's required ``source`` (``kpi_address_spec.md``).

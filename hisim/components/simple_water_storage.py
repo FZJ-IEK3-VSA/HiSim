@@ -1990,50 +1990,49 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             water_temperature_to_secondary_heat_generator_in_celsius = self.state.mean_water_temperature_in_celsius
 
         # otherwise the water in the water storage is more stratified, which demands some more calculations
+        # state controller is 1 if the heat generator delivers a mass flow rate input
+        elif state_controller == 1:
+            # hds gets water from heat generator (if heat generator is not off, mass flow is not zero)
+            water_temperature_to_heat_distribution_system_in_celsius = self.calculate_water_output_temperature(
+                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
+                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
+                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
+                water_input_temperature_in_celsius=water_temperature_from_heat_generator_in_celsius,
+            )
+            # heat generator gets water from hds (if heat generator is not off, mass flow is not zero)
+            water_temperature_to_heat_generator_in_celsius = self.calculate_water_output_temperature(
+                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
+                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
+                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
+                water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
+            )
+            water_temperature_to_secondary_heat_generator_in_celsius = self.calculate_water_output_temperature(
+                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
+                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
+                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
+                water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
+            )
+
+        # no water coming from heat generator, hds gets mean water and heat generator gets still water from hds
+        elif state_controller == 0:
+            water_temperature_to_heat_distribution_system_in_celsius = self.state.mean_water_temperature_in_celsius
+
+            water_temperature_to_heat_generator_in_celsius = self.calculate_water_output_temperature(
+                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
+                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
+                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
+                water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
+            )
+
+            water_temperature_to_secondary_heat_generator_in_celsius = self.calculate_water_output_temperature(
+                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
+                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
+                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
+                water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
+            )
+
         else:
-            # state controller is 1 if the heat generator delivers a mass flow rate input
-            if state_controller == 1:
-                # hds gets water from heat generator (if heat generator is not off, mass flow is not zero)
-                water_temperature_to_heat_distribution_system_in_celsius = self.calculate_water_output_temperature(
-                    mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                    mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                    mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                    water_input_temperature_in_celsius=water_temperature_from_heat_generator_in_celsius,
-                )
-                # heat generator gets water from hds (if heat generator is not off, mass flow is not zero)
-                water_temperature_to_heat_generator_in_celsius = self.calculate_water_output_temperature(
-                    mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                    mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                    mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                    water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-                )
-                water_temperature_to_secondary_heat_generator_in_celsius = self.calculate_water_output_temperature(
-                    mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                    mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                    mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                    water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-                )
-
-            # no water coming from heat generator, hds gets mean water and heat generator gets still water from hds
-            elif state_controller == 0:
-                water_temperature_to_heat_distribution_system_in_celsius = self.state.mean_water_temperature_in_celsius
-
-                water_temperature_to_heat_generator_in_celsius = self.calculate_water_output_temperature(
-                    mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                    mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                    mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                    water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-                )
-
-                water_temperature_to_secondary_heat_generator_in_celsius = self.calculate_water_output_temperature(
-                    mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                    mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                    mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                    water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-                )
-
-            else:
-                raise ValueError("unknown storage controller state.")
+            raise ValueError("unknown storage controller state.")
 
         # calc thermal power
         # ------------------------------

@@ -1498,7 +1498,7 @@ class StagedEvaluator:
         """
         current = {facts.subject: facts.facts for facts in stages[index].inputs.cost_facts}
         if index == 0:
-            return {subject: 1.0 for subject in current}
+            return dict.fromkeys(current, 1.0)
         previous = {facts.subject: facts.facts for facts in stages[index - 1].inputs.cost_facts}
         replaced = cls._newly_replaced_subjects(stages, index)
         charged: Dict[str, float] = {}
@@ -1777,9 +1777,8 @@ class StagedEvaluator:
                 stage_by_entry.append(owners[position])
                 used.add(subject)
                 continue
-            if entry.category is CostCategory.REPLACEMENT_RESERVE:
-                entry = replace(entry, amount_in_euro=reserve, provenance_ids=reserve_ids)
-            timeline.add(entry)
+            final_entry = replace(entry, amount_in_euro=reserve, provenance_ids=reserve_ids) if entry.category is CostCategory.REPLACEMENT_RESERVE else entry
+            timeline.add(final_entry)
             stage_by_entry.append(owners[position])
         for subject in sorted(residuals):
             if subject in used:

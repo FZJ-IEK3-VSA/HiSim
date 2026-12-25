@@ -113,7 +113,7 @@ class TestTheFiveInvariants:
         late = evaluator.evaluate([baseline, heat_pump_stage(7)], parameters, perspective)
         early_flows = flows_by_year(early.plan.timeline.entries)
         late_flows = flows_by_year(late.plan.timeline.entries)
-        for year in range(0, 3):
+        for year in range(3):
             assert early_flows.get(year, 0.0) == pytest.approx(late_flows.get(year, 0.0), abs=1e-9)
 
     def test_payer_npvs_sum_to_the_system_npv_per_slot(self, database, parameters):
@@ -789,7 +789,7 @@ class TestAReplacedBufferIsBoughtWhole:
             self._stage(self.NEW_SIZE, True, 4, "stage 2"),
         )
         # pylint: disable=protected-access
-        assert StagedEvaluator(database)._charged_subjects(stages, 2) == {}
+        assert not StagedEvaluator(database)._charged_subjects(stages, 2)
 
     def test_the_plan_books_the_new_vessel_at_its_price_and_no_credit_for_the_old_one(self, database, parameters):
         """The whole new price in the stage's year, and no anyway credit (full-cost method, hisim-ryw1).

@@ -13,23 +13,28 @@ select = [
     "F",      # pyflakes
     "E",      # pycodestyle errors
     "W",      # pycodestyle warnings
-    "D",      # pydocstyle (pep257)
+    "D",      # pydocstyle (Google convention)
     # Replaces pylint rules implemented natively in Ruff
     "PL",     # pylint (PLC, PLE, PLR, PLW)
     "RET505", # no-else-return
     "RET506", # no-else-raise
     "RET507", # no-else-continue
     "RET508", # no-else-break
+    "UP009",  # utf8-encoding-declaration
+    "UP015",  # redundant-open-modes
+    "UP017",  # datetime-timezone-utc
+    "UP018",  # unnecessary-literal-constructor
+    "UP024",  # os-error-alias
     "UP031",  # consider-using-f-string (% formatting)
     "UP032",  # consider-using-f-string (.format)
-    "B006",   # dangerous-default-value
-    "B012",   # return/continue/break-in-finally
-    "B014",   # duplicate-except
-    "B018",   # pointless-statement
-    "B023",   # cell-var-from-loop
-    "B033",   # duplicate-value
-    "B904",   # raise-missing-from
-    "C408",   # use-list-literal / use-dict-literal
+    "UP033",  # lru-cache-with-maxsize-none
+    "UP034",  # extraneous-parentheses
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "PIE",    # flake8-pie
+    "NPY",    # NumPy-specific rules
+    "RUF021", # parenthesize chained and/or expressions
+    "T20",    # no print() in hisim/ (except hisim/log.py)
     "SIM101", # consider-merging-isinstance
     "SIM118", # consider-iterating-dictionary
     "SIM201", # unnecessary-negation (!=)
@@ -53,27 +58,33 @@ select = [
     "G004",   # logging-fstring-interpolation
 ]
 ignore = [
-    # Carried over from .prospector.yml (pycodestyle / pydocstyle)
+    # Formatting / docstring style
     "E203",    # whitespace before ':' (conflicts with black)
-    "W293",    # blank line contains whitespace
     "D202",    # no blank lines allowed after function docstring
-    "D203",    # 1 blank line required before class docstring (conflicts with D211)
     "D210",    # no whitespaces allowed surrounding docstring text
     "D211",    # no blank lines allowed before class docstring
-    "D213",    # multi-line docstring summary should start at the second line (conflicts with D212)
     "D401",    # first line of docstring should be in imperative mood
-    "D406",    # section name should end with a newline
-    "D407",    # missing dashed underline after section
-    "D413",    # missing blank line after last section
-    # Carried over from .prospector.yml and pylintrc-critical-only (pylint)
+    # Pylint / bugbear / pie rules intentionally kept off
+    "B008",    # function-call-in-default-argument
+    "B905",    # zip-without-explicit-strict (enabled in follow-up PR)
+    "PIE790",  # unnecessary-placeholder (pass / ...)
     "PLC0415", # import-outside-toplevel
     "PLR0911", # too-many-return-statements (disabled in pylintrc-critical-only)
     "PLR0912", # too-many-branches
     "PLR0913", # too-many-arguments
     "PLR0915", # too-many-statements
     "PLR0917", # too-many-positional-arguments
-    "PLR1730", # consider-using-min-builtin / consider-using-max-builtin
-    "PLR2004", # magic-value-comparison (not a pylint rule)
-    "PLR5501", # collapsible-else-if (not a pylint rule)
-    "PLW2901", # redefined-loop-name (not a pylint rule)
+    "PLR2004", # magic-value-comparison
 ]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"hisim/log.py" = ["T201"]
+"tests/**" = ["T20"]
+"scripts/**" = ["T20"]
+"tools/**" = ["T20"]
+"examples/**" = ["T20"]
+"docs/**" = ["T20"]
+"setup.py" = ["T20"]

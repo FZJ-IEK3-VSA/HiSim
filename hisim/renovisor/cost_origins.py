@@ -347,7 +347,7 @@ class RequestCostOrigins:
         for name, (path, detail) in cls.BUILDING_ANSWERS.items():
             origins[name] = cls.request_field(path, detail)
         heating = origins["building.existing_heating"]
-        origins.update({name: heating for name in cls.EXISTING_HEATING_ANSWERS})
+        origins.update(dict.fromkeys(cls.EXISTING_HEATING_ANSWERS, heating))
         origins["building.existing_heating"] = heating.for_another_value()
         if existing_heating_year_origin is InstallationYearOrigin.REQUEST:
             origins["building.existing_heating.installation_year"] = cls.request_field(cls.EXISTING_HEATING_YEAR_PATH)

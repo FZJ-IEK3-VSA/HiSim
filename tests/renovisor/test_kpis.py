@@ -119,7 +119,7 @@ def layers_of(*additions: AddedLayer) -> EnvelopeLayers:
         The resolved layers; every element is 100 m2, which keeps the arithmetic checkable by eye.
     """
     areas = ElementAreas(
-        areas={element: 100.0 for element in ThermalElement},
+        areas=dict.fromkeys(ThermalElement, 100.0),
         statements={element: StatedProvenance(ParameterOrigin.REQUEST, source_text="a test", detail="a test") for element in ThermalElement},
     )
     return EnvelopeLayers.of(additions, areas, measure_paths_of(*additions))

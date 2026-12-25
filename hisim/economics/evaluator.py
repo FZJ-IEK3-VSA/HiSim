@@ -733,7 +733,8 @@ class EconomicEvaluator:
             # The price level the caller books this purchase at (a later stage's year).
             booked = booked_price_levels.get(subject, 1.0)
             timeline.extend(schedule.year_zero_entries)
-            for addend in schedule.modernization_cost_addends:
+            for raw_addend in schedule.modernization_cost_addends:
+                addend = raw_addend
                 if level.shifts:
                     addend = addend.scale(level.purchase(subject))
                 if booked != 1.0:

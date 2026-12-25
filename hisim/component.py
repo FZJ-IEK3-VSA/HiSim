@@ -819,7 +819,7 @@ class Component:
                 else:
                     with open(file_name, "a", encoding="utf-8") as file:
                         json.dump([dict_with_connection_information], file)
-            except (OSError, IOError) as e:
+            except OSError as e:
                 # Log warning instead of crashing
                 log.warning(
                     f"Failed to write component connections to {file_name}: {e}. "

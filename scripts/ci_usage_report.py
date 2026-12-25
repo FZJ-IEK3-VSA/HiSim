@@ -49,7 +49,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 
@@ -315,7 +315,7 @@ class Timestamps:
         if not value:
             return None
         try:
-            return datetime.strptime(value, cls.API_FORMAT).replace(tzinfo=timezone.utc)
+            return datetime.strptime(value, cls.API_FORMAT).replace(tzinfo=UTC)
         except ValueError:
             try:
                 return datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -325,12 +325,12 @@ class Timestamps:
     @classmethod
     def format(cls, moment: datetime) -> str:
         """Return ``moment`` as the ISO-8601 string the API expects in query filters."""
-        return moment.astimezone(timezone.utc).strftime(cls.API_FORMAT)
+        return moment.astimezone(UTC).strftime(cls.API_FORMAT)
 
     @classmethod
     def now(cls) -> datetime:
         """Return the current time as an aware UTC datetime."""
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
 
 class JobRecord:

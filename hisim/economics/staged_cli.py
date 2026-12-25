@@ -566,7 +566,7 @@ class StagedCli:
         Raises:
             StagedEvaluationError: If two stages state different values.
         """
-        if len(set(value for _directory, value in stated)) > 1:
+        if len({value for _directory, value in stated}) > 1:
             listed = ", ".join(f"{directory} -> {value}" for directory, value in stated)
             message = (
                 f"the stages of this plan disagree about the {name} they were priced with "

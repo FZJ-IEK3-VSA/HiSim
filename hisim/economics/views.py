@@ -1020,7 +1020,7 @@ class ActorFlowMatrix:
 
         Equals the nominal sum of the entries the timeline books on that payer; `actor_flow_matrix` checks this.
         """
-        nets: Dict[str, float] = {actor: 0.0 for actor in self.actors}
+        nets: Dict[str, float] = dict.fromkeys(self.actors, 0.0)
         for flow in self.flows:
             if flow.source in nets:
                 nets[flow.source] += flow.amount_in_euro

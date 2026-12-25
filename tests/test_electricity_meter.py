@@ -169,7 +169,7 @@ def _build_system(
 
 def _load_kpi_summary(result_directory: str) -> KpiFinder:
     """A finder over the KPI collection written to the simulation result directory."""
-    with open(str(Path(result_directory) / "all_kpis.json"), "r", encoding="utf-8") as file:
+    with open(str(Path(result_directory) / "all_kpis.json"), encoding="utf-8") as file:
         jsondata = json.load(file)
 
     return KpiFinder(jsondata)

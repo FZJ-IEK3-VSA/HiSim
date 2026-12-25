@@ -34,7 +34,7 @@ refuses a reference slice and a window whose timestamps differ, so a window reso
 cannot pass by accident. The tolerance is the relative tolerance of that comparison; it is zero by
 default, and the script says so loudly when it is not.
 
-Examples
+Examples:
 --------
     python scripts/midyear_oracle.py energy_systems/basic_household.energy_system.yaml
     python scripts/midyear_oracle.py energy_systems/basic_household.energy_system.yaml --start 2021-12-01 --days 3

@@ -174,7 +174,7 @@ class TestSimulationPriceEqualsBillingPrice:
             TimeOfUseBand(
                 name="night",
                 price_in_euro_per_kwh=UncertainValue.exact(0.15),
-                hours=list(range(0, 6)) + list(range(22, 24)),
+                hours=list(range(6)) + list(range(22, 24)),
             ),
             TimeOfUseBand(
                 name="day",

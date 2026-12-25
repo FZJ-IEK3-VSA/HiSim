@@ -27,7 +27,7 @@ import json
 import sys
 import urllib.error
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, ContextManager, Dict, Iterator, List, Optional, Tuple
@@ -993,7 +993,7 @@ class TestTimestamps:
     def test_the_api_format_is_parsed_as_utc(self) -> None:
         """Catches naive datetimes, which raise the moment they meet an aware one."""
         parsed = collector.Timestamps.parse("2026-09-09T05:49:30Z")
-        assert parsed == datetime(2026, 9, 9, 5, 49, 30, tzinfo=timezone.utc)
+        assert parsed == datetime(2026, 9, 9, 5, 49, 30, tzinfo=UTC)
 
     def test_an_absent_timestamp_is_not_an_error(self) -> None:
         """Catches a sweep that dies on a job the API described without timestamps."""

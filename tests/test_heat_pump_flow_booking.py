@@ -11,7 +11,7 @@ the composed heat-pump files RenoVisor translates from for a winter day, and che
 """
 
 from pathlib import Path
-from typing import Dict, List, Mapping, Tuple
+from typing import ClassVar, Dict, List, Mapping, Tuple
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -58,6 +58,24 @@ class HeatPumpTwins:
         "household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml",
         "automatic_default_connections.energy_system.yaml",
     )
+
+    #: Partition of :attr:`FILES` across the split ``test_heat_pump_flow_booking_*.py`` modules.
+    SPLIT_FILES: ClassVar[Dict[str, Tuple[str, ...]]] = {
+        "household": (
+            "household_heatpump_building_sizer.energy_system.yaml",
+            "household_heatpump_building_sizer.composed.energy_system.yaml",
+        ),
+        "car": (
+            "household_heatpump_car_building_sizer.energy_system.yaml",
+        ),
+        "solar_thermal": (
+            "household_heatpump_solar_thermal_building_sizer.energy_system.yaml",
+            "household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml",
+        ),
+        "automatic_default_connections": (
+            "automatic_default_connections.energy_system.yaml",
+        ),
+    }
 
     #: A January day: the heat pump charges the buffer and the hot-water cylinder, each on some steps. On the Aachen TRY
     #: its daily mean is 5.75 °C, but the hourly temperature the defrost reads lies below the 5 °C window for 11 hours
@@ -265,23 +283,7 @@ def run_and_check_every_step(file_name: str, directory: Path, seconds_per_timest
     )
 
 
-@pytest.mark.extendedbase2
-@pytest.mark.parametrize("file_name", HeatPumpTwins.FILES)
-def test_every_heat_pump_twin_books_the_heat_its_flow_carries_at_900_s(file_name: str, tmp_path: Path) -> None:
-    """A winter day at 900 s of every heat-pump file: flow heat equals booked heat on every step, both circuits."""
-    run_and_check_every_step(file_name, tmp_path, 900)
-
-
-@pytest.mark.extendedbase2
-@pytest.mark.parametrize("file_name", HeatPumpTwins.FILES)
-def test_every_heat_pump_twin_books_the_heat_its_flow_carries_at_60_s(file_name: str, tmp_path: Path) -> None:
-    """The same winter day at 60 s, where the heat pump starts and stops within the hour."""
-    run_and_check_every_step(file_name, tmp_path, 60)
-
-
-@pytest.mark.extendedbase2
-@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
-def test_a_frosty_day_books_every_defrost_where_its_heat_leaves(seconds_per_timestep: int, tmp_path: Path) -> None:
+def check_frosty_day(seconds_per_timestep: int, directory: Path) -> None:
     """The household twin on a frosty day: the defrost branches of the check hold, also in hot-water steps.
 
     The winter day of the other runs frosts only in its colder hours. On :attr:`HeatPumpTwins.FROSTY_DAY` the outdoor
@@ -289,7 +291,10 @@ def test_a_frosty_day_books_every_defrost_where_its_heat_leaves(seconds_per_time
     time, so the hot-water branch of the booking is taken.
     """
     results = HeatPumpTwins.run(
-        "household_heatpump_building_sizer.energy_system.yaml", tmp_path, seconds_per_timestep, day=HeatPumpTwins.FROSTY_DAY
+        "household_heatpump_building_sizer.energy_system.yaml",
+        directory,
+        seconds_per_timestep,
+        day=HeatPumpTwins.FROSTY_DAY,
     )
     outputs = HeatPumpTwins.columns(results)
     check_every_step(outputs)
@@ -298,6 +303,14 @@ def test_a_frosty_day_books_every_defrost_where_its_heat_leaves(seconds_per_time
     assert defrosting.any(), "the frosty day does not defrost"
     if seconds_per_timestep == 900:
         assert (defrosting & hot_water_mode).any(), "no hot-water step defrosts on the frosty day"
+
+
+@pytest.mark.base
+def test_every_heat_pump_twin_file_belongs_to_exactly_one_split_module() -> None:
+    """The split modules partition :attr:`HeatPumpTwins.FILES` without omission or overlap."""
+    assigned = [name for names in HeatPumpTwins.SPLIT_FILES.values() for name in names]
+    assert len(assigned) == len(set(assigned)), "duplicate file in HeatPumpTwins.SPLIT_FILES"
+    assert set(assigned) == set(HeatPumpTwins.FILES)
 
 
 class SingleStep:

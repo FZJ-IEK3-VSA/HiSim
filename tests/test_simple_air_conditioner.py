@@ -609,7 +609,8 @@ def test_integration_controller_and_component_end_to_end() -> None:
     """End-to-end: controller reads indoor temp, commands modulation, component outputs powers.
 
     Scenario: indoor temp 26 °C (above 24.5 deadband), outdoor 35 °C.
-    The controller should command -1.0, and the component should deliver
+    The controller commands 0.0 in the first step, which has no earlier sample, and -1.0 in the second. The component
+    should then deliver
     negative thermal power (cooling) with a positive EER and positive electrical consumption.
     """
     my_simulation_parameters = _make_simulation_parameters()

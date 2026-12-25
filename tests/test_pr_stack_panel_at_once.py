@@ -68,7 +68,7 @@ def test_who_is_passed_over(stack: Stack, asked: List[int], change: Dict[str, An
 
 
 def test_after_a_merge_it_waits_for_the_preparation(stack: Stack, asked: List[int]) -> None:
-    """GitHub lets the next one target ``main`` at once and shows the merged lines as its own, which could reach the panel's limit."""
+    """The next one targets ``main`` at once, and GitHub shows the merged lines as its own, which could reach the panel's limit."""
     stack.merge()
     stack.pull_requests[2].update({"labels": REVIEWED, "baseRefName": "main"})
     follower = stack.follower()

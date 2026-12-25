@@ -145,8 +145,9 @@ the translator's own build rather than a user's request.
 #: thickness, planned or in the house, as that material's at that thickness, no longer as its cost class's figure per m2.
 #: ``7.3.0`` the starting energy system is put together from a site template and assemblies instead of read from
 #: ``energy_systems/``. No simulated value changes. ``base_file`` of the mapping report and of ``result.json`` names the site
-#: template (``hydronic_buffer.site.yaml``), the line of the heat generator names the imported assembly as its target, and the
-#: command-line option ``--base-files`` is gone.
+#: template (``hydronic_buffer.site.yaml``), the line of the heat generator names the imported assembly as its target, the line
+#: of a house without a solar thermal collector has the target ``imports.solar`` and a shorter note, and the command-line option
+#: ``--base-files`` is gone.
 #: ``7.4.0`` a solar thermal collector is simulated beside every heat generator, no longer only beside a gas boiler and an
 #: air-source heat pump. The energy manager also shifts the heat pump of a house with a collector into the photovoltaic
 #: surplus, as it does without one, so such a house buys less electricity.

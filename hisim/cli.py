@@ -168,12 +168,7 @@ class EnergySystemCommands:
         module = Path(arguments.setup)
         directory = Path(arguments.out) if arguments.out else RecordingSession.default_output_directory(module)
         parameters = SimulationParametersReader.read(Path(arguments.simulation_parameters))
-        result = record_setup(
-            module,
-            parameters,
-            directory,
-            module_config=Path(arguments.module_config) if arguments.module_config else None,
-        )
+        result = record_setup(module, parameters, directory)
         origin = "wrote" if result.parameters.written else "referenced"
         log.console(
             f"Recorded {result.setup} as {result.path} "
@@ -341,12 +336,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--out",
         default=None,
         help=f"where the recorded file goes (default: the repository's {RepositoryLayout.ENERGY_SYSTEMS_DIRECTORY}/)",
-    )
-    record.add_argument(
-        "--module-config",
-        dest="module_config",
-        default=None,
-        help="a module-configuration file to hand the setup",
     )
 
     run = verbs.add_parser("run", help="run a file over a simulation period")

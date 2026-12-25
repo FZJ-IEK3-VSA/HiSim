@@ -15,7 +15,7 @@ from hisim.economics.facts import ComponentCostFacts
 from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.economics_assets import DeviceAssets, TwinEquipment
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
-from hisim.renovisor.roles import SystemNames
+from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.whitelist import TranslatorError
 
 
@@ -107,7 +107,6 @@ class SimulatedPurchases:
         cls,
         measure_ids: Collection[str],
         twin: Any,
-        names: SystemNames,
         generator: Optional[str],
         arrays: Iterable[str],
         house: Mapping[str, Any],
@@ -119,7 +118,6 @@ class SimulatedPurchases:
             measure_ids: The measures of the occurrences.
             twin: The house as the components that are simulated (`RealizedTwin`), or None in a test that builds none. Such a
                 house has only the devices whose component the request names.
-            names: The names of the house's components.
             generator: The name of the heat generator, or None when it is not known, as in the house before a package.
             arrays: The names of the solar arrays the package's photovoltaic measure stands for; empty for the building's own.
             house: The house model.
@@ -138,8 +136,8 @@ class SimulatedPurchases:
                     parts[installed[0]] = owner.measure_id
                 elif installed is not None and equipment.measure_id is not None:
                     marks[installed[0]] = equipment.measure_id
-            if twin.facts_of_component(names.cooling) is not None:
-                marks[names.cooling] = CoolingUnit.MEASURE
+            if twin.facts_of_component(ComposedNames.SHARED.cooling) is not None:
+                marks[ComposedNames.SHARED.cooling] = CoolingUnit.MEASURE
         marks = {component: measure_id for component, measure_id in marks.items() if measure_id in measure_ids}
         facts = {component: twin.facts_of_component(component) for component in marks} if twin is not None else {}
         parts = {component: measure_id for component, measure_id in parts.items() if measure_id in measure_ids}

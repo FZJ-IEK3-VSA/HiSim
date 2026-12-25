@@ -57,7 +57,7 @@ class Follower:
     #: Answers that waiting does not change: the login is refused, or there is no such pull request.
     LASTING_FAILURES = ("HTTP 401", "Could not resolve to a PullRequest")
     #: While waiting for a merge, the labels are looked at so often: a CI that ends makes a pull request ready.
-    SECONDS_BETWEEN_LABELS = 60.0
+    SECONDS_BETWEEN_LABELS = 30.0
     #: So often it looks whether the CI has room for another pull request; idle runners should not wait long.
     SECONDS_BETWEEN_CI_STARTS = 60.0
 

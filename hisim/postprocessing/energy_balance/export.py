@@ -28,10 +28,13 @@ lists every resolved fluid loop's flow-weighted temperatures and the hours above
 one filter per carrier, every edge of each, and, when the run has cooling, the explicit multi-carrier
 ``cooling_subsystem`` view of :meth:`~.sankey.SankeyDiagram.cooling_links`, which keeps the cooling electricity and
 ambient-heat rejections of every cooling device beside the ``COOLING`` links while the ``cooling`` key stays the
-pure ``COOLING`` filter) and one plotly HTML per view with a flow to draw, which share one
-``plotly.min.js``. The HTML draws a view made readable (:class:`~.sankey.SankeyDrawing`: ``overall`` starts the PV at
-its electricity, flows below 1 Wh are left out, small nodes merge into "other" nodes, labels are one line); a view
-with nothing left to draw, such as a cooling view with a few mWh, gets no HTML.
+pure ``COOLING`` filter) and one plotly HTML per per-carrier view with a flow to draw, which share one
+``plotly.min.js``. The ``overall`` view is drawn as a matplotlib figure (``overall.png``, ``overall.pdf``,
+``overall.svg``, ``overall.layout.json``) under ``PLOT_SANKEY`` (owner decision D13 of
+``roadmap/sankey_matplotlib_layout_spec.md``), so no plotly ``overall.html`` is written; ``energy_sankey.json`` keeps
+every view including ``overall``. The per-carrier HTML draws a view made readable (:class:`~.sankey.SankeyDrawing`:
+flows below 1 Wh are left out, small nodes merge into "other" nodes, labels are one line); a view with nothing left
+to draw, such as a cooling view with a few mWh, gets no HTML.
 """
 
 from __future__ import annotations
@@ -446,6 +449,8 @@ class EnergyBalanceReport:
             json.dump(diagrams, stream, indent=2)
         if with_html:
             for name, diagram in diagrams.items():
+                if name == "overall":
+                    continue  # retired per spec D13: overall is rendered as matplotlib overall.{png,pdf,svg}
                 drawing = SankeyDrawing.of(diagram, name)
                 if not drawing.links:
                     continue

@@ -43,6 +43,12 @@ Six keys and nothing else. What describes the *machine* rather than the run — 
 above all — is absent by design, so that two people running the same file are running the same thing. The option names are the members of
 `hisim.postprocessingoptions.PostProcessingOptions`; an unknown one is refused by name.
 
+`PLOT_SANKEY` draws the matplotlib overall energy Sankey (`energy_sankeys/overall.{png,pdf,svg}`
+and `overall.layout.json`, with metrics, plausibility warnings and data panel) and automatically
+implies `EXPORT_ENERGY_BALANCE` and `WRITE_KPIS_TO_JSON`. Because its metrics and caption read
+the run's KPIs, a parameter file with `PLOT_SANKEY` must also list `COMPUTE_KPIS` (otherwise
+refused with `EF-07`).
+
 ## Recording components call by call
 
 The optional key `component_trace` asks the run to record every call of chosen components — inputs, state before

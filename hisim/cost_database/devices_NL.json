@@ -1333,6 +1333,250 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_nl_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Not on sale: boilers for pure hydrogen run in pilots only. The price is that of a gas boiler with an assumed surcharge for the boiler, gas detection and the check of the pipes. Decided by the project owner, without a check of the sources: specific_investment, maintenance_rate_per_year; the batch file holds both estimates."
+    },
+    {
+      "component_type": "HEAT_DISTRIBUTION_SYSTEM_RADIATOR",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 28,
+          "best_estimate": 50,
+          "max": 85
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.001,
+        "best_estimate": 0.004,
+        "max": 0.015
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 32.0,
+      "embodied_co2": {
+        "value": 8.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.21,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution",
+            "src_owner_decision_2026_12_22"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_heat_distribution (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_distribution.json). Final household price incl. VAT, before subsidies, per m2 of heated floor area: radiators with valves and short pipe changes; the pipes in walls and floors stay, and new ones are not in the price. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB064, WB065), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: specific_investment; the batch file holds both estimates."
+    },
+    {
+      "component_type": "HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 65.0,
+          "best_estimate": 145.0,
+          "max": 230.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.0005,
+        "best_estimate": 0.003,
+        "max": 0.01
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 45.0,
+      "embodied_co2": {
+        "value": 3.4,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.21,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_heat_distribution"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_heat_distribution (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_heat_distribution.json). Final household price incl. VAT, before subsidies, per m2 of heated floor area. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB423), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: embodied_co2; the batch file holds both estimates."
     }
   ]
 }

@@ -136,9 +136,9 @@ class TestWhichChecksRun:
             (".semgrep/no_print.yml", {"semgrep"}),
             ("pylintrc-critical-only", {"pylint", "lint rules"}),
             ("pyproject.toml", {"ruff", "lint rules"}),
-            (".prospector.yml", {"prospector", "lint rules"}),
+            (".prospector.yml", {"lint rules", *(f"prospector {path}" for path in Checks.PROSPECTED)}),
             ("scripts/lint_rule_examples.yaml", {"lint rules"}),
-            (Tools.PINS, {"pylint", "ruff", "prospector", "lint rules"}),
+            (Tools.PINS, {"pylint", "ruff", "lint rules", *(f"prospector {path}" for path in Checks.PROSPECTED)}),
         ],
     )
     def test_a_changed_rule_runs_its_linter_on_everything(self, tmp_path: Path, file: str, expected: Set[str]) -> None:

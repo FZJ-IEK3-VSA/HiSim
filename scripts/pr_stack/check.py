@@ -164,7 +164,7 @@ class Checks:
     #: Files that change what the linters find in any Python file.
     RUFF_RULES = ("pyproject.toml", Tools.PINS)
     PROSPECTOR_RULES = (".prospector.yml", Tools.PINS)
-    #: What the CI runs prospector on.
+    #: What the CI runs prospector on, one at a time: given several paths, prospector takes only files.
     PROSPECTED = ("hisim/", "tests/", "examples/", "docs/", "setup.py")
     #: The planted mistakes, and the script that runs the linters on them.
     LINT_RULE_CHECK = ("scripts/check_lint_rules.py", "scripts/lint_rule_examples.yaml")
@@ -225,7 +225,8 @@ class Checks:
         elif branch.python_files():
             checks["ruff"] = self._ruff(*branch.python_files())
         if changed & set(self.PROSPECTOR_RULES):
-            checks["prospector"] = self._linter("prospector", *(path for path in self.PROSPECTED if (branch.root / path).exists()))
+            for path in self.PROSPECTED:
+                checks[f"prospector {path}"] = self._linter("prospector", path)
         elif branch.python_files(*self.PROSPECTED):
             checks["prospector"] = self._linter("prospector", *branch.python_files(*self.PROSPECTED))
         if changed & {*self.RUFF_RULES, *self.PYLINT_RULES, *self.PROSPECTOR_RULES, *self.LINT_RULE_CHECK}:

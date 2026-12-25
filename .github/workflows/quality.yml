@@ -201,14 +201,21 @@ jobs:
         except m.PackageNotFoundError:
             v = None
         sys.exit(0 if v == ('0.17.8', '1.21.0') else 1)"; then
-          uv pip install --system --constraint requirements-ci-linters.txt ruff==0.17.8 prospector==1.21.0
+          uv pip install --system --constraint requirements-ci-linters.txt ruff==0.17.8
+          uv pip install --system --constraint requirements-ci-linters.txt prospector==1.21.0
         fi
     - name: Lint with ruff
       run: ruff check .
     # What ruff cannot check: passwords, keys, conflict marks and the indentation of continued lines (.prospector.yml).
     - name: Lint with prospector what ruff cannot check
       if: always()
-      run: prospector setup.py examples/ tests/ hisim/ docs/
+      # One folder at a time: given several paths, prospector takes only files. Every folder runs, also after a finding.
+      run: |
+        failed=0
+        for path in setup.py examples/ tests/ hisim/ docs/; do
+          prospector "$path" || failed=1
+        done
+        exit "$failed"
     # One planted mistake per rule: a rule that no longer reports its mistake fails here.
     - name: Check that the rules of ruff and prospector still work
       if: always()

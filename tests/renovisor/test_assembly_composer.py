@@ -99,5 +99,7 @@ def test_a_collector_is_simulated_beside_every_generator(generator: HeatGenerato
     document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}]
     translated = translate(document)
     assert "solar" in translated.model.imports
-    [line] = translated.report.to_json()["measures"]
+    measures = translated.report.to_json()["measures"]
+    assert len(measures) == 1
+    line = measures[0]
     assert line["status"] != "not_implemented_yet" and line["targets"]

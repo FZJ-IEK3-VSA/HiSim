@@ -558,10 +558,13 @@ hisim-dhw-tank-one-return-7kq2) both cylinders take the generator on their prima
 secondary, solar coil, through the cylinder's default connections.
 `household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
 site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
-home battery. A second car imported beside a battery needs a weight written on its feed, because the next free one, 6,
-is the battery's. `simple_air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only
-cooled: the site plus the air conditioner and the grid. The air conditioner and a heating assembly cannot stand in one
-file, because both would feed the building's one input of heat delivered. The table
+home battery. Two imported cars beside the imported `control/ems_self_consumption` are refused (`EF-7V`), with a home
+battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
+whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
+feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
+`simple_air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
+plus the air conditioner and the grid. The air conditioner and a heating assembly cannot stand in one file, because
+both would feed the building's one input of heat delivered. The table
 `hisim/energy_system/assemblies/twins.py` names every composed file, its twin and the rename of its members to the
 twin's names. `tests/assemblies/test_twin_gates.py`, on `tests/assemblies/twin_gate.py`, runs one gate per row: it
 expands the composed file, renames its members and asserts the twin outside the listed intended differences: G7 (the

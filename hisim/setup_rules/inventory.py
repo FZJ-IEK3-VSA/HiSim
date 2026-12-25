@@ -101,7 +101,7 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="reader.ef_01", codes=("EF-01",), nature=RuleNature.PARSE, when="load", enforcement="E",
-            checks="schema_version present and 5, in an energy-system file and in an assembly file",
+            checks="schema_version present and 6, in an energy-system file and in an assembly file",
             lives="hisim/energy_system/document.py:RawDocument.check_schema_version",
         ),
         RuleRecord(

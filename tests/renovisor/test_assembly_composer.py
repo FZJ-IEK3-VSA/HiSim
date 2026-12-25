@@ -91,15 +91,38 @@ def test_the_energy_manager_shifts_every_heat_pump(generator: HeatGenerator, wit
 
 @pytest.mark.base
 @pytest.mark.parametrize("generator", HeatGenerator, ids=lambda generator: generator.value)
-def test_a_collector_is_simulated_beside_every_generator(generator: HeatGenerator) -> None:
-    """Catches a house whose solar collector is left out because of its heating, as an oil house's was."""
+def test_a_collector_is_connected_beside_every_generator_as_beside_a_gas_boiler(generator: HeatGenerator) -> None:
+    """Catches a collector that heats nothing, and one evaluated after the cylinder, beside a generator without a golden reference.
+
+    The house with a gas boiler and a collector has golden references, so its connections are the ones known to work.
+    """
+    components = expanded(AssemblyComposer.compose(generator, with_solar_thermal=True))["components"]
+    with_gas_boiler = expanded(AssemblyComposer.compose(HeatGenerator.CONDENSING_GAS_HEATING, with_solar_thermal=True))["components"]
+    generator_component = GeneratorBlueprints.of(generator).generator_component
+    for name in ("solar-Collector", "solar-Controller"):
+        assert components[name]["inputs"] == with_gas_boiler[name]["inputs"], name
+    assert components["dhw-DHWStorage"]["inputs"] == [
+        generator_component if source == "heating-Boiler" else source for source in with_gas_boiler["dhw-DHWStorage"]["inputs"]
+    ]
+    evaluated = [name for name in components if name in (generator_component, "solar-Collector", "solar-Controller", "dhw-DHWStorage")]
+    assert evaluated == [generator_component, "solar-Collector", "solar-Controller", "dhw-DHWStorage"]
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("generator", HeatGenerator, ids=lambda generator: generator.value)
+@pytest.mark.parametrize("planned", [False, True], ids=["in_the_house", "planned"])
+def test_a_collector_is_simulated_beside_every_generator(generator: HeatGenerator, planned: bool) -> None:
+    """Catches a house whose solar collector is left out, or keeps the assembly's orientation, because of its heating."""
+    collector = {"supplies": "dhw_only"}
     document = baseline({"already_performed_measures.heating_system": {"type_of_system": generator.value}})
-    if generator is HeatGenerator.ELECTRIC_HEATING:
-        document["home_inventory"]["already_performed_measures"]["heat_distribution_system"] = {}
-    document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}]
+    if planned:
+        document["package"]["measures"] = [{"id": "solar_thermal_system", "options": collector}]
+    else:
+        document["home_inventory"]["already_performed_measures"]["solar_thermal_system"] = collector
     translated = translate(document)
-    assert "solar" in translated.model.imports
-    measures = translated.report.to_json()["measures"]
-    assert len(measures) == 1
-    line = measures[0]
-    assert line["status"] != "not_implemented_yet" and line["targets"]
+    solar = translated.model.imports["solar"]
+    assert solar.assembly == "heating/solar_thermal"
+    assert set(solar.parameters) == {"azimuth_in_degree", "tilt_in_degree"}, "the translator writes the orientation of the roof"
+    report = translated.report.to_json()
+    lines = report["measures"] if planned else [line for line in report["fields"] if line["path"].endswith("solar_thermal_system.supplies")]
+    assert [line["status"] for line in lines] == ["used" if planned else "approximated"]

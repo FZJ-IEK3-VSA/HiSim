@@ -137,8 +137,6 @@ class SetupConfig:
 
         Raises:
             FileNotFoundError: if the setup's file exists but its recorded energy system does not.
-            ValueError: if the energy system imports assemblies; their households are only known
-                after the expansion of imports, which this reading does not do.
         """
         if not (repo_root / self.path).exists():
             return False
@@ -626,14 +624,11 @@ def run_one(
                     path = resolve_twin_path(setup, repo_root)
                 built = build_energy_system(str(path), params)
                 built.simulator.run_all_timesteps()
-            elif setup.is_energy_system_file():
+            else:
                 run_energy_system_file(resolve_setup_path(setup, repo_root), params)
                 canonical = canonical_composed_twin_of(setup)
                 if canonical is not None:
                     rename = canonical.rename
-            else:
-                resolve_setup_path(setup, repo_root)
-                raise ValueError(f"{setup.path!r} is not an energy-system file (*.energy_system.yaml), so it cannot be run.")
 
         kpi_path = Path(result_directory) / "all_kpis.json"
         if not kpi_path.exists():

@@ -11,25 +11,12 @@ from dataclasses import dataclass
 from typing import Any, Callable, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
+from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation, as_float
 
 
 def is_number(value: Any) -> bool:
     """Return whether a value is an int or a float, a boolean never being one."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def as_float(value: Union[int, float]) -> float:
-    """Return a number of the request as a float, an integer too large for one as infinity of its sign.
-
-    Example: ``as_float(3)`` is ``3.0``, ``as_float(-10**400)`` is ``-inf``.
-    Python reads any number of digits into an ``int``, and ``float()`` raises ``OverflowError`` on one
-    of more than about 308 digits; the checks that read a number refuse a non-finite one instead.
-    """
-    try:
-        return float(value)
-    except OverflowError:
-        return math.inf if value > 0 else -math.inf
 
 
 def leaves(value: Any, prefix: str) -> Iterator[Tuple[str, Any]]:

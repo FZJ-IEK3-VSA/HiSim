@@ -396,31 +396,13 @@ class TestTheSizeBases:
         assert "so the unit is taken to be of 2 kW, HiSim's default" in result.subject_notes["air_conditioners"]
         assert not facts["air_conditioners"].price_is_unknown
 
-    @pytest.mark.parametrize(
-        "options",
-        [
-            {"type_of_system": "evaporative_cooling"},
-            {"type_of_system": "split", "heating_rating_points": [{"outdoor_temperature_in_celsius": 7, "efficiency": 4.0, "capacity_in_watt": 4000}]},
-        ],
-        ids=["evaporative cooler", "unit that only heats"],
-    )
-    def test_a_unit_that_is_not_simulated_and_states_no_cooling_capacity_is_unpriced(self, options: Dict[str, Any]) -> None:
+    def test_an_evaporative_cooler_without_a_cooling_capacity_is_unpriced(self) -> None:
         """No size is assumed for a unit HiSim does not simulate: it is one unit without a price, and the note says why."""
-        facts, _assets, result = built(request_with({"id": "air_conditioners", "options": options}))
+        facts, _assets, result = built(request_with({"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling"}}))
 
         assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (1.0, Units.ANY)
         assert "states no cooling_rating_points" in result.subject_notes["air_conditioners"]
         assert facts["air_conditioners"].price_is_unknown
-
-    def test_a_planned_unit_of_unstated_size_has_the_size_of_the_one_it_replaces(self) -> None:
-        """A plan that states only the type replaces a 5 kW unit by one of 5 kW."""
-        points = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 5000}]
-        facts = facts_of(
-            {"id": "air_conditioners", "options": {"type_of_system": "vrf"}},
-            stage_zero={"air_conditioners": {"type_of_system": "split", "cooling_rating_points": points}},
-        )
-
-        assert (facts.size, facts.asset_class) == (5.0, ComponentType.AIR_CONDITIONER_VRF)
 
     def test_one_unit_is_one_unit(self) -> None:
         """A consumer unit is one unit, priced per unit."""

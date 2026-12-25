@@ -656,7 +656,7 @@
   note: Not simulated and not priced; a planned dehumidifier is priced as an addition.
   tracked: hisim-route-e-new-measures-0a81
 
-# air_conditioners: simulated, except an evaporative cooler and a unit that only heats, which are priced only.
+# air_conditioners: simulated, except an evaporative cooler, which is priced only.
 - measure: air_conditioners.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9

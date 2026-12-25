@@ -2736,7 +2736,7 @@ class SemanticChecks:
     #: The countries HiSim has houses and weather for and still refuses, each with the reason its refusal gives.
     #: Deleting a row accepts the country: a request then has to state its region, if it has any, and the capability
     #: document lists it, provided its probe states a region (``ProbeSet.VALUE_PRELUDE``).
-    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"}
+    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed roller shutters in a Spanish summer yet"}
 
     @classmethod
     def accepted_countries(cls) -> Tuple[str, ...]:

@@ -654,7 +654,7 @@ HiSim simulating it: `window_shading`, `window_thermal_covers`, `ventilation_sys
 `white_appliances`, `temperature_control_system`,
 `optimize_behaviour_for_self_consumption_of_pv`, `other_electricity_generation`,
 `external_foundation_insulation`. For three the options decide: `roof_covering` changes it with
-reflective paint, `air_conditioners` is not simulated as an evaporative cooler or with heating points only, and `vehicles` when a car is charged at home, fully or partly
+reflective paint, `air_conditioners` is not simulated as an evaporative cooler, and `vehicles` when a car is charged at home, fully or partly
 (`charging_location` `home` or `mixed`). A combustion car and a car charged at `work` change
 nothing at the home's meter; an electric car that states no location counts as charged at home.
 HiSim acts on such a measure, and the flag names it, once its cost database prices everything the

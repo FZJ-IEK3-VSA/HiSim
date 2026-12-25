@@ -11,7 +11,7 @@ of the imported assemblies and the config blocks of the site's components, remov
 does not have, dumps the file with the format's own canonical emitter and loads the dumped text back as a structural
 self-check.
 
-What the assemblies lack -- a night setback, an air conditioner, an energy manager without a battery, a car -- is ``not_implemented_yet`` with a note.
+What the assemblies lack -- a night setback, an energy manager without a battery, a car -- is ``not_implemented_yet`` with a note.
 
 What may be written after that is deliberately narrow: a component's configuration values, the arguments of a named
 constructor, an assembly's declared parameters within their ranges, the other type of the same boiler, and leaving out

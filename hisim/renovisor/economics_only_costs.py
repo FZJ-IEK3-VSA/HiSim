@@ -239,7 +239,7 @@ class EconomicsOnlyCosts:
     UNSIZED_NOTE: ClassVar[str] = (
         "the request states no {what}, so the part cannot be sized and is unpriced; it is booked as one unit"
     )
-    #: The note of an air conditioner without a rating point.
+    #: The note of an air conditioner without a cooling point.
     ASSUMED_CAPACITY_NOTE: ClassVar[str] = "the request states no {option}, so the unit is taken to be of {size:g} kW, HiSim's default, which is also simulated"
     #: The note of a part the house has that the register holds no entry for, because the database cannot price it.
     UNREGISTERED_NOTE: ClassVar[str] = (
@@ -825,19 +825,16 @@ class EconomicsOnlyCosts:
     def _cooling_capacity(self, occurrence: Measure, part: CostPart) -> SizedPart:
         """Return the size of an air conditioner in kW: the capacity it is simulated with.
 
-        A planned unit that states no rating point has the size of the one it replaces, and HiSim's default size when the
-        house has none. A unit HiSim does not simulate and that states no capacity is unpriced.
+        A unit that states no cooling point has the size HiSim assumes, whatever the unit it replaces has. An evaporative
+        cooler that states none is unpriced.
         """
-        options = CoolingUnit.merged(None if occurrence.stage_zero else self._stated_in_house(occurrence.id), occurrence.options)
-        size = self.stated_size(options, part)
+        size = self.stated_size(occurrence.options, part)
         if size is None:
             return self._unsized(part)
-        if CoolingUnit.is_assumed_for(options):
+        if CoolingUnit.is_assumed_for(occurrence.options):
             note = self.ASSUMED_CAPACITY_NOTE.format(option=part.option, size=size)
             return SizedPart(size, Units.KILOWATT, 1, RequestCostOrigins.translator_computation(note), remarks=[note])
-        name = str(part.option)
-        path = self._option_path(occurrence, name) if occurrence.options.get(name) else InventoryPaths.occurrence_option(occurrence.id, name)
-        return SizedPart(size, Units.KILOWATT, 1, RequestCostOrigins.request_field(path, "the capacity at 35 °C in kW"))
+        return SizedPart(size, Units.KILOWATT, 1, RequestCostOrigins.request_field(self._option_path(occurrence, str(part.option)), "the capacity at 35 °C in kW"))
 
     def _element_size(self, measure_id: str, part: CostPart) -> SizedPart:
         """Return a part's size in m2 from the area of its envelope element: the element, the roof covering or the perimeter strip."""

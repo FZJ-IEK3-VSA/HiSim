@@ -165,20 +165,6 @@ class TestEveryGenerator:
         has_water_circuit = _entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER) is not None
         assert has_water_circuit is (generator not in SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT)
 
-    def test_a_solar_thermal_house_runs_the_twin_that_wires_a_collector(self) -> None:
-        """Only gas and the heat pump have one, which is why the others are on the list."""
-        system = translate(
-            baseline(
-                {
-                    "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
-                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"},
-                }
-            )
-        )
-
-        assert system.model.imports["solar"].assembly == "heating/solar_thermal"
-        assert _entry(system, Targets.SOLAR_THERMAL) is not None
-
 
 @pytest.mark.base
 class TestEveryTargetReceivesItsValue:

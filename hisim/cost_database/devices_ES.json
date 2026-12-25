@@ -1339,6 +1339,611 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_es_heat_generators (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_heat_generators.json). Final household price incl. VAT, before subsidies, per kW of design heat load, at 10 kW. Not on sale: the price is a gas boiler's with an assumed surcharge. The price per kW holds at 10; another size costs that job's price times (size / 10)^0.322. Prices from abroad are part of the evidence."
+    },
+    {
+      "component_type": "THERMAL_ENERGY_STORAGE",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 4.6,
+          "best_estimate": 7.4,
+          "max": 12.0
+        },
+        "per_unit": "liter",
+        "at_size": 500.0
+      },
+      "scaling_exponent": 0.545,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.0,
+        "best_estimate": 0.00946,
+        "max": 0.0243
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 20.0,
+      "embodied_co2": {
+        "value": 0.85,
+        "per_unit": "liter"
+      },
+      "vat_rate": 0.21,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat",
+            "src_owner_decision_2026_12_23"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_stores_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_stores_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 500 litres, installed. The price per litre holds at 500; another size costs that job's price times (size / 500)^0.545. Decided by the project owner, without a check of the sources: embodied CO2; the batch file holds both estimates."
+    },
+    {
+      "component_type": "SPACE_HEATING_STORAGE",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 3.1667,
+          "best_estimate": 5.0,
+          "max": 8.0
+        },
+        "per_unit": "liter",
+        "at_size": 300.0
+      },
+      "scaling_exponent": 0.599,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.0,
+        "best_estimate": 0.008,
+        "max": 0.0233
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 20.0,
+      "embodied_co2": {
+        "value": 0.9,
+        "per_unit": "liter"
+      },
+      "vat_rate": 0.21,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_stores_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_stores_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 300 litres, installed. The price per litre holds at 300; another size costs that job's price times (size / 300)^0.599."
+    },
+    {
+      "component_type": "DOMESTIC_HOT_WATER_STORAGE",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 4.8,
+          "best_estimate": 7.6,
+          "max": 11.6
+        },
+        "per_unit": "liter",
+        "at_size": 250.0
+      },
+      "scaling_exponent": 0.626,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.00526,
+        "best_estimate": 0.0184,
+        "max": 0.0421
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 17.0,
+      "embodied_co2": {
+        "value": 1.55,
+        "per_unit": "liter"
+      },
+      "vat_rate": 0.21,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_stores_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_stores_and_solar_heat.json). Final household price incl. VAT, before subsidies, per litre, at 250 litres, installed. The price per litre holds at 250; another size costs that job's price times (size / 250)^0.626."
+    },
+    {
+      "component_type": "SOLAR_THERMAL_SYSTEM",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 480.0,
+          "best_estimate": 740.0,
+          "max": 1100.0
+        },
+        "per_unit": "m2",
+        "at_size": 5.0
+      },
+      "scaling_exponent": 0.721,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.0108,
+        "best_estimate": 0.0216,
+        "max": 0.0405
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 20.0,
+      "embodied_co2": {
+        "value": 130.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.21,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_stores_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_stores_and_solar_heat.json). Final household price incl. VAT, before subsidies, per m2 of collector, at 5 m2, without the store. The price per m2 holds at 5; another size costs that job's price times (size / 5)^0.721."
+    },
+    {
+      "component_type": "HOT_WATER_TANK_AND_PIPE_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 360.0,
+          "best_estimate": 620.0,
+          "max": 1050.0
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0.0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 20.0,
+      "embodied_co2": {
+        "value": 45.0,
+        "per_unit": null
+      },
+      "vat_rate": 0.1,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_stores_and_solar_heat"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_stores_and_solar_heat (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_stores_and_solar_heat.json). Final household price incl. VAT, before subsidies, for one house: a jacket for the 250-litre cylinder and insulation on 15 m of pipe, by a firm."
     }
   ]
 }

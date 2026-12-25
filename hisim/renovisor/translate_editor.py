@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import AbstractSet, Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.imports_model import ImportEntry, InstanceEntry
+from hisim.energy_system.imports_model import ImportEntry
 from hisim.energy_system.model import (
     ComponentEntry,
     ConstructorCall,

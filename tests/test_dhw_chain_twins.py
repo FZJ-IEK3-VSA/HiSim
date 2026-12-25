@@ -37,7 +37,7 @@ import re
 from collections import Counter
 from functools import cache
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import ClassVar, Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
@@ -92,7 +92,7 @@ class DhwTwins:
     SECONDS_PER_TIMESTEP: int = 900
 
     #: Per generator class, the output of its booked hot-water heat flow (W).
-    BOOKED_DHW_POWER: Dict[str, str] = {
+    BOOKED_DHW_POWER: ClassVar[Dict[str, str]] = {
         GenericBoiler.get_classname(): GenericBoiler.ThermalOutputPowerDhw,
         MoreAdvancedHeatPumpHPLib.get_classname(): MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW,
         DistrictHeating.get_classname(): DistrictHeating.ThermalOutputDhwPower,
@@ -101,7 +101,7 @@ class DhwTwins:
     }
 
     #: Per generator class, the output of its hot-water circuit's mass flow (kg/s).
-    DHW_MASS_FLOW: Dict[str, str] = {
+    DHW_MASS_FLOW: ClassVar[Dict[str, str]] = {
         GenericBoiler.get_classname(): GenericBoiler.WaterOutputMassFlowDhw,
         MoreAdvancedHeatPumpHPLib.get_classname(): MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW,
         DistrictHeating.get_classname(): DistrictHeating.WaterOutputDhwMassFlowRate,

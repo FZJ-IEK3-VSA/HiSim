@@ -6,7 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, List, Sequence, Tuple
+from typing import ClassVar, Any, Callable, Dict, List, Sequence, Tuple
 
 import pytest
 
@@ -40,7 +40,7 @@ class Stack:
     third one.
     """
 
-    LINES = [f"line {number}" for number in range(9)]
+    LINES: ClassVar = [f"line {number}" for number in range(9)]
 
     def __init__(self, folder: Path) -> None:
         """Create the repository, its clone and both branches."""

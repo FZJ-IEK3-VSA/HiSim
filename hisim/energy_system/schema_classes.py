@@ -30,7 +30,7 @@ import sys
 import types
 import typing
 from types import NoneType
-from typing import Any, Dict, List, Optional, Tuple
+from typing import ClassVar, Any, Dict, List, Optional, Tuple
 
 from hisim.config.introspection import describe_config
 from hisim.config.laws import SizingLaw
@@ -226,7 +226,7 @@ class JsonTypes:
 
     #: The schema that accepts any value, used for everything the format hands to the
     #: configuration class's own deserializer.
-    ANY: Dict[str, Any] = {}
+    ANY: ClassVar[Dict[str, Any]] = {}
 
     @classmethod
     def of(cls, annotation: Any, *, sizable: bool) -> Dict[str, Any]:

@@ -11,7 +11,7 @@ winter day, and check every step.
 """
 
 from pathlib import Path
-from typing import Dict, List, Mapping, Tuple
+from typing import ClassVar, Dict, List, Mapping, Tuple
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -66,7 +66,7 @@ class HeatPumpTwins:
     FROSTY_DAY: Tuple[str, str] = ("2021-01-14T00:00:00", "2021-01-15T00:00:00")
 
     #: Per circuit, the heat pump's outputs: mass flow, outlet and return temperature, heat and electricity.
-    CIRCUITS: Dict[str, Tuple[str, str, str, str, str]] = {
+    CIRCUITS: ClassVar[Dict[str, Tuple[str, str, str, str, str]]] = {
         "space heating": (
             MoreAdvancedHeatPumpHPLib.MassFlowOutputSH,
             MoreAdvancedHeatPumpHPLib.TemperatureOutputSH,

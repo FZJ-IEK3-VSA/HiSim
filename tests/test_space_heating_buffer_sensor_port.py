@@ -16,7 +16,7 @@ These tests check:
 """
 
 import dataclasses
-from typing import Dict
+from typing import ClassVar, Dict
 
 import pytest
 
@@ -36,7 +36,7 @@ class SensorRig:
     VOLUME_IN_LITER: float = 200.0
 
     #: The inputs of the step: the generator brings 0.3 kg/s at 45 °C, the distribution returns 0.5 kg/s at 31 °C.
-    INPUTS: Dict[str, float] = {
+    INPUTS: ClassVar[Dict[str, float]] = {
         SimpleHotWaterStorage.WaterMassFlowRateFromHeatGenerator: 0.3,
         SimpleHotWaterStorage.WaterTemperatureFromHeatGenerator: 45.0,
         SimpleHotWaterStorage.WaterMassFlowRateFromHeatDistributionSystem: 0.5,

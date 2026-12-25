@@ -33,6 +33,7 @@ select = [
     "C4",     # flake8-comprehensions
     "PIE",    # flake8-pie
     "NPY",    # NumPy-specific rules
+    "RUF012", # mutable class attributes must be annotated with typing.ClassVar
     "RUF021", # parenthesize chained and/or expressions
     "RUF100", # unused noqa directive
     "RUF102", # unknown rule in noqa directive

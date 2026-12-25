@@ -14,7 +14,7 @@ and what a cooling device removes are ports on the inputs that read them: the ha
 two directions of the delivered heat, as a distribution system does.
 """
 
-from typing import Dict, List, Tuple
+from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 
@@ -38,15 +38,15 @@ class BuildingDay:
     """
 
     #: The channel names of the building's energy ports, input or output, by their role in its balance.
-    INPUTS: List[str] = [
+    INPUTS: ClassVar[List[str]] = [
         Building.HeatReceivedInWatt,
         Building.ThermalPowerCHP,
         Building.SolarGainThroughWindows,
         Building.HeatingByResidents,
         Building.HeatingByDevices,
     ]
-    OUTPUTS: List[str] = [Building.HeatRemovedByCoolingInWatt]
-    LOSSES: List[str] = [
+    OUTPUTS: ClassVar[List[str]] = [Building.HeatRemovedByCoolingInWatt]
+    LOSSES: ClassVar[List[str]] = [
         Building.VentilationLossInWatt,
         Building.AiringLossInWatt,
         Building.TransmissionLossWindowsAndDoorsInWatt,

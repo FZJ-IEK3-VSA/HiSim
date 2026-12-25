@@ -67,7 +67,7 @@ class ResolutionRuns:
 
     #: Relative tolerance per compared resolution, for the generators' heat net of the stored heat. The 3600 s
     #: value is the registered exception in tests/time_resolution_tolerances.py.
-    GENERATOR_HEAT_RELATIVE_TOLERANCE: Dict[int, float] = {
+    GENERATOR_HEAT_RELATIVE_TOLERANCE: ClassVar[Dict[int, float]] = {
         900: COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
         3600: RELAXED_TOLERANCES["dhw_generator_heat_3600s"].tolerance,
     }

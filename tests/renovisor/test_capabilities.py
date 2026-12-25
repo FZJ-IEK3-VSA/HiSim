@@ -15,7 +15,7 @@ battery.
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import ClassVar, Any, Dict, List, Optional, Set, Tuple
 
 import copy
 import dataclasses
@@ -1729,7 +1729,7 @@ class TestAFieldNoAcceptedProbeReached:
     """Refusals.field lists the heat generator's key by its occurrence object; any other refusal the document misses stops the build."""
 
     #: The refusals of the heat generator's two probes.
-    GENERATOR_REFUSALS: Dict[Any, Any] = {
+    GENERATOR_REFUSALS: ClassVar[Dict[Any, Any]] = {
         "none": ("inventory.state.unsupported", "HiSim has no model for a house without a heat generator"),
         None: ("required.missing", "the heat generator has to be stated"),
     }
@@ -1790,7 +1790,7 @@ class TestAnUnsupportedValueIsRefusedInEveryRequest:
     """``unsupported`` is a value the validation refuses whatever else a request states (owner decision 2026-12-05)."""
 
     #: The two values refused beside the anchor only, each with the change beside which it is accepted.
-    CONDITIONAL: Dict[str, Any] = {
+    CONDITIONAL: ClassVar[Dict[str, Any]] = {
         "MFH on a Dutch house": (
             "home_inventory.building_config.general.tabula_building_type", "MFH", "home_inventory.location.country_code", "NL",
         ),

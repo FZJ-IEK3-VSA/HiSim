@@ -18,6 +18,7 @@ from hisim.economics.staged_inputs import StagedInputs
 from hisim.renovisor.request import MaterialTable
 from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.vocabulary import ThermalElement
+from typing import ClassVar
 
 pytestmark = pytest.mark.base
 
@@ -35,7 +36,7 @@ class Records:
         source_text="the request", request_pointer="/package/measures/2/options/material",
     )
     AREA = ParameterProvenance(parameter="envelope.facade.area_in_m2", value=140.0, origin=ParameterOrigin.REQUEST, unit="m2", source_text="the request")
-    INPUTS = {"emissions_in_kg_co2_per_year": (BOUGHT, FACTOR), "embodied_co2_in_kg": (FOOTPRINT, AREA)}
+    INPUTS: ClassVar = {"emissions_in_kg_co2_per_year": (BOUGHT, FACTOR), "embodied_co2_in_kg": (FOOTPRINT, AREA)}
 
 
 class TestTheSections:

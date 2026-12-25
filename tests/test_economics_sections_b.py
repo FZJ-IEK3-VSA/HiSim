@@ -60,6 +60,7 @@ from hisim.economics.views import CostDataError
 from hisim.loadtypes import ComponentType, Units
 
 from tests.economics_report_test_helpers import rects, rendered_sections
+from typing import ClassVar
 
 pytestmark = pytest.mark.base
 
@@ -105,7 +106,7 @@ class TestTreemapSvg:
     """The area encoding of the cost-structure panels, asserted on the emitted rectangles."""
 
     #: Four tiles whose areas are 4:2:1:1, so the layout has something to be squarified about.
-    TILES = [
+    TILES: ClassVar = [
         ("Investment - HeatPump", 40000.0, "var(--g0)"),
         ("Energy - ELECTRICITY", 20000.0, "var(--g1)"),
         ("Maintenance - HeatPump", 10000.0, "var(--g2)"),

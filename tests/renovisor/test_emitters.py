@@ -17,7 +17,7 @@ import copy
 import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Mapping, Optional
+from typing import ClassVar, Any, Dict, List, Mapping, Optional
 
 import pytest
 
@@ -462,7 +462,7 @@ class TestDesignDay:
 class TestRealizedDesignDay:
     """The same T_dd, read from a realized heating curve, whose emitter type the record writes by name."""
 
-    CURVE: Dict[str, Any] = {
+    CURVE: ClassVar[Dict[str, Any]] = {
         "building_heating_load_in_watt": 16781.0,
         "emitter_design_load_in_watt": 16781.0,
         "set_heating_temperature_for_building_in_celsius": 20.0,

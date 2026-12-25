@@ -10,7 +10,7 @@ carrier; fuels quoted per ton or liter are converted on the price side (`databas
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import ClassVar, Any, Callable, Dict, Optional, Tuple
 
 from hisim import log
 from hisim import loadtypes as lt
@@ -115,7 +115,7 @@ class FactsExtractors:
     `get_cost_facts()`.
     """
 
-    BY_CLASS_NAME: Dict[str, Callable[[Any], Optional[ComponentCostFacts]]] = {
+    BY_CLASS_NAME: ClassVar[Dict[str, Callable[[Any], Optional[ComponentCostFacts]]]] = {
         # HeatPumpHplib has no entry: it is not a class in hisim.components, and the
         # contract test refuses such a key. The heat pump is MoreAdvancedHeatPumpHPLib below.
         "MoreAdvancedHeatPumpHPLib": lambda config: ComponentCostFacts(
@@ -281,7 +281,7 @@ class MeterOutputContracts:
     column constant against the real classes.
     """
 
-    BY_CLASS_NAME: Dict[str, MeterOutputContract] = {
+    BY_CLASS_NAME: ClassVar[Dict[str, MeterOutputContract]] = {
         "ElectricityMeter": MeterOutputContract(
             carrier_of=lambda _component: EnergyCarrier.ELECTRICITY,
             bought_constant="ElectricityFromGrid",
@@ -449,7 +449,7 @@ class DeviceEnergySpecs:
     classes.
     """
 
-    BY_CLASS_NAME: Dict[str, Tuple[DeviceEnergySpec, ...]] = {
+    BY_CLASS_NAME: ClassVar[Dict[str, Tuple[DeviceEnergySpec, ...]]] = {
         # ---------------------------------------------------------------- drawn terminals
         "PVSystem": (DeviceEnergySpec(EnergyFlowRole.PV_GENERATION, "ElectricityEnergyOutput"),),
         "Battery": (

@@ -652,7 +652,7 @@ class BenefitTypes:
     it to check a scheme built in Python.
     """
 
-    BY_KIND: Dict[BenefitKind, type] = {
+    BY_KIND: ClassVar[Dict[BenefitKind, type]] = {
         BenefitKind.SHARE_OF_ELIGIBLE_COST: ShareBenefit,
         BenefitKind.BONUS_SHARE: ShareBenefit,
         BenefitKind.LUMP_SUM: LumpSumBenefit,

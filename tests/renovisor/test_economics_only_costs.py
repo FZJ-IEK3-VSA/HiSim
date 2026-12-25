@@ -7,7 +7,7 @@ parts the house has are tested in ``test_economics_only_house_parts.py``.
 
 import copy
 import math
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import ClassVar, Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
@@ -37,7 +37,7 @@ class House:
     """The mockup house the subjects are sized on: its Building and the areas the Building simulates."""
 
     #: The Building config the translator writes for the mockup, with the facade area it states.
-    BUILDING: Dict[str, Any] = {
+    BUILDING: ClassVar[Dict[str, Any]] = {
         "building_code": "IE.N.SFH.05.Gen.ReEx.001.001",
         "absolute_conditioned_floor_area_in_m2": 140.0,
         "number_of_apartments": 1,
@@ -46,7 +46,7 @@ class House:
     DESIGN_TEMPERATURE_IN_CELSIUS = -3.0
     FLOOR_AREA_IN_M2 = 140.0
     #: A cost band of the request, in euro per m2.
-    BAND = {"min_in_euro_per_m2": 20.0, "max_in_euro_per_m2": 40.0, "source": "materials.yaml measure_costs IE, a test / a band"}
+    BAND: ClassVar = {"min_in_euro_per_m2": 20.0, "max_in_euro_per_m2": 40.0, "source": "materials.yaml measure_costs IE, a test / a band"}
 
     @classmethod
     def envelope(cls) -> SimulatedEnvelope:
@@ -213,7 +213,7 @@ class TestWhatEachMeasureBuys:
     ROOF_AREA_IN_M2 = 152.04
 
     #: Measure -> its options and what they buy: (subject, asset class, size, unit, count, bought once only).
-    PURCHASES: Dict[str, Tuple[Dict[str, Any], List[Tuple[str, ComponentType, float, Units, int, bool]]]] = {
+    PURCHASES: ClassVar[Dict[str, Tuple[Dict[str, Any], List[Tuple[str, ComponentType, float, Units, int, bool]]]]] = {
         "facade_surface": (
             {"finish": "ventilated_facade", "hydrophobic_coating": True},
             [("facade_surface", ComponentType.VENTILATED_FACADE, 173.0, Units.SQUARE_METER, 1, False),

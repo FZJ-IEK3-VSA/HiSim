@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Sequence, Set
+from typing import ClassVar, Any, Callable, Dict, List, Sequence, Set
 
 import pytest
 
@@ -114,7 +114,7 @@ class TestTheTexts:
 class TestWhichChecksRun:
     """The files a branch changes decide."""
 
-    ALWAYS = ["commit messages", "release history"]
+    ALWAYS: ClassVar = ["commit messages", "release history"]
 
     def test_a_text_change_gets_the_text_rules_only(self, tmp_path: Path) -> None:
         """No linter reads a specification."""

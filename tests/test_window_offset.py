@@ -21,7 +21,7 @@ the four anchors that make the lookup trustworthy:
 
 import datetime
 import pathlib
-from typing import Any, Callable, Dict, List
+from typing import ClassVar, Any, Callable, Dict, List
 
 import pandas as pd
 import pytest
@@ -53,7 +53,7 @@ class ShippedSources:
 
     WEATHER_DIRECTORY: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent / "hisim" / "inputs" / "weather"
 
-    PATHS: Dict[WeatherDataSourceEnum, str] = {
+    PATHS: ClassVar[Dict[WeatherDataSourceEnum, str]] = {
         WeatherDataSourceEnum.DWD_TRY: "test-reference-years_1995-2012_1-location/data_processed/aachen_center",
         WeatherDataSourceEnum.NSRDB: "NSRDB/Madrid/Madrid",
         WeatherDataSourceEnum.NSRDB_15MIN: "NSRDB_15min/Potsdam/742114_52.41_13.06_2019.csv",
@@ -64,7 +64,7 @@ class ShippedSources:
     }
 
     #: The first label of each reader's raw frame: the anchor the source's own rows carry.
-    RAW_FIRST_LABEL: Dict[WeatherDataSourceEnum, str] = {
+    RAW_FIRST_LABEL: ClassVar[Dict[WeatherDataSourceEnum, str]] = {
         WeatherDataSourceEnum.DWD_TRY: "2021-01-01 00:30:00+01:00",
         WeatherDataSourceEnum.NSRDB: "2021-01-01 00:30:00+01:00",
         WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+01:00",
@@ -77,7 +77,7 @@ class ShippedSources:
 
     #: The first label of the one-minute frame the producer computes from: the hourly sources are
     #: padded back to midnight by the interpolation, the others start where their file does.
-    DELIVERED_FIRST_LABEL: Dict[WeatherDataSourceEnum, str] = {
+    DELIVERED_FIRST_LABEL: ClassVar[Dict[WeatherDataSourceEnum, str]] = {
         WeatherDataSourceEnum.DWD_TRY: "2021-01-01 00:00:00+01:00",
         WeatherDataSourceEnum.NSRDB: "2021-01-01 00:00:00+01:00",
         WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+01:00",

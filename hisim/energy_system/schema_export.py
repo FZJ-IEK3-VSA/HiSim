@@ -38,7 +38,7 @@ import dataclasses
 import json
 import typing
 from pathlib import Path
-from typing import Any, Dict, Sequence
+from typing import ClassVar, Any, Dict, Sequence
 
 from hisim import loadtypes as lt
 from hisim.config.introspection import ConfigDescription, PresetInfo, describe_config
@@ -261,7 +261,7 @@ class SchemaBuilder:
         }
 
     #: The flat evaluation order of a top-level entry or an import (``assemblies_spec.md`` §2.3, D26 revised).
-    ORDER: Dict[str, Any] = {
+    ORDER: ClassVar[Dict[str, Any]] = {
         "type": "integer",
         "description": "The entries and imports carrying order: come first, ascending; the others follow "
         "in file order. Only on a top-level entry or an import.",

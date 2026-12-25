@@ -17,7 +17,7 @@ import json
 import os
 import types
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import ClassVar, Any, Dict, Optional, Tuple
 
 import pytest
 
@@ -655,7 +655,7 @@ class TestTheEnvelopeInstallationYears:
     """
 
     #: A valid window replacement, as the catalogue requires its options.
-    WINDOW_REPLACEMENT: Dict[str, Any] = {
+    WINDOW_REPLACEMENT: ClassVar[Dict[str, Any]] = {
         "id": "windows",
         "options": {"glazing_panes": 3, "frame_material": "wood", "low_emissivity_coating": True},
     }
@@ -1882,7 +1882,7 @@ class FabricPlan:
     """
 
     #: One area per element, so each has a register row (the mockup itself states only the facade's).
-    AREAS: Dict[str, float] = {
+    AREAS: ClassVar[Dict[str, float]] = {
         "facade_area_in_m2": 140.0,
         "roof_area_in_m2": 90.0,
         "floor_area_in_m2": 80.0,
@@ -1891,7 +1891,7 @@ class FabricPlan:
     }
 
     #: Stated installation years for two elements; the other three are at mid-life.
-    YEARS: Dict[str, int] = {"window": 2005, "door": 2000}
+    YEARS: ClassVar[Dict[str, int]] = {"window": 2005, "door": 2000}
 
     #: The price basis year the plan is priced at; the shipped Irish device data starts there.
     BASIS_YEAR: int = 2026
@@ -2112,7 +2112,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
     #: A request's price band for the door, in euro per square metre of door. It differs from the
     #: database's Irish band (500-1500 EUR/m2 in 2026), so the priced case shows that the request's
     #: block prices the door, not the database entry.
-    DOOR_COST_BLOCK: Dict[str, Any] = {
+    DOOR_COST_BLOCK: ClassVar[Dict[str, Any]] = {
         "min_in_euro_per_m2": 600.0,
         "max_in_euro_per_m2": 1000.0,
         "source": "materials.yaml measure_costs IE, a test band / unlike the cost database's",

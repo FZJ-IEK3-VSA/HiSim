@@ -13,7 +13,7 @@ of what the subcommand does.
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import ClassVar, Any, Dict, List, Optional
 
 import pytest
 
@@ -907,7 +907,7 @@ class TestTheParameterBlockTheBackendSends:
     #: The block of `economics-backend-spec.md` §2.1, with the perspective id the shipped bundle
     #: has. It is quoted rather than built so that a change to the contract's example breaks this
     #: case instead of passing quietly.
-    BACKEND_EXAMPLE: Dict[str, Any] = {
+    BACKEND_EXAMPLE: ClassVar[Dict[str, Any]] = {
         "horizon_years": 20,
         "interest_rate": 0.03,
         "perspective_id": "brownfield_net",
@@ -1473,7 +1473,7 @@ class TestStatedEnergyPricesEndToEnd:
     ones that differ from the database's.
     """
 
-    BLOCK: Dict[str, Any] = {
+    BLOCK: ClassVar[Dict[str, Any]] = {
         "energy_prices": {
             "ELECTRICITY": {
                 "working_price_in_euro_per_kwh": {"min": 0.24, "best": 0.26, "max": 0.29},

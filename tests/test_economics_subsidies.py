@@ -14,7 +14,7 @@ import dataclasses
 import json
 import os
 import shutil
-from typing import Any, Dict, Optional
+from typing import ClassVar, Any, Dict, Optional
 
 import pytest
 from hisim.economics import subsidies
@@ -334,7 +334,7 @@ class TestTypedBenefits:
 class TestTieredPerUnitBenefit:
     """hisim-economics-engine-cyc.3: an amount per unit that changes by band, capped (SEAI's solar PV grant)."""
 
-    SEAI_PV = {
+    SEAI_PV: ClassVar = {
         "kind": "TIERED_PER_UNIT",
         "tiers": [{"up_to": 2, "amount_per_unit": 700}, {"up_to": 4, "amount_per_unit": 200}],
         "size_unit": "kW",
@@ -1099,7 +1099,7 @@ class TestThePackageRoot:
     field the evaluator fills, addressed with the existing ``contains`` operator.
     """
 
-    LEAF = {"field": "package.installed_asset_classes", "op": "contains", "value": "HeatPump"}
+    LEAF: ClassVar = {"field": "package.installed_asset_classes", "op": "contains", "value": "HeatPump"}
 
     def test_the_field_is_part_of_the_vocabulary_and_computed(self):
         """The catalog loader accepts it and the questionnaire never asks it."""

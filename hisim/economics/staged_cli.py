@@ -18,7 +18,7 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
@@ -48,6 +48,7 @@ from hisim.economics.staged_document import (
     StagedDocument,
     SubsidyReconciliationError,
 )
+from hisim.economics.staged_exchanges import ExchangedSubjects
 from hisim.economics.staged_inputs import InputListError
 from hisim.economics.staged_parameter_origins import StagedParameterOrigins
 from hisim.economics.staged_parameters import (
@@ -360,7 +361,9 @@ class StagedCli:
     STAGE_CATALOGUE_MISMATCH_CODE: ClassVar[str] = "stage.catalogue.mismatch"
 
     @classmethod
-    def read_mapping(cls, directories: List[str], arguments: Optional[List[str]] = None) -> "StageMapping":
+    def read_mapping(
+        cls, directories: List[str], arguments: Optional[List[str]] = None, names_by_stage: Optional[Sequence[Mapping[str, str]]] = None
+    ) -> "StageMapping":
         """Return the merged subject-to-measure map, subject flags and measure tables over every stage directory.
 
         Each stage directory must have the translator's `mapping_report.json`, in itself or its parent, with its
@@ -375,6 +378,8 @@ class StagedCli:
         Args:
             directories: The stage directories, in stage order.
             arguments: The `--stage` arguments they came from, for the refusal message; the directories when not given.
+            names_by_stage: Per stage, the names its records' subjects have in the plan where they differ
+                (`ExchangedSubjects.names_by_stage`); none differ when not given.
 
         Returns:
             The `StageMapping`.
@@ -404,6 +409,8 @@ class StagedCli:
                         report=cls.MAPPING_REPORT_FILE_NAME,
                     )
                 )
+            if names_by_stage is not None:
+                record = ExchangedSubjects.in_record(record, names_by_stage[index])
             if catalogue is None:
                 catalogue = record.catalogue
             elif record.catalogue != catalogue:
@@ -857,6 +864,9 @@ class StagedCli:
             ]
             directories = [directory for _stage, directory in stages_and_directories]
             stages = [stage for stage, _directory in stages_and_directories]
+            # From here on a device of another kind in the place of the old one has a subject of its own.
+            names_by_stage = ExchangedSubjects.names_by_stage(stages)
+            stages = ExchangedSubjects.in_stages(stages, names_by_stage)
             parsed, perspective_id = cls.parameters(args, directories)
             # The financing and subsidy dimensions the parameter block may state are properties of the
             # perspective, so they are applied to the bundle's row before anything is priced.
@@ -884,7 +894,7 @@ class StagedCli:
 
         progress.enter(Phase.EVALUATING)
         try:
-            mapping = cls.read_mapping(directories, args.stage)
+            mapping = cls.read_mapping(directories, args.stage, names_by_stage)
             overrides = cls.investment_overrides(parsed, stages, mapping)
             renewals = RenewalPrices.of_plan(stages, mapping.replaces, mapping.notes, overrides, parameters, database)
             stages = list(renewals.stages)

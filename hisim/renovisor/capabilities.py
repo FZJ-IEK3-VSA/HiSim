@@ -1687,7 +1687,7 @@ class ProbeRunner:
     pure is that this takes a second rather than a week.
 
     Args:
-        base_files_directory: Where the recorded twins live.
+        base_files_directory: Where the composed base files live.
         whitelist: The list every probe is run against; one instance, with its hit record
             cleared between probes.
     """
@@ -2919,7 +2919,7 @@ class CapabilityDocument:
         Args:
             measures_path: A ``measures.yaml`` to check the frozen table against; the vendored
                 copy when omitted.
-            base_files_directory: Where the recorded twins live.
+            base_files_directory: Where the composed base files live.
             probes: The probes to run; the whole committed probe set when omitted. A subset is
                 for tests of the assembly path, not a published document.
 

@@ -380,11 +380,17 @@ class SystemEditor:
     def set_import_parameter(
         self, import_key: str, parameter: str, value: Any, *, instance_key: Optional[str] = None
     ) -> None:
-        """Set one parameter on an import or on a named instance of an import."""
+        """Set one parameter on an import or on a named instance of an import.
+
+        Raises:
+            TranslateError: If the import has no instance of that name. A misspelled name would otherwise add a second device.
+        """
         entry = self._imports[import_key]
         if instance_key is not None:
             instances = dict(entry.instances or {})
-            instance = instances.get(instance_key, InstanceEntry(name=instance_key))
+            if instance_key not in instances:
+                raise TranslateError(f"'imports.{import_key}.instances' has no '{instance_key}'; it has {', '.join(sorted(instances)) or 'none'}")
+            instance = instances[instance_key]
             params = dict(instance.parameters)
             params[parameter] = value
             instances[instance_key] = instance.model_copy(update={"parameters": params})
@@ -610,8 +616,8 @@ class ImportRule:
 
     Permitted are the configuration values and the three constructor swaps of the base file's own components, leaving out
     the import ``pv`` or the imports ``battery`` and ``control`` with the ``optional-bind`` lines that name them, the
-    names and the number of the solar arrays, the other type of the same boiler, the installation year of ``heating``, and the assemblies' parameters within their
-    declared ranges.
+    names and the number of the solar arrays, the other type of the same boiler, the installation year of ``heating``, and
+    other values for the parameters of the assemblies and their instances within the declared ranges.
     """
 
     #: The imports a house may be without.
@@ -698,15 +704,31 @@ class ImportRule:
                 if b_entry.get(key) != t_entry.get(key):
                     raise TranslateError(f"'imports.{name}.{key}'")
             resolved = default_assembly_resolver().resolve(trans_assembly, f"imports.{name}")
-            lost = sorted(set(b_entry.get("parameters", {})) - set(t_entry.get("parameters", {})))
-            if lost:
-                raise TranslateError(f"'imports.{name}.parameters': it removes {', '.join(lost)}")
-            cls._check_parameters(t_entry.get("parameters", {}), resolved.model.parameters, f"imports.{name}.parameters")
-            if name != cls.SOLAR_ARRAYS:
-                DiffRule.same_keys(b_entry.get("instances") or {}, t_entry.get("instances") or {}, f"imports.{name}.instances")
-            for inst_key, inst_body in (t_entry.get("instances") or {}).items():
-                inst_params = {k: v for k, v in inst_body.items() if k not in ImportEntry.RESERVED_KEYS}
-                cls._check_parameters(inst_params, resolved.model.parameters, f"imports.{name}.instances.{inst_key}")
+            declared = resolved.model.parameters
+            cls._check_parameters(b_entry.get("parameters", {}), t_entry.get("parameters", {}), declared, f"imports.{name}.parameters")
+            instances = t_entry.get("instances") or {}
+            if name == cls.SOLAR_ARRAYS:
+                for array, body in instances.items():
+                    cls._check_parameters({}, cls._parameters_of(body), declared, f"imports.{name}.instances.{array}")
+            else:
+                cls._check_instances(b_entry.get("instances") or {}, instances, declared, f"imports.{name}.instances")
+
+    @classmethod
+    def _check_instances(
+        cls, base: Mapping[str, Any], translated: Mapping[str, Any], declared: Mapping[str, Any], location: str
+    ) -> None:
+        """Require the base file's instances, neither more nor fewer, each with permitted parameters and its own installation year and quote."""
+        DiffRule.same_keys(base, translated, location)
+        for name, body in translated.items():
+            for key in ImportEntry.RESERVED_KEYS:
+                if base[name].get(key) != body.get(key):
+                    raise TranslateError(f"'{location}.{name}.{key}'")
+            cls._check_parameters(cls._parameters_of(base[name]), cls._parameters_of(body), declared, f"{location}.{name}")
+
+    @staticmethod
+    def _parameters_of(instance: Mapping[str, Any]) -> Dict[str, Any]:
+        """The parameters an instance states, without the keys every instance may have, such as its installation year."""
+        return {key: value for key, value in instance.items() if key not in ImportEntry.RESERVED_KEYS}
 
     @classmethod
     def _check_optional_bind(
@@ -727,9 +749,12 @@ class ImportRule:
 
     @classmethod
     def _check_parameters(
-        cls, written: Mapping[str, Any], declared: Mapping[str, Any], location: str
+        cls, base: Mapping[str, Any], written: Mapping[str, Any], declared: Mapping[str, Any], location: str
     ) -> None:
-        """Require every written parameter to exist on the assembly and lie within its declared range/values."""
+        """Require every parameter of the base file, and every written one to exist on the assembly and lie within its declared range/values."""
+        lost = sorted(set(base) - set(written))
+        if lost:
+            raise TranslateError(f"'{location}': it removes {', '.join(lost)}")
         for param_name, value in written.items():
             if param_name not in declared:
                 raise TranslateError(f"'{location}.{param_name}': unknown assembly parameter")

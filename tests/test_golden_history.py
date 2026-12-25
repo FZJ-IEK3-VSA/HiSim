@@ -232,10 +232,21 @@ def test_a_renamed_component_continues_its_series(monkeypatch: pytest.MonkeyPatc
 def test_a_member_rename_reaches_the_names_built_from_it_and_only_the_kpi_it_names() -> None:
     """Catches the energy manager's KPI about the household left behind, or a car's other KPIs moved with its distance."""
     manager, priority = "L2EMSElectricityController", "Priority for Input_{}_ElectricalPowerConsumption_2"
-    assert MemberRenames.today(manager, priority.format("UTSPConnector")) == (manager, priority.format("Household"))
+    assert MemberRenames.today(manager, priority.format("UTSPConnector")) == (manager, "Priority for ElectricalPowerConsumptionFromHousehold")
     car = "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0"
     assert MemberRenames.today(car, "Distance driven") == ("CarDriving_1", "Distance driven")
     assert MemberRenames.today(car, "Electricity demand for driving") == (car, "Electricity demand for driving")
+
+
+def test_the_rank_of_a_device_stays_one_series_when_its_name_loses_the_position() -> None:
+    """Catches the energy manager's rank ending at the rename, for a source with an underscore in its name too."""
+    manager, tag = "L2EMSElectricityController", "Energy Management System"
+    numbered = "Priority for Input_L1EVChargeControl_1_BatteryChargingPowerToEMS_2"
+    named = "Priority for BatteryChargingPowerToEMSFromL1EVChargeControl_1"
+    history = _history([
+        {f"BUI1.{tag}.{numbered}": 1.0}, leaf_map(component(numbered, manager, 2.0, tag=tag)), leaf_map(component(named, manager, 3.0, tag=tag)),
+    ])
+    assert [(panel.kpi, panel.values) for panel in history.panels] == [(f"BUI1.{tag}.{named} ({manager})", (1.0, 2.0, 3.0))]
 
 
 def test_every_renamed_member_is_gone_from_the_goldens_and_its_successor_is_there() -> None:

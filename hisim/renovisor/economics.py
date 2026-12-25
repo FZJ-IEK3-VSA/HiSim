@@ -69,7 +69,7 @@ from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
-from hisim.renovisor.roles import SystemNames, TWIN_NAMES
+from hisim.renovisor.roles import SystemNames, TwinNames
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice, PricedLayer
@@ -827,7 +827,7 @@ class EconomicContextBuilder:
 
     #: The component the engine files the photovoltaic array's cost flows under, which is the
     #: subject the array's technical attributes are published for.
-    PHOTOVOLTAIC_COMPONENT: ClassVar[str] = TWIN_NAMES.pv
+    PHOTOVOLTAIC_COMPONENT: ClassVar[str] = TwinNames.SHARED.pv
 
     def __init__(
         self,
@@ -850,7 +850,7 @@ class EconomicContextBuilder:
         self._request = request
         self._applied = applied
         self._building = dict(building_config or {})
-        self._names = names if names is not None else (SystemNames(generator=generator_component) if generator_component is not None else TWIN_NAMES)
+        self._names = names if names is not None else (SystemNames(generator=generator_component) if generator_component is not None else TwinNames.SHARED)
         self._generator_component = names.generator if names is not None else generator_component
         self._heating_reference_temperature = heating_reference_temperature_in_celsius
         self._house = House.from_dict(applied.house)

@@ -10,7 +10,7 @@ import pytest
 from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.economics_assets import DeviceAssets
 from hisim.renovisor.roles import (
-    TWIN_NAMES,
+    TwinNames,
     FieldTarget,
     RoleWriter,
     SystemNames,
@@ -30,8 +30,12 @@ from hisim.renovisor.vocabulary import ThermalElement
 
 pytestmark = pytest.mark.base
 
-GAS_TWIN_NAME = "household_gas_building_sizer.grouped.energy_system.yaml"
-GAS_TWIN_PATH = Path(__file__).resolve().parents[2] / "energy_systems" / GAS_TWIN_NAME
+
+class GasHouse:
+    """The base file of a gas-heated house, which the writer tests edit."""
+
+    NAME = "household_gas_building_sizer.grouped.energy_system.yaml"
+    PATH = Path(__file__).resolve().parents[2] / "energy_systems" / NAME
 
 
 class TestRoleTablesAndNames:
@@ -39,7 +43,7 @@ class TestRoleTablesAndNames:
 
     def test_twin_role_table_maps_every_write_role_exactly_once(self) -> None:
         """Every WriteRole enum member is covered by TwinRoleTable with no gaps or duplicates."""
-        table = TwinRoleTable(TWIN_NAMES)
+        table = TwinRoleTable(TwinNames.SHARED)
         mapped = table.all_roles()
         assert len(mapped) == len(set(mapped))
         assert set(mapped) == set(WriteRole)
@@ -67,9 +71,9 @@ class TestRoleTablesAndNames:
     def test_system_names_device_component_matches_device_assets(self) -> None:
         """Device component lookup agrees with DeviceAssets.ALL and rejects unknown ids."""
         for device in DeviceAssets.ALL:
-            assert TWIN_NAMES.device_component(device.measure_id) == device.component
+            assert TwinNames.SHARED.device_component(device.measure_id) == device.component
         with pytest.raises(KeyError):
-            TWIN_NAMES.device_component("unknown_device")
+            TwinNames.SHARED.device_component("unknown_device")
 
     @pytest.mark.parametrize(
         ("generator_class", "expected_field"),
@@ -97,9 +101,9 @@ class TestRoleWriter:
 
     def test_write_and_absent_component_handling(self) -> None:
         """Writing a present role updates the config and logs one edit; absent components return False."""
-        editor = SystemEditor(load_energy_system(GAS_TWIN_PATH))
+        editor = SystemEditor(load_energy_system(GasHouse.PATH))
         edits: List[Edit] = []
-        writer = RoleWriter(editor, GAS_TWIN_NAME, edits)
+        writer = RoleWriter(editor, GasHouse.NAME, edits)
 
         assert writer.write(WriteRole.SITE_BUILDING_ROOF_AREA, 142.5, source="building.roof_area", note="measured") is True
         assert editor.entry("Building").config["roof_area_in_m2"] == 142.5
@@ -113,9 +117,9 @@ class TestRoleWriter:
 
     def test_write_or_fail_resolves_rated_power_and_raises_when_missing(self) -> None:
         """write_or_fail resolves HEATING_RATED_POWER from the generator class and raises on missing components."""
-        editor = SystemEditor(load_energy_system(GAS_TWIN_PATH))
+        editor = SystemEditor(load_energy_system(GasHouse.PATH))
         edits: List[Edit] = []
-        writer = RoleWriter(editor, GAS_TWIN_NAME, edits)
+        writer = RoleWriter(editor, GasHouse.NAME, edits)
 
         target = writer.write_or_fail(WriteRole.HEATING_RATED_POWER, 15000.0, option="rated_power", note="rated")
         assert target == "CondensingGasBoiler.config.maximal_thermal_power_in_watt"
@@ -127,9 +131,9 @@ class TestRoleWriter:
 
     def test_swap_set_present_and_target_of(self) -> None:
         """Constructor swaps, variant toggles, and report targets route through the role table."""
-        editor = SystemEditor(load_energy_system(GAS_TWIN_PATH))
+        editor = SystemEditor(load_energy_system(GasHouse.PATH))
         edits: List[Edit] = []
-        writer = RoleWriter(editor, GAS_TWIN_NAME, edits)
+        writer = RoleWriter(editor, GasHouse.NAME, edits)
 
         assert writer.swap(
             WriteRole.SITE_WEATHER_CONSTRUCTOR,

@@ -79,33 +79,36 @@ class WriteRole(str, Enum):
     @classmethod
     def element_u_value(cls, element: ThermalElement) -> "WriteRole":
         """Return the building U-value role for one envelope element."""
-        return _ELEMENT_U_ROLES[element]
+        return ElementRoles.U_VALUE[element]
 
     @classmethod
     def element_area(cls, element: ThermalElement) -> "WriteRole":
         """Return the building area role for one envelope element."""
-        return _ELEMENT_AREA_ROLES[element]
+        return ElementRoles.AREA[element]
 
 
-_ELEMENT_U_ROLES: Mapping[ThermalElement, WriteRole] = MappingProxyType(
-    {
-        ThermalElement.ROOF: WriteRole.SITE_BUILDING_ROOF_U_VALUE,
-        ThermalElement.FACADE: WriteRole.SITE_BUILDING_FACADE_U_VALUE,
-        ThermalElement.FLOOR: WriteRole.SITE_BUILDING_FLOOR_U_VALUE,
-        ThermalElement.WINDOW: WriteRole.SITE_BUILDING_WINDOW_U_VALUE,
-        ThermalElement.DOOR: WriteRole.SITE_BUILDING_DOOR_U_VALUE,
-    }
-)
+class ElementRoles:
+    """The write roles of each envelope element: its U-value and its area on the building."""
 
-_ELEMENT_AREA_ROLES: Mapping[ThermalElement, WriteRole] = MappingProxyType(
-    {
-        ThermalElement.ROOF: WriteRole.SITE_BUILDING_ROOF_AREA,
-        ThermalElement.FACADE: WriteRole.SITE_BUILDING_FACADE_AREA,
-        ThermalElement.FLOOR: WriteRole.SITE_BUILDING_FLOOR_AREA,
-        ThermalElement.WINDOW: WriteRole.SITE_BUILDING_WINDOW_AREA,
-        ThermalElement.DOOR: WriteRole.SITE_BUILDING_DOOR_AREA,
-    }
-)
+    U_VALUE: ClassVar[Mapping[ThermalElement, WriteRole]] = MappingProxyType(
+        {
+            ThermalElement.ROOF: WriteRole.SITE_BUILDING_ROOF_U_VALUE,
+            ThermalElement.FACADE: WriteRole.SITE_BUILDING_FACADE_U_VALUE,
+            ThermalElement.FLOOR: WriteRole.SITE_BUILDING_FLOOR_U_VALUE,
+            ThermalElement.WINDOW: WriteRole.SITE_BUILDING_WINDOW_U_VALUE,
+            ThermalElement.DOOR: WriteRole.SITE_BUILDING_DOOR_U_VALUE,
+        }
+    )
+
+    AREA: ClassVar[Mapping[ThermalElement, WriteRole]] = MappingProxyType(
+        {
+            ThermalElement.ROOF: WriteRole.SITE_BUILDING_ROOF_AREA,
+            ThermalElement.FACADE: WriteRole.SITE_BUILDING_FACADE_AREA,
+            ThermalElement.FLOOR: WriteRole.SITE_BUILDING_FLOOR_AREA,
+            ThermalElement.WINDOW: WriteRole.SITE_BUILDING_WINDOW_AREA,
+            ThermalElement.DOOR: WriteRole.SITE_BUILDING_DOOR_AREA,
+        }
+    )
 
 
 @dataclass(frozen=True)
@@ -220,8 +223,11 @@ class SystemNames:
         return mapping[measure_id]
 
 
-#: Shared twin component names for static contexts that do not depend on the heat generator.
-TWIN_NAMES: SystemNames = SystemNames()
+class TwinNames:
+    """The component names all grouped twins share, for uses that do not depend on the heat generator."""
+
+    #: The names, with the heat pump as the generator until a twin is chosen.
+    SHARED: ClassVar[SystemNames] = SystemNames()
 
 
 @dataclass(frozen=True)
@@ -391,7 +397,7 @@ class TwinRoleTable:
     @classmethod
     def twin_report_target(cls, role: WriteRole, *, argument: Optional[str] = None) -> str:
         """Return the grouped-twin mapping-report target string for one role."""
-        return cls(TWIN_NAMES).target_of(role, argument=argument)
+        return cls(TwinNames.SHARED).target_of(role, argument=argument)
 
     def all_roles(self) -> Tuple[WriteRole, ...]:
         """Return every role mapped by this table (field, dynamic-rated-power, constructor, variant)."""

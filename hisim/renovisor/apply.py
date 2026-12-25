@@ -63,7 +63,7 @@ from hisim.renovisor.request import (
     _as_float,
     emitter_type_written_by_plan,
 )
-from hisim.renovisor.roles import TWIN_NAMES, TwinRoleTable, WriteRole
+from hisim.renovisor.roles import TwinNames, TwinRoleTable, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
     HeatGenerator,
@@ -1234,7 +1234,7 @@ class MeasureRegistry:
             written, status, note = cls.collector_faces(records, faces if isinstance(faces, list) else [])
             block.update(written)
             context.record("faces", status, note)
-            context.target(*(TWIN_NAMES.config_target(TWIN_NAMES.solar_thermal, key) for key in written))
+            context.target(*(TwinNames.SHARED.config_target(TwinNames.SHARED.solar_thermal, key) for key in written))
             if context.stage_zero:
                 years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
                 if years:

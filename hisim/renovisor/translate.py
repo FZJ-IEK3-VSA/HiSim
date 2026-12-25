@@ -48,7 +48,7 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
-from hisim.renovisor.roles import RoleWriter, SystemNames, TWIN_NAMES, TwinRoleTable, WriteRole
+from hisim.renovisor.roles import RoleWriter, SystemNames, TwinNames, TwinRoleTable, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -312,17 +312,17 @@ class Targets:
     """
 
     #: The components every twin carries.
-    BUILDING: ClassVar[str] = TWIN_NAMES.building
-    ROOM_THERMOSTAT: ClassVar[str] = TWIN_NAMES.room_thermostat
-    WEATHER: ClassVar[str] = TWIN_NAMES.weather
-    OCCUPANCY: ClassVar[str] = TWIN_NAMES.occupancy
-    PV: ClassVar[str] = TWIN_NAMES.pv
-    DHW_STORAGE: ClassVar[str] = TWIN_NAMES.dhw_storage
+    BUILDING: ClassVar[str] = TwinNames.SHARED.building
+    ROOM_THERMOSTAT: ClassVar[str] = TwinNames.SHARED.room_thermostat
+    WEATHER: ClassVar[str] = TwinNames.SHARED.weather
+    OCCUPANCY: ClassVar[str] = TwinNames.SHARED.occupancy
+    PV: ClassVar[str] = TwinNames.SHARED.pv
+    DHW_STORAGE: ClassVar[str] = TwinNames.SHARED.dhw_storage
 
     #: The components only some twins carry.
-    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = TWIN_NAMES.heat_distribution_controller
-    SOLAR_THERMAL: ClassVar[str] = TWIN_NAMES.solar_thermal
-    BATTERY: ClassVar[str] = TWIN_NAMES.battery
+    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = TwinNames.SHARED.heat_distribution_controller
+    SOLAR_THERMAL: ClassVar[str] = TwinNames.SHARED.solar_thermal
+    BATTERY: ClassVar[str] = TwinNames.SHARED.battery
 
     #: The variant every twin carries, and the two options the MVP selects between.
     ELECTRICITY_MANAGEMENT: ClassVar[str] = TwinRoleTable.VARIANTS[WriteRole.BATTERY_PRESENT].variant
@@ -347,7 +347,7 @@ class Targets:
     HEATING_ROD_POWER: ClassVar[str] = "heating_rod_rated_electrical_power_in_watt"
     #: The space-heating buffer every boiler and heat-pump twin carries, whose volume a stated
     #: ``storage_volume_in_liter`` pins.
-    BUFFER_STORAGE: ClassVar[str] = TWIN_NAMES.buffer_storage
+    BUFFER_STORAGE: ClassVar[str] = TwinNames.SHARED.buffer_storage
     #: The config field each generator class takes its rated thermal output in, which a stated
     #: ``power_in_watt`` or heat-pump output pins instead of the sizing law.
     RATED_POWER_BY_CLASS: ClassVar[Mapping[str, str]] = TwinRoleTable.RATED_POWER_BY_CLASS
@@ -469,8 +469,7 @@ class Translator:
         plan_twin = RealizedTwin.of(model)
         names = SystemNames.for_twin(base_file_name)
         built = EconomicContextBuilder(
-            request,
-            applied,
+            request, applied,
             _building_config(model, names),
             generator_component=names.generator,
             heating_reference_temperature_in_celsius=_design_temperature(model, names),
@@ -661,7 +660,7 @@ class Translator:
             ) from error
 
 
-def _building_config(model: EnergySystemFile, names: SystemNames = TWIN_NAMES) -> Mapping[str, Any]:
+def _building_config(model: EnergySystemFile, names: SystemNames = TwinNames.SHARED) -> Mapping[str, Any]:
     """Every ``Building`` configuration field of a translated model, however it is written.
 
     Two things read this. The envelope cost subjects are sized in square metres of the element
@@ -688,7 +687,7 @@ def _building_config(model: EnergySystemFile, names: SystemNames = TWIN_NAMES) -
     return _config_with_constructor_args_of(entry)
 
 
-def _design_temperature(model: EnergySystemFile, names: SystemNames = TWIN_NAMES) -> Optional[float]:
+def _design_temperature(model: EnergySystemFile, names: SystemNames = TwinNames.SHARED) -> Optional[float]:
     """The outside design temperature the translated ``Weather`` carries, or ``None``.
 
     The design condition belongs to the place the building stands in, so ``WeatherConfig`` states
@@ -851,7 +850,7 @@ def _envelope(state: _TranslationState) -> None:
     _set_point(state)
 
 
-def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = TWIN_NAMES) -> Tuple[Any, bool]:
+def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = TwinNames.SHARED) -> Tuple[Any, bool]:
     """Return the heating set point the twin's room thermostat runs with, in °C, and whether the twin records it.
 
     The value is the one the editor holds now: after :func:`_set_point` has run, a heating setpoint the request

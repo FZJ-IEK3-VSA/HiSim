@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 from hisim.renovisor.request import Material
-from hisim.renovisor.roles import TWIN_NAMES, TwinRoleTable, WriteRole
+from hisim.renovisor.roles import TwinNames, TwinRoleTable, WriteRole
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, ThermalElement
 
 
@@ -269,7 +269,7 @@ class GeneratorRatings:
     RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS: ClassVar[float] = -10.0
 
     #: Default twin role table for static report targets before a concrete base file is selected.
-    _TARGETS: ClassVar[TwinRoleTable] = TwinRoleTable(TWIN_NAMES)
+    _TARGETS: ClassVar[TwinRoleTable] = TwinRoleTable(TwinNames.SHARED)
 
     #: The two rated-SCOP options, each with the field of the heat pump it calibrates.
     SCOPS: ClassVar[Dict[str, str]] = {

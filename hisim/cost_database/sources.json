@@ -928,7 +928,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery, 2026-12-21_ie_coating_and_roof_paint."
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery, 2026-12-21_ie_coating_and_roof_paint, 2026-12-21_ie_outside_shading_and_window_covers."
     },
     {
       "id": "src_web_aivc_sites_default_files_vip_48_3_pdf",
@@ -1179,7 +1179,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"Zementputz, Kalkzementputz 20 - 50 40\" Excerpt: \"Faserzementplatten, Bleiblech 40 - 60 55\" Excerpt: \"Verfugung, Sichtmauerwerk 30 - 40 35\" Excerpt: \"Naturstein, Schiefer-, Kunststeinplatten 60 - 100 80\" Excerpt: \"Zinkblech, Stahlblech verzinkt 30 - 60 45\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_nl_envelope, 2026-12-22_nl_basement_foundation_air_sealing, 2026-12-22_nl_facades, 2026-12-22_nl_window_shading, 2026-12-22_nl_wall_and_roof_insulation. Excerpt: \"T\u00fcrschl\u00f6ssser 20 - 30 25\" Excerpt: \"Glasabdichtung durch Dichtstoffe (Silicone o.\u00e4.) 10 - 25 12\" Excerpt: \"Unterkonstruktion Stahl 30 - 60 45\" Excerpt: \"Beweglich, Aluminium oder Kunststoff 20 - 30 25\" Excerpt: \"WDVS 25 - 45 30\" Excerpt: \"Gipskarton auf Unterkonstruktion: Leichtmetall, Holz 35 - 60 45\" Page opened by the first estimator for batch 2026-12-21_ie_coating_and_roof_paint. Excerpt: \"Impr\u00e4gnierung auf Mauerwerk 15 - 25 20\""
+      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"Zementputz, Kalkzementputz 20 - 50 40\" Excerpt: \"Faserzementplatten, Bleiblech 40 - 60 55\" Excerpt: \"Verfugung, Sichtmauerwerk 30 - 40 35\" Excerpt: \"Naturstein, Schiefer-, Kunststeinplatten 60 - 100 80\" Excerpt: \"Zinkblech, Stahlblech verzinkt 30 - 60 45\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_nl_envelope, 2026-12-22_nl_basement_foundation_air_sealing, 2026-12-22_nl_facades, 2026-12-22_nl_window_shading, 2026-12-22_nl_wall_and_roof_insulation. Excerpt: \"T\u00fcrschl\u00f6ssser 20 - 30 25\" Excerpt: \"Glasabdichtung durch Dichtstoffe (Silicone o.\u00e4.) 10 - 25 12\" Excerpt: \"Unterkonstruktion Stahl 30 - 60 45\" Excerpt: \"Beweglich, Aluminium oder Kunststoff 20 - 30 25\" Excerpt: \"WDVS 25 - 45 30\" Excerpt: \"Gipskarton auf Unterkonstruktion: Leichtmetall, Holz 35 - 60 45\" Page opened by the first estimator for batches 2026-12-21_ie_coating_and_roof_paint, 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Impr\u00e4gnierung auf Mauerwerk 15 - 25 20\" Excerpt: \"Markisen 10 - 20 15\""
     },
     {
       "id": "src_web_revenue_en_vat_vat_on_property_and_construction_construction",
@@ -1189,7 +1189,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\" Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"reduced rate of Value-Added Tax (VAT) applies to construction services. The supply of constr\" Page opened by the first estimator for batch 2026-12-21_ie_coating_and_roof_paint."
+      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\" Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"reduced rate of Value-Added Tax (VAT) applies to construction services. The supply of constr\" Page opened by the first estimator for batches 2026-12-21_ie_coating_and_roof_paint, 2026-12-21_ie_outside_shading_and_window_covers."
     },
     {
       "id": "src_web_homebuilding_advice_house_rendering_costs",
@@ -1209,7 +1209,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\" Excerpt: \"Building materials, except for ready to pour concrete and concrete blocks, are liable to VAT at the standard rate of VAT.\" Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery, 2026-12-21_ie_coating_and_roof_paint. Excerpt: \"The standard rate of VAT applies to the following\" Excerpt: \"The supply of scaffolding, the hire of scaffolding\" Excerpt: \"building, electrical, plumbing, plastering, heating, painting, roofing, flooring\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\" Excerpt: \"Building materials, except for ready to pour concrete and concrete blocks, are liable to VAT at the standard rate of VAT.\" Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery, 2026-12-21_ie_coating_and_roof_paint, 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"The standard rate of VAT applies to the following\" Excerpt: \"The supply of scaffolding, the hire of scaffolding\" Excerpt: \"building, electrical, plumbing, plastering, heating, painting, roofing, flooring\""
     },
     {
       "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
@@ -1219,7 +1219,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\" Page opened by both estimators for batches 2026-12-22_ie_storages_and_control, 2026-12-21_ie_coating_and_roof_paint."
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\" Page opened by both estimators for batches 2026-12-22_ie_storages_and_control, 2026-12-21_ie_coating_and_roof_paint, 2026-12-21_ie_outside_shading_and_window_covers."
     },
     {
       "id": "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate",
@@ -1229,7 +1229,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-21_ie_coating_and_roof_paint."
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-21_ie_coating_and_roof_paint, 2026-12-21_ie_outside_shading_and_window_covers."
     },
     {
       "id": "src_web_greencalculus_standards_ice_database_embodied_carbon",
@@ -1239,7 +1239,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_small_hydro. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\" Excerpt: \"XPS (extruded polystyrene) ~3.60\u20134.50\" Excerpt: \"Steel, EU/world average (recycled-content blend) ~1.55\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_small_hydro. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\" Excerpt: \"XPS (extruded polystyrene) ~3.60\u20134.50\" Excerpt: \"Steel, EU/world average (recycled-content blend) ~1.55\" Page opened by the second estimator for batch 2026-12-21_ie_outside_shading_and_window_covers."
     },
     {
       "id": "src_web_checkatrade_blog_cost_guides_house_cladding_cost",
@@ -1571,7 +1571,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Electric roller shutter installation cost (supply + install per window) \u00a31,500\u2013\u00a33,000 \u00a32,250\" Excerpt: \"Manual roller shutter installation cost (supply + install per window) \u00a3500\u2013\u00a31,500 \u00a31,000\""
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Electric roller shutter installation cost (supply + install per window) \u00a31,500\u2013\u00a33,000 \u00a32,250\" Excerpt: \"Manual roller shutter installation cost (supply + install per window) \u00a3500\u2013\u00a31,500 \u00a31,000\" Page opened by both estimators for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Exterior shutter installation cost \u00a3160\u2013\u00a3360 per m\u00b2 \u00a3260 per m\u00b2\" Excerpt: \"Shutters only \u00a3150\u2013\u00a3200 per m\u00b2 \u00a3175 per m\u00b2\""
     },
     {
       "id": "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
@@ -1581,7 +1581,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" Excerpt: \"Dishwashers \u2013 including plumbed in machines\" Excerpt: \"Refrigeration units, including deep freezes\" Excerpt: \"Air-conditioning equipment\" Excerpt: \"Generators\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery. Excerpt: \"Attic insulation\" Excerpt: \"Windows\" Excerpt: \"Doors (including door locks and parts)\" Excerpt: \"Central heating systems (including pump)\" Excerpt: \"Boilers (including boiler parts)\" Excerpt: \"Heaters (including immersion heaters and storage heaters)\" Excerpt: \"Water Tank\" Excerpt: \"Electrical wiring (including lamp holders, power points and fuse boards)\" Excerpt: \"Ducting\""
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" Excerpt: \"Dishwashers \u2013 including plumbed in machines\" Excerpt: \"Refrigeration units, including deep freezes\" Excerpt: \"Air-conditioning equipment\" Excerpt: \"Generators\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery, 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Attic insulation\" Excerpt: \"Windows\" Excerpt: \"Doors (including door locks and parts)\" Excerpt: \"Central heating systems (including pump)\" Excerpt: \"Boilers (including boiler parts)\" Excerpt: \"Heaters (including immersion heaters and storage heaters)\" Excerpt: \"Water Tank\" Excerpt: \"Electrical wiring (including lamp holders, power points and fuse boards)\" Excerpt: \"Ducting\""
     },
     {
       "id": "src_web_clean_invoice_wissen_allgemein_rolllaeden_nachruesten_kosten",
@@ -1611,7 +1611,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\" Page opened by the first estimator for batches 2026-12-22_de_ventilation, 2026-12-22_de_controls_and_appliances, 2026-12-22_at_ventilation, 2026-12-22_at_controls_and_appliances. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\" Page opened by the first estimator for batches 2026-12-22_de_ventilation, 2026-12-22_de_controls_and_appliances, 2026-12-22_at_ventilation, 2026-12-22_at_controls_and_appliances. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\" Page opened by the second estimator for batch 2026-12-21_ie_outside_shading_and_window_covers."
     },
     {
       "id": "src_web_42watt_magazin_rollladenkasten_daemmen",
@@ -8214,6 +8214,137 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch. The two estimates disagree on at least one value of every class here; the project owner decided those. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices and the placeholder rows of July 2026; the second was told to read no other file on the machine. Pages seen only as search results, never opened: https://www.screwfix.com/p/stormdry-masonry-protection-cream-clear-5ltr/792CN.",
       "estimate_batch": "2026-12-21_ie_coating_and_roof_paint"
+    },
+    {
+      "id": "src_web_clean_invoice_lexikon_raffstore",
+      "citation": "clean-invoice.com: Raffstore \u2013 Funktion & Kosten | Clean Invoice",
+      "url": "https://www.clean-invoice.com/lexikon/raffstore",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Elektrisch + Wind-/Sonnensensor 800 \u2013 1.400 \u20ac\" Excerpt: \"Manuell (Kurbel) 400 \u2013 700 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_meister_job_was_kosten_aussenjalousie_anbringen",
+      "citation": "meister-job.de: Au\u00dfenjalousie: Kosten Preise, Montage & F\u00f6rdermittel",
+      "url": "https://meister-job.de/was-kosten-aussenjalousie-anbringen/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Gesamtkosten: ca. 1.250 \u20ac\" Excerpt: \"Hochwertige Au\u00dfenjalousie (manuell, Material) 300 \u2013 500 \u20ac pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_buildhub_topic_46448_hallmark_external_blinds",
+      "citation": "forum.buildhub.org.uk: Hallmark external blinds? - Windows & Glazing - BuildHub.org.uk",
+      "url": "https://forum.buildhub.org.uk/topic/46448-hallmark-external-blinds/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"costs are about \u00a30.7K for a 1x1m window to \u00a31K for a 2m W x 2.3m H\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_mybuilder_windows_door_fitting_price_guides_home_window_tint",
+      "citation": "mybuilder.com: Understanding Window Tinting Costs - MyBuilder",
+      "url": "https://www.mybuilder.com/windows-door-fitting/price-guides/home-window-tinting-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"The cost per square metre for solar control films ranges from \u00a360 to \u00a390\" Excerpt: \"the price ranges from \u00a360 to \u00a3170, averaging about \u00a3120 per m\u00b2\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_home_window_tinting_cost",
+      "citation": "checkatrade.com: How Much Does Home Window Tinting Cost in 2026? | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/home-window-tinting-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Tinting per m\u00b2 \u00a360 \u00a3170 \u00a3120\""
+    },
+    {
+      "id": "src_web_snugco_page_made_to_measure_curtains_cost_comparison",
+      "citation": "Made-to-Measure Curtains: A Cost Comparison with Standard Options - SnugCo.co.uk",
+      "url": "https://snugco.co.uk/page/made-to-measure-curtains-cost-comparison",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"made-to-measure curtains typically start from \u00a3150 to \u00a3200 per window\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_dunelm_product_kentwell_made_to_measure_curtains_1000282767",
+      "citation": "dunelm.com: Kentwell Made to Measure Curtains | Dunelm",
+      "url": "https://www.dunelm.com/product/kentwell-made-to-measure-curtains-1000282767",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"From \u00a3100\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hillarys_curtains_thermal_curtains",
+      "citation": "hillarys.ie: Thermal Curtains Made to Measure from Hillarys",
+      "url": "https://www.hillarys.ie/curtains/thermal-curtains",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Measuring and fitting is included\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ikea_ie_en_cat_curtains_10700_f_insulating_curtains_f_featur",
+      "citation": "ikea.com: Insulated Curtains - IKEA Ireland",
+      "url": "https://www.ikea.com/ie/en/cat/curtains-10700/f/insulating-curtains-f-feature--52501/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Room darkening curtains, 1 pair, beige/with heading tape, 145x250 cm \u20ac69\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_dunelm_category_made_to_measure_made_to_measure_curtains",
+      "citation": "dunelm.com: Made To Measure Curtains | Dunelm",
+      "url": "https://www.dunelm.com/category/made-to-measure/made-to-measure-curtains",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Kensington Made to Measure Curtains From \u00a369\" Excerpt: \"Luxury Velvet Made to Measure Curtains From \u00a3132\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_myjobquote_costs_hanging_curtains",
+      "citation": "myjobquote.co.uk: Curtain Installation 2026: How Much do Curtain Fitters Charge?",
+      "url": "https://www.myjobquote.co.uk/costs/hanging-curtains",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"Fit curtain track \u00a360\u2013\u00a3110 per window\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_on_property_and_construction_construction_2",
+      "citation": "revenue.ie: Fixtures and fittings",
+      "url": "https://revenue.ie/en/vat/vat-on-property-and-construction/construction-fixtures-fittings-solar-panels/fixtures-fittings.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_outside_shading_and_window_covers. Excerpt: \"The supply of fixtures or fittings is a supply of movable goods and is taxable at the standard rate of VAT.\""
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_outside_shading_and_window_covers",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of outside shading, permanent inside shading and removable window covers in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch. The two estimates disagree on at least one value of every class here; the project owner decided those. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices and the placeholder rows of July 2026; the second was told to read no other file on the machine. Pages seen only as search results, never opened: https://solar-shield.squarespace.com/pricing, https://www.checkatrade.com/Search/Made-To-Measure-Curtain-Blinds/in/Uk, https://www.boards.ie/discussion/comment/96433883.",
+      "estimate_batch": "2026-12-21_ie_outside_shading_and_window_covers"
     }
   ]
 }

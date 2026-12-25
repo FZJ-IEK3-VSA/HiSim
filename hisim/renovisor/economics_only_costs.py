@@ -424,6 +424,8 @@ class EconomicsOnlyCosts:
         "facade_surface",
         "roof_covering",
         "shallow_air_tightness_measures",
+        "window_shading",
+        "window_thermal_covers",
     })
     #: The renewal rules of a part that may renew one the house has.
     COUNTERPART_RULES: ClassVar[Tuple[Renewal, ...]] = (Renewal.REGISTER, Renewal.REGISTER_WHEN_PRESENT)

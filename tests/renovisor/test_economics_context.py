@@ -378,7 +378,7 @@ class TestTheEnvelopeCostSubjects:
         """The envelope measures and the two economics-only ones priced per m2; any other block is reported unread."""
         assert set(EconomicContextBuilder.PRICED_FROM_REQUEST) == set(MeasureRegistry.INSULATION) | set(
             EnvelopeAssets.UNIT_REPLACEMENTS
-        ) | {"external_foundation_insulation", "facade_surface", "roof_covering", "shallow_air_tightness_measures"}
+        ) | {"external_foundation_insulation", "facade_surface", "roof_covering", "shallow_air_tightness_measures", "window_shading", "window_thermal_covers"}
         document = _mockup()
         for measure in document["package"]["measures"]:
             measure.setdefault("cost", {"min_in_euro_per_m2": 1, "max_in_euro_per_m2": 2, "source": "materials.yaml measure_costs IE, a test / a band"})

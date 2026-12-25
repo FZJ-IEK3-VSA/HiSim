@@ -243,33 +243,18 @@ class TestTheRegister:
             UnknownAge.service_life(ComponentType.GAS_HEATER, 1990, "IE")
 
     def test_a_country_without_device_data_is_at_the_fallback_mid_life_and_says_so(self) -> None:
-        """NL has no ``devices_NL.json``: every class takes the fallback, and the note names the country.
+        """ES has no ``devices_ES.json``: every class takes the fallback, and the note names the country.
 
         The price basis year is the engine's for such a country, the simulation year, since
         ``effective_price_basis_year`` has no earliest covered year to move to.
         """
-        assert UnknownAge.service_life(ComponentType.GAS_HEATER, 2019, "NL") == (20.0, True)
-        assert UnknownAge.price_basis_year("NL") == 2019
-        year, note = UnknownAge.installation_year(ComponentType.GAS_HEATER, "NL", 1975)
+        assert UnknownAge.service_life(ComponentType.GAS_HEATER, 2019, "ES") == (20.0, True)
+        assert UnknownAge.price_basis_year("ES") == 2019
+        year, note = UnknownAge.installation_year(ComponentType.GAS_HEATER, "ES", 1975)
         # 2019 - round(20 / 2) = 2009.
         assert year == 2009
-        assert "20 years, the engine's fallback: the cost database has no device data for NL" in note
+        assert "20 years, the engine's fallback: the cost database has no device data for ES" in note
         assert "the simulation year, as the engine takes it for a country without device data" in note
-
-    def test_a_dutch_request_translates_and_its_register_says_why_it_is_dated_as_it_is(self) -> None:
-        """A regression of #832: an NL request failed to translate on the missing cost data."""
-        document = _mockup()
-        document["home_inventory"]["location"]["country_code"] = "NL"
-        del document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
-        translated = _translated(document)
-
-        register = translated.economic_context.existing_assets
-        fabric = {EnvelopeAssets.of_element(element) for element in ThermalElement}
-        devices = [asset for asset in register.assets if asset.asset_class not in fabric]
-        assert devices and all(asset.installation_year == 2009 for asset in devices)
-        paths = ("economic_context.existing_assets.", "home_inventory.already_performed_measures.heating_system.installation_year")
-        dated = [line for line in translated.report.lines() if line.path.startswith(paths)]
-        assert dated and all("the cost database has no device data for NL" in (line.note or "") for line in dated)
 
     def test_an_undated_envelope_element_is_at_mid_life(self) -> None:
         """hisim-ryw1: like an undated device, half its service life left, reported approximated.

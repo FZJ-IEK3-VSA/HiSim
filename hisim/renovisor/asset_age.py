@@ -40,7 +40,7 @@ class UnknownAge:
     ``service_life_in_years``, or the engine's fallback
     (:attr:`~hisim.economics.calculators.context_resolution.ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS`)
     for a class the database has no entry for at all, which the mapping report then says. A country
-    the database has no device data for at all -- NL, which the request schema admits and the
+    the database has no device data for at all -- ES, which the request schema admits and the
     capability document lists -- is the same case for every class: its assets take the fallback
     too, at the price basis year the engine derives for such a country (the simulation year, as
     :func:`~hisim.economics.evaluator.effective_price_basis_year` has no earlier year to move to),

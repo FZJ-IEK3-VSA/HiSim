@@ -564,6 +564,10 @@ class TestTheNaturalGasEmissionFactors:
     #: The words by which the notes of a row say that its factor is the source's own figure per kWh of GCV, by country.
     GROSS_FACTOR_WORDS = {"AT": "Brennwert", "IE": "SEAI's own figure per kWh of GCV"}
 
+    #: Factors per kWh of NCV with the source's own GCV over NCV: the Dutch fuel list of 2026 (56.2 kg/GJ and 31.65 MJ/m3 of NCV)
+    #: and the 35.17 MJ/m3 of GCV that also turn the Dutch prices per m3 into prices per kWh.
+    NET_FACTORS_WITH_THEIR_OWN_RATIO = {("NL", 2026): (0.20232, 35.17 / 31.65)}
+
     @staticmethod
     def _natural_gas_rows(database):
         """Return every shipped natural-gas row as a dict from (country, year) to the row."""
@@ -576,7 +580,7 @@ class TestTheNaturalGasEmissionFactors:
 
     def test_every_natural_gas_row_is_pinned_here(self, database):
         """A new gas row needs its factor's basis checked, so it fails here until it is added to one of the tables."""
-        pinned = set(self.NET_FACTORS_IN_KG_PER_KWH_NCV) | set(self.GROSS_FACTORS_IN_KG_PER_KWH_GCV)
+        pinned = set(self.NET_FACTORS_IN_KG_PER_KWH_NCV) | set(self.GROSS_FACTORS_IN_KG_PER_KWH_GCV) | set(self.NET_FACTORS_WITH_THEIR_OWN_RATIO)
 
         assert set(self._natural_gas_rows(database)) == pinned
 
@@ -588,6 +592,12 @@ class TestTheNaturalGasEmissionFactors:
         assert gross_over_net == pytest.approx(1.1093, abs=5e-5)
         rows = self._natural_gas_rows(database)
         for key, net_factor in self.NET_FACTORS_IN_KG_PER_KWH_NCV.items():
+            assert rows[key].emission_factor_in_kg_per_kwh == round(net_factor / gross_over_net, 4), key
+
+    def test_a_factor_with_its_own_ratio_is_divided_by_it(self, database):
+        """The Dutch factor is on the calorific values of Dutch gas, as the Dutch price per kWh is."""
+        rows = self._natural_gas_rows(database)
+        for key, (net_factor, gross_over_net) in self.NET_FACTORS_WITH_THEIR_OWN_RATIO.items():
             assert rows[key].emission_factor_in_kg_per_kwh == round(net_factor / gross_over_net, 4), key
 
     def test_a_gcv_factor_is_the_sources_own_figure(self, database):

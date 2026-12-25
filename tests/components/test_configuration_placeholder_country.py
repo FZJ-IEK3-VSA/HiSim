@@ -30,12 +30,13 @@ def _numbers(node):
         yield node
 
 
-def test_ireland_is_registered_as_a_placeholder() -> None:
-    """IE exists in both tables and is marked as a placeholder."""
-    assert PlaceholderCountryFactors.is_placeholder("IE")
+@pytest.mark.parametrize("country", ["IE", "NL"])
+def test_the_renovisor_countries_are_registered_as_placeholders(country: str) -> None:
+    """IE and NL exist in both tables and are marked as placeholders."""
+    assert PlaceholderCountryFactors.is_placeholder(country)
     assert not PlaceholderCountryFactors.is_placeholder("DE")
-    assert "IE" in opex_techno_economic_parameters
-    assert "IE" in capex_techno_economic_parameters
+    assert country in opex_techno_economic_parameters
+    assert country in capex_techno_economic_parameters
 
 
 def test_the_placeholder_has_germanys_shape_and_only_sentinels() -> None:

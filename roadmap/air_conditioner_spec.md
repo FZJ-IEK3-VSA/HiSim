@@ -1,13 +1,13 @@
 # Spec: HiSim has one air conditioner, which behaves like a real unit at 60 s and agrees with itself at longer steps
 
-Status: decided (owner, 2026-12-25); the unit, its controller and the building's two outputs are built, `air_conditioned_house`
-and RenoVisor use them. Open: the deletion of `SimpleAirConditioner` (§9), and the owner's word on the aim of §4.4, which the
-measurement changed, and on the part-load points of EU data sheets (§4.6). Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
+Status: decided (owner, 2026-12-25) and built in three steps (§9): the unit with its controller, the switch of RenoVisor, and
+the deletion of `SimpleAirConditioner`. Open: the owner's word on the aim of §4.4, which the measurement changed, on the
+part-load points of EU data sheets (§4.6), and on Q1 (§8). Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
 Builds on: `roadmap/hydronic_part_load_spec.md`, #1638, #1755, #1845, #1869.
 
 ## 1. Problem
 
-HiSim has two air conditioners, and neither is right.
+Before this work HiSim had two air conditioners, and neither was right.
 
 | | `AirConditioner` | `SimpleAirConditioner` |
 |---|---|---|
@@ -64,7 +64,7 @@ run time and a minimum idle time. The 60 s run is the reference.
 
 - The configuration holds **rating points** for cooling and, optionally, for heating: outdoor temperature, capacity and
   efficiency. A RenoVisor request states them in this form. A catalogue unit is a ready-made set of points.
-- Between and beyond the points the efficiency follows the Carnot law of today's `SimpleAirConditioner`, with its approaches
+- Between and beyond the points the efficiency follows the Carnot law `SimpleAirConditioner` had, with its approaches
   and its minimal lift. With several points, the quality grade is interpolated between them.
 - The capacity is interpolated between the points and constant beyond them.
 - `AirConditionerType` and the size decide the price, as since #1869. The fixed price of a catalogue row is dropped.
@@ -157,6 +157,9 @@ request states neither the number of units nor their smallest power, so the mapp
   outputs only where they are read.
 - Public interfaces: the assembly `cooling/simple_air_conditioner` is now `cooling/air_conditioner`, and the component and its result
   columns are renamed with it. The frontend is told before the change reaches it.
+- `SimpleAirConditioner`, its controller and their configurations are deleted without an alias: an energy-system file that
+  names them is refused and has to name `AirConditioner`.
+- The unit refuses a power signal beyond its full power. The simple unit cut such a signal to full power.
 - Goldens and twins: the setups with an air conditioner are recorded again.
 - Not part of this: heating a RenoVisor house with its air conditioner (hisim-air-conditioner-heats-rooms-q4w8).
 
@@ -280,9 +283,13 @@ Epic hisim-component-physics-4g9.
 |---|---|---|
 | hisim-air-conditioner-one-unit-a7k3 (P2) | the building's two outputs, the unit with rating points, the new controller; `air_conditioned_house` is measured again | the first |
 | hisim-air-conditioner-renovisor-switch-b4n6 (P2) | RenoVisor and the assembly use `AirConditioner` | the second |
-| hisim-air-conditioner-simple-deleted-d9w2 (P2) | `SimpleAirConditioner` and its controller are deleted | – |
+| hisim-air-conditioner-simple-deleted-d9w2 (P2) | `SimpleAirConditioner` and its controller are deleted | the third |
 | hisim-air-conditioner-part-load-efficiency-c5r8 (P3) | Q1 | – |
 
-The first pull request settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. The work
-also settles hisim-2pwg, once `SimpleAirConditioner` is gone, and hisim-cost-data-l07.17, once the older cost calculation
-follows the size too; the pull request that does so closes the bead.
+The first pull request settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. Two
+beads stay open:
+
+- hisim-2pwg asks for more than the controller has. Its memory is one declared state, its next power share is a pure function
+  and the tests cover the rows and boundaries of §4.3. The declared transition table, the check that every transition is taken
+  and the generated tests wait for the boiler pilot, hisim-component-physics-4g9.34.
+- hisim-cost-data-l07.17 is settled once the older cost calculation follows the size too.

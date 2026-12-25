@@ -74,6 +74,7 @@ class BufferTwins:
         ),
         "heatpump_car": (
             "household_heatpump_car_building_sizer",
+            "household_heatpump_car_building_sizer.composed",
         ),
         "heatpump_solar_thermal": (
             "household_heatpump_solar_thermal_building_sizer",

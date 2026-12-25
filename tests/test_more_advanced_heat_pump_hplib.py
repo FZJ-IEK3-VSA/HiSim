@@ -559,7 +559,7 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
     assembly_files = sorted((root / "energy_systems" / "assemblies" / "heating").glob("*heat_pump*.assembly.yaml"))
     partner_file = root / "energy_systems" / "assemblies" / "test_partners.yaml"
     composed_files = sorted((root / "energy_systems").glob("*heatpump*.composed.energy_system.yaml"))
-    assert (len(energy_system_files), len(composed_files), len(assembly_files)) == (4, 2, 2)
+    assert (len(energy_system_files), len(composed_files), len(assembly_files)) == (4, 3, 2)
     assemblies = {f"heating/{path.name.removesuffix('.assembly.yaml')}" for path in assembly_files}
     for path in composed_files:
         assert yaml.safe_load(path.read_text(encoding="utf-8"))["imports"]["heating"]["assembly"] in assemblies, path

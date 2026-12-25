@@ -5280,7 +5280,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_heat_generators. Excerpt: \"a hydrogen ready boiler will cost no more than a gas boiler does today\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_heat_generators. Excerpt: \"a hydrogen ready boiler will cost no more than a gas boiler does today\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"a joint price-promise commitment that a hydrogen ready boiler will cost no more than a gas boiler does today\""
     },
     {
       "id": "src_web_seai_publications_low_carbon_heating_and_cooling_technologie",
@@ -9043,7 +9043,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_ventilation_dehumidifiers_and_cooling. Excerpt: \"GBP Pound sterling 0.83609 HUF\" Excerpt: \"USD US dollar 1.0690 JPY\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_ventilation_dehumidifiers_and_cooling. Excerpt: \"GBP Pound sterling 0.83609 HUF\" Excerpt: \"USD US dollar 1.0690 JPY\" Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"22 December 2026\""
     },
     {
       "id": "src_web_greenox_group_hackschnitzelheizung",
@@ -9567,7 +9567,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_de_solar_battery_and_stores, 2026-12-22_de_heat_distribution_and_meters. Excerpt: \"Heizk\u00f6rper, Fu\u00dfbodenheizung 30 Jahre\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_de_solar_battery_and_stores, 2026-12-22_de_heat_distribution_and_meters. Excerpt: \"Heizk\u00f6rper, Fu\u00dfbodenheizung 30 Jahre\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"W\u00e4rmeerzeuger ca. 20 Jahre\" Excerpt: \"Warmwasserspeicher 20 - 25 Jahre\""
     },
     {
       "id": "src_web_oekobaudat_oekobau_dat_resource_processes_9b6db56a_bf13_4f56_2",
@@ -12398,7 +12398,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
     },
     {
       "id": "src_owner_decision_2026_12_23",
@@ -12418,7 +12418,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows. Excerpt: \"Nutzung - 1 kWh Endenergie aus Hackschnitzeln (entspr. GEG) ; generic dataset ; 2023 ; 3.6 ; MJ ; ; ; ; ; A1-A3 ; 0.004746491 ; 0.004746491 ; 0 a81cb40d-1453-4670-a247-6a368ac63556\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 134 ; A1-A3 ; 465.400121309582 ; 0.181161391320162 ; 464.481962775298 7906ec20-1c90-4bf6-b666-72b13b31588f\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW | per 1 pcs. | A1-A3 | GWPtotal 465.4\" Excerpt: \"Aluminium Profil ; generic dataset ; 2023 ; 1 ; kg ; ; 2700 ; ; ; A1-A3 ; 10.8969271752892 ; -0.0157650231196454 ; 10.9105426295942 143a4df2-563e-4ef9-b75b-90e1cf9f7ef9\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 9.34 ; A1-A3 ; 132.134972941895 ; 0.150027842053754 ; 131.859035835352 4e3dc3b5-fdba-4f8a-9ee9-c3a1adc23d6e\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 132.1\" Excerpt: \"Kabelkanal PVC hart | per 1 kg | A1-A3 | GWPtotal 2.12\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators. Excerpt: \"Nutzung - 1 kWh Endenergie aus Hackschnitzeln (entspr. GEG) ; generic dataset ; 2023 ; 3.6 ; MJ ; ; ; ; ; A1-A3 ; 0.004746491 ; 0.004746491 ; 0 a81cb40d-1453-4670-a247-6a368ac63556\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 134 ; A1-A3 ; 465.400121309582 ; 0.181161391320162 ; 464.481962775298 7906ec20-1c90-4bf6-b666-72b13b31588f\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW | per 1 pcs. | A1-A3 | GWPtotal 465.4\" Excerpt: \"Aluminium Profil ; generic dataset ; 2023 ; 1 ; kg ; ; 2700 ; ; ; A1-A3 ; 10.8969271752892 ; -0.0157650231196454 ; 10.9105426295942 143a4df2-563e-4ef9-b75b-90e1cf9f7ef9\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 9.34 ; A1-A3 ; 132.134972941895 ; 0.150027842053754 ; 131.859035835352 4e3dc3b5-fdba-4f8a-9ee9-c3a1adc23d6e\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 132.1\" Excerpt: \"Kabelkanal PVC hart | per 1 kg | A1-A3 | GWPtotal 2.12\" Excerpt: \"Gas-Brennwertger\u00e4t < 20 kW (Wandger\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 43 ; A1-A3 ; 202.405917609578 ; 0.590710297117601 ; 201.622667553588 e3eca408-0e59-4bec-aecb-0af7bb5454bc\" Excerpt: \"Gas-Brennwertger\u00e4t < 20 kW (Wandger\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 202.4\" Excerpt: \"\u00d6l-Brennwertger\u00e4t < 20 kW (Standger\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 162 ; A1-A3 ; 746.065353909435 ; 2.19097471251288 ; 743.164054330624 e3f55ed3-88bc-4892-8b6a-e336b8aa9754\" Excerpt: \"Schornstein Edelstahl (Einwandig) ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 4.13370732033148 ; 0.00204616983774434 ; 4.12763869510708 b0ba5886-a611-4eb1-8b8e-3423d81d7140\" Excerpt: \"\u00d6l-Brennwertger\u00e4t < 20 kW (Standger\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 746.0\" Excerpt: \"Pelletkessel < 20 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 335 ; A1-A3 ; 1017.61102563226 ; 0.790369324674483 ; 1016.17508468406 872517c5-aeaf-4322-b19a-1d9fa9a33f6b\" Excerpt: \"Stahlprofil verzinkt (Hochofenroute, geringer Schrottanteil) ; generic dataset ; 2023 ; 1 ; kg ; ; 7850 ; ; ; A1-A3 ; 2.92189441330103 ; 0.00196600914226594 ; 2.91876968890529 f6861618-5a92-4c3a-94ba-9f7329b29662\" Excerpt: \"Pelletkessel < 20 kW | per 1 pcs. | A1-A3 | GWPtotal 1017.6\" Excerpt: \"Hackschnitzelkessel < 20 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 631 ; A1-A3 ; 1485.70774358497 ; 0.921278563424723 ; 1483.92284263137 3b3ceacf-bf1d-403d-9f28-4394aeabf4ae\" Excerpt: \"Hackschnitzelkessel < 20 kW | per 1 pcs. | A1-A3 | GWPtotal 1485.7\" Excerpt: \"\u00dcbergabestation Fernw\u00e4rme ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 3.93144462875025 ; 0.00158186843362528 ; 3.92632745021307 df5cbb1e-3b07-421b-b7fd-27aa2c38d8b8\" Excerpt: \"\u00dcbergabestation Fernw\u00e4rme | per 1 kg | A1-A3 | GWPtotal 3.93\" Excerpt: \"Heizk\u00f6rper ; generic dataset ; 2023 ; 1 ; kg ; ; ; ; ; A1-A3 ; 4.4445529087898 ; 0.00014373266252081 ; 4.44310053531878 b33e1c3f-9ad8-4b5f-8359-11f80ea7f1c0\" Excerpt: \"Kabel 3-adrig ; generic dataset ; 2024 ; 1 ; m ; ; ; ; ; A1-A3 ; 0.462212448662311 ; 0.00131289114286937 ; 0.45974095658891 918941ea-34b2-46d2-9606-65c9fe76dc91\" Excerpt: \"Edelstahlblech | per 1 kg | A1-A3 | GWPtotal 3.65\" Excerpt: \"Kabel 5-adrig | per 1 m | A1-A3 | GWPtotal 0.673\""
     },
     {
       "id": "src_web_eseficiencia_media_2024_10_10_presentacion_censo_2024_javier",
@@ -12448,7 +12448,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"el ahorro medio de estos sistemas se sit\u00faa en torno al 70% de combustibles f\u00f3siles\" Excerpt: \"suma ya 1.753 MW de potencia\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_energy_prices, 2026-12-22_es_heat_generators. Excerpt: \"el ahorro medio de estos sistemas se sit\u00faa en torno al 70% de combustibles f\u00f3siles\" Excerpt: \"suma ya 1.753 MW de potencia\" Excerpt: \"suma ya 1.753 MW de potencia, abastece a 8.094 edificios\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_ai_2026_12_22_es_energy_prices",
@@ -12469,7 +12469,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_first_rows. Excerpt: \"Solo calefacci\u00f3n 4.500 \u20ac \u2013 6.000 \u20ac 6.000 \u20ac \u2013 8.000 \u20ac 8.000 \u20ac \u2013 10.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators. Excerpt: \"Solo calefacci\u00f3n 4.500 \u20ac \u2013 6.000 \u20ac 6.000 \u20ac \u2013 8.000 \u20ac 8.000 \u20ac \u2013 10.000 \u20ac\" Excerpt: \"Pellets 7.000 \u20ac \u2013 9.500 \u20ac\" Excerpt: \"Electricidad directa 3.000 \u20ac \u2013 5.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_selectra_es_aerotermia_instalacion_vivienda_unifamiliar",
@@ -12691,6 +12691,347 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_es_first_rows"
+    },
+    {
+      "id": "src_web_papernest_info_calderas_de_gas_cambiar",
+      "citation": "papernest.es: \u00bfC\u00f3mo cambiar la caldera de gas y qu\u00e9 ayudas y subvenciones existen?",
+      "url": "https://www.papernest.es/info/calderas-de-gas/cambiar/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"TOTAL ESTIMADO 1.250 \u20ac - 2.380 \u20ac\" Excerpt: \"1.900 \u20ac - 2.450 \u20ac\" Excerpt: \"2.500 \u20ac - 3.200 \u20ac\""
+    },
+    {
+      "id": "src_web_endesa_es_luz_y_gas_climatizacion_calderas_calderas_gas_cald",
+      "citation": "endesa.com: Tarifa de gas + caldera | Endesa",
+      "url": "https://www.endesa.com/es/luz-y-gas/climatizacion-calderas/calderas/gas-caldera",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Caldera Chaffoteaux Pigma Advance por 1439\u20ac* (instalaci\u00f3n incluida)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_2",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera a gas, dom\u00e9stica, mural, de condensaci\u00f3n, para calefacci\u00f3n. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZC_Calefaccion__climatizacion_y_A/Calderas_a_gas/ZCG231_Caldera_a_gas__domestica__mural__de.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"2.263,59\u20ac Ud\" Excerpt: \"PRECIO 2.263,59\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_3",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Desmontaje de equipo de calefacci\u00f3n, refrigeraci\u00f3n y A.C.S., para sustituci\u00f3n por equipo con mejor eficiencia energ\u00e9tica. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZC_Calefaccion__climatizacion_y_A/Desmontaje_de_equipo_existente/ZCD005_Desmontaje_de_equipo_de_calefaccion.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"264,72\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_cambiar_caldera_gas",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta cambiar una caldera de gas? Precio y presupuestos",
+      "url": "https://www.habitissimo.es/presupuestos/cambiar-caldera-gas",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Para una vivienda el coste medio es de 135 \u20ac\""
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_mantenimiento_calderas",
+      "citation": "habitissimo.es: Precio de mantenimiento de caldera \u00bfCu\u00e1l es? - habitissimo",
+      "url": "https://www.habitissimo.es/presupuestos/mantenimiento-calderas",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"Mantenimiento de caldera de gas 80 \u20ac - 160 \u20ac/a\u00f1o\" Excerpt: \"Mantenimiento de caldera de gasoil 120 \u20ac - 230 \u20ac/a\u00f1o\" Excerpt: \"Mantenimiento de caldera de biomasa 100 \u20ac - 280 \u20ac/a\u00f1o\" Excerpt: \"Mantenimiento de caldera el\u00e9ctrica 70 \u20ac - 140 \u20ac\""
+    },
+    {
+      "id": "src_web_jagalcaide_en_producto_junkers_bosch_gc1200w_20_24",
+      "citation": "jagalcaide.com: Junkers Bosch Condens 1200 W 20/24 installed in Barcelona \u2014 \u20ac1,600",
+      "url": "https://www.jagalcaide.com/en/producto/junkers-bosch-gc1200w-20-24/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Condens 1200 W 20/24 20 kW 24 kW 1.600\u20ac\" Excerpt: \"Old boiler removed and replaced with a Junkers Bosch Condens 1200 W 20/24 kW. Fixed quote: \u20ac1,600 incl. VAT.\" Excerpt: \"1.600\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_jagalcaide_en_producto_boiler_saunier_duval_thema_condens_25",
+      "citation": "jagalcaide.com: Saunier Duval Thema Condens 25-A boiler in Barcelona: \u20ac2,230",
+      "url": "https://www.jagalcaide.com/en/producto/boiler-saunier-duval-thema-condens-25-a/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"2.230\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_jagalcaide_producto_caldera_vaillant_ecotec_plus_vmw_23cs_1",
+      "citation": "jagalcaide.com: Caldera Vaillant ecoTEC plus VMW 23CS/1-5 C en Barcelona: 2.940 \u20ac",
+      "url": "https://www.jagalcaide.com/producto/caldera-vaillant-ecotec-plus-vmw-23cs-1-5-c/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"ecoTEC plus VMW 23CS/1-5 21 kW 23 kW 2.940\u20ac\" Excerpt: \"ecoTEC plus VMW 32CS/1-5 27 kW 31,8 kW 3.750\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_haustechnikdialog_shkwissen_1790_vdi_2067_wirtschaftlichkeit_2",
+      "citation": "haustechnikdialog.de: VDI 2067 - Wirtschaftlichkeit geb\u00e4udetechnischer Anlagen - SHKwissen",
+      "url": "https://www.haustechnikdialog.de/SHKwissen/1790/VDI-2067-Wirtschaftlichkeit-gebaeudetechnischer-Anlagen?print=1",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Gas-Brennwertkessel, wandh\u00e4ngend unter 100 kW\" Excerpt: \"Spezialkessel f\u00fcr \u00d6l- und Gasfeuerung unter 120 kW\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_instalacion_caldera_gasoil",
+      "citation": "habitissimo.es: \u00bfCu\u00e1l es el precio de Instalaci\u00f3n de una Caldera de Gasoil?",
+      "url": "https://www.habitissimo.es/presupuestos/instalacion-caldera-gasoil",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Instalar caldera de gasoil entre 2.500 y 6.000 \u20ac\" Excerpt: \"Su precio, de media, oscilar\u00e1 entre 200 \u20ac y 500 \u20ac\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_4",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera a gas\u00f3leo, dom\u00e9stica, de pie, de condensaci\u00f3n, para calefacci\u00f3n. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZC_Calefaccion__climatizacion_y_A/Calderas_a_gasoleo/ZCC215_Caldera_a_gasoleo__domestica__de_pi.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"4.073,86\u20ac Ud\" Excerpt: \"Potencia de calefacci\u00f3n (kW) 22 30 35 49\" Excerpt: \"PRECIO 4.073,86\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_cambiar_caldera_gasoil",
+      "citation": "habitissimo.es: Presupuesto de cambiar una caldera de gasoil por aerotermia",
+      "url": "https://www.habitissimo.es/presupuestos/cambiar-caldera-gasoil",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"se sit\u00faa entre 3.000 \u20ac y 3.500 \u20ac\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_2",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera a gas\u00f3leo, dom\u00e9stica, de baja temperatura, de pie, para calefacci\u00f3n. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Calderas_a_gasoleo/ICC115_Caldera_a_gasoleo__domestica__de_ba.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"PRECIO 3.110,51\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_5",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera de biomasa, para la combusti\u00f3n de pellets. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZC_Calefaccion__climatizacion_y_A/Calderas_de_biomasa/ZCQ020_Caldera_de_biomasa__para_la_combust.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"6.650,12\u20ac Ud\" Excerpt: \"PRECIO 6.650,12\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_3",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Dep\u00f3sito prefabricado para almacenaje de pellets. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Calderas_de_biomasa/ICQ060_Deposito_prefabricado_para_almacena.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"2.726,11\u20ac Ud\" Excerpt: \"PRECIO 2.726,11\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_instalar_caldera_biomasa_pellets",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta instalar una caldera de biomasa? - habitissimo",
+      "url": "https://www.habitissimo.es/presupuestos/instalar-caldera-biomasa-pellets",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"Una caldera con potencia nominal de 10 kW cuesta unos 2.800 \u20ac y de 25 kW con dep\u00f3sito, a partir de 3.800 \u20ac.\" Excerpt: \"Bilbao Desde 3.450 \u20ac\" Excerpt: \"Una caldera solo calefacci\u00f3n de 20 kW parte de 1.300 \u20ac\""
+    },
+    {
+      "id": "src_web_ocu_vivienda_y_energia_calefaccion_informe_calderas_biomasa",
+      "citation": "ocu.org: Calderas de biomasa | OCU",
+      "url": "https://www.ocu.org/vivienda-y-energia/calefaccion/informe/calderas-biomasa",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"cuestan entre 5.000 (vivienda unifamiliar)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_4",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera para la combusti\u00f3n de pellets. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Calderas_de_biomasa/Caldera_para_la_combustion_de_pellets_0_0_0_0_0_0_0_0_1_0_0_0_0.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"PRECIO 6.916,76\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_5",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Sistema de alimentaci\u00f3n de pellets, para caldera de biomasa. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Calderas_de_biomasa/ICQ030_Sistema_de_alimentacion_de_pellets_.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"PRECIO 1.904,77\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_6",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera para la combusti\u00f3n de pellets. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Calderas_de_biomasa/Caldera_para_la_combustion_de_pellets_0_0_0_0_0_1_0_0_1_0_0_0_0.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"PRECIO 9.692,27\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_6",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera de biomasa, para la combusti\u00f3n de astillas de madera. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZC_Calefaccion__climatizacion_y_A/Calderas_de_biomasa/ZCQ010_Caldera_de_biomasa__para_la_combust.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"20.328,54\u20ac Ud\" Excerpt: \"potencia nominal de 6 a 20 kW\" Excerpt: \"PRECIO 20.328,54\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_7",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Sistema de alimentaci\u00f3n de astillas de madera, para caldera de biomasa. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Calderas_de_biomasa/ICQ020_Sistema_de_alimentacion_de_astillas.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"4.705,18\u20ac Ud\" Excerpt: \"PRECIO 4.705,18\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_8",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera para la combusti\u00f3n de astillas de madera. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Calderas_de_biomasa/ICQ010_Caldera_para_la_combustion_de_astil.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"PRECIO 15.703,93\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_9",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera para la combusti\u00f3n de astillas de madera. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Calderas_de_biomasa/ICQ010_Caldera_para_la_combustion_de_astil_0_0_0_0_0_0_0_0_1_0_0_0_0_0.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"PRECIO 16.295,66\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_10",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Equipo premontado con contador calor\u00edfico para circuitos de calefacci\u00f3n y A.C.S. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Sistemas_de_conduccion_de_agua/ICS088_Equipo_premontado_con_contador_calo.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"1.742,81\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_11",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Grupo hidr\u00e1ulico con intercambiador para producci\u00f3n de A.C.S. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/Sistemas_de_conduccion_de_agua/ICS100_Grupo_hidraulico_con_intercambiador.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"1.349,39\u20ac Ud\" Excerpt: \"potencia \u00fatil de calefacci\u00f3n 15 kW\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_instalar_radiadores_electricos",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta instalar radiadores? Precio Mano de Obra",
+      "url": "https://www.habitissimo.es/presupuestos/instalar-radiadores-electricos",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Instalar un emisor t\u00e9rmico cer\u00e1mico de 900 W para calentar una habitaci\u00f3n de unos 10 -15 m\u00b2 costar\u00eda a partir de 300 \u20ac\" Excerpt: \"Radiadores el\u00e9ctricos (4 ud.) 600 \u20ac\""
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_revision_caldera",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta la instalaci\u00f3n de calefacci\u00f3n? [Precios en 2026]",
+      "url": "https://www.habitissimo.es/presupuestos/revision-caldera",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Puede ir desde los 120 \u20ac (450-500W) hasta los 400 \u20ac (2.000W)\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_7",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Caldera el\u00e9ctrica, dom\u00e9stica, para calefacci\u00f3n. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZC_Calefaccion__climatizacion_y_A/Calderas_electricas/ZCI010_Caldera_electrica__domestica__para_.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_heat_generators. Excerpt: \"1.090,37\u20ac Ud\" Excerpt: \"PRECIO 1.090,37\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_instalar_caldera_electrica",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta instalar una caldera el\u00e9ctrica? Precios en 2026",
+      "url": "https://www.habitissimo.es/presupuestos/instalar-caldera-electrica",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"Cambiar caldera de gas por caldera el\u00e9ctrica 2.500 \u20ac\" Excerpt: \"Cambiar caldera de gasoil por caldera el\u00e9ctrica 2.300 \u20ac\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_12",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Emisor el\u00e9ctrico. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICM_Emisores_electricos_para_calef/Emisor_electrico.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"PRECIO 221,78\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_greenmatch_boilers_hydrogen",
+      "citation": "greenmatch.co.uk: Hydrogen Boilers in the UK: A Comprehensive Guide (2026)",
+      "url": "https://www.greenmatch.co.uk/boilers/hydrogen",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_heat_generators. Excerpt: \"you could pay anywhere between \u00a32,000\u2013\u00a33,200 for a hydrogen boiler\" Excerpt: \"\u00a32,000\u2013\u00a33,200 \u00a3500\u2013\u00a31000\""
+    },
+    {
+      "id": "src_ai_2026_12_22_es_heat_generators",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of boilers, district heating and electric heaters in Spain",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.theengineer.co.uk/big-four-make-price-promise-on-domestic-hydrogen-boilers/.",
+      "estimate_batch": "2026-12-22_es_heat_generators"
     }
   ]
 }

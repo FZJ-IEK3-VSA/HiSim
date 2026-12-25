@@ -44,6 +44,9 @@ class Update:
 class Checkout:
     """The git commands ``follow`` needs. They read and write commits only and never touch the files checked out."""
 
+    #: A fetch of the repository's large files takes minutes; a stalled connection never ends by itself.
+    SECONDS_PER_COMMAND = 900.0
+
     def __init__(self, root: Path) -> None:
         """Hold the folder of any clone of the repository."""
         self.root = root
@@ -52,9 +55,13 @@ class Checkout:
         """Run one git command.
 
         Raises:
-            RuntimeError: If it ends with an exit code that is not allowed.
+            RuntimeError: If it ends with an exit code that is not allowed, or not in time.
         """
-        done = subprocess.run(["git", "-C", str(self.root), *args], capture_output=True, text=True, check=False)
+        command = ["git", "-C", str(self.root), *args]
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=self.SECONDS_PER_COMMAND)
+        except subprocess.TimeoutExpired as stalled:
+            raise RuntimeError(f"git {' '.join(args)} did not end within {self.SECONDS_PER_COMMAND:g} s") from stalled
         if done.returncode not in allowed:
             raise RuntimeError(f"git {' '.join(args)} ended with {done.returncode}:\n{done.stderr.strip()}")
         return done
@@ -145,7 +152,14 @@ class FollowClient(NextClient):
 class Follower:
     """Goes up a stack and prepares each pull request whose predecessor was merged."""
 
+    #: So often in a row a step may fail while GitHub answers.
     MAXIMAL_FAILURES = 10
+    #: While GitHub does not answer, the pause between two looks doubles up to this.
+    MAXIMAL_SECONDS_BETWEEN_LOOKS = 600.0
+    #: Answers that waiting does not change: the login is refused, or there is no such pull request.
+    LASTING_FAILURES = ("HTTP 401", "Could not resolve to a PullRequest")
+    #: While waiting for a merge, the labels are looked at so often: a CI that ends makes a pull request ready.
+    SECONDS_BETWEEN_LABELS = 300.0
 
     def __init__(self, client: FollowClient, checkout: Checkout, dry_run: bool) -> None:
         """Hold the access to GitHub and to git, and whether to report only."""
@@ -171,6 +185,8 @@ class Follower:
         Raises:
             WrongStack: If the first was not merged into ``main``, or the second was not built on it.
         """
+        if following.head_ref == ReadyRule.MAIN:
+            raise WrongStack(f"#{following.number} is a pull request from {ReadyRule.MAIN} itself; nothing is pushed there.")
         if merged.base_ref != ReadyRule.MAIN:
             raise WrongStack(f"#{merged.number} was merged into {merged.base_ref}, not into {ReadyRule.MAIN}.")
         if following.base_ref not in (ReadyRule.MAIN, merged.head_ref):  # GitHub itself lets it target main when it deletes the branch
@@ -196,10 +212,13 @@ class Follower:
             report["files_main_brings_in"] = len(update.brought_in)
             report["changed_on_both_sides"] = list(update.changed_on_both_sides)
         if not self.dry_run:
+            if update and not update.skips_ci and ReadyRule.LABEL in following.labels:  # before the push: its CI has yet to succeed
+                self.client.remove_label(following.number, ReadyRule.LABEL)
             if following.base_ref != ReadyRule.MAIN:  # first, so that the push starts the CI of a pull request to main
                 self.client.target_main(following.number)
             if update:
-                self.checkout.git("push", "--quiet", "origin", f"{update.commit}:refs/heads/{following.head_ref}")
+                branch = f"refs/heads/{following.head_ref}"  # the lease: only if it still ends where it was read
+                self.checkout.git("push", "--quiet", f"--force-with-lease={branch}:{following.head_sha}", "origin", f"{update.commit}:{branch}")
                 report["pushed"] = update.commit
         return report
 
@@ -247,21 +266,40 @@ class Follower:
     def until_all_are_merged(self, numbers: Sequence[int], seconds_between_looks: float) -> int:
         """Carry out one step after each merge until every pull request of the list was merged.
 
-        GitHub not answering once in hours of waiting is normal, so the step is repeated; only when it fails
-        ``MAXIMAL_FAILURES`` times in a row does the command end.
+        Between two merges the label ``ready to merge`` is kept true. An outage of the network or of GitHub is waited for,
+        however long it takes. A step that fails although GitHub answers is repeated; when it fails ``MAXIMAL_FAILURES``
+        times in a row, the command ends.
 
         Returns:
             The exit code: 0 when all were merged, 1 at a conflict.
+
+        Raises:
+            RuntimeError: If a step keeps failing, or GitHub gives an answer that waiting does not change.
         """
         left = list(numbers)
         failures = 0
+        pause = seconds_between_looks
+        labels_are_due = time.monotonic()
         while left:
             try:
-                if self.client.fetch_pr(left[0]).state != "OPEN":
+                state = self.client.fetch_pr(left[0]).state
+            except RuntimeError as failure:
+                if any(lasting in str(failure) for lasting in self.LASTING_FAILURES):
+                    raise
+                print(json.dumps({"no_answer": str(failure), "next_look_in_seconds": pause}), flush=True)
+                time.sleep(pause)
+                pause = min(2 * pause, self.MAXIMAL_SECONDS_BETWEEN_LOOKS)
+                continue
+            pause = seconds_between_looks
+            try:
+                if state != "OPEN":
                     exit_code, settled = self.once(left)
                     left = left[settled:]
                     if exit_code:
                         return exit_code
+                elif time.monotonic() >= labels_are_due:
+                    self.renew_labels()
+                    labels_are_due = time.monotonic() + self.SECONDS_BETWEEN_LABELS
                 failures = 0
             except RuntimeError as failure:
                 failures += 1
@@ -271,6 +309,12 @@ class Follower:
             if left:
                 time.sleep(seconds_between_looks)
         return 0
+
+    def renew_labels(self) -> None:
+        """Keep the label ``ready to merge`` true and print what can be merged, but only when a label changed."""
+        result = next_pull_requests(self.client, self.dry_run)
+        if result["label_changes"]:
+            print(json.dumps(result), flush=True)
 
 
 def run(args: argparse.Namespace) -> int:

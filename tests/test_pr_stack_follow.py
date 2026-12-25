@@ -1,9 +1,12 @@
 """Tests of the command that prepares the next pull request after a merge (``scripts/pr_stack/follow.py``)."""
 
+import dataclasses
 import json
 import subprocess
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Sequence
+from types import SimpleNamespace
+from typing import Any, Callable, Dict, List, Sequence, Tuple
 
 import pytest
 
@@ -21,6 +24,11 @@ def _checks(conclusion: str = "SUCCESS") -> List[Dict[str, Any]]:
         {"name": name, "workflowName": name, "status": "COMPLETED", "conclusion": conclusion, "detailsUrl": "https://github.com/o/r/actions/runs/5/job/2"}
         for name in CI_WORKFLOWS
     ]
+
+
+def _replace_pauses(monkeypatch: pytest.MonkeyPatch, pause: Callable[[float], None]) -> None:
+    """Let the command call a function instead of pausing; the pauses of ``subprocess`` stay as they are."""
+    monkeypatch.setattr("scripts.pr_stack.follow.time", SimpleNamespace(sleep=pause, monotonic=time.monotonic))
 
 
 class Stack:
@@ -140,6 +148,8 @@ class Stack:
             self.changed_bases.append(f"{cmd[4]} {cmd[6]}")
             self.pull_requests[number]["baseRefName"] = "main"
             self.heads_before[number] = self.head(number)
+        elif "--paginate" in cmd:  # the files and events of a pull request the panel need not see
+            return subprocess.CompletedProcess(list(cmd), 0, "", "")
         elif cmd[1] == "api":
             self.label_changes.append(f"{cmd[3]} {cmd[4].split('/issues/')[1]}")
         return subprocess.CompletedProcess(list(cmd), 0, json.dumps(out), "")
@@ -285,7 +295,7 @@ def test_the_label_waits_for_the_pushed_commit(stack: Stack, late_answers: int, 
 
 def test_no_label_while_github_does_not_show_the_push(stack: Stack, capsys: pytest.CaptureFixture[str]) -> None:
     """Catches a label set by the checks of the commit before the push."""
-    stack.pull_requests[2]["labels"] = [{"name": "reviewed: opus"}, {"name": ReadyRule.LABEL}]
+    stack.pull_requests[2]["labels"] = [{"name": "reviewed: opus"}]
     stack.merge()
     stack.late_answers = 1000
 
@@ -294,10 +304,58 @@ def test_no_label_while_github_does_not_show_the_push(stack: Stack, capsys: pyte
     assert not stack.label_changes and "GitHub does not show the pushed commit yet" in capsys.readouterr().out
 
 
+def test_the_label_goes_before_a_push_whose_ci_has_to_run(stack: Stack) -> None:
+    """Catches a pull request that stays ready to merge while GitHub is slow to show a commit nobody tested."""
+    stack.pull_requests[2]["labels"] = [{"name": "reviewed: opus"}, {"name": ReadyRule.LABEL}]
+    stack.commit("main", 4, "from elsewhere")
+    stack.merge()
+    stack.late_answers = 1000
+
+    stack.follower().once([1, 2])
+
+    assert stack.label_changes == ["DELETE 2/labels/ready%20to%20merge"]
+
+
+def test_a_branch_that_was_moved_meanwhile_is_left_alone(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a push that brings back a commit somebody dropped from the branch after it was read."""
+    stack.merge()
+    follower = stack.follower()
+    update = follower.checkout.update
+
+    def drop_a_commit_first(*args: Any) -> Any:
+        stack.git("push", "-q", "--force", "origin", "branch-2~1:refs/heads/branch-2")
+        return update(*args)
+
+    monkeypatch.setattr(follower.checkout, "update", drop_a_commit_first)
+
+    with pytest.raises(RuntimeError, match="stale info"):
+        follower.once([1, 2])
+
+    assert stack.head(2) == stack.git("rev-parse", "branch-2~1")
+
+
+def test_nothing_is_pushed_to_main(stack: Stack) -> None:
+    """Catches a pull request whose branch is main itself being updated by a push to it."""
+    stack.merge()
+    client = stack.follower().client
+    merged, following = client.fetch_pr(1), dataclasses.replace(client.fetch_pr(2), head_ref="main")
+
+    with pytest.raises(WrongStack, match="from main itself"):
+        stack.follower().prepare(merged, following)
+
+
+def test_a_stalled_git_command_is_a_failure(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a connection that stalls without an error holding up the wait for good."""
+    monkeypatch.setattr(Checkout, "SECONDS_PER_COMMAND", 0.0)
+
+    with pytest.raises(RuntimeError, match="did not end within 0 s"):
+        Checkout(stack.clone).git("log")
+
+
 def test_waiting_follows_every_merge_and_survives_a_failing_answer(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches the command ending at one failed answer of GitHub, or losing its place in the stack after a merge."""
     events = [lambda: stack.merge(1), lambda: setattr(stack, "failing_answers", 1), lambda: None, lambda: stack.merge(2), lambda: stack.merge(3)]
-    monkeypatch.setattr("scripts.pr_stack.follow.time.sleep", lambda seconds: events.pop(0)() if seconds else None)
+    _replace_pauses(monkeypatch, lambda seconds: events.pop(0)() if seconds else None)
 
     assert stack.follower().until_all_are_merged([1, 2, 3], seconds_between_looks=1.0) == 0
 
@@ -308,7 +366,7 @@ def test_waiting_follows_every_merge_and_survives_a_failing_answer(stack: Stack,
 def test_the_first_look_may_fail_as_well(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches ``--wait`` ending at a failed answer to its first question, and a command without it that waits."""
     monkeypatch.setattr("scripts.pr_stack.follow.Follower", lambda _client, _checkout, dry_run: stack.follower(dry_run))
-    monkeypatch.setattr("scripts.pr_stack.follow.time.sleep", lambda seconds: None)
+    _replace_pauses(monkeypatch, lambda seconds: None)
     for number in (1, 2, 3):
         stack.merge(number)
     stack.failing_answers = 1
@@ -320,15 +378,78 @@ def test_the_first_look_may_fail_as_well(stack: Stack, monkeypatch: pytest.Monke
         main(["follow", "--prs", "1", "2", "3"])
 
 
-def test_waiting_ends_when_github_stays_away(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches a command that repeats a hopeless step for ever without anybody noticing."""
-    monkeypatch.setattr("scripts.pr_stack.follow.time.sleep", lambda seconds: None)
-    stack.failing_answers = 1000
+def test_waiting_outlasts_a_long_outage(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the command ending in a night without a network, or asking twice a minute all through it."""
+    pauses: List[float] = []
+    _replace_pauses(monkeypatch, pauses.append)
+    for number in (1, 2):
+        stack.merge(number)
+    stack.failing_answers = 12
 
-    with pytest.raises(RuntimeError, match="HTTP 502"):
+    assert stack.follower().until_all_are_merged([1, 2], seconds_between_looks=30.0) == 0
+
+    assert pauses == [30.0, 60.0, 120.0, 240.0, 480.0, *[600.0] * 7]
+
+
+def test_a_second_outage_is_noticed_as_soon_as_the_first(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the long pause of one outage being kept after it, so that a merge hours later is seen late."""
+    pauses: List[float] = []
+
+    def pause(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) == 3:  # GitHub has answered once since the first outage
+            stack.merge(1)
+            stack.merge(2)
+            stack.failing_answers = 1
+
+    _replace_pauses(monkeypatch, pause)
+    monkeypatch.setattr(Follower, "renew_labels", lambda _self: None)
+    stack.failing_answers = 2
+
+    assert stack.follower().until_all_are_merged([1, 2], seconds_between_looks=30.0) == 0
+
+    assert pauses == [30.0, 60.0, 30.0, 30.0]
+
+
+def test_waiting_ends_at_an_answer_that_stays(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a command that waits for ever with an expired login."""
+    monkeypatch.setattr(stack, "answer", lambda cmd: subprocess.CompletedProcess(list(cmd), 1, "", "HTTP 401: Bad credentials"))
+
+    with pytest.raises(RuntimeError, match="HTTP 401"):
         stack.follower().until_all_are_merged([1, 2], seconds_between_looks=1.0)
 
-    assert stack.failing_answers == 1000 - Follower.MAXIMAL_FAILURES
+
+def test_waiting_ends_when_a_step_keeps_failing(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a hopeless step repeated for ever, and failures counted together that were not in a row."""
+    _replace_pauses(monkeypatch, lambda seconds: None)
+    stack.merge()
+    follower = stack.follower()
+    several = Follower.MAXIMAL_FAILURES - 1
+    outcomes = [False] * several + [True] + [False] * 1000
+
+    def once(_numbers: Sequence[int]) -> Tuple[int, int]:
+        if outcomes.pop(0):
+            return 0, 0
+        raise RuntimeError("the push was refused")
+
+    monkeypatch.setattr(follower, "once", once)
+
+    with pytest.raises(RuntimeError, match="the push was refused"):
+        follower.until_all_are_merged([1, 2], seconds_between_looks=1.0)
+
+    assert len(outcomes) == 1000 - Follower.MAXIMAL_FAILURES
+
+
+def test_the_label_is_set_when_the_ci_ends_during_the_wait(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a pull request that never becomes ready, because its CI was still running at the merge before it."""
+    stack.pull_requests[1].update(labels=[{"name": "reviewed: opus"}], statusCheckRollup=[])
+    events = [lambda: stack.pull_requests[1].update(statusCheckRollup=_checks()), lambda: None, lambda: stack.merge(1), lambda: stack.merge(2)]
+    monkeypatch.setattr(Follower, "SECONDS_BETWEEN_LABELS", 0.0)
+    _replace_pauses(monkeypatch, lambda seconds: events.pop(0)() if seconds else None)
+
+    assert stack.follower().until_all_are_merged([1, 2], seconds_between_looks=1.0) == 0
+
+    assert stack.label_changes[0] == "POST 1/labels"
 
 
 def test_two_merges_before_the_command_runs(stack: Stack) -> None:

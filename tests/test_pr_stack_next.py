@@ -38,6 +38,8 @@ class FakeGitHub:
         """Hold the open pull requests."""
         self.pull_requests = {item["number"]: item for item in pull_requests}
         self.changes: List[str] = []
+        #: What the panel's rule asks about: the changed files and the label events of every pull request, one JSON per line.
+        self.files = self.events = ""
         self.client = NextClient(runner=self.answer)
         self.client.SECONDS_BETWEEN_ATTEMPTS = 0.0  # type: ignore[misc]
 
@@ -48,6 +50,8 @@ class FakeGitHub:
             out = json.dumps(list(self.pull_requests.values()))
         elif cmd[1:3] == ["pr", "view"]:
             out = json.dumps(self.pull_requests[int(cmd[3])])
+        elif "--paginate" in cmd:
+            out = self.files if "/files" in cmd[-1] else self.events
         elif cmd[1] == "api":
             self.changes.append(f"{cmd[3]} {cmd[4].split('/issues/')[1]}")
         return subprocess.CompletedProcess(list(cmd), 0, out, "")
@@ -104,6 +108,30 @@ def test_the_label_waits_for_the_review_panel() -> None:
     github = FakeGitHub(_pull_request(7, labels=[{"name": name} for name in names]))
 
     assert not next_pull_requests(github.client, dry_run=False)["ready"]
+    assert github.changes == ["DELETE 7/labels/ready%20to%20merge"]
+
+
+@pytest.mark.parametrize("was_asked", [False, True], ids=["not asked yet", "round is over"])
+def test_a_large_change_goes_to_the_panel_first(was_asked: bool) -> None:
+    """Catches a pull request the owner can merge in the hour before the panel gets it, or never after the round."""
+    github = FakeGitHub(_pull_request())
+    github.files = json.dumps({"filename": "hisim/a.py", "status": "modified", "changes": 101})
+    if was_asked:
+        github.events = json.dumps({"event": "labeled", "label": {"name": "review: panel"}})
+
+    result = next_pull_requests(github.client, dry_run=False)
+
+    assert [entry["missing"] for entry in result["waiting"]] == ([] if was_asked else [[ReadyRule.PANEL_NOT_ASKED]])
+    assert github.changes == (["POST 7/labels"] if was_asked else [])
+
+
+def test_an_unknown_conflict_keeps_no_label_that_is_wrong_anyway() -> None:
+    """Catches a failed CI hidden behind GitHub's missing answer about conflicts."""
+    label = [{"name": "reviewed: opus"}, {"name": ReadyRule.LABEL}]
+    github = FakeGitHub(_pull_request(labels=label, mergeable="UNKNOWN", statusCheckRollup=[_check(conclusion="FAILURE")]))
+
+    next_pull_requests(github.client, dry_run=False)
+
     assert github.changes == ["DELETE 7/labels/ready%20to%20merge"]
 
 

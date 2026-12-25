@@ -16,8 +16,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentNameMismatchError
-from hisim.components import example_component, example_storage, example_template, example_transformer, generic_fuel_cell
-from hisim.components import generic_pv_system
+from hisim.components import example_component, example_storage, example_template, example_transformer, generic_fuel_cell, generic_pv_system
 from hisim.config import AddressStep, ComponentID, ConfigBase
 from hisim.simulationparameters import SimulationParameters
 

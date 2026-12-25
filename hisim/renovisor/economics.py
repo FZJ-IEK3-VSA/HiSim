@@ -46,12 +46,7 @@ from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
 from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import (
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-    InstallationYearOrigin,
-)
+from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.provenance import StatedProvenance
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyContext
@@ -61,17 +56,17 @@ from hisim.renovisor.apply import AddedLayer, GeneratorRatings, MeasureRegistry
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
-from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
-from hisim.renovisor.pv_array_costs import SolarArrayCosts
-from hisim.renovisor.roles import ComposedNames, SystemNames
+from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice, PricedLayer
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import BasementInsulationArea, LayerCarbon, SimulatedEnvelope, positive_number
+from hisim.renovisor.pv_array_costs import SolarArrayCosts
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
-from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.roles import ComposedNames, SystemNames
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 

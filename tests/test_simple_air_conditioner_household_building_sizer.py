@@ -24,35 +24,23 @@ from typing import Any
 
 import pytest
 
-from hisim import component as cp
+from hisim import component as cp, utils
 from hisim.calculation_scope import CalculationScope
-from hisim.components import building
-from hisim.components import weather
+from hisim.components import building, weather
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.lpg_household import LpgHousehold
 from hisim.components.room_thermostat import RoomThermostat
+from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig, SimpleAirConditionerController, SimpleAirConditionerControllerConfig
 from hisim.config import SizingContext
-from hisim.components.simple_air_conditioner import (
-    SimpleAirConditioner,
-    SimpleAirConditionerConfig,
-    SimpleAirConditionerController,
-    SimpleAirConditionerControllerConfig,
-)
 from hisim.energy_system import EnergySystemEmitter, load_energy_system
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.executor import build_energy_system, simulate_energy_system
-from hisim import utils
-from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
-from tests.functions_for_testing import (
-    LocalLpgStandIn,
-    add_global_index_of_components,
-    get_number_of_outputs,
-    prepare_together,
-)
+from tests.functions_for_testing import LocalLpgStandIn, add_global_index_of_components, get_number_of_outputs, prepare_together
 
 # Path to the canonical composed energy-system file, resolved relative to the
 # repository root so the tests work regardless of the working directory.

@@ -2,16 +2,18 @@
 
 # Generic/Built-in
 import random
-from typing import List, ClassVar, Optional
 from dataclasses import dataclass
+from typing import ClassVar, List, Optional
+
 from dataclasses_json import dataclass_json
+
+from hisim import loadtypes as lt
 
 # Owned
 from hisim.component import DataSourceComponent, SingleTimeStepValues
-from hisim.config import ConfigBase, ComponentID, DisplayConfig
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
+from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.economics.facts import CostRelevance
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json

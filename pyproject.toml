@@ -13,6 +13,7 @@ select = [
     "F",      # pyflakes
     "E",      # pycodestyle errors
     "W",      # pycodestyle warnings
+    "I",      # isort
     "D",      # pydocstyle (Google convention)
     # Replaces pylint rules implemented natively in Ruff
     "PL",     # pylint (PLC, PLE, PLR, PLW)
@@ -78,6 +79,11 @@ ignore = [
     "PLR0917", # too-many-positional-arguments
     "PLR2004", # magic-value-comparison
 ]
+
+[tool.ruff.lint.isort]
+known-first-party = ["hisim", "tests", "scripts", "tools"]
+combine-as-imports = true
+split-on-trailing-comma = false
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

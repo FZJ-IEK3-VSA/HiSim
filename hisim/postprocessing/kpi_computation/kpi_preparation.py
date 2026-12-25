@@ -6,18 +6,20 @@ https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiede
 
 import math
 import os
-from types import MappingProxyType
-from typing import Any, ClassVar, List, Mapping, Tuple, Dict, Optional
 from pathlib import Path
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+
 import pandas as pd
+
+from hisim import log
 from hisim.component import ComponentOutput
 from hisim.component_wrapper import ComponentWrapper
-from hisim.loadtypes import ComponentType, InandOutputType, DistrictNames, Units
-from hisim import log
 from hisim.components.electricity_meter import ElectricityMeter
-from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry, KpiSource, KpiHelperClass
+from hisim.loadtypes import ComponentType, DistrictNames, InandOutputType, Units
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
 
 class KpiPreparation:

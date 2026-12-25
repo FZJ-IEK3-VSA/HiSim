@@ -23,12 +23,7 @@ from typing import ClassVar
 import pytest
 
 from hisim.energy_system.errors import EnergySystemFormatError
-from hisim.energy_system.executor import (
-    EnergySystemExecutor,
-    SimulationParametersReader,
-    build_energy_system,
-    run_energy_system,
-)
+from hisim.energy_system.executor import EnergySystemExecutor, SimulationParametersReader, build_energy_system, run_energy_system
 from hisim.energy_system.groups import expand_groups
 from hisim.energy_system.loader import parse_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions

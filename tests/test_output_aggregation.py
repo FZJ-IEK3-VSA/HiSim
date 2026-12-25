@@ -11,14 +11,13 @@ label in ``test_charts.py``.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import ClassVar, Any, List
+from typing import Any, ClassVar, List
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID
 from hisim.postprocessing import chart_singleday, charts
 from hisim.postprocessing.chart_selection import ChartSelection, OutputWithoutCharts
@@ -195,6 +194,7 @@ def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wron
     Every other output of each class must stay on the aggregation its unit rule gives it.
     """
     from hisim.components import (  # pylint: disable=import-outside-toplevel
+        controller_l1_fuel_cell,  # pylint: disable=import-outside-toplevel
         example_component,
         example_storage,
         generic_chp,
@@ -203,12 +203,7 @@ def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wron
         heating_meter,
         tariff_provider,
     )
-    from hisim.components import controller_l1_fuel_cell  # pylint: disable=import-outside-toplevel
-    from hisim.components.controller_l2_ptx_energy_management_system import (  # pylint: disable=import-outside-toplevel
-        PTXController,
-        PTXControllerConfig,
-        PtxOperationMode,
-    )
+    from hisim.components.controller_l2_ptx_energy_management_system import PTXController, PTXControllerConfig, PtxOperationMode  # pylint: disable=import-outside-toplevel
     from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel
 
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)

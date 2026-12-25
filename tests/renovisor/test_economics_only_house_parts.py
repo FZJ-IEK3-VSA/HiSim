@@ -10,7 +10,7 @@ import json
 import shutil
 from dataclasses import replace
 from pathlib import Path
-from typing import ClassVar, Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Tuple
 
 import pytest
 
@@ -30,7 +30,6 @@ from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.request import Request
 from hisim.renovisor.translate import Translator
 from hisim.renovisor.whitelist import Whitelist
-
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, state_inputs
 from tests.renovisor.test_economics_only_costs import House, RowsFor, acting_on, built, request_with
 

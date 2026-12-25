@@ -14,13 +14,13 @@ have no night-setback group, no air conditioner and no energy management system 
 battery.
 """
 
-from pathlib import Path
-from typing import ClassVar, Any, Dict, List, Optional, Set, Tuple
-
 import copy
 import dataclasses
 import json
 import re
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Optional, Set, Tuple
+
 import pytest
 
 from hisim.renovisor.apply import MeasureRegistry
@@ -49,8 +49,8 @@ from hisim.renovisor.capabilities import (
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostField, CostSchema
 from hisim.renovisor.economics_only import EconomicsOnly
-from hisim.renovisor.kpis import KpiField, KpiSchema
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.kpis import KpiField, KpiSchema
 from hisim.renovisor.request import (
     AccessLevel,
     Bound,

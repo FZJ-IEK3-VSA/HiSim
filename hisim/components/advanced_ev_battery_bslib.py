@@ -9,22 +9,14 @@ from bslib import bslib as bsl
 from dataclasses_json import dataclass_json
 
 # Import modules from HiSim
-from hisim.component import (
-    PhysicsComponent,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    SingleTimeStepValues,
-    OpexCostDataClass,
-    CapexCostDataClass,
-)
+from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, OpexCostDataClass, PhysicsComponent, SingleTimeStepValues
 from hisim.components.advanced_battery_bslib import Battery
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry, KpiHelperClass
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json

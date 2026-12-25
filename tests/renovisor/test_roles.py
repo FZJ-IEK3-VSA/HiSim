@@ -9,25 +9,9 @@ import pytest
 
 from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.economics_assets import DeviceAssets
-from hisim.renovisor.roles import (
-    ComposedNames,
-    ComposedRoleTable,
-    FieldTarget,
-    ProvenanceSpec,
-    RoleWriter,
-    SystemNames,
-    WriteOrigin,
-    WriteRole,
-)
+from hisim.renovisor.roles import ComposedNames, ComposedRoleTable, FieldTarget, ProvenanceSpec, RoleWriter, SystemNames, WriteOrigin, WriteRole
 from hisim.renovisor.translate import BaseFiles
-from hisim.renovisor.translate_editor import (
-    ConstructorSwaps,
-    DocumentPaths,
-    Edit,
-    EditKind,
-    SystemEditor,
-    TranslateError,
-)
+from hisim.renovisor.translate_editor import ConstructorSwaps, DocumentPaths, Edit, EditKind, SystemEditor, TranslateError
 from hisim.renovisor.vocabulary import ThermalElement
 
 pytestmark = pytest.mark.base

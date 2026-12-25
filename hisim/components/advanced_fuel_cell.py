@@ -1,32 +1,22 @@
 """Advanced fuel cell module."""
 
-from dataclasses import dataclass
-import math
-
-from typing import Dict, Optional, ClassVar, List, Tuple
 import copy
-from dataclasses_json import dataclass_json
+import math
+from dataclasses import dataclass
+from typing import ClassVar, Dict, List, Optional, Tuple
 
 import pandas as pd
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.component import (
-    CapexCostDataClass,
-    PhysicsComponent,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-)
-from hisim import loadtypes as lt
+from dataclasses_json import dataclass_json
 
+from hisim import loadtypes as lt, log
+from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, OpexCostDataClass, PhysicsComponent, SingleTimeStepValues
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim import log
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json

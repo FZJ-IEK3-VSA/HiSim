@@ -37,25 +37,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 # before anything is imported from it; every import below is in that position on purpose.
 # pylint: disable=wrong-import-position
 
-from hisim.economics import (
-    ComponentCostFacts,
-    EconomicParameters,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.components.electricity_meter import ElectricityMeter
+from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
+from hisim.economics import ComponentCostFacts, EconomicParameters, ExistingAsset, ExistingAssetRegister
 from hisim.economics.bridge import EconomicContext
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.scenarios import ScenarioSet
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-)
-from hisim.components.electricity_meter import ElectricityMeter
-from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
 from hisim.energy_system.executor import build_energy_system
 from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessingoptions import PostProcessingOptions

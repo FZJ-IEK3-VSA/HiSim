@@ -25,7 +25,6 @@ from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
-
 BUILDING_OBJECT = "BUI1"
 CONDITIONED_FLOOR_AREA_IN_M2 = 120.0
 TOTAL_COSTS_IN_EURO = 2400.0

@@ -38,20 +38,17 @@ from hisim.renovisor import TRANSLATOR_VERSION, write_provenance
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
 from hisim.renovisor.apply_types import RatingLine
 from hisim.renovisor.base_models import load_base_model
+from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
+from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
-from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
-from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
 from hisim.renovisor.roles import ComposedNames, RoleWriter, SystemNames, Targets, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
-from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
-from hisim.renovisor.weather_regions import WeatherSite
-from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
 from hisim.renovisor.translate_editor import (
     ConstructorSwaps,
     Edit,
@@ -62,6 +59,9 @@ from hisim.renovisor.translate_editor import (
     config_with_constructor_args_of as _config_with_constructor_args_of,
     design_temperature_of as _design_temperature_of,
 )
+from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
+from hisim.renovisor.weather_regions import WeatherSite
+from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
 
 
 class BaseFiles:
@@ -213,12 +213,13 @@ class BatteryCapacityLaw:
             The annual sum of the shipped profile divided by 365, computed once per process.
         """
         if cls._daily_kilowatt_hours is None:
+            from pylpg.lpgdata import Households
+
             from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
             from hisim.preparation.phase import PreparationPhase
             from hisim.preparation.step import PreparedKind
             from hisim.preparation.store import PreparedSeriesStore
             from hisim.simulationparameters import SimulationParameters
-            from pylpg.lpgdata import Households
 
             parameters = SimulationParameters.full_year(year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP)
             config = LpgHouseholdConfig.for_household(

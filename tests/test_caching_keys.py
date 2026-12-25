@@ -16,16 +16,7 @@ from typing import Any, ClassVar, Dict
 
 import pytest
 
-from hisim.caching import (
-    CacheKey,
-    CacheKeyError,
-    CanonicalJson,
-    Fingerprints,
-    ImportClosure,
-    KeyMaterial,
-    ProducerLayering,
-    ProducerLayeringError,
-)
+from hisim.caching import CacheKey, CacheKeyError, CanonicalJson, Fingerprints, ImportClosure, KeyMaterial, ProducerLayering, ProducerLayeringError
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "

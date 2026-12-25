@@ -12,14 +12,10 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
-from hisim.loadtypes import HeatingMode
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    HeatPumpDhwState,
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatingMode
 from tests.part_load_rigs import AllInputsRig, Parameters
 
 

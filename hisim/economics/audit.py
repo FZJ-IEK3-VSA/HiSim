@@ -12,7 +12,7 @@ from __future__ import annotations
 import csv
 import enum
 import os
-from typing import ClassVar, Any, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
 
 import pandas as pd
 

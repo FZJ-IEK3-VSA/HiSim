@@ -18,7 +18,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from hisim.postprocessing.energy_balance.figure.connectors import Bands, Obstacle, Port, Route, RouteRequest, Router
+from hisim.postprocessing.energy_balance.figure.connectors import Bands, Obstacle, Port, Route, Router, RouteRequest
 from hisim.postprocessing.energy_balance.figure.drawing import DrawnDiagram, SankeyBuild, SankeyBuildError
 from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, Side
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, FlowKind, GraphBuilder, Role

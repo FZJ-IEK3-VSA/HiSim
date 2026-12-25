@@ -20,13 +20,13 @@ single-PR diff until its parent merges.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, replace
 import json
 import re
 import subprocess
 import sys
 import threading
 import urllib.parse
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -36,15 +36,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.pr_stack.carried import CarriedChecks  # noqa: E402  pylint: disable=wrong-import-position
-from scripts.pr_stack.checks import (  # noqa: E402  pylint: disable=wrong-import-position
-    FAIL_CONCLUSIONS,
-    CheckItem,
-    PrEvaluation,
-    PullRequestSnapshot,
-    classify_pr,
-    parse_pr_snapshot,
-    workflows_without_success,
-)
+from scripts.pr_stack.checks import FAIL_CONCLUSIONS, CheckItem, PrEvaluation, PullRequestSnapshot, classify_pr, parse_pr_snapshot, workflows_without_success  # noqa: E402  pylint: disable=wrong-import-position
 
 DEFAULT_REPO = "FZJ-IEK3-VSA/HiSim"
 RUN_CI_LABEL = "run-ci"

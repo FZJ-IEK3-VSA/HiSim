@@ -6,14 +6,13 @@ from typing import Any, Callable, Dict, List, Sequence, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.components import generic_heat_pump
+from hisim.config import ComponentID
 from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
-from hisim.config import ComponentID
 from scripts.golden_kpis import golden_leaves
 
 

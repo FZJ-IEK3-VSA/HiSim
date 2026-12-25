@@ -22,12 +22,12 @@ from hisim import log
 from hisim.cli_exit import ExitCodes
 from hisim.config.context import SizingContext
 from hisim.config.introspection import ConfigDescription, ConstructorInfo, FieldInfo
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.errors import EnergySystemError
-from hisim.energy_system.assemblies.expansion import expand_imports
-from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.groups import expand_groups
 from hisim.energy_system.loader import parse_energy_system, run_load_rules
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME

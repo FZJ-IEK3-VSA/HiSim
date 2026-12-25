@@ -30,7 +30,7 @@ import sys
 import types
 import typing
 from types import NoneType
-from typing import ClassVar, Any, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 from hisim.config.introspection import describe_config
 from hisim.config.laws import SizingLaw

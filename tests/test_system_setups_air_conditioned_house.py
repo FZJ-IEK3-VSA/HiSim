@@ -6,14 +6,15 @@ checks that a complete KPI collection comes out.
 
 import json
 from pathlib import Path
+
 import pytest
+
+from hisim import utils
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import simulate_energy_system
-from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-
 
 ENERGY_SYSTEM_YAML: Path = (
     Path(__file__).resolve().parents[1] / "energy_systems" / "air_conditioned_house.energy_system.yaml"

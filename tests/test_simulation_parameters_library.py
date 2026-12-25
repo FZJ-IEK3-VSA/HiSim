@@ -17,12 +17,8 @@ import pytest
 
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader
-from hisim.energy_system.parameters_format import (
-    ParameterFileName,
-    ParameterFileWriter,
-    ParameterNormalisation,
-)
-from hisim.postprocessingoptions import PostProcessingOptions, RETIRED_POST_PROCESSING_OPTIONS
+from hisim.energy_system.parameters_format import ParameterFileName, ParameterFileWriter, ParameterNormalisation
+from hisim.postprocessingoptions import RETIRED_POST_PROCESSING_OPTIONS, PostProcessingOptions
 
 
 class Library:

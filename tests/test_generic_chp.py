@@ -15,17 +15,16 @@ with any drift that happened to move both.
 """
 
 # -*- coding: utf-8 -*-
-import datetime
 import dataclasses
+import datetime
 
 import pytest
-from tests import functions_for_testing as fft
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import generic_chp
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, SizingContext, concrete
+from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 
 @pytest.mark.base

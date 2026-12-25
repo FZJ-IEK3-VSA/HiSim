@@ -7,11 +7,7 @@ from typing import AbstractSet, Any, ClassVar, Dict, Mapping, Optional, Sequence
 
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.imports_model import ImportEntry, InstanceEntry
-from hisim.energy_system.model import (
-    ComponentEntry,
-    ConstructorCall,
-    EnergySystemFile,
-)
+from hisim.energy_system.model import ComponentEntry, ConstructorCall, EnergySystemFile
 from hisim.renovisor.whitelist import TranslatorError
 
 

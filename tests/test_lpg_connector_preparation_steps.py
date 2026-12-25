@@ -13,8 +13,8 @@ from pylpg.lpgdata import Households
 
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.lpg.calcspec import LpgCalcSpec
-from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
+from hisim.lpg.store import LpgProfileStore
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import PreparedKind, PreparedResult
 from hisim.preparation.store import PreparedSeriesStore

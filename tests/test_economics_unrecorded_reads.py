@@ -12,15 +12,7 @@ from dataclasses import replace
 
 import pytest
 
-from hisim.economics.actors import (
-    AllocationContext,
-    Co2CostSplitTier,
-    DE2024Ruleset,
-    OwnerOccupierRuleset,
-    TenancyFact,
-    get_ruleset,
-    split_between_tenant_and_landlord,
-)
+from hisim.economics.actors import AllocationContext, Co2CostSplitTier, DE2024Ruleset, OwnerOccupierRuleset, TenancyFact, get_ruleset, split_between_tenant_and_landlord
 from hisim.economics.calculators.context_resolution import CostingInput, RegisterStatement, _anyway_rule_record_ids, resolve_device
 from hisim.economics.calculators.energy import default_contract, year_one_co2_price_per_kwh
 from hisim.economics.calculators.subsidy_application import award_provenance_ids
@@ -36,19 +28,10 @@ from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, Pro
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged import Stage, StagedEvaluator
-from hisim.economics.subsidies import (
-    BenefitKind,
-    Condition,
-    EligibleCostSpec,
-    LumpSumBenefit,
-    PayoutKind,
-    ShareBenefit,
-    SubsidyAward,
-)
+from hisim.economics.subsidies import BenefitKind, Condition, EligibleCostSpec, LumpSumBenefit, PayoutKind, ShareBenefit, SubsidyAward
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 from tests.test_economics_subsidy_solver import make_catalog, make_scheme
 

@@ -8,8 +8,10 @@ of annuities and NPVs. Allocation properties are in
 
 import random
 from typing import List, Optional, Tuple
+
 import numpy_financial as npf
 import pytest
+
 from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -30,13 +32,7 @@ from hisim.economics.subsidies import (
     SubsidyScheme,
     TaxCreditBenefit,
 )
-from hisim.economics.timeline import (
-    Actor,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    SubjectKind,
-)
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 

@@ -18,13 +18,8 @@ from typing import Dict
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.components.advanced_ev_battery_bslib import (
-    CarBattery,
-    CarBatteryConfig,
-    EVBatteryState,
-)
+from hisim import component as cp, loadtypes as lt
+from hisim.components.advanced_ev_battery_bslib import CarBattery, CarBatteryConfig, EVBatteryState
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

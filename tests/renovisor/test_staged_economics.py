@@ -29,7 +29,6 @@ from hisim.renovisor.request import CatalogueTable
 from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period, SimulationSetup
-
 from tests.renovisor.cost_inputs_example import CostInputsExample
 from tests.renovisor.test_request_pointers import resolve
 

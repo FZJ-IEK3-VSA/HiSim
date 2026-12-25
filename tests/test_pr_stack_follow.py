@@ -6,15 +6,15 @@ import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar, Any, Callable, Dict, List, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Sequence, Tuple
 
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, ci_result_counts, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.checkout import Checkout
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, ci_result_counts, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.ci_start import CiRule
-from scripts.pr_stack.follow import Follower, FollowClient, WrongStack
+from scripts.pr_stack.follow import FollowClient, Follower, WrongStack
 from scripts.pr_stack.next_up import ReadyRule
 
 pytestmark = pytest.mark.base

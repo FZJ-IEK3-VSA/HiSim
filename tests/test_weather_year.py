@@ -18,20 +18,15 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import pytest
 
-from hisim import log
+from hisim import log, utils
 from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSourceFiles
 from hisim.components.weather.weather import WeatherYearNotImplementedError
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader
-from hisim.energy_system.parameters_format import (
-    ParameterFileName,
-    ParameterFileWriter,
-    ParameterNormalisation,
-)
+from hisim.energy_system.parameters_format import ParameterFileName, ParameterFileWriter, ParameterNormalisation
 from hisim.simulationparameters import SimulationParameters, WeatherYearError
-from hisim import utils
 from tests import functions_for_testing as fft
 
 #: The shipped weather directory.

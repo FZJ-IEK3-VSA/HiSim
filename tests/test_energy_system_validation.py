@@ -17,12 +17,7 @@ from typing import ClassVar
 
 import pytest
 
-from hisim.energy_system import (
-    EnergySystemErrorId,
-    EnergySystemFormatError,
-    load_energy_system,
-    parse_energy_system,
-)
+from hisim.energy_system import EnergySystemErrorId, EnergySystemFormatError, load_energy_system, parse_energy_system
 from hisim.energy_system.loader import run_load_rules
 from tests.test_energy_system_loader import Mockups
 

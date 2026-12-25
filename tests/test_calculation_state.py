@@ -18,14 +18,7 @@ from typing import Dict, FrozenSet, Iterable, Optional, Set
 import pytest
 
 from hisim.calculation_scope import CalculationScope
-from hisim.calculation_state import (
-    SCOPED_BY_CALCULATION_SCOPE,
-    SCOPED_BY_MECHANISMS,
-    SCOPED_BY_WRITE_GUARD,
-    SURVEY,
-    StateKind,
-    SurveyEntry,
-)
+from hisim.calculation_state import SCOPED_BY_CALCULATION_SCOPE, SCOPED_BY_MECHANISMS, SCOPED_BY_WRITE_GUARD, SURVEY, StateKind, SurveyEntry
 from hisim.write_guard import GuardMode
 
 pytestmark = pytest.mark.base

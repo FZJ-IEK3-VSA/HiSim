@@ -8,8 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import loadtypes as lt
-from hisim import utils
+from hisim import loadtypes as lt, utils
 from hisim.caching.keys import CanonicalJson
 from hisim.component import SingleTimeStepValues
 from hisim.components.generic_pv_system import PVLibModuleAndInverterEnum, PvSeriesColumn, PvSeriesInputs, PVSystem, PVSystemConfig, calculation

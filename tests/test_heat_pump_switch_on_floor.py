@@ -12,8 +12,8 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.config import AUTO, ConfigSizingError, SizingContext
-from hisim.simulationparameters import SimulationParameters
 from hisim.loadtypes import HeatDistributionSystemType
+from hisim.simulationparameters import SimulationParameters
 
 pytestmark = pytest.mark.base
 

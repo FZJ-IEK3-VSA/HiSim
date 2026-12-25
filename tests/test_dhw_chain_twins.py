@@ -45,14 +45,14 @@ import pytest
 import yaml
 
 from hisim import hydronics
+from hisim.calculation_scope import CalculationScope
 from hisim.components.generic_boiler import GenericBoiler
 from hisim.components.generic_district_heating import DistrictHeating
 from hisim.components.generic_electric_heating import ElectricHeating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.components.solar_thermal_system import SolarThermalSystem
-from hisim.energy_system.executor import build_energy_system, SimulationParametersReader
-from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 
 
 class DhwTwins:

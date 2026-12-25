@@ -2,13 +2,8 @@
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.components.simple_air_conditioner import (
-    SimpleAirConditionerController,
-    SimpleAirConditionerControllerConfig,
-    SimpleAirConditionerControllerState,
-)
+from hisim import component as cp, loadtypes as lt
+from hisim.components.simple_air_conditioner import SimpleAirConditionerController, SimpleAirConditionerControllerConfig, SimpleAirConditionerControllerState
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 

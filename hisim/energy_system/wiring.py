@@ -35,15 +35,8 @@ from hisim.energy_system.bindings import ClassBinding
 from hisim.energy_system.channels import FeedRequest, TagDecoder
 from hisim.energy_system.configure import ConfiguredSystem
 from hisim.energy_system.errors import EnergySystemErrorId, WiringRefusal
-from hisim.energy_system.model import (
-    AggregatorFeed,
-    ComponentEntry,
-    ConsumingOutput,
-    DefaultInputs,
-    EnergySystemFile,
-    ExplicitWire,
-)
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
+from hisim.energy_system.model import AggregatorFeed, ComponentEntry, ConsumingOutput, DefaultInputs, EnergySystemFile, ExplicitWire
 from hisim.energy_system.resolution import ResolvedDynamicConnection, ResolvedDynamicWire
 from hisim.simulationparameters import SimulationParameters
 

@@ -10,9 +10,7 @@ step is a chain of pure functions over them. Nothing here needs the component
 from dataclasses import dataclass
 from typing import NamedTuple, Optional
 
-from hisim.components.more_advanced_heat_pump.backup_rod import (
-    RodAssistedHeating,
-)
+from hisim.components.more_advanced_heat_pump.backup_rod import RodAssistedHeating
 
 
 class SpaceHeatingPowerRange(NamedTuple):

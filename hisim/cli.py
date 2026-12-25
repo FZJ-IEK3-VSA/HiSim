@@ -178,13 +178,7 @@ class SankeyCommand:
         (every node with its role and parent, the chain, the residuals). Returns 0 when the layout has no fault, 4 when
         it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input.
         """
-        from hisim.postprocessing.energy_balance.figure import (  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
-            FigureFiles,
-            GraphBuilder,
-            SankeyInputError,
-            SankeyInputs,
-            draw_overall,
-        )
+        from hisim.postprocessing.energy_balance.figure import FigureFiles, GraphBuilder, SankeyInputError, SankeyInputs, draw_overall  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         directory = Path(arguments.result_directory)
         try:

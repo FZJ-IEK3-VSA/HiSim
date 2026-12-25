@@ -7,7 +7,7 @@ of the shipped cost database and break one rule per test.
 
 import os
 from datetime import date
-from typing import ClassVar, Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 

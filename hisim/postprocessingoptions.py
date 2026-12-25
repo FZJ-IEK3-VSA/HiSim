@@ -7,7 +7,6 @@ and KPI calculations.
 from enum import IntEnum, unique
 from typing import Final, Iterable, Mapping, Optional
 
-
 #: Option names that were retired and are refused by name when a parameter file still lists them.
 #: Their integer wire values are documented on :class:`PostProcessingOptions` and are never reused.
 RETIRED_POST_PROCESSING_OPTIONS: Final[Mapping[str, str]] = {

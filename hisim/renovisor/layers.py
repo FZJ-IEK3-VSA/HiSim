@@ -25,10 +25,10 @@ size of the basement. :class:`BasementInsulationArea` assumes one, for the cost 
 
 import copy
 import dataclasses
-from dataclasses import dataclass, replace
-from enum import Enum
 import math
 import threading
+from dataclasses import dataclass, replace
+from enum import Enum
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
@@ -207,10 +207,7 @@ class SimulatedEnvelope:
             raise ValueError(f"the Building configuration names no {self.BUILDING_CODE_KEY}")
         # Function-local: the building package pulls the TABULA table and pandas in with it, and
         # the modules importing this one are translation tables a test drives without them.
-        from hisim.components.building import (  # pylint: disable=import-outside-toplevel
-            BuildingConfig,
-            BuildingInformation,
-        )
+        from hisim.components.building import BuildingConfig, BuildingInformation  # pylint: disable=import-outside-toplevel
 
         config = BuildingConfig.for_tabula_code(
             name=self.BUILDING_COMPONENT,

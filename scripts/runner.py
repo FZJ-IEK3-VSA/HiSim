@@ -42,12 +42,12 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
 try:  # importable both as ``scripts.runner`` (tests) and ``runner`` (CLI from scripts/)
-    from golden_kpis import golden_leaves, renamed_leaves  # type: ignore[import-not-found]
     from golden_horizons import HorizonVocabulary  # type: ignore[import-not-found]
+    from golden_kpis import golden_leaves, renamed_leaves  # type: ignore[import-not-found]
     from golden_matrix import pair_seconds  # type: ignore[import-not-found]
 except ModuleNotFoundError:
-    from scripts.golden_kpis import golden_leaves, renamed_leaves
     from scripts.golden_horizons import HorizonVocabulary
+    from scripts.golden_kpis import golden_leaves, renamed_leaves
     from scripts.golden_matrix import pair_seconds
 
 
@@ -147,10 +147,7 @@ class SetupConfig:
         if not (repo_root / self.path).exists():
             return False
         # Imported here so the pure helpers stay importable without the HiSim execution stack.
-        from hisim.components.lpg_household import (
-            LpgDataAcquisitionMode,
-            LpgHouseholdConfig,
-        )
+        from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
         from hisim.energy_system.assemblies.expansion import expand_imports
         from hisim.energy_system.assemblies.resolver import AssemblyResolver
         from hisim.energy_system.classes import validate_classes

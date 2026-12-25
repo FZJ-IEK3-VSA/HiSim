@@ -2,18 +2,14 @@
 
 import datetime
 import time
+
 import pytest
 
-from hisim import component
-from hisim.components import lpg_household
-from hisim.components import weather
-from hisim.components import building
-from hisim.config import SizingContext
+from hisim import component, log, utils
+from hisim.components import building, lpg_household, weather
+from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import LoadTypes, Units
 from hisim.simulationparameters import SimulationParameters
-from hisim import log
-from hisim import utils
-from hisim.config import ComponentID
 from tests import functions_for_testing as fft
 
 

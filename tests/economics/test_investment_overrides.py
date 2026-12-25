@@ -19,7 +19,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar, Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
@@ -38,7 +38,6 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.economics import MainSubjects, MeasureSubjects
 from hisim.renovisor.request import CatalogueTable
 from hisim.renovisor.vocabulary import HeatDistributionType
-
 from tests.economics.synthetic_stages import (
     StageReports,
     SyntheticPlan,
@@ -52,6 +51,7 @@ from tests.economics.synthetic_stages import (
     synthetic_catalog,
     write_database,
 )
+
 # `fixture_workspace` is the `workspace` fixture of the command's cases, reused as it is.
 from tests.economics.test_staged_cli import _arguments, fixture_workspace  # noqa: F401 # pylint: disable=unused-import
 

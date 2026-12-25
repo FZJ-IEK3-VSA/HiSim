@@ -8,13 +8,11 @@ from typing import NamedTuple
 import pandas as pd
 import pytest
 
-from hisim import component as cp
+from hisim import component as cp, loadtypes as lt, log
 from hisim.components import advanced_fuel_cell
-from hisim import loadtypes as lt
-from hisim import log
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 

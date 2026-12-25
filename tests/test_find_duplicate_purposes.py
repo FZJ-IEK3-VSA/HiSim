@@ -19,15 +19,7 @@ from scripts import find_duplicate_purposes as duplicate_purposes
 from scripts.duplicate_purposes.context import ModuleGraphPolicy, OpenBeadIndex, build_architecture_context
 from scripts.duplicate_purposes.models import CandidateCluster, JsonObject, PurposeText, Verdict
 from scripts.duplicate_purposes.report import BeadAreaLabels, render_cluster_report, render_report
-from scripts.find_duplicate_purposes import (
-    CandidatePair,
-    DuplicatePurposeError,
-    FunctionPurpose,
-    JudgeSettings,
-    candidate_pairs,
-    cluster_candidates,
-    extract_purposes,
-)
+from scripts.find_duplicate_purposes import CandidatePair, DuplicatePurposeError, FunctionPurpose, JudgeSettings, candidate_pairs, cluster_candidates, extract_purposes
 
 pytestmark = pytest.mark.base
 

@@ -21,8 +21,7 @@ from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.components.simple_water_storage import SimpleHotWaterStorage, SimpleHotWaterStorageConfig
 from tests.part_load_rigs import AllInputsRig, Parameters
 

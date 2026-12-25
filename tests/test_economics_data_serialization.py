@@ -7,9 +7,11 @@ resolution tests are in `test_economics_data_and_integration.py`; the CLI and th
 harness are in `test_economics_cli_and_parity.py`.
 """
 
-from typing import Any, Dict
 import os
+from typing import Any, Dict
+
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -309,11 +311,7 @@ class TestSerializationRoundtrip:
         (shared todo H19), and how the same plan came out at two different price levels depending
         on which files the caller happened to hold.
         """
-        from hisim.economics.serialization import (
-            read_stored_country,
-            read_stored_price_basis_year,
-            write_inputs,
-        )
+        from hisim.economics.serialization import read_stored_country, read_stored_price_basis_year, write_inputs
 
         write_inputs(self._inputs(), str(tmp_path), country="IE", price_basis_year=2026)
         assert read_stored_country(str(tmp_path)) == "IE"
@@ -323,12 +321,7 @@ class TestSerializationRoundtrip:
         """Never as a default: "the file does not say" is the statement, and it is honest."""
         import json as json_module
 
-        from hisim.economics.serialization import (
-            SerializationFileNames,
-            read_stored_country,
-            read_stored_price_basis_year,
-            write_inputs,
-        )
+        from hisim.economics.serialization import SerializationFileNames, read_stored_country, read_stored_price_basis_year, write_inputs
 
         write_inputs(self._inputs(), str(tmp_path))
         assert read_stored_country(str(tmp_path)) is None
@@ -464,12 +457,7 @@ class TestSerializationRoundtrip:
         loader has to restore — including a replacement-cost override band and the `is_functional`
         flag the condition actually reads — so a partial fix cannot pass.
         """
-        from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    SubsidyBuildingContext,
-    SubsidyContext,
-)
+        from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyContext
 
         inputs = self._inputs()
         inputs.subsidy_context = SubsidyContext(

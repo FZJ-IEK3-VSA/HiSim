@@ -34,11 +34,7 @@ from hisim.energy_system.channel_matching import ChannelMatcher
 from hisim.energy_system.channels import DynamicConnectionChannel, FeedRequest
 from hisim.energy_system.dispatch_signals import DispatchSignalPlanner
 from hisim.energy_system.errors import EnergySystemErrorId, WiringRefusal
-from hisim.energy_system.resolution import (
-    ResolvedDispatch,
-    ResolvedDynamicConnection,
-    ResolvedDynamicWire,
-)
+from hisim.energy_system.resolution import ResolvedDispatch, ResolvedDynamicConnection, ResolvedDynamicWire
 
 if TYPE_CHECKING:  # pragma: no cover - for type checking only, never imported at runtime
     from hisim.component import Component, ComponentOutput

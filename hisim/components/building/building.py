@@ -12,29 +12,21 @@ from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log, utils
+from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.information import BuildingInformation
-from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.building.preparation import SolarGainSeries
+from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.preparation.step import PreparedKind
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass, KpiHelperClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.config import DisplayConfig
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicComponentConnection,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-)
-from hisim.energy_port import EnergyPort
+from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
-
+from hisim.energy_port import EnergyPort
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.preparation.step import PreparedKind
+from hisim.simulationparameters import SimulationParameters
 
 SECONDS_PER_HOUR = 3600
 

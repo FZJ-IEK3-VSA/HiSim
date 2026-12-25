@@ -41,14 +41,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 try:  # run as a script from scripts/ ...
-    from golden_kpis import (  # type: ignore[import-not-found]
-        ABS_TOL,
-        REL_TOL,
-        UNIT,
-        GoldenFormatError,
-        compare,
-        load_golden,
-    )
+    from golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden  # type: ignore[import-not-found]
     from runner import (  # type: ignore[import-not-found]
         GoldenConfig,
         RunResult,
@@ -63,14 +56,7 @@ try:  # run as a script from scripts/ ...
         with_lpg_source,
     )
 except ModuleNotFoundError:  # ... or imported as scripts.golden_check (tests)
-    from scripts.golden_kpis import (
-        ABS_TOL,
-        REL_TOL,
-        UNIT,
-        GoldenFormatError,
-        compare,
-        load_golden,
-    )
+    from scripts.golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden
     from scripts.runner import (
         GoldenConfig,
         RunResult,

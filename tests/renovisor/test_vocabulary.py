@@ -14,6 +14,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.energy_system.loader import load_energy_system
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
@@ -33,7 +34,6 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
     VentilationType,
 )
-from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
 
 

@@ -14,9 +14,10 @@ import dataclasses
 import json
 import os
 import shutil
-from typing import ClassVar, Any, Dict, Optional
+from typing import Any, ClassVar, Dict, Optional
 
 import pytest
+
 from hisim.economics import subsidies
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase

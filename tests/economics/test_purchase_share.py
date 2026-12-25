@@ -19,7 +19,6 @@ from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
-
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, device_facts, inventory_register, write_database
 
 pytestmark = pytest.mark.base

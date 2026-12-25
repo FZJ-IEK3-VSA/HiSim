@@ -15,17 +15,18 @@ import numpy as np
 import pandas as pd
 import pvlib
 import pytest
+
 from hisim import component
 from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.preparation import WeatherYearSeries
+from hisim.config import DisplayConfig
 from hisim.energy_system import expand_groups
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
-from hisim.config import DisplayConfig
 from tests import functions_for_testing as fft
 
 

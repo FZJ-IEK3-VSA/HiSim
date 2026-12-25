@@ -4,15 +4,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components import advanced_battery_bslib
-from hisim.config import (
-    ComponentID,
-    ConfigSizingError,
-    Size,
-    SizingContext,
-    SizingError,
-    auto_fields,
-    concrete,
-)
+from hisim.config import ComponentID, ConfigSizingError, Size, SizingContext, SizingError, auto_fields, concrete
 
 
 @pytest.mark.base

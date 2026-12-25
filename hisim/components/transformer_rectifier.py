@@ -6,28 +6,19 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import ClassVar, Dict, Mapping, Optional
 
-from dataclasses_json import dataclass_json
-
 # Import modules from HiSim
 import pandas as pd
+from dataclasses_json import dataclass_json
 
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.component import (
-    PhysicsComponent,
-    CapexCostDataClass,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-    StatelessComponent,
-)
 from hisim import loadtypes as lt
+from hisim.component import CapexCostDataClass, ComponentInput, ComponentOutput, OpexCostDataClass, PhysicsComponent, SingleTimeStepValues, StatelessComponent
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json

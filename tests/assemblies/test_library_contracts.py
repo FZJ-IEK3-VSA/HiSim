@@ -19,9 +19,9 @@ from typing import Dict, List, Set, Tuple
 import pytest
 
 from tests.assemblies.library_contracts import (
+    REAL_LIBRARY,
     Case,
     ContractLibrary,
-    REAL_LIBRARY,
     RunCache,
     Sweep,
     cached_contract_library,

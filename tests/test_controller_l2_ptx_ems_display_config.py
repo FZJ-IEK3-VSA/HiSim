@@ -19,12 +19,8 @@ from typing import Any
 
 import pytest
 
+from hisim.components.controller_l2_ptx_energy_management_system import PTXController, PTXControllerConfig, PtxOperationMode
 from hisim.config import ComponentID, DisplayConfig
-from hisim.components.controller_l2_ptx_energy_management_system import (
-    PtxOperationMode,
-    PTXController,
-    PTXControllerConfig,
-)
 from hisim.simulationparameters import SimulationParameters
 
 

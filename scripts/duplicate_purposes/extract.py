@@ -15,15 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
-from scripts.duplicate_purposes.models import (
-    DuplicatePurposeError,
-    ExtractionDefaults,
-    ExtractionSummary,
-    FunctionPurpose,
-    PurposeText,
-    SkipRules,
-    _function_arguments,
-)
+from scripts.duplicate_purposes.models import DuplicatePurposeError, ExtractionDefaults, ExtractionSummary, FunctionPurpose, PurposeText, SkipRules, _function_arguments
 
 
 class _LocalNameCollector(ast.NodeVisitor):

@@ -9,14 +9,7 @@ has the package tour.
 """
 
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    CostRelevance,
-    EnergyFlowFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, CostRelevance, EnergyFlowFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.uncertainty import Slot, UncertainValue
 

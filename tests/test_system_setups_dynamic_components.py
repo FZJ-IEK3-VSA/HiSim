@@ -1,15 +1,15 @@
 """Test for system setup dynamic component."""
 
 import datetime
-from pathlib import Path
 import shutil
+from pathlib import Path
 from typing import Iterator
 
 import pandas as pd
 import pytest
 
-from hisim.calculation_scope import CalculationScope
 from hisim import utils
+from hisim.calculation_scope import CalculationScope
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.advanced_fuel_cell import CHP
 from hisim.components.controller_l1_chp import CHPController
@@ -19,10 +19,8 @@ from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
-
 from tests.functions_for_testing import SetupTestParameters
 from tests.testing_utils import TestingUtils
-
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 DYNAMIC_COMPONENTS_SETUP_PATH: Path = REPO_ROOT / "energy_systems" / "dynamic_components.energy_system.yaml"

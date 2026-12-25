@@ -52,23 +52,22 @@ Execution flow
    and never fail the run.
 """
 from __future__ import annotations
+
 import importlib
 import json
 import math
 import numbers
-
 import os
 import pickle
 import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import Any, Optional, List, Dict, Tuple, TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, cast
 
 import pandas as pd
 
-from hisim import log
-from hisim import utils
+from hisim import log, utils
 from hisim.components.weather import Weather
 from hisim.postprocessing.chart_selection import ChartSelection
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder

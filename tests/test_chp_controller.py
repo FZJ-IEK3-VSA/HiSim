@@ -4,14 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.advanced_fuel_cell import CHP, CHPConfig
 from hisim.components.controller_l1_chp import CHPController, CHPControllerConfig
-from hisim.components.controller_l2_energy_management_system import (
-    EMSConfig,
-    L2GenericEnergyManagementSystem,
-)
+from hisim.components.controller_l2_energy_management_system import EMSConfig, L2GenericEnergyManagementSystem
 from hisim.config import ComponentID
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import AggregatorFeed

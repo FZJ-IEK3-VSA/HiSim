@@ -11,47 +11,27 @@ and as non-modulating on_off controller (which is used especially for pellet and
 """
 
 # Owned
-from dataclasses import dataclass, field
 import math
-from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple
+from dataclasses import dataclass, field
 from enum import Enum, unique
+from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple
+
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import hydronics
-from hisim import log
-from hisim import loadtypes as lt
-from hisim.explicit_state_controller import ExplicitStateController
-from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
-from hisim.components.configuration import (
-    PhysicsConfig,
-)
+from hisim import hydronics, loadtypes as lt, log
 from hisim.component import (
-    L1ControllerComponent,
-    PhysicsComponent,
+    CapexCostDataClass,
     ComponentConnection,
-    SingleTimeStepValues,
     ComponentInput,
     ComponentOutput,
+    L1ControllerComponent,
     OpexCostDataClass,
-    CapexCostDataClass,
+    PhysicsComponent,
+    SingleTimeStepValues,
 )
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    FactContribution,
-    Self,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingLaw,
-    concrete,
-    law,
-    preset,
-    sized_field,
-)
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.components.dual_circuit_system import DiverterValve, HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-import
     BoilerFiring,
     BoilerVintage,
@@ -62,24 +42,17 @@ from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-i
     EfficiencyTestPoints,
     InstallationYearBands,  # noqa: F401
 )
-from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint
-from hisim.components.dual_circuit_system import (
-    DiverterValve,
-    HotWaterPriorityLimit,
-    HotWaterPriorityTimer,
-)
 from hisim.components.shared import SetTemperatureConfig
-from hisim.loadtypes import HeatingMode
-from hisim.components.configuration import (
-    EmissionFactorsAndCostsForFuelsConfig,
-)
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiEntry,
-    KpiTagEnumClass,
-)
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.explicit_state_controller import ExplicitStateController
+from hisim.loadtypes import HeatingMode
+from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint
 
 
 @unique

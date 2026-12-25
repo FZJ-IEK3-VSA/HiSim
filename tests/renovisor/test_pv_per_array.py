@@ -18,14 +18,7 @@ from hisim.economics.perspectives import Accounting, ActorScope, InstallationCon
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_record import MainSubjectError, MainSubjectRule, MainSubjectRuleKind
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    DwellingType,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-)
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.energy_system.executor import run_energy_system

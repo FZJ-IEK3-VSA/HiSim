@@ -21,7 +21,6 @@ import pytest
 from hisim.components.generic_boiler import BoilerType, GenericBoilerConfig
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.loader import load_energy_system
-from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
@@ -32,8 +31,8 @@ from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.report import MappingReport, ReportError
 from hisim.renovisor.request import Request, RequestError, SemanticChecks
-
 from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
+from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, ThermalElement
 from hisim.renovisor.whitelist import Whitelist
 

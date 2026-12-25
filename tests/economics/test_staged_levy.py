@@ -10,9 +10,7 @@ from typing import ClassVar, FrozenSet, List, Optional, Sequence, Tuple
 
 import pytest
 
-from hisim.economics.actors import (
-    AllocationContext, DE2024Ruleset, ModernizationLevyOutcome, ModernizationLevyParameters, OwnerOccupierRuleset, RentIncrease,
-)
+from hisim.economics.actors import AllocationContext, DE2024Ruleset, ModernizationLevyOutcome, ModernizationLevyParameters, OwnerOccupierRuleset, RentIncrease
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, SubjectCostFacts
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
@@ -24,7 +22,6 @@ from hisim.economics.staged import Stage, StagedEvaluator, StagedResult
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import brownfield_perspective, device_facts, state_inputs
 
 pytestmark = pytest.mark.base

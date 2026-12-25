@@ -30,13 +30,7 @@ from hisim.cli import main
 from hisim.cli_exit import ExitCodes
 from hisim.energy_system.assemblies.binding import Owner, PortBinder
 from hisim.energy_system.assemblies.record import ImportRecord
-from hisim.energy_system.errors import (
-    EnergySystemAssemblyError,
-    EnergySystemCatalogueError,
-    EnergySystemError,
-    EnergySystemImportsError,
-    EnergySystemWiringError,
-)
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemCatalogueError, EnergySystemError, EnergySystemImportsError, EnergySystemWiringError
 from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.imports_model import BindingVerbs, Port, PortKind, PortState, Selection
 from hisim.energy_system.model import AggregatorFeed, ConsumingOutput, DefaultInputs, EnergySystemFile, SourceReference

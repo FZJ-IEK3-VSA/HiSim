@@ -12,15 +12,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
-from hisim import component
-from hisim import loadtypes
-from hisim import simulator as sim
-from hisim.components.air_conditioner import (
-    AirConditionerController,
-    AirConditionerControllerConfig,
-    AirConditionerControllerMode as Mode,
-    AirConditionerControllerState,
-)
+from hisim import component, loadtypes, simulator as sim
+from hisim.components.air_conditioner import AirConditionerController, AirConditionerControllerConfig, AirConditionerControllerMode as Mode, AirConditionerControllerState
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import ComponentID, DisplayConfig
 

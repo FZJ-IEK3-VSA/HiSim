@@ -15,9 +15,10 @@ import types
 from typing import ClassVar, Dict, Tuple
 
 import pytest
+
 from hisim.config import SizingContext
-from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.adapter import FactsExtractors
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
@@ -542,17 +543,12 @@ class TestEuroPerKilowattHourBasis:
         """
 
         from hisim.economics.plausibility import (
-    # pylint: disable=protected-access
+            # pylint: disable=protected-access
             PlausibilityConfig,
-    _effective_price_findings,
-)
+            _effective_price_findings,
+        )
         from hisim.economics.results import AnnualEnergyQuantities
-        from hisim.economics.timeline import (
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    SubjectKind,
-)
+        from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 
         database = CostDatabase()
         resolved = database.get_energy_price(EnergyCarrier.PELLETS, 2026, "DE")

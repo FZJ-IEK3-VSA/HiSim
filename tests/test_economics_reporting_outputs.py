@@ -8,7 +8,9 @@ and the PNG chart / CLI smoke coverage. The panel, summary and HTML-section test
 """
 
 import os
+
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -275,13 +277,7 @@ class TestSubsidyDecisionsAcrossPerspectives:
         in the rendered cards is a difference the mode caused.
         """
         from hisim.economics.perspectives import InstallationContext, Perspective
-        from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-)
+        from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
 
         parameters = EconomicParameters(country="DE", price_basis_year=2026)
         evaluator = EconomicEvaluator(database, parameters, SubsidyCatalog.load("DE"))

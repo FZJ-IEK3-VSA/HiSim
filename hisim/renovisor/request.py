@@ -3314,10 +3314,7 @@ class SemanticChecks:
         It runs only on a request with no other problem, since it reads the required leaves and the
         country as valid.
         """
-        from hisim.renovisor.tabula import (  # pylint: disable=import-outside-toplevel
-            BuildingCodeSelector,
-            TabulaUnresolvable,
-        )
+        from hisim.renovisor.tabula import BuildingCodeSelector, TabulaUnresolvable  # pylint: disable=import-outside-toplevel
 
         general = _read(inventory, "building_config.general") or {}
         status = general.get("retrofit_status")

@@ -5,9 +5,7 @@ import subprocess  # nosec B404 -- runs Graphviz's dot with a fixed argument lis
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List
-from typing import Optional
-from typing import TypedDict
+from typing import List, Optional, TypedDict
 
 import pydot
 

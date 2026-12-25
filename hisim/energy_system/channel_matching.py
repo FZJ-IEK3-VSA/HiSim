@@ -32,12 +32,7 @@ from __future__ import annotations
 from typing import Any, FrozenSet, List, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
-from hisim.energy_system.channels import (
-    ConnectionTag,
-    DispatchRule,
-    DynamicConnectionChannel,
-    FeedRequest,
-)
+from hisim.energy_system.channels import ConnectionTag, DispatchRule, DynamicConnectionChannel, FeedRequest
 from hisim.energy_system.errors import EnergySystemErrorId, WiringRefusal
 
 

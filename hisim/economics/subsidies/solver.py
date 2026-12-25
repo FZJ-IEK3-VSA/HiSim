@@ -9,23 +9,10 @@ admissible combination worth most to the applicant (`solve_cumulation`). It also
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import (
-    Callable,
-    ClassVar,
-    Dict,
-    FrozenSet,
-    List,
-    Mapping,
-    Optional,
-    Tuple,
-    Union,
-)
+from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
 
-from hisim.loadtypes import ComponentType, Units
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.financing import loan_principal_in_euro
-from hisim.economics.uncertainty import PerSlot, UncertainValue
-
 from hisim.economics.subsidies.assessment import (
     EligibilityStatus,
     MeasureForSubsidy,
@@ -51,7 +38,8 @@ from hisim.economics.subsidies.catalog import (
     TieredPerUnitBenefit,
 )
 from hisim.economics.subsidies.context import SubsidyDataError
-
+from hisim.economics.uncertainty import PerSlot, UncertainValue
+from hisim.loadtypes import ComponentType, Units
 
 #: The three per-slot cap ratios of :func:`_overall_cap_ratios`.
 CapRatios = PerSlot[float]

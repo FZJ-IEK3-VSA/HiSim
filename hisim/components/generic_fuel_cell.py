@@ -1,28 +1,24 @@
 """Generic fuel cell component modelling hydrogen-to-electricity conversion."""
 
 # Import packages from standard library or the environment e.g. pandas, numpy etc.
-from pathlib import Path
-from typing import ClassVar
 import json
 from dataclasses import dataclass
+from pathlib import Path
+from typing import ClassVar
+
+import numpy as np
 from dataclasses_json import dataclass_json
 from scipy.interpolate import interp1d
-import numpy as np
+
+from hisim import component as cp, loadtypes as lt, utils
 
 # Import modules from HiSim
-from hisim.component import SingleTimeStepValues, ComponentInput, ComponentOutput
+from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.configuration import PhysicsConfig
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.energy_port import EnergyPort
-from hisim import loadtypes as lt
-from hisim import utils
-from hisim.simulationparameters import SimulationParameters
-
-
-from hisim import (
-    component as cp,
-)
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json

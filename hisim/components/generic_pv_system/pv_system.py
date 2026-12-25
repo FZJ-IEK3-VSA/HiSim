@@ -21,32 +21,22 @@ from typing import Any, List, Tuple
 import pandas as pd
 
 # Owned
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
-from hisim import utils
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import DisplayConfig, concrete
-from hisim.energy_port import EnergyPort
+from hisim import component as cp, loadtypes as lt, log, utils
+from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.components.generic_pv_system import calculation
 from hisim.components.generic_pv_system.calculation import PvWattsInverter
 from hisim.components.generic_pv_system.config import PVSystemConfig
+
 # The package's ``__init__`` offers the two codec functions as names of this module. It is part of every PV cache key, so
 # the names stay here until a change that moves the keys anyway.
-from hisim.components.generic_pv_system.preparation import (  # noqa: F401  # pylint: disable=unused-import
-    PvPowerRatioSeries,
-    read_pv_series,
-    write_pv_series,
-)
+from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
+from hisim.config import DisplayConfig, concrete
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiTagEnumClass,
-    KpiEntry,
-)
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-
 
 __authors__ = "Vitor Hugo Bellotto Zago, Kristina Dabrock"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

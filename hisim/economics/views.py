@@ -28,23 +28,14 @@ from hisim.economics.results import (
     EvaluationMatrix,
     LifecycleCostResult,
     ModernizationLevySummary,
+    PaybackEnvelope,
     RateOrigin,
     ResolvedRate,
     VariantComparison,
-    PaybackEnvelope,
     discounted_payback_year,
 )
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidySchemeLabels
-from hisim.economics.timeline import (
-    Actor,
-    CashFlowEntry,
-    CategoryRules,
-    CategorySpecs,
-    CostCategory,
-    FlowCounterparty,
-    SubjectKind,
-    discount_factor,
-)
+from hisim.economics.timeline import Actor, CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, FlowCounterparty, SubjectKind, discount_factor
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
 

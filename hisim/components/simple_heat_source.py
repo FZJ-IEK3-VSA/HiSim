@@ -2,27 +2,26 @@
 
 
 # Import packages from standard library or the environment e.g. pandas, numpy etc.
-from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
-from enum import Enum
 import math
 import warnings
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Callable, Dict, List, Optional
+
 import pandas as pd
 from dataclasses_json import dataclass_json
-
 from pygfunction.media import Fluid
 
 # Import modules from HiSim
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.loadtypes import Units
-from hisim.simulationparameters import SimulationParameters
-from hisim.component import ComponentInput, ComponentConnection, OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
+from hisim import component as cp, loadtypes as lt
+from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, OpexCostDataClass
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.loadtypes import Units
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 class SimpleHeatSourceType(str, Enum):

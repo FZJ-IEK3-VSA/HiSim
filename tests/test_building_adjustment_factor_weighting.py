@@ -17,8 +17,8 @@ from typing import Optional, Sequence, Tuple, cast
 import pandas as pd
 import pytest
 
-from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.config import ComponentID
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.roles import ComposedRoleTable

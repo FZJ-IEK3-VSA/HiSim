@@ -14,7 +14,7 @@ whose only price is one the fixture wrote.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import ClassVar, Any, Dict
+from typing import Any, ClassVar, Dict
 
 import pytest
 
@@ -29,7 +29,6 @@ from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,
@@ -1591,11 +1590,7 @@ class TestACostlessPartKeepsItsRow:
     def _with_controller(self, stage):
         """The stage with a kept, costless controller whose renewal falls after the horizon."""
         from hisim.economics.evaluator import SubjectCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.facts import (  # pylint: disable=import-outside-toplevel
-            ComponentCostFacts,
-            ExistingAsset,
-            ExistingAssetRegister,
-        )
+        from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         zero = UncertainValue.exact(0.0)
@@ -1657,10 +1652,7 @@ class TestACostlessPartKeepsItsRow:
     def test_the_companion_class_travels_with_the_facts(self) -> None:
         """``lifetime_of_asset_class`` survives ``economic_inputs.json``; an older file reads as none."""
         from hisim.economics.facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.serialization import (  # pylint: disable=import-outside-toplevel
-            facts_from_json,
-            facts_to_json,
-        )
+        from hisim.economics.serialization import facts_from_json, facts_to_json  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         facts = ComponentCostFacts(

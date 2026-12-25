@@ -18,12 +18,11 @@ from typing import Dict, List, Optional, Tuple
 
 import pytest
 
+from hisim import log
 from hisim.economics.calculators.energy import StatedPriceError, StatedPrices
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase
-from hisim import log
 from hisim.economics.evaluator import EconomicEvaluator, effective_price_basis_year
-from hisim.write_guard import CalculationDirectories, WriteGuard
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
@@ -35,7 +34,7 @@ from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import Actor, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
+from hisim.write_guard import CalculationDirectories, WriteGuard
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     baseline_stage,

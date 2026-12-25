@@ -30,25 +30,16 @@ from typing import ClassVar
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import log
-from hisim.component import (
-    CapexCostDataClass,
-    OpexCostDataClass,
-)
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
+from hisim import component as cp, log, utils
+from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiEntry,
-    KpiTagEnumClass,
-)
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
-from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
-from hisim import utils
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-
+from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 # ==============================================================================
 # Configuration

@@ -7,7 +7,7 @@ in plan year 5.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import ClassVar, Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
@@ -26,7 +26,6 @@ from hisim.economics.staged_renewal_prices import PriceStatement, RenewalPrices,
 from hisim.economics.timeline import CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan, brownfield_perspective, device_facts, state_inputs, write_database
 
 pytestmark = pytest.mark.base

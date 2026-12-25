@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime
 import tempfile
-
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,10 +16,9 @@ import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.postprocessing.charts import BarChart, Carpet, Line
 from hisim.postprocessing.chartbase import AxisUnit, Chart
+from hisim.postprocessing.charts import BarChart, Carpet, Line
 from hisim.simulationparameters import FigureFormat
-
 
 pytestmark: pytest.MarkDecorator = pytest.mark.base
 

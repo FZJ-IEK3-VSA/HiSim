@@ -18,16 +18,7 @@ from typing import Dict, FrozenSet, List
 
 import pytest
 
-from scripts.module_graph import (
-    ImportCollector,
-    ImportKind,
-    ImportStatement,
-    ModuleGraph,
-    ModuleGraphCheck,
-    ModuleGraphCli,
-    ModuleGraphError,
-    ModuleGraphRatchet,
-)
+from scripts.module_graph import ImportCollector, ImportKind, ImportStatement, ModuleGraph, ModuleGraphCheck, ModuleGraphCli, ModuleGraphError, ModuleGraphRatchet
 from scripts.ratchet import BaselineEntry, BaselineFile, EntryKey, Finding, FindingKind
 
 pytestmark = pytest.mark.base

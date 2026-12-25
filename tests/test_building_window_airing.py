@@ -17,12 +17,7 @@ import pytest
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
-from hisim.components.air_conditioner import (
-    AirConditionerController,
-    AirConditionerControllerConfig,
-    AirConditionerControllerMode,
-    AirConditionerControllerState,
-)
+from hisim.components.air_conditioner import AirConditionerController, AirConditionerControllerConfig, AirConditionerControllerMode, AirConditionerControllerState
 from hisim.components.building import Building, BuildingConfig, BuildingInformation
 from hisim.config import ComponentID
 from hisim.preparation.step import PreparedResult

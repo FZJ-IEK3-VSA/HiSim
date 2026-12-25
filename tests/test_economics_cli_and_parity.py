@@ -8,7 +8,9 @@ resolution is in `test_economics_data_and_integration.py`; serialization round-t
 """
 
 import os
+
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -237,11 +239,7 @@ class TestCliAndExports:
         """
         import csv
 
-        from hisim.economics.exports import (
-    build_lifecycle_kpi_entries,
-    write_cash_flow_timeline,
-    write_component_costs,
-)
+        from hisim.economics.exports import build_lifecycle_kpi_entries, write_cash_flow_timeline, write_component_costs
         from hisim.economics.results import EvaluationMatrix
         from hisim.economics.timeline import CostCategory
 

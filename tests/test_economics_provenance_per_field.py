@@ -12,7 +12,7 @@ import dataclasses
 import json
 import os
 import shutil
-from typing import ClassVar, Any, Dict, Mapping
+from typing import Any, ClassVar, Dict, Mapping
 
 import pytest
 

@@ -18,6 +18,8 @@ select = [
     "E",      # pycodestyle errors
     "W",      # pycodestyle warnings
     "D",      # pydocstyle (Google convention)
+    # Rules of pydocstyle that ruff leaves out of the Google convention unless they are named
+    "D204", "D215", "D400", "D404", "D408", "D409",
     # Layout of the code (pycodestyle): blank lines, spaces around operators, indentation
     "E111", "E112", "E113", "E114", "E115", "E116", "E117", "E201", "E202",
     "E204", "E211", "E221", "E222", "E223", "E224", "E225", "E226",

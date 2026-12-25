@@ -47,7 +47,7 @@ class ReadyRule:
         if not pull_request.is_reviewed:
             missing.append("no review")
         if PanelRule.LABEL in pull_request.labels:
-            missing.append(f"the review panel is not done, '{PanelRule.LABEL}' is still set")
+            missing.append(f"the review panel is not done, '{PanelRule.LABEL}' is still set; run the command findings")
         not_run = workflows_without_success(pull_request)
         evaluation = classify_pr(pull_request)
         if evaluation.phase == "FAILED":

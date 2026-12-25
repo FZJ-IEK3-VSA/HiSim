@@ -63,7 +63,7 @@ class FakeGitHub:
         ({}, []),
         ({"isDraft": True}, ["it is a draft"]),
         ({"labels": [{"name": "run-ci"}]}, ["no review"]),
-        ({"labels": [{"name": "reviewed: opus"}, {"name": "review: panel"}]}, ["the review panel is not done, 'review: panel' is still set"]),
+        ({"labels": [{"name": "reviewed: opus"}, {"name": "review: panel"}]}, ["the review panel is not done, 'review: panel' is still set; run the command findings"]),
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "FAILURE")]}, ["CI failed: quality job"]),
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "", "IN_PROGRESS")]}, ["CI is running"]),
         ({"statusCheckRollup": [_check(conclusion="SKIPPED")]}, ["CI is idle"]),

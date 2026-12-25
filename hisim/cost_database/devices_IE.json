@@ -631,96 +631,6 @@
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
-      "component_type": "HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING",
-      "valid_from_year": 2026,
-      "specific_investment": {
-        "value": {
-          "min": 70,
-          "best_estimate": 100,
-          "max": 140
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.015
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 50,
-      "embodied_co2": {
-        "value": 0.0,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
-      "component_type": "HEAT_DISTRIBUTION_SYSTEM_RADIATOR",
-      "valid_from_year": 2026,
-      "specific_investment": {
-        "value": {
-          "min": 50,
-          "best_estimate": 75,
-          "max": 105
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.015
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 30,
-      "embodied_co2": {
-        "value": 0.0,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
       "component_type": "ELECTRICITY_METER",
       "valid_from_year": 2026,
       "specific_investment": {
@@ -1456,96 +1366,6 @@
       "service_life_in_years": 20,
       "embodied_co2": {
         "value": 80.0,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
-      "component_type": "HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING",
-      "valid_from_year": 2035,
-      "specific_investment": {
-        "value": {
-          "min": 85,
-          "best_estimate": 120,
-          "max": 170
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.015
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 50,
-      "embodied_co2": {
-        "value": 0.0,
-        "per_unit": "m2"
-      },
-      "vat_rate": 0.135,
-      "price_basis": "AS_LEGACY",
-      "price_scope": "installed",
-      "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
-    },
-    {
-      "component_type": "HEAT_DISTRIBUTION_SYSTEM_RADIATOR",
-      "valid_from_year": 2035,
-      "specific_investment": {
-        "value": {
-          "min": 60,
-          "best_estimate": 90,
-          "max": 125
-        },
-        "per_unit": "m2"
-      },
-      "scaling_exponent": null,
-      "fixed_installation_cost_in_euro": 0,
-      "planning_cost_in_euro": 0,
-      "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": {
-        "min": 0.005,
-        "best_estimate": 0.01,
-        "max": 0.015
-      },
-      "fixed_operation_cost_in_euro_per_year": 0,
-      "service_life_in_years": 30,
-      "embodied_co2": {
-        "value": 0.0,
         "per_unit": "m2"
       },
       "vat_rate": 0.135,
@@ -7291,6 +7111,248 @@
         }
       },
       "notes": "Priced per m2 of door (renovisorissues #74). Price: the RenoVisor contract's Irish band for energy-efficient doors, 500-1500 EUR/m2, best estimate the midpoint; taken as the whole job. The two AI estimates of batch 2026-12-22_ie_envelope, 1,250 and 1,450 EUR/m2, lie above that midpoint and inside its band. All other values are from that batch."
+    },
+    {
+      "component_type": "HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 80,
+          "best_estimate": 112,
+          "max": 165
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.001,
+        "best_estimate": 0.003,
+        "max": 0.008
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 48,
+      "embodied_co2": {
+        "value": 9,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_distribution (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_distribution.json). Final household price incl. VAT, before grants, per m2 of floor area of the house, a low system on the existing floors, without the floor covering."
+    },
+    {
+      "component_type": "HEAT_DISTRIBUTION_SYSTEM_RADIATOR",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 21,
+          "best_estimate": 33,
+          "max": 50
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.002,
+        "best_estimate": 0.005,
+        "max": 0.012
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 38,
+      "embodied_co2": {
+        "value": 6.5,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_heat_distribution"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_heat_distribution (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_heat_distribution.json). Final household price incl. VAT, before grants, per m2 of floor area of the house: new radiators and valves in all rooms, the existing pipes stay."
     }
   ]
 }

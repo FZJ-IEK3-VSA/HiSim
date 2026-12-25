@@ -928,7 +928,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" Page opened by both estimators for batch 2026-12-22_ie_envelope."
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution."
     },
     {
       "id": "src_web_aivc_sites_default_files_vip_48_3_pdf",
@@ -1209,7 +1209,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\" Excerpt: \"Building materials, except for ready to pour concrete and concrete blocks, are liable to VAT at the standard rate of VAT.\" Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"The standard rate of VAT applies to the following\" Excerpt: \"The supply of scaffolding, the hire of scaffolding\" Excerpt: \"building, electrical, plumbing, plastering, heating, painting, roofing, flooring\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\" Excerpt: \"Building materials, except for ready to pour concrete and concrete blocks, are liable to VAT at the standard rate of VAT.\" Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution. Excerpt: \"The standard rate of VAT applies to the following\" Excerpt: \"The supply of scaffolding, the hire of scaffolding\" Excerpt: \"building, electrical, plumbing, plastering, heating, painting, roofing, flooring\""
     },
     {
       "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
@@ -1581,7 +1581,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" Excerpt: \"Dishwashers \u2013 including plumbed in machines\" Excerpt: \"Refrigeration units, including deep freezes\" Excerpt: \"Air-conditioning equipment\" Excerpt: \"Generators\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"Attic insulation\" Excerpt: \"Windows\" Excerpt: \"Doors (including door locks and parts)\""
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" Excerpt: \"Dishwashers \u2013 including plumbed in machines\" Excerpt: \"Refrigeration units, including deep freezes\" Excerpt: \"Air-conditioning equipment\" Excerpt: \"Generators\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution. Excerpt: \"Attic insulation\" Excerpt: \"Windows\" Excerpt: \"Doors (including door locks and parts)\" Excerpt: \"Central heating systems (including pump)\""
     },
     {
       "id": "src_web_clean_invoice_wissen_allgemein_rolllaeden_nachruesten_kosten",
@@ -4395,7 +4395,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_envelope. Excerpt: \"EUR 1 = GBP 0.83743\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution. Excerpt: \"EUR 1 = GBP 0.83743\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_seai_publications_low_carbon_gases_for_heat_pdf",
@@ -4597,7 +4597,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Silikonharzputz\" Excerpt: \"Baukleber/Einbettm\u00f6rtel mineralisch\" Excerpt: \"Zementputz\" Excerpt: \"Kunststoffputz (Dispersionsputz)\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Dampfbremse Polyethylen (PE)\" Excerpt: \"Betonziegel\" Excerpt: \"Konstruktionsvollholz\" Excerpt: \"Glaswolle\" Excerpt: \"Steinwolle\" Excerpt: \"Zellulosefasern\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Fensterrahmen Kunststoff/PVC 7,6\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm 3\" Excerpt: \"Fensterrahmen Kunststoff/PVC\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm\" Excerpt: \"Aussent\u00fcre, Holz\" Excerpt: \"Aussent\u00fcre, Aluminium, Paneelf\u00fcllung\" Excerpt: \"Aussent\u00fcre, Holz, Glaseinsatz\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Silikonharzputz\" Excerpt: \"Baukleber/Einbettm\u00f6rtel mineralisch\" Excerpt: \"Zementputz\" Excerpt: \"Kunststoffputz (Dispersionsputz)\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Dampfbremse Polyethylen (PE)\" Excerpt: \"Betonziegel\" Excerpt: \"Konstruktionsvollholz\" Excerpt: \"Glaswolle\" Excerpt: \"Steinwolle\" Excerpt: \"Zellulosefasern\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Fensterrahmen Kunststoff/PVC 7,6\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm 3\" Excerpt: \"Fensterrahmen Kunststoff/PVC\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm\" Excerpt: \"Aussent\u00fcre, Holz\" Excerpt: \"Aussent\u00fcre, Aluminium, Paneelf\u00fcllung\" Excerpt: \"Aussent\u00fcre, Holz, Glaseinsatz\" Excerpt: \"W\u00e4rmeabgabe \u00fcber Fussbodenheizung\" Excerpt: \"Unterlagsboden Zement, 85 mm\" Excerpt: \"Unterlagsboden Anhydrit, 60 mm\" Excerpt: \"W\u00e4rmeabgabe \u00fcber Heizk\u00f6rper\""
     },
     {
       "id": "src_web_seai_publications_internal_wall_insulation_guidance_on_wall",
@@ -4829,6 +4829,147 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.selectra.ie/energy/guides/energy-saving/insulation, https://seai.ie/publications/Homeowners-Guide-To-Attic-Rafter-Insulation, https://www.bestbuilders.co.uk/costs/roof-replacement-cost-uk.",
       "estimate_batch": "2026-12-22_ie_envelope"
+    },
+    {
+      "id": "src_web_selectra_energy_guides_home_heating_underfloor_heating",
+      "citation": "selectra.ie: Underfloor Heating Cost in Ireland: Price per m\u00b2, Running Costs and Grants",
+      "url": "https://selectra.ie/energy/guides/home-heating/underfloor-heating",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_heat_distribution. Excerpt: \"\u20ac70 to \u20ac100 per m\u00b2 as a retrofit\" Excerpt: \"Manifold (wet systems) \u20ac400 to \u20ac900 supplied and fitted\" Excerpt: \"Wet system, retrofit \u20ac70 to \u20ac100 per m\u00b2 fitted\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_underfloor_heating_cost",
+      "citation": "checkatrade.com: Underfloor Heating Cost 2026: UK Installation & Running Costs",
+      "url": "https://www.checkatrade.com/blog/cost-guides/underfloor-heating-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_heat_distribution. Excerpt: \"Wet in renovation \u00a395\u2013\u00a3110\""
+    },
+    {
+      "id": "src_web_plumbersinireland_guides_underfloor_heating_explained",
+      "citation": "plumbersinireland.ie: Underfloor Heating Explained: Wet vs Electric Guide",
+      "url": "https://plumbersinireland.ie/guides/underfloor-heating-explained/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"Wet UFH, retrofit, per m\u00b2 \u20ac70\u2013100\" Excerpt: \"Manifold, supply and fit \u20ac400\u2013900\" Excerpt: \"before floor finishes\""
+    },
+    {
+      "id": "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer",
+      "citation": "haustechnikdialog.de: Technische Lebensdauer - SHKwissen",
+      "url": "https://www.haustechnikdialog.de/SHKwissen/2315/Technische-Lebensdauer",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_heat_distribution. Excerpt: \"Fl\u00e4chenheizsysteme 46 50\" Excerpt: \"Fu\u00dfbodenheizung\" Excerpt: \"Plattenheizk\u00f6rper 30 40\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_cost_remove_replace_radiator",
+      "citation": "checkatrade.com: Radiator Replacement Cost UK 2026 | Average Prices & Calculator",
+      "url": "https://www.checkatrade.com/blog/cost-guides/cost-remove-replace-radiator/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_heat_distribution. Excerpt: \"Replacing a standard radiator usually costs \u00a3200\u2013\u00a3300, depending on size and complexity\" Excerpt: \"Replacing a standard radiator usually costs \u00a3200\u2013\u00a3300\""
+    },
+    {
+      "id": "src_web_myjobquote_costs_remove_and_replace_a_radiator",
+      "citation": "myjobquote.co.uk: Radiator Replacement Cost Guide (UK Prices 2026)",
+      "url": "https://www.myjobquote.co.uk/costs/remove-and-replace-a-radiator",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"The average cost to replace a radiator in 2026 is around \u00a3200 per radiator\""
+    },
+    {
+      "id": "src_web_pages_radiator_replacement_belfast",
+      "citation": "tradecost-uk.pages.dev: Belfast Radiator Replacement Cost 2026 | Compare 3 Free Quotes",
+      "url": "https://tradecost-uk.pages.dev/radiator-replacement/belfast/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"\u00a3130 to \u00a3385 per radiator\""
+    },
+    {
+      "id": "src_web_plumbersinireland_cost_guide",
+      "citation": "plumbersinireland.ie: Plumber Costs in Ireland 2026: Hourly Rates From \u20ac50",
+      "url": "https://plumbersinireland.ie/cost-guide/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"Radiator replacement \u20ac150\u2013\u20ac300\" Excerpt: \"Radiator balancing (full system) \u20ac150\u2013\u20ac300\""
+    },
+    {
+      "id": "src_web_plumbersinireland_guides_heat_pumps_and_plumbing",
+      "citation": "plumbersinireland.ie: Heat Pump Plumber Ireland: Role, Costs and Grants 2026",
+      "url": "https://plumbersinireland.ie/guides/heat-pumps-and-plumbing/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"Radiator upgrades (per radiator) \u20ac200\u2013450\""
+    },
+    {
+      "id": "src_web_myjobquote_costs_cost_to_remove_and_replace_a_radiator",
+      "citation": "myjobquote.co.uk: Radiator Replacement Cost Guide (UK Prices 2026)",
+      "url": "https://www.myjobquote.co.uk/costs/cost-to-remove-and-replace-a-radiator",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"4-bed house 9 to 12 radiators \u00a31,350\u2013\u00a33,000\" Excerpt: \"Replace Medium Radiator 1 to 2 hours \u00a3200\" Excerpt: \"Fitted TRVs cost between \u00a370 and \u00a3140 per radiator\""
+    },
+    {
+      "id": "src_web_vasco_files_downloads_environmental_product_declaration_envi",
+      "citation": "vasco.eu: Environmental-Product-Declaration.pdf",
+      "url": "https://vasco.eu/files/downloads/environmental-product-declaration/Environmental-Product-Declaration.pdf",
+      "publication_year": 2014,
+      "retrieved": "2026-12-22",
+      "kind": "MANUFACTURER",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"2.66E+00\""
+    },
+    {
+      "id": "src_web_onninen_en_purmo_radiator_purmo_compact_c22_300_1200_p_aao83",
+      "citation": "onninen.fi: PURMO RADIATOR PURMO COMPACT C22 300 1200 | Steel Panel Radiator | Onninen",
+      "url": "https://www.onninen.fi/en/purmo-radiator-purmo-compact-c22-300-1200/p/AAO831",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MANUFACTURER",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"81.4178\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_armatec_4aed05_globalassets_armatec_no_products_documents_30",
+      "citation": "armatec.com: standard-6-connectors.pdf",
+      "url": "https://www.armatec.com/4aed05/globalassets/armatec-no/products/documents/3060-2619/standard-6-connectors.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MANUFACTURER",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_heat_distribution. Excerpt: \"GWP-fossil kg CO2 eq. 2.49E+00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_ie_heat_distribution",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of floor heating and radiators in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_ie_heat_distribution"
     }
   ]
 }

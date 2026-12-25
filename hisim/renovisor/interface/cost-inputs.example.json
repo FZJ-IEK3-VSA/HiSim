@@ -119,9 +119,9 @@
         "parameter": "devices_IE.HEAT_DISTRIBUTION_SYSTEM_RADIATOR@2026.specific_investment",
         "label": "Radiators, price per m2",
         "value": {
-          "min": 50.0,
-          "best_estimate": 75.0,
-          "max": 105.0
+          "min": 21.0,
+          "best_estimate": 33.0,
+          "max": 50.0
         },
         "unit": "EUR/m2",
         "origin": "DATABASE_ENTRY",
@@ -130,7 +130,7 @@
         "band_basis": "judgement",
         "price_scope": "installed",
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_heat_distribution"
         ],
         "source_text": null,
         "detail": null,
@@ -143,7 +143,7 @@
         "id": 39,
         "parameter": "devices_IE.HEAT_DISTRIBUTION_SYSTEM_RADIATOR@2026.service_life_in_years",
         "label": "Radiators, service life",
-        "value": 30.0,
+        "value": 38.0,
         "unit": "a",
         "origin": "DATABASE_ENTRY",
         "evidence_class": "judgement",
@@ -151,7 +151,7 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_heat_distribution"
         ],
         "source_text": null,
         "detail": null,
@@ -875,6 +875,18 @@
         "retrieved": "2026-12-22",
         "author": "ai",
         "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.selectra.ie/energy/guides/energy-saving/insulation, https://seai.ie/publications/Homeowners-Guide-To-Attic-Rafter-Insulation, https://www.bestbuilders.co.uk/costs/roof-replacement-cost-uk.",
+        "excerpts": [],
+        "field_data": null
+      },
+      {
+        "id": "src_ai_2026_12_22_ie_heat_distribution",
+        "kind": "EXPERT_ESTIMATE",
+        "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of floor heating and radiators in Ireland",
+        "url": null,
+        "publication_year": 2026,
+        "retrieved": "2026-12-22",
+        "author": "ai",
+        "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
         "excerpts": [],
         "field_data": null
       },

@@ -210,7 +210,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     # Inputs -> room thermostat. The building reads the room band of its RoomThermostat (L2); with the heating curve's
     # HeatingSeason below, one of the two L2 signals that reach a physics component, an exception listed in
     # system_docs/component_design_principles.md §A: the configured band for its window rule, report and comfort KPIs,
-    # the effective band for its theoretical demand.
+    # the effective band for its theoretical demand, and its heating set point also for how far the occupants air.
     SetHeatingTemperatureInCelsius = "SetHeatingTemperatureInCelsius"
     SetCoolingTemperatureInCelsius = "SetCoolingTemperatureInCelsius"
     EffectiveSetHeatingTemperatureInCelsius = "EffectiveSetHeatingTemperatureInCelsius"
@@ -1110,7 +1110,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                     + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
                 )
         airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
-        # The occupants leave the windows open for the next step while the room needs them to stay at the closing temperature.
+        # The occupants leave the windows open for the next step while the room needs them to stay at the aired temperature.
         self.state.windows_are_open = window_open_share_of_step > 0.0
 
         (
@@ -1369,8 +1369,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         For example, with a 22 °C closing temperature, a 25 °C cooling set temperature and 18 °C outside, the windows
         open at 25.5 °C, are still open at 22 °C and do not open at 24 °C.
 
-        The previous step leaves them open while the room would rise above the closing temperature with shut windows.
-        The room air itself cannot decide that: airing holds it at the closing temperature while the walls are still
+        The previous step leaves them open while the room would rise above the aired temperature with shut windows.
+        The room air itself cannot decide that: airing holds it at the aired temperature while the walls are still
         warm, and shut windows would let it rise at once. Every argument is fixed when the step starts or a signal,
         so the room's own reaction to the heating or to the airing cannot flip the answer between the passes.
 

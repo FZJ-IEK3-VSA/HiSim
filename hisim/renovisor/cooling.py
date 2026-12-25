@@ -41,17 +41,18 @@ class AirConditioning:
         "HiSim reads the point nearest 35 °C ({power:g} W); at other temperatures the unit keeps this capacity and its "
         "efficiency follows the Carnot process"
     )
-    #: The note of an occurrence without a cooling point, and what it adds when no single unit is large enough.
+    #: The note of an occurrence without a cooling point, and what it adds when no usual size is large enough.
     SIZED_NOTE: ClassVar[str] = (
         "no cooling point stated, so the unit is sized for {house}: the smallest usual size that covers the cooling it needs at its "
-        "set point on all but the three hottest days of the weather year. It needs {load:.0f} W and gets {power:g} W{above}, with "
+        "set point on all but the three days of the weather year with the highest load. It needs {load:.0f} W and gets {power:g} W{above}, with "
         "HiSim's default efficiency of {efficiency:g} at 35 °C; heating points do not say how much a unit cools"
     )
-    ABOVE_THE_SIZES_NOTE: ClassVar[str] = " (the load rounded up to a multiple of {step:g} W, because the largest single unit has {largest:g} W)"
+    ABOVE_THE_SIZES_NOTE: ClassVar[str] = " (the load rounded up to a multiple of {step:g} W, because the largest usual unit has {largest:g} W)"
     LARGEST_NOTE: ClassVar[str] = " (less than the load, because it is the largest unit HiSim simulates)"
     #: The house a unit is sized for: the one it is installed in.
     HOUSE_AFTER_THE_PACKAGE: ClassVar[str] = "the house after the package"
     HOUSE_BEFORE_THE_PACKAGE: ClassVar[str] = "the house before the package"
+    HOUSE_WITHOUT_A_PACKAGE: ClassVar[str] = "the house"
     #: The note of a building's unit that is not simulated.
     NOT_SIMULATED_NOTE: ClassVar[str] = "priced and not simulated: HiSim has no model of an evaporative cooler"
     #: The note of an evaporative cooler in a plan, which names the type because the other types are simulated.
@@ -91,7 +92,7 @@ class AirConditioning:
         """Return the status and the note of the type and of the cooling points of a simulated unit.
 
         Example: a multi-split unit with one point is ``approximated`` in its type and ``used`` in its points. Points that
-        are not stated are ``defaulted``, with the note of :meth:`sized_note`.
+        are not stated are ``defaulted``, without a note: :meth:`translate` adds that of :meth:`sized_note`.
 
         Args:
             options: The unit's options.
@@ -111,12 +112,12 @@ class AirConditioning:
         return lines
 
     @classmethod
-    def sized_note(cls, unit: CoolingUnit, is_planned: bool) -> str:
+    def sized_note(cls, unit: CoolingUnit, house: str) -> str:
         """Return the note of a unit that is sized for the house: the house, its cooling load and the size.
 
         Args:
             unit: The unit, with its design load.
-            is_planned: Whether the package installs it; otherwise the house has it already.
+            house: The house it is sized for, one of the three ``HOUSE_...`` texts.
         """
         power_in_watt, load_in_watt = unit.nominal_cooling_power_in_watt, unit.design_load_in_watt
         above = ""
@@ -125,8 +126,7 @@ class AirConditioning:
         elif power_in_watt > CoolingUnit.SIZES_IN_WATT[-1]:
             above = cls.ABOVE_THE_SIZES_NOTE.format(step=CoolingUnit.STEP_ABOVE_THE_SIZES_IN_WATT, largest=CoolingUnit.SIZES_IN_WATT[-1])
         return cls.SIZED_NOTE.format(
-            house=cls.HOUSE_AFTER_THE_PACKAGE if is_planned else cls.HOUSE_BEFORE_THE_PACKAGE, load=load_in_watt,
-            power=power_in_watt, efficiency=unit.rated_energy_efficiency_ratio, above=above,
+            house=house, load=load_in_watt, power=power_in_watt, efficiency=unit.rated_energy_efficiency_ratio, above=above,
         )
 
     @classmethod
@@ -169,18 +169,22 @@ class AirConditioning:
         Args:
             state: The translation; its house model, its writer and its report are used.
         """
-        cls._report_type_of_null(state)
         options = state.raw.get(HousePaths.AIR_CONDITIONING)
         planned = state.planned(cls.MEASURE) is not None
         unit = cls._unit(state, options, planned) if CoolingUnit.is_simulated(options) else None
         if unit is not None:
             cls._write(state, unit)
-        note_of_the_size = cls.sized_note(unit, planned) if unit is not None and unit.design_load_in_watt is not None else None
+        house_before = cls.HOUSE_WITHOUT_A_PACKAGE if state.base_case is None else cls.HOUSE_BEFORE_THE_PACKAGE
+        house = cls.HOUSE_AFTER_THE_PACKAGE if planned else house_before
+        note_of_the_size = cls.sized_note(unit, house) if unit is not None and unit.design_load_in_watt is not None else None
         if planned and note_of_the_size is not None:
             measure = next(line for line in state.applied.measures if line.id == cls.MEASURE)
             next(line for line in measure.options if line.name == CoolingUnit.COOLING_POINTS).note = note_of_the_size
         path = InventoryPaths.occurrence(cls.MEASURE)
-        if options is None or planned or not isinstance(state.stated(path), Mapping):
+        if planned:
+            cls._report_replaced_type_of_null(state)
+            return
+        if options is None or not isinstance(state.stated(path), Mapping):
             return
         lines = {CoolingUnit.TYPE: (ReportStatus.APPROXIMATED, cls.NOT_SIMULATED_NOTE)} if unit is None else cls.option_lines(options)
         for name, (status, note) in lines.items():
@@ -190,6 +194,8 @@ class AirConditioning:
                 state.report.defaulted(leaf, unit.nominal_cooling_power_in_watt, note_of_the_size, target=target)
             elif state.stated(leaf) is not None:
                 state.report.field(leaf, status, target=target, value=state.stated(leaf), note=note)
+            elif unit is not None:
+                state.report.defaulted(leaf, CoolingUnit.DEFAULT_TYPE, str(note), target=target)
 
     @classmethod
     def _unit(cls, state: Any, options: Mapping[str, Any], planned: bool) -> CoolingUnit:
@@ -203,10 +209,10 @@ class AirConditioning:
         return CoolingUnit.for_load(HouseCoolingLoad.in_watt(editor, state.writer.names, state.house.occupancy.number_of_residents))
 
     @classmethod
-    def _report_type_of_null(cls, state: Any) -> None:
-        """Report the type of the house's own unit when the request states it as null, which says that nobody knows it.
+    def _report_replaced_type_of_null(cls, state: Any) -> None:
+        """Report the type of the unit a plan replaces when the request states it as null, which says that nobody knows it.
 
-        Example: ``{"type_of_system": null}`` is a split unit, as is a unit without the key, also when a plan replaces it.
+        Example: ``{"type_of_system": null}`` is a split unit in the house before the package, as is a unit without the key.
         """
         leaf = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.TYPE)
         if state.present(leaf) and state.stated(leaf) is None:

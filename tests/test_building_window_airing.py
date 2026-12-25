@@ -1,7 +1,8 @@
 """Airing is a ventilation heat flow the building books, open for the share of the step that ends at the closing temperature.
 
 Open windows add an air-change rate to the ventilation of the indoor air for a share of the step. The share brings the
-air to ``BuildingConfig.window_closing_temperature_in_celsius``, or is the whole step when even that does not reach it.
+air to ``BuildingConfig.aired_temperature_in_celsius``, the closing temperature or in the heating season a higher one, or
+is the whole step when even that does not reach it.
 The removed heat leaves on its own loss port and the published air temperature is the solve's. Once open, the windows
 stay open from step to step until the room no longer needs them. The rule for one step is tested in
 ``tests/test_building_window_opening.py``.
@@ -471,7 +472,7 @@ def test_a_building_that_does_not_open_windows_keeps_them_shut(redirected_solar_
 def test_a_heating_device_that_cools_beside_opening_windows_must_be_stated(
     enable_opening_windows: bool, heating_device_also_cools: bool, redirected_solar_gain_cache
 ) -> None:
-    """A distribution system that takes 200 W out of the room stops the run when the windows open and the config does not say that it cools.
+    """A distribution system that takes 200 W out of the room stops the run when the occupants may open the windows and the config does not say that it cools.
 
     The CHP heats the room with more than that in the same step. Catches: a cooling hidden by the heat of the CHP.
     """
@@ -484,6 +485,23 @@ def test_a_heating_device_that_cools_beside_opening_windows_must_be_stated(
             aired.simulate_pass()
     else:
         assert aired.simulate_pass()[Building.TotalThermalPowerToResidence] > 0.0
+
+
+@pytest.mark.base
+def test_the_heat_the_air_conditioner_draws_leaves_the_room(redirected_solar_gain_cache) -> None:
+    """A unit that draws 200 W from a 26 °C room beside occupants who may open the windows runs, and the room gets 200 W less.
+
+    Catches: a building that refuses the unit in a house whose windows open, or that leaves its cooling out of the room's heat.
+    """
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0, has_air_conditioner=True)
+    at_rest = aired.simulate_pass()
+    aired.set_input("heat_removed_by_air_conditioner_channel", 200.0)
+    cooled = aired.simulate_pass()
+    assert cooled[Building.OpenWindow] == 0.0
+    assert cooled[Building.TotalThermalPowerToResidence] == pytest.approx(at_rest[Building.TotalThermalPowerToResidence] - 200.0)
+    assert cooled[Building.TemperatureIndoorAir] < at_rest[Building.TemperatureIndoorAir]
+    assert AiredBuilding.residual_in_watt(cooled) == pytest.approx(0.0, abs=1e-6)
 
 
 @pytest.mark.base

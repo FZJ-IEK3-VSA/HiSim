@@ -1,4 +1,4 @@
-"""Tests for the cooling a house needs on its hottest days (hisim/components/building/design_cooling_load.py)."""
+"""Tests for the cooling a house needs on the days with the highest load (hisim/components/building/design_cooling_load.py)."""
 
 from typing import ClassVar, Dict, Optional, Tuple
 
@@ -97,8 +97,8 @@ class TestTheLoadOfAHouse:
 class TestTheRules:
     """Which day counts and what heats the house, on days without sun."""
 
-    def test_the_fourth_hottest_day_counts(self) -> None:
-        """Three hotter days change nothing, a fourth one does."""
+    def test_the_day_with_the_fourth_highest_load_counts(self) -> None:
+        """Three days with a load change nothing, a fourth one does."""
         load_in_watt = [
             DesignCoolingLoad.in_watt(
                 Given.information(), Given.dark_days(*([10.0] * 5 + [30.0, 10.0, 10.0, 10.0, 10.0] * hot_days)), set_point_in_celsius=25.0, number_of_residents=2,

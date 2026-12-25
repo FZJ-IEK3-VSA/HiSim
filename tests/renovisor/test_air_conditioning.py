@@ -222,6 +222,33 @@ class TestTheRequest:
         assert [(problem.path, problem.code) for problem in refused.value.problems] == [(path, ProblemCode.RANGE_EXCEEDED)]
         assert f"is {value:g}, " in refused.value.problems[0].message and accepted_range in refused.value.problems[0].message
 
+    @pytest.mark.parametrize("field", ["outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt"])
+    @pytest.mark.parametrize("number", [float("nan"), float("inf"), 10**400], ids=["nan", "infinity", "an integer of 401 digits"])
+    def test_a_number_that_is_not_finite_is_one_problem(self, field: str, number: float) -> None:
+        """The check of the simulated point adds none of its own and does not fail on a number it cannot compute with."""
+        with pytest.raises(RequestError) as refused:
+            Request.parse(Units.house({"cooling_rating_points": [{**Units.point(35, 3.0, 3000), field: number}]}))
+        assert [(problem.path, problem.code) for problem in refused.value.problems] == [
+            (f"{InventoryPaths.occurrence('air_conditioners')}.cooling_rating_points[0].{field}", ProblemCode.RANGE_EXCEEDED)
+        ]
+
+    @pytest.mark.parametrize("option", ["cooling_rating_points", "heating_rating_points"])
+    def test_a_planned_unit_with_two_points_at_one_temperature_is_refused(self, option: str) -> None:
+        """The order of the points has no meaning, so nothing says whether the unit has 3 or 4 kW."""
+        points = [Units.point(35, 3.0, 3000), Units.point(20, 5.0, 3000), Units.point(35, 3.0, 4000)]
+        with pytest.raises(RequestError) as refused:
+            Request.parse(Units.planned({"type_of_system": "split", option: points}, Units.house(None)))
+        assert [(problem.path, problem.code) for problem in refused.value.problems] == [
+            (f"package.measures[0].options.{option}[2].outdoor_temperature_in_celsius", ProblemCode.INVENTORY_CONTRADICTION)
+        ]
+        assert f"two {option} at 35 °C (beside {option}[0])" == refused.value.problems[0].message
+
+    @pytest.mark.parametrize("point, is_accepted", [((55, 9.0, 3000), False), ((25, 12.0, 3000), True)])
+    def test_the_efficiency_is_judged_after_its_conversion_to_35_degrees(self, point: Tuple[float, float, float], is_accepted: bool) -> None:
+        """9.0 at 55 °C is 15 at 35 °C, more than a unit can reach, and 12.0 at 25 °C is 8.0, which is accepted."""
+        problems = CoolingUnit.refusals({}, [{"id": "air_conditioners", "options": {"cooling_rating_points": [Units.point(*point)]}}])
+        assert [reason for _path, reason in problems] == ([] if is_accepted else [CoolingUnit.IMPOSSIBLE])
+
     def test_an_impossible_efficiency_is_refused_in_the_house_and_in_the_plan(self) -> None:
         """An efficiency of 14 at 40 °C is above the Carnot process; both statements are named by their path."""
         with pytest.raises(RequestError) as refused:
@@ -295,6 +322,17 @@ class TestTheTranslatedHouse:
         line = stated_null.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
         assert line is not None and (line.status, line.value, line.note) == (ReportStatus.DEFAULTED, "split", AirConditioning.DEFAULT_TYPE_NOTE)
 
+    @pytest.mark.parametrize("kind", [{}, {"type_of_system": None}], ids=["left out", "null"])
+    def test_an_unstated_type_of_the_simulated_unit_is_reported_with_the_unit(self, kind: Mapping[str, Any]) -> None:
+        """Without a plan the house's own unit is the simulated one, so the line names its place in the energy system."""
+        document = Units.house({**kind, "cooling_rating_points": [Units.point(35, 3.0, 3500)]})
+        system = translate(document)
+
+        system.report.assert_complete(document)
+        line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
+        assert line is not None and (line.status, line.value, line.note) == (ReportStatus.DEFAULTED, "split", AirConditioning.DEFAULT_TYPE_NOTE)
+        assert "imports.cooling" in str(line.target)
+
     @pytest.mark.parametrize(
         "old_unit",
         [
@@ -352,6 +390,21 @@ class TestTheTranslatedHouse:
         system = translate(Units.planned({"type_of_system": "split", "cooling_rating_points": points}, Units.house(None)))
         status, note = Units.option_line(system, "cooling_rating_points")
         assert status is ReportStatus.APPROXIMATED and "3500 W" in str(note)
+
+    @pytest.mark.parametrize(
+        "planned, expected_in_celsius",
+        [
+            ({"heating_setpoint_in_celsius": 22, "cooling_setpoint_in_celsius": 24}, (22.0, 24.0)),
+            ({"cooling_setpoint_in_celsius": 24}, (20.0, 24.0)), ({"heating_setpoint_in_celsius": 22}, (22.0, 26.0)),
+        ],
+        ids=["both", "cooling only", "heating only"],
+    )
+    def test_planned_set_points_reach_the_thermostat(self, planned: Mapping[str, Any], expected_in_celsius: Tuple[float, float]) -> None:
+        """In a house heated to 20 °C and cooled to 26 °C a plan changes the set points it states and keeps the others."""
+        document = Units.house({}, {Units.SET_POINTS: {"heating_setpoint_in_celsius": 20, "cooling_setpoint_in_celsius": 26}})
+        document["package"]["measures"].append({"id": "temperature_setpoints", "options": dict(planned)})
+        thermostat = config_of(translate(document), "RoomThermostat")
+        assert (thermostat["set_heating_temperature_in_celsius"], thermostat["set_cooling_temperature_in_celsius"]) == expected_in_celsius
 
     def test_both_set_points_reach_the_thermostat(self) -> None:
         """Set points that overlap are accepted: the house is heated to 24 °C in winter and cooled to 23 °C in summer."""

@@ -276,7 +276,8 @@ class Checkout:
         tree, *conflicting = merged.stdout.split("\n")
         if merged.returncode:
             files = sorted(set(filter(None, conflicting)))
-            if files != [self.GENERATED_PAGE]:
+            one_side_deleted_it = not all(self.has_file(commit, self.GENERATED_PAGE) for commit in (other, head))
+            if files != [self.GENERATED_PAGE] or one_side_deleted_it:
                 raise RealConflict(", ".join(files))
             tree = self._with_the_page_written_anew(tree, head)
         brought_in = self._changed_files(head, tree)
@@ -304,14 +305,21 @@ class Checkout:
         return outcome
 
     def _page_anew(self, tree: str, head: str) -> Union[str, RealConflict]:
-        """Write the page in a checkout of the merged files and return them as a git tree, or why it could not be written."""
+        """Write the page in a checkout of the merged files and return them as a git tree, or why it could not be written.
+
+        Raises:
+            RealConflict: If the program was stopped from outside, which says nothing about the merged files.
+        """
         with self._checked_out(self.read("commit-tree", tree, "-p", head, "-m", "Only to write the generated page")) as folder:
+            (folder / self.GENERATED_PAGE).unlink()  # it holds the marks of the conflict
             try:
                 done = self._run_python(folder, self.WRITES_THE_PAGE, self.SECONDS_FOR_THE_PAGE)
             except subprocess.TimeoutExpired:
                 return RealConflict(f"{self.GENERATED_PAGE}, which was not written anew within {self.SECONDS_FOR_THE_PAGE:g} s")
-            if done.returncode:
-                reason = (done.stderr.strip() or "no message").splitlines()[-1]
+            if done.returncode < 0:  # stopped from outside, for example because memory ran out: the next look tries again
+                raise RealConflict(f"{self.GENERATED_PAGE}; the program that writes it was stopped by signal {-done.returncode}")
+            if done.returncode or not (folder / self.GENERATED_PAGE).exists():
+                reason = (done.stderr.strip() or "the program wrote no page and gave no message").splitlines()[-1]
                 return RealConflict(f"{self.GENERATED_PAGE}, which cannot be written anew: {reason}")
             self.read("-C", str(folder), "add", "--", self.GENERATED_PAGE)
             return self.read("-C", str(folder), "write-tree")

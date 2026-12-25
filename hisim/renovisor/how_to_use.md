@@ -413,7 +413,7 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   changes the electricity only). The document ends
   with `input_values`, `input_sources` and `value_inputs` in the shape of `economics_result.json`'s
   (`hisim/renovisor/result_inputs.py`): the operational CO2 lists per carrier its emission factor and the energy
-  bought, the embodied carbon per layer the material's footprint and the element's area. Its ids are the
+  bought, the embodied carbon per layer the material's footprint and the area it covers. Its ids are the
   document's own, 0, 1, 2, ... in order of first citation, because the records come from two ledgers; no input
   names a stage. The spec, schema, name tables and example are `cost-inputs.*` of the interface bundle
   (`hisim/renovisor/interface/`), and the sections are validated against `cost-inputs.schema.json`.
@@ -742,7 +742,7 @@ where the request states it, as the Building's simulated TABULA area where it do
 from one request field carries its JSON Pointer, `request_pointer` (`/package/measures/2/cost` for the band,
 `/home_inventory/building_config/envelope_details/facade/area_in_m2` for the facade's area); in a staged plan
 `request_stage` names the stage whose request that is. A value the translator computes from several fields (the
-battery's rated capacity, a placement, an insulated U-value, the array's peak power) is its `CONFIG_OVERRIDE`, "the
+battery's rated capacity, a placement, an insulated U-value, the array's peak power, the area of a basement's walls) is its `CONFIG_OVERRIDE`, "the
 translator's computation from the calculation request: ...", with no pointer. A kept element's `asset_class` is
 the cost class of the like-for-like renewal product that dates those years (a double-glazed window is
 `WindowsTripleGlazed`, a pitched roof `WarmRoofInsulation`), not a description of the element the

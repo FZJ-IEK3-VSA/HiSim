@@ -340,6 +340,10 @@ class BasementInsulationArea:
         """Return the mapping report's path for the assumed area; it is no field of the request, so it gets one of its own."""
         return f"house.building.basement.{measure_id}_area_in_m2"
 
+    def origin_text(self) -> str:
+        """Return the area with its note, as a price names what it is multiplied with: "188.0 m2: the area is assumed, because ..."."""
+        return f"{self.area_in_m2:.1f} m2: {self.note}"
+
     def statement(self) -> StatedProvenance:
         """Return where the area came from, as the ledger records it: the translator's computation, with the note as its detail."""
         return replace(RequestCostOrigins.translator_computation("the insulated area of the basement"), detail=self.note)
@@ -595,15 +599,18 @@ class EnvelopeLayer:
         )
 
     def area_record(self) -> Optional[ParameterProvenance]:
-        """Return the record of the element's area, or ``None`` when it has no area or no statement.
+        """Return the record of the area the layer covers, or ``None`` when it has no area or no statement.
 
         Example: a facade area the request states is ``envelope.facade.area_in_m2`` = 173 m2, REQUEST, with the source
         text ``home_inventory.building_config.envelope_details.facade.area_in_m2``; one the Building scaled from its
-        TABULA row is a SIMULATION_OUTPUT.
+        TABULA row is a SIMULATION_OUTPUT. The assumed area of a basement measure is not the floor's, so it is the
+        measure's own size, ``basement_internal_insulation.size``, a CONFIG_OVERRIDE.
         """
         if self.area_in_m2 is None or self.area_statement is None:
             return None
-        return self.area_statement.record(f"envelope.{self.element.value}.area_in_m2", float(self.area_in_m2), self.AREA_UNIT)
+        assumed = self.measure_id in BasementInsulationArea.COVERS_THE_FLOOR
+        parameter = f"{self.measure_id}.size" if assumed else f"envelope.{self.element.value}.area_in_m2"
+        return self.area_statement.record(parameter, float(self.area_in_m2), self.AREA_UNIT)
 
     def describe(self) -> str:
         """Return one phrase naming the layer, for a ``source`` string.
@@ -777,8 +784,8 @@ class EnvelopeLayers:
         """Record the inputs of the embodied-carbon figure and return their ids (cost provenance spec D21).
 
         The figure is the sum over the layers of footprint x installed thickness / the footprint's thickness x area, so
-        its inputs are each layer's footprint and thickness records and its element's area record; two layers on one
-        element share the area record. The records are request values and
+        its inputs are each layer's footprint and thickness records and its area record; two layers on one
+        element share the area record, and a basement measure has one of its own. The records are request values and
         simulation outputs, not cost database values, so they go into a ledger of the KPI block's own, whose records
         `KpiBlock.inputs` carries into the payload's input list.
 

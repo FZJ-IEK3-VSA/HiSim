@@ -29,7 +29,7 @@
 # --- The building ---------------------------------------------------------------------------
 
 - path: home_inventory.building_config.general.number_of_storeys
-  note: "Not used yet: the building keeps the shape of its TABULA archetype -- that row's own number of storeys and its roof, floor and facade areas, scaled to the floor area -- so two houses that differ only in their storeys are simulated alike. Only the cost of a foundation insulation reads it."
+  note: "Not used yet: the building keeps the shape of its TABULA archetype -- that row's own number of storeys and its roof, floor and facade areas, scaled to the floor area -- so two houses that differ only in their storeys are simulated alike. Only the cost of a foundation insulation and the cost and embodied CO2 of an insulation of the basement's walls read it."
   tracked: hisim-9b0m
 
 - path: home_inventory.building_config.general.number_of_apartments

@@ -656,6 +656,16 @@
         ],
         "reasoning": "specific_investment: Irish NSAI-registered testers advertise flat prices of €249-250 for houses under 200 m2 (Dublin, Kerry). An Irish guide gives €200-400, a new-build BER firm 'from €300 + VAT' (€369 incl. VAT), and a forum report €425 incl. VAT in Galway. One older guide says €500-1,000, which looks like a high case for complex or occupied buildings. A post-retrofit test of an occupied house with leak detection (smoke or thermal camera) where the target is missed, plus the certificate, sits above the bare new-build flat rate. Best estimate €375, range €250-650 incl. VAT. VAT 23 % (testing service, not construction work). No material, so the embodied CO2 is 0 and there is no maintenance. The measured value stays representative for about 10-30 years as seals age.",
         "agrees": true
+      },
+      "owner_decision": {
+        "value": {
+          "min": 250,
+          "best_estimate": 375,
+          "max": 650
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Yes, €375 (Recommended)",
+        "source_id": "src_owner_decision_2026_12_22"
       }
     },
     {

@@ -175,8 +175,7 @@ runs many times a day.
   instead of patching the time range. A test that must set an environment variable uses `monkeypatch.setenv`,
   which pytest undoes after the test.
 - **Shared helpers live in `tests/`**: `tests/functions_for_testing.py` (configs, sizing contexts),
-  `tests/_helpers.py` (the system-setup smoke contract), the rigs `tests/part_load_rigs.py` and
-  `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
+  the rigs `tests/part_load_rigs.py` and `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
 - **Files go to `tmp_path` or the result directory.** The autouse fixture `guard_against_stray_files` in
   `tests/conftest.py` fails a module that leaves a file git would track anywhere else. The `HISIM_CACHE_*`
   variables (the retired `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` included) are cleared for every test by

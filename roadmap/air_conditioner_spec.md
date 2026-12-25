@@ -1,8 +1,8 @@
 # Spec: HiSim has one air conditioner, which behaves like a real unit at 60 s and agrees with itself at longer steps
 
 Status: decided (owner, 2026-12-25); the unit, its controller and the building's two outputs are built, `air_conditioned_house`
-uses them. Open: the switch of RenoVisor and the deletion of `SimpleAirConditioner` (§9), and the owner's word on the aim of
-§4.4, which the measurement changed. Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
+and RenoVisor use them. Open: the deletion of `SimpleAirConditioner` (§9), and the owner's word on the aim of §4.4, which the
+measurement changed, and on the part-load points of EU data sheets (§4.6). Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
 Builds on: `roadmap/hydronic_part_load_spec.md`, #1638, #1755, #1845, #1869.
 
 ## 1. Problem
@@ -136,15 +136,27 @@ cooling capacity and power input at minimum, nominal and maximum) gives:
 | 60N | 1.7 / 6.0 / 7.0 | 0.28 | 5.12 / 3.29 / 2.35 |
 | 71N | 2.3 / 7.1 / 7.3 | 0.32 | 5.12 / 2.64 / 2.23 |
 
-A unit whose request states no minimum takes the one of the size nearest to it. Several units simulated as one take the
-minimum share of one unit of the largest size.
+A unit whose request states no minimum takes the one of the size nearest to it. A multi-split or VRF system counts as one
+outdoor unit of its whole size, because all its rooms share the compressor; above 7.1 kW it takes the 0.32 of 7.1 kW. The
+request states neither the number of units nor their smallest power, so the mapping report says that this is assumed.
+
+### 4.6 The points of a RenoVisor request
+
+- The size, which decides the price, is the capacity of the point nearest 35 °C; at the same distance the warmer one counts.
+- EU data sheets rate a unit at part load below 35 °C (EN 14825): 1100 W at 25 °C for a unit of 2500 W. Written as they are,
+  such points make the unit too weak on every day below 35 °C. A point colder than the one that gives the size therefore gets
+  at least the size as its capacity and keeps its efficiency. The efficiency of a data sheet at part load is then also used at
+  full power, which overstates it there until the efficiency follows the power share (Q1).
+- An efficiency above that of a loss-free refrigerant cycle (9.6 at 35 °C, 14.4 at 25 °C, 19.2 at 20 °C) is lowered to it.
+  Data sheets state such values at part load, 20.3 at 20 °C for example.
+- The mapping report calls the points `approximated` where one was changed, and `used` otherwise.
 
 ## 5. What changes and what does not
 
 - Results: every house with an air conditioner, at every step length. No other house changes: the building calculates the new
   outputs only where they are read.
-- Public interfaces: the assembly `cooling/simple_air_conditioner` gets a new name, and so do the component and its result
-  columns. The frontend is told before the change reaches it.
+- Public interfaces: the assembly `cooling/simple_air_conditioner` is now `cooling/air_conditioner`, and the component and its result
+  columns are renamed with it. The frontend is told before the change reaches it.
 - Goldens and twins: the setups with an air conditioner are recorded again.
 - Not part of this: heating a RenoVisor house with its air conditioner (hisim-air-conditioner-heats-rooms-q4w8).
 
@@ -214,6 +226,45 @@ Aachen; the rule is 1.8 % and 0.9 % below that at 900 s.
 5647 kWh of heat at 60 s. The new unit draws more per kWh of cooling because its efficiency now follows the indoor air: it cools a room at
 24 °C, not at the 27 °C of the rating.
 
+### RenoVisor
+
+Measured on 2026-12-25 with the code of the second pull request and the predefined household, May to September 2019. The Dutch
+house is a terraced house of 110 m² with a set temperature of 25 °C, the Irish one the contract's worked example with 24 °C.
+"Too warm" counts the hours more than 0.5 K above the set temperature outside the heating season.
+
+| House, request | Step | Cooling, kWh | Electricity, kWh | Starts | Hours too warm |
+|---|---|---|---|---|---|
+| Dutch, no cooling point: 3.5 kW, 3.75 | 60 s | 346.0 → 382.2 | 73.6 → 83.3 | 3374 → 70 | 74 → 20 |
+| | 900 s | 347.4 → 377.1 | 73.6 → 82.3 | 227 → 38 | 75 → 16 |
+| Dutch, one point: 3.5 kW, 3.2 | 60 s | 346.0 → 382.2 | 86.3 → 97.6 | 3374 → 70 | 74 → 20 |
+| | 900 s | 347.4 → 377.1 | 86.3 → 96.4 | 227 → 38 | 75 → 16 |
+| Dutch, three points at full power: 3.5 kW, 4.0 | 60 s | 346.0 → 391.2 | 69.0 → 86.1 | 3374 → 89 | 74 → 16 |
+| | 900 s | 347.4 → 392.3 | 69.0 → 86.0 | 227 → 43 | 75 → 12 |
+| Dutch, EU data sheet: 3.5 kW, 4.3 | 60 s | 346.0 → 382.2 | 64.2 → 47.8 | 3374 → 70 | 74 → 20 |
+| | 900 s | 347.4 → 377.1 | 64.2 → 47.5 | 227 → 38 | 75 → 16 |
+| Dutch, EU data sheet: 2.5 kW, 5.15 | 60 s | 311.1 → 354.0 | 47.4 → 38.0 | 2438 → 65 | 88 → 47 |
+| | 900 s | 312.5 → 349.8 | 47.4 → 37.7 | 165 → 37 | 90 → 45 |
+| Dutch, VRF of 12 kW, 3.2 | 60 s | 542.0 → 501.8 | 141.6 → 139.0 | 2710 → 207 | 45 → 28 |
+| | 900 s | 558.0 → 604.0 | 144.9 → 160.2 | 186 → 48 | 47 → 0 |
+| Irish, no cooling point: 2 kW, 3.75 | 60 s | 23.9 → 38.2 | 4.5 → 7.2 | 364 → 12 | 6 → 0 |
+| | 900 s | 25.0 → 37.2 | 4.6 → 7.0 | 26 → 9 | 7 → 0 |
+| Irish, one point: 3.5 kW, 3.2 | 60 s | 28.2 → 38.2 | 6.0 → 8.5 | 483 → 12 | 8 → 0 |
+| | 900 s | 30.6 → 37.3 | 6.5 → 8.3 | 35 → 9 | 9 → 0 |
+
+- **More cooling**, because the old controller decided on the room of the step before and switched the unit on and off every
+  few minutes, so the room was too warm between two runs. The new unit runs longer at low power and holds the room.
+- **More electricity per kWh of cooling** at the same rating point, by 2 to 6 %: the efficiency follows the air the unit holds during
+  the step; the old one took the warmer air from before the step, which gives a higher efficiency.
+- **Other efficiencies with several points**: the old translation used only the point nearest 35 °C. The three points of the
+  full-power data sheet are less efficient in mild air than the Carnot process continues the 4.0 at 35 °C, those of the EU
+  data sheets more efficient.
+- **900 s against 60 s** lies within 3 % of cooling and electricity, but for the VRF system of 12 kW, with 20 % and 15 %. The house needs 3.5 kW, so the
+  smallest power of 3.9 kW already cools it by several kelvin within minutes; at 60 s the room swings between about 21.5 and
+  27.5 °C on a hot day, and the long step holds the middle of that swing.
+- **Forced steps**: none at 60 s. At 900 s there are 18 to 22 in the five months, before and after. The same Dutch house
+  without an air conditioner has 19: its boiler and hot-water tank swing between two states, in every one of these steps.
+- **Prices** are unchanged.
+
 ## 8. Open questions
 
 - **Q1. Does the efficiency follow the power share?** The table in §4.5 shows up to 90 % more efficiency at minimum than at
@@ -228,7 +279,7 @@ Epic hisim-component-physics-4g9.
 | Bead | Content | PR |
 |---|---|---|
 | hisim-air-conditioner-one-unit-a7k3 (P2) | the building's two outputs, the unit with rating points, the new controller; `air_conditioned_house` is measured again | the first |
-| hisim-air-conditioner-renovisor-switch-b4n6 (P2) | RenoVisor and the assembly use `AirConditioner` | – |
+| hisim-air-conditioner-renovisor-switch-b4n6 (P2) | RenoVisor and the assembly use `AirConditioner` | the second |
 | hisim-air-conditioner-simple-deleted-d9w2 (P2) | `SimpleAirConditioner` and its controller are deleted | – |
 | hisim-air-conditioner-part-load-efficiency-c5r8 (P3) | Q1 | – |
 

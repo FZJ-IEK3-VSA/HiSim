@@ -158,7 +158,9 @@ class FigureTexts:
         out = prior.flow(child.prior_flow)
         block = FigureTexts.link_block(context, child.prior_flow, out)
         tip = drawn[child.prior].tip(child.prior_flow)
-        d = np.array(drawn[child.prior].direction(child.prior_flow).vector)
+        travel = drawn[child.prior].direction(child.prior_flow)
+        # From the prior's trunk outwards: with an output's band, against the band of a source that feeds the prior.
+        d = np.array((travel if out.value_kwh < 0 else travel.opposite()).vector)
         start, end = tip - d * out.pathlength, tip + d * child.flow(child.connect).pathlength
         points = [(float(start[0]), float(start[1])), (float(end[0]), float(end[1]))]
         width = abs(out.drawn_kwh) / parameters.kwh_per_unit

@@ -68,6 +68,12 @@ class Orientation:
         Role.BUILDING: RoleSides("S", "S", "head", "head", "S", "S"),
     }
 
+    #: The side of a link out of a node where it depends on the carrier; every other link out follows the role's row.
+    LINK_OUT_SIDES: ClassVar[Mapping[Tuple[Role, Optional[str]], str]] = {
+        (Role.GENERATOR, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value): "head",
+        (Role.PV, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "S",
+    }
+
     @staticmethod
     def nominal_axis(role: Role) -> Direction:
         """Return the axis a role is drawn along unless its tree connection decides otherwise (east for most)."""
@@ -94,6 +100,7 @@ class Orientation:
         seconds = Orientation.parallel_seconds(graph)
         tree = next((f for f in node.flows if f.flow_id == tree_flow), None)
         tail_taken = tree is not None and tree.is_input and (node.name in graph.chain or Orientation.tree_side(graph, role, tree) == "tail")
+        feeds_down = tree is not None and not tree.is_input and Orientation.enters_from_above(graph, tree)
         for flow in node.flows:
             if flow.link_id in seconds:
                 # A second link to the same node runs as an arrow of its own below the first: out of the source's
@@ -110,6 +117,9 @@ class Orientation:
                     # The tree connection holds the tail; a second heat source stacked beside it would be enclosed
                     # by the tree connection's arrow, so it comes in from the north, where the collector sits.
                     where = "N"
+            if feeds_down:
+                # The band to the meter below takes the south side; a loss beside it would point into the meter.
+                where = "S" if flow.flow_id == tree_flow else {"S": "N"}.get(where, where)
             result[flow.flow_id] = Orientation.to_side(where, axis)
         return result
 
@@ -120,10 +130,13 @@ class Orientation:
         A hot-water tank hangs above its generator and takes the generator's heat from the south; when its largest
         heat input is a solar collector (a summer week, the collector covering the hot water), it hangs from the
         collector, which then continues into its tail, and the generator's heat keeps the south side
-        (:meth:`tank_rule`).
+        (:meth:`tank_rule`). A further consumer of a fuel meter hangs below the meter and is fed from the north
+        (:meth:`is_further_consumer`).
         """
         if role is Role.HOT_WATER_TANK and graph.roles.get(flow.other_end) is Role.SOLAR_COLLECTOR:
             return "tail"
+        if flow.is_input and Orientation.is_further_consumer(graph, Orientation.other_half(graph, flow)):
+            return "N"
         return Orientation.TREE_SIDE.get(role, "tail")
 
     @staticmethod
@@ -208,6 +221,8 @@ class Orientation:
             special = Orientation.meter_rule(graph, flow)
         elif role is Role.HOT_WATER_TANK:
             special = Orientation.tank_rule(graph, flow)
+        elif Orientation.is_further_consumer(graph, flow):
+            special = "S"
         else:
             special = Orientation.context_rule(role, flow, loss_rank)
         if special is not None:
@@ -227,11 +242,12 @@ class Orientation:
 
         A generator sends space heating along the chain (head) and other heat north; a building's sun comes from the
         north and its space heating into its tail, its losses go head, north, south by rank; a battery's largest
-        loss goes east, the others to its head.
+        loss goes east, the others to its head. A PV system's inverter heat to the rooms goes south: at the head it
+        would be enclosed between the PV system and the meter in front of it.
         """
         carrier = lt.EnergyBalanceCarrier
-        if role is Role.GENERATOR and not flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
-            return "head"
+        if flow.kind is FlowKind.LINK and not flow.is_input:
+            return Orientation.LINK_OUT_SIDES.get((role, flow.carrier))
         if role is Role.BUILDING:
             if flow.kind is FlowKind.LOSS:
                 return Orientation.BUILDING_LOSS_SIDES[loss_rank % len(Orientation.BUILDING_LOSS_SIDES)]
@@ -244,11 +260,62 @@ class Orientation:
         return None
 
     @staticmethod
+    def other_half(graph: DrawnGraph, flow: Flow) -> Flow:
+        """Return the flow at the other end of a link: the source's output for a target's input, and the reverse."""
+        return next(f for f in graph.node(flow.other_end).flows if f.link_id == flow.link_id)
+
+    @staticmethod
+    def is_further_consumer(graph: DrawnGraph, flow: Flow) -> bool:
+        """Return whether a flow is a fuel meter's output to a consumer that does not continue the meter's row.
+
+        One consumer continues the row: the chain's next node, else the one that takes the most fuel. The others hang
+        below the meter. Drawn at the head beside the first, their fuel would run across the first one's loss, which
+        leaves downwards, and across everything that hangs from the rest of the row. Example: a hydrogen meter
+        feeds two CHPs; the one on the chain stays beside the meter, the other one hangs below it.
+        """
+        if flow.is_input or flow.kind is not FlowKind.LINK or graph.roles[flow.node] is not Role.FUEL_METER:
+            return False
+        if flow.node in graph.chain[:-1]:
+            return flow.other_end != graph.chain[graph.chain.index(flow.node) + 1]
+        largest = max(graph.node(flow.node).flows_where(is_input=False, kind=FlowKind.LINK), key=lambda f: (f.magnitude_kwh, f.other_end))
+        return flow.other_end != largest.other_end
+
+    @staticmethod
+    def has_anchor(graph: DrawnGraph, name: str) -> bool:
+        """Return whether a node hangs from another one, whose band then holds its tail.
+
+        Example: an electricity meter fed by a CHP on the chain hangs from the CHP; the meter of a house that only
+        has a PV system does not, the PV system hangs from it.
+        """
+        return any(edge.placed == name and not edge.upstream for tree in graph.trees for edge in tree.edges)
+
+    @staticmethod
+    def tail_source(graph: DrawnGraph, name: str) -> Optional[str]:
+        """Return the source in front of a node, whose band holds the node's tail, or None.
+
+        Of several sources that hang upstream of the same node the one that delivers most stands in front. Example: of
+        two PV systems at a meter with 70 and 30 kWh the first stands in front, the second above the meter. A node
+        that hangs from another one has no source in front.
+        """
+        if Orientation.has_anchor(graph, name):
+            return None
+        sources = [edge for tree in graph.trees for edge in tree.edges if edge.upstream and edge.anchor == name]
+        return max(sources, key=lambda edge: (graph.links[edge.link_id].value_kwh, edge.placed)).placed if sources else None
+
+    @staticmethod
+    def enters_from_above(graph: DrawnGraph, output: Flow) -> bool:
+        """Return whether a source's output enters an electricity meter from the north (:meth:`meter_rule`)."""
+        entry = Orientation.other_half(graph, output)
+        return graph.roles[entry.node] is Role.ELECTRICITY_METER and Orientation.meter_rule(graph, entry) == "N"
+
+    @staticmethod
     def meter_rule(graph: DrawnGraph, flow: Flow) -> Optional[str]:
         """Return the side of an electricity meter's flow where it depends on the system, else None.
 
-        Electricity from a PV or another source without inputs comes into the tail; grid import comes from the north
-        when a PV feeds the tail, else into the tail; grid export goes north from the chain's root, else to the head;
+        Electricity from a PV or another source without inputs comes into the tail, or from the north when the meter
+        hangs from another node or a larger source stands in front of it (:meth:`tail_source`), whose band holds the
+        tail: both at the tail, the source would lie under that band. Grid import comes from the north when a PV or
+        another node feeds the tail, else into the tail; grid export goes north from the chain's root, else to the head;
         electricity to a collector or a cooler (both above the chain) goes north, to a generator or converter on the
         chain to the head.
         """
@@ -257,10 +324,12 @@ class Orientation:
         if flow.is_input and is_link:
             source = graph.node(flow.other_end)
             feeds_alone = not source.flows_where(is_input=True, kind=FlowKind.LINK) and other_role is not Role.SOLAR_COLLECTOR
-            return "tail" if other_role is Role.PV or feeds_alone else None
+            holds_tail = Orientation.tail_source(graph, flow.node) in (None, flow.other_end) and not Orientation.has_anchor(graph, flow.node)
+            entry = "tail" if holds_tail else "N"
+            return entry if other_role is Role.PV or feeds_alone else None
         if flow.is_input and flow.kind is FlowKind.BOUNDARY:
             has_pv = any(f.kind is FlowKind.LINK and graph.roles.get(f.other_end) is Role.PV for f in graph.node(flow.node).flows)
-            return "N" if has_pv else "tail"
+            return "N" if has_pv or Orientation.has_anchor(graph, flow.node) else "tail"
         if not flow.is_input and flow.kind is FlowKind.BOUNDARY:
             return "N" if graph.chain and graph.chain[0] == flow.node else "head"
         if not flow.is_input and is_link and other_role in (Role.SOLAR_COLLECTOR, Role.COOLER):

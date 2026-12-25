@@ -82,7 +82,7 @@ from hisim.renovisor.request import (
     ValueType,
 )
 from hisim.renovisor.translate import TranslatedSystem, Translator
-from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
+from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus
 from hisim.renovisor.whitelist import Whitelist
 
 
@@ -771,10 +771,13 @@ class ProbeSet:
             {"already_performed_measures.heating_system.type_of_system": "district_heating",
              "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40}, None,
         ),
-        "pair:flow_temperature_on_electric_heating": (
-            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40}, None,
-        ),
+        **{
+            f"pair:flow_temperature_on_{generator}": (
+                {"already_performed_measures.heating_system.type_of_system": generator,
+                 "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40}, None,
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT
+        },
         "pair:dhw_heat_pump_on_heat_pump": (
             {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
              "already_performed_measures.hot_water_system.type_of_system": "outdoor_air_heat_pump_water_heater"},
@@ -784,20 +787,16 @@ class ProbeSet:
             {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump"},
             [{"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}],
         ),
-        # Direct electric heating has no water circuit, so a stated emitter is not used; each
-        # emitter HiSim models announces it.
-        "pair:surface_heating_on_electric_heating": (
-            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.type_of_system": "surface_heating"}, None,
-        ),
-        "pair:low_temperature_radiator_on_electric_heating": (
-            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.type_of_system": "low_temperature_radiator"}, None,
-        ),
-        "pair:conventional_radiator_on_electric_heating": (
-            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"}, None,
-        ),
+        # Direct electric heating and a storage heater have no water circuit, so a stated emitter is not used; each
+        # emitter HiSim models announces it beside each of them.
+        **{
+            f"pair:{emitters.value}_on_{generator}": (
+                {"already_performed_measures.heating_system.type_of_system": generator,
+                 "already_performed_measures.heat_distribution_system.type_of_system": emitters.value},
+                None,
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT for emitters in HeatDistributionType
+        },
         # The building's emitters stated as {} beside direct electric heating or a storage heater are
         # not used either; the list's measure-level entry says so, which only these pairs reach.
         **{

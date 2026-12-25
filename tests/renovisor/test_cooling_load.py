@@ -11,6 +11,7 @@ from hisim.renovisor.capabilities import CapabilityDocument, ProbeSet
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.cooling_unit import CoolingCapacities, CoolingUnit
 from hisim.renovisor.report import ReportStatus
+from hisim.renovisor.roles import WriteOrigin
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period
 from hisim.renovisor.translate import TranslatedSystem
@@ -113,6 +114,27 @@ class TestTheSizeOfAUnit:
     def test_the_cooling_set_point_counts(self) -> None:
         """At 23 °C the house needs 4254 W, which takes a unit of 5 kW."""
         assert Sizes.simulated(translate(Dutch.house({}, cooling_set_point_in_celsius=23.0))) == 5.0
+
+    @pytest.mark.parametrize("is_planned, expected_in_kilowatt", [(True, 5.0), (False, 3.5)])
+    def test_a_planned_cooling_set_point_counts_for_a_planned_unit_only(self, is_planned: bool, expected_in_kilowatt: float) -> None:
+        """A package that lowers the set point from 25 to 23 °C asks for a larger new unit; the house's own was bought for 25 °C."""
+        document = Units.planned({}, Dutch.house(None)) if is_planned else Dutch.house({})
+        document["package"]["measures"].append({"id": "temperature_setpoints", "options": {"cooling_setpoint_in_celsius": 23.0}})
+        system = translate(document)
+        subject = "air_conditioners" if is_planned else "existing_air_conditioners"
+        assert (Sizes.simulated(system), Sizes.priced(system, subject)) == (expected_in_kilowatt, [expected_in_kilowatt])
+
+    @pytest.mark.parametrize(
+        "options, origin",
+        [({}, WriteOrigin.REQUEST_DEFAULT), ({"cooling_rating_points": [Units.point(35, 3.0, 1200)]}, WriteOrigin.REQUEST_CONVERTED)],
+        ids=["sized for the house", "stated"],
+    )
+    def test_the_report_says_whether_the_size_was_stated(self, options: Mapping[str, Any], origin: WriteOrigin) -> None:
+        """The power and the efficiency of a unit without a cooling point are defaults, those of a stated one come from the request."""
+        report = translate(Units.planned(options, Dutch.house(None))).report
+        for name in ("nominal_cooling_power_in_watt", "rated_energy_efficiency_ratio"):
+            entry = report.write_entry(f"imports.cooling.parameters.{name}")
+            assert entry is not None and entry.origin is origin, name
 
     def test_a_load_above_the_largest_size_is_rounded_up_to_half_a_kilowatt(self) -> None:
         """A house of 300 m2 needs more than 7.1 kW, and the note says how the size was chosen."""

@@ -2288,7 +2288,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"\u20ac 59,31 \u20ac 40,97\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-22_nl_energy_prices. Excerpt: \"Verwarming + warm kraanwater \u20ac 683,95 \u20ac 615,66\" Excerpt: \"\u20ac 35,51 \u20ac 33,73\" Excerpt: \"definitief afsluiten van warmte \u20ac 1.180,09 \u20ac 3.904,26\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"\u20ac 59,31 \u20ac 40,97\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_heat_generators. Excerpt: \"Verwarming + warm kraanwater \u20ac 683,95 \u20ac 615,66\" Excerpt: \"\u20ac 35,51 \u20ac 33,73\" Excerpt: \"definitief afsluiten van warmte \u20ac 1.180,09 \u20ac 3.904,26\" Excerpt: \"1 nieuwe aansluiting, inclusief 25 meter leiding \u20ac 5.559,89 \u20ac 5.296,30\""
     },
     {
       "id": "src_web_ce_wp_content_uploads_2025_03_ce_delft_240365_overzicht_elek",
@@ -2298,7 +2298,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"waterstof met ongeveer 15% (investeringen zijn circa 30% van de \u2018levelised costs\u20191).\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-22_nl_energy_prices. Excerpt: \"gemiddelde consumentenprijs van \u20ac 0,727 per kWh waterstof. Dit komt overeen met \u20ac 6,39\" Excerpt: \"Consumentenprijs \u20ac 0,461 \u20ac 0,993 \u20ac/kWh\" Excerpt: \"Energiebelasting \u20ac 0,032 \u20ac 0,065 \u20ac/kWh 50 tot 100% van energiebelasting op aardgas.\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"waterstof met ongeveer 15% (investeringen zijn circa 30% van de \u2018levelised costs\u20191).\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_heat_generators. Excerpt: \"gemiddelde consumentenprijs van \u20ac 0,727 per kWh waterstof. Dit komt overeen met \u20ac 6,39\" Excerpt: \"Consumentenprijs \u20ac 0,461 \u20ac 0,993 \u20ac/kWh\" Excerpt: \"Energiebelasting \u20ac 0,032 \u20ac 0,065 \u20ac/kWh 50 tot 100% van energiebelasting op aardgas.\" Excerpt: \"\u20ac 4.500 (goed ge\u00efsoleerd); \u20ac 5.600 (gemiddeld); \u20ac 6.800 (slecht\" Excerpt: \"\u20ac 1.000 (goed ge\u00efsoleerd); \u20ac 1.300 (gemiddeld); \u20ac 1.500 (slecht\" Excerpt: \"Waterstof-cv-ketel \u20ac 1.500 (NEFIT Bosch, 2021)\" Excerpt: \"Waterstof-cv-ketels zijn nog niet te koop en er ligt nog geen infrastructuur voor de distributie van\""
     },
     {
       "id": "src_web_autoblog_nieuws_is_deze_brandstof_interessant_nu_die_bijna_d",
@@ -2359,7 +2359,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"49 | egw-tus-enk-mid | 4 | WB441a | Goede verbetering luchtdichtheid (qv10~0,7) | naad- en kierdichting uitgebreid, kozijnafdichting | 1 | won | 56.89 | 56.89 | | 3407.41 | 1263.29 | | 1263.29 | | | 4670.7 | 4670.7 | 1008.87 | 5679.57 | 5679.57\" Excerpt: \"Investeringskosten exclusief btw structureel kostenniveau, peildatum juni 2026 bij uitvoering van \u00e9\u00e9n of een beperkt aantal maatregelen voor \u00e9\u00e9n of enkele woningen.\" Page opened by both estimators for batch 2026-12-22_nl_first_rows. Excerpt: \"| WB420 | Propaan warmtepompen met laag GWP, monoblock 8kw | | 1 | won | 41.37 | 41.37 | | 28\" Excerpt: \"2381.4299999999998 | 13406.57 | 13406.57\" Excerpt: \"| WB045b | Warmtepomp lucht (ind.) i.p.v. VR-ketel | | 1 | won | 68.17 | 68.17 | | 4681.92 |\" Excerpt: \"2715.32 | 15286.24 | 15286.24\" Excerpt: \"| WB149b | Warmtepomp lucht combi - Buitenopstelling (ind.) i.p.v. HR-combiketel | | 1 | won |\" Excerpt: \"2358.2000000000003 | 13275.78 | 13275.78\" Excerpt: \"51.20 | egw-tus-enk-mid | 4 | WB045b | Warmtepomp lucht (ind.) i.p.v. VR-ketel | | 1 | won | 68.17 | 68.17 | | 4681.92 | 7889 | | 7889 | | | 12570.92 | 12570.92 | 2715.32 | 15286.24 | 15286.24\" Excerpt: \"51.20 | egw-tus-enk-mid | 4 | WB420 | Propaan warmtepompen met laag GWP, monoblock 8kw | | 1 | won | 41.37 | 41.37 | | 2841.29 | 8183.85 | | 8183.85 | | | 11025.14 | 11025.14 | 2381.4299999999998 | 13406.57 | 13406.57\" Excerpt: \"| WB419 | PV-panelen monokristallijn parallel geschakeld (225Wp/m\u00b2, 435Wp/paneel) op hellend da\" Excerpt: \"752.68000000000006 | 4237.29 | 217.3\" Excerpt: \"| WB234 | PV-panelen monokristallijn serieel geschakeld (225Wp/m\u00b2, 435Wp/paneel) op hellend dak\" Excerpt: \"649.25 | 3655.05 | 187.44\" Excerpt: \"61.50 | egw-tus-enk-mid | 4 | WB234 | PV-panelen monokristallijn serieel geschakeld (225Wp/m\u00b2, 435Wp/paneel) op hellend dak | | 19.5 | m\u00b2 | 0.79 | 15.5 | | 1022.38 | 96.99 | 0.14460000000000001 | 1891.32 | 4.72 | 92.1 | 154.13999999999999 | 3005.8 | 649.25 | 3655.05 | 187.44\" Excerpt: \"61.50 | egw-tus-enk-mid | 4 | WB419 | PV-panelen monokristallijn parallel geschakeld (225Wp/m\u00b2, 435Wp/paneel) op hellend dak | | 19.5 | m\u00b2 | 0.79 | 15.5 | | 1022.38 | 121.55 | 0.15540000000000001 | 2370.13 | 4.72 | 92.1 | 178.7 | 3484.61 | 752.68000000000006 | 4237.29 | 217.3\" Excerpt: \"| WB439 | Stroomopslag door middel van thuisaccu 5 kWh | | 1 | won | 16 | 16 | | 1098.8800000\" Excerpt: \"971.76 | 5470.64 | 5470.64\" Excerpt: \"| WB441 | Stroomopslag door middel van thuisaccu 10 kWh | | 1 | won | 16 | 16 | | 1098.880000\" Excerpt: \"1317.3600000000001 | 7416.24 | 7416.24\" Excerpt: \"60 | egw-tus-enk-mid | 4 | WB439 | Stroomopslag door middel van thuisaccu 5 kWh | | 1 | won | 16 | 16 | | 1098.8800000000001 | 3400 | | 3400 | | | 4498.88 | 4498.88 | 971.76 | 5470.64 | 5470.64\" Excerpt: \"60 | egw-tus-enk-mid | 4 | WB441 | Stroomopslag door middel van thuisaccu 10 kWh | | 1 | won | 16 | 16 | | 1098.8800000000001 | 5000 | | 5000 | | | 6098.88 | 6098.88 | 1317.3600000000001 | 7416.24 | 7416.24\" Excerpt: \"| WB102b | Individuele bemetering elektrameter | | 1 | won | 3 | 3 | | 197.88 | 365.89 | | 3\" Excerpt: \"121.77 | 685.54 | 685.54\""
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"49 | egw-tus-enk-mid | 4 | WB441a | Goede verbetering luchtdichtheid (qv10~0,7) | naad- en kierdichting uitgebreid, kozijnafdichting | 1 | won | 56.89 | 56.89 | | 3407.41 | 1263.29 | | 1263.29 | | | 4670.7 | 4670.7 | 1008.87 | 5679.57 | 5679.57\" Excerpt: \"Investeringskosten exclusief btw structureel kostenniveau, peildatum juni 2026 bij uitvoering van \u00e9\u00e9n of een beperkt aantal maatregelen voor \u00e9\u00e9n of enkele woningen.\" Page opened by both estimators for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"| WB420 | Propaan warmtepompen met laag GWP, monoblock 8kw | | 1 | won | 41.37 | 41.37 | | 28\" Excerpt: \"2381.4299999999998 | 13406.57 | 13406.57\" Excerpt: \"| WB045b | Warmtepomp lucht (ind.) i.p.v. VR-ketel | | 1 | won | 68.17 | 68.17 | | 4681.92 |\" Excerpt: \"2715.32 | 15286.24 | 15286.24\" Excerpt: \"| WB149b | Warmtepomp lucht combi - Buitenopstelling (ind.) i.p.v. HR-combiketel | | 1 | won |\" Excerpt: \"2358.2000000000003 | 13275.78 | 13275.78\" Excerpt: \"51.20 | egw-tus-enk-mid | 4 | WB045b | Warmtepomp lucht (ind.) i.p.v. VR-ketel | | 1 | won | 68.17 | 68.17 | | 4681.92 | 7889 | | 7889 | | | 12570.92 | 12570.92 | 2715.32 | 15286.24 | 15286.24\" Excerpt: \"51.20 | egw-tus-enk-mid | 4 | WB420 | Propaan warmtepompen met laag GWP, monoblock 8kw | | 1 | won | 41.37 | 41.37 | | 2841.29 | 8183.85 | | 8183.85 | | | 11025.14 | 11025.14 | 2381.4299999999998 | 13406.57 | 13406.57\" Excerpt: \"| WB419 | PV-panelen monokristallijn parallel geschakeld (225Wp/m\u00b2, 435Wp/paneel) op hellend da\" Excerpt: \"752.68000000000006 | 4237.29 | 217.3\" Excerpt: \"| WB234 | PV-panelen monokristallijn serieel geschakeld (225Wp/m\u00b2, 435Wp/paneel) op hellend dak\" Excerpt: \"649.25 | 3655.05 | 187.44\" Excerpt: \"61.50 | egw-tus-enk-mid | 4 | WB234 | PV-panelen monokristallijn serieel geschakeld (225Wp/m\u00b2, 435Wp/paneel) op hellend dak | | 19.5 | m\u00b2 | 0.79 | 15.5 | | 1022.38 | 96.99 | 0.14460000000000001 | 1891.32 | 4.72 | 92.1 | 154.13999999999999 | 3005.8 | 649.25 | 3655.05 | 187.44\" Excerpt: \"61.50 | egw-tus-enk-mid | 4 | WB419 | PV-panelen monokristallijn parallel geschakeld (225Wp/m\u00b2, 435Wp/paneel) op hellend dak | | 19.5 | m\u00b2 | 0.79 | 15.5 | | 1022.38 | 121.55 | 0.15540000000000001 | 2370.13 | 4.72 | 92.1 | 178.7 | 3484.61 | 752.68000000000006 | 4237.29 | 217.3\" Excerpt: \"| WB439 | Stroomopslag door middel van thuisaccu 5 kWh | | 1 | won | 16 | 16 | | 1098.8800000\" Excerpt: \"971.76 | 5470.64 | 5470.64\" Excerpt: \"| WB441 | Stroomopslag door middel van thuisaccu 10 kWh | | 1 | won | 16 | 16 | | 1098.880000\" Excerpt: \"1317.3600000000001 | 7416.24 | 7416.24\" Excerpt: \"60 | egw-tus-enk-mid | 4 | WB439 | Stroomopslag door middel van thuisaccu 5 kWh | | 1 | won | 16 | 16 | | 1098.8800000000001 | 3400 | | 3400 | | | 4498.88 | 4498.88 | 971.76 | 5470.64 | 5470.64\" Excerpt: \"60 | egw-tus-enk-mid | 4 | WB441 | Stroomopslag door middel van thuisaccu 10 kWh | | 1 | won | 16 | 16 | | 1098.8800000000001 | 5000 | | 5000 | | | 6098.88 | 6098.88 | 1317.3600000000001 | 7416.24 | 7416.24\" Excerpt: \"| WB102b | Individuele bemetering elektrameter | | 1 | won | 3 | 3 | | 197.88 | 365.89 | | 3\" Excerpt: \"121.77 | 685.54 | 685.54\" Excerpt: \"| WB163 | HR-107 combiketel i.p.v. HR-107 combiketel | | 1 | won | 12 | 12 | | 824.16 | 1233.\" Excerpt: \"444.40000000000003 | 2501.79 | 2501.79\" Excerpt: \"| WB032b | HR-107 Ketel i.p.v. HR-100 ketel | | 1 | won | 12 | 12 | | 824.16 | 1382.92 | | 1\" Excerpt: \"476.73 | 2683.81 | 2683.81\" Excerpt: \"| WB042b | Combiketel HR-107 i.p.v. VR combiketel | | 1 | won | 17.440000000000001 | 17.440000\" Excerpt: \"675.49 | 3802.75 | 3802.75\" Excerpt: \"51.20 | egw-tus-enk-mid | 4 | WB042b | Combiketel HR-107 i.p.v. VR combiketel | | 1 | won | 17.440000000000001 | 17.440000000000001 | | 1197.78 | 1929.48 | | 1929.48 | | | 3127.26 | 3127.26 | 675.49 | 3802.75 | 3802.75\" Excerpt: \"51.20 | egw-tus-enk-max | 4 | WB042b | Combiketel HR-107 i.p.v. VR combiketel. | | 1 | won | 18.89 | 18.89 | | 1297.3699999999999 | 2328.2399999999998 | | 2328.2399999999998 | | | 3625.61 | 3625.61 | 783.13 | 4408.74 | 4408.74\" Excerpt: \"| WB196 | Pellet cv-ketel i.p.v. HR ketel | | 1 | won | 25.45 | 25.45 | | 1747.91 | 12189.33\" Excerpt: \"3010.44 | 16947.68 | 16947.68\" Excerpt: \"| WB160 | Pellet cv-ketel i.p.v. VR ketel | | 1 | won | 69.569999999999993 | 69.56999999999999\" Excerpt: \"4156.74 | 23400.89 | 23400.89\" Excerpt: \"| WB184 | Pelletketel i.p.v. VR ketel | | 1 | won | 89.37 | 89.37 | | 6137.93 | 16460.1899999\" Excerpt: \"4881.1900000000005 | 27479.309999999998 | 27479.31\" Excerpt: \"51.20 | egw-tus-enk-mid | 4 | WB160 | Pellet cv-ketel i.p.v. VR ketel | | 1 | won | 69.569999999999993 | 69.569999999999993 | | 4778.07 | 14466.08 | | 14466.08 | | | 19244.150000000001 | 19244.150000000001 | 4156.74 | 23400.89 | 23400.89\" Excerpt: \"51.20 | egw-tus-enk-mid | 4 | WB196 | Pellet cv-ketel i.p.v. HR ketel | | 1 | won | 25.45 | 25.45 | | 1747.91 | 12189.33 | | 12189.33 | | | 13937.24 | 13937.24 | 3010.44 | 16947.68 | 16947.68\" Excerpt: \"Electrostatisch filter | 1 | st | 4 | 4 | 68.680000000000007 | 274.72000000000003 | 5773.02 | | 577\" Excerpt: \"| WB046 | Aansluiting op warmtenet i.p.v. VR-ketel en keukengeiser | | 1 | won | 12.1 | 12.1 |\" Excerpt: \"722.72 | 4068.66 | 4068.6600000000003\" Excerpt: \"51.30 | egw-tus-enk-mid | 4 | WB046 | Aansluiting op warmtenet i.p.v. VR-ketel en keukengeiser | | 1 | won | 12.1 | 12.1 | | 831.03 | 2514.91 | | 2514.91 | | | 3345.94 | 3345.94 | 722.72 | 4068.66 | 4068.6600000000003\" Excerpt: \"51.30 | egw-tus-enk-mid | 4 | WB162 | Vervangen van afleverset voor ruimteverwarming | | 1 | won | 8.8000000000000007 | 8.8000000000000007 | | 604.38 | 1286.0999999999999 | | 1286.0999999999999 | | | 1890.48 | 1890.48 | 408.34000000000003 | 2298.8200000000002 | 2298.8200000000002\" Excerpt: \"| WB213a | Infrarood panelen i.p.v. gaskachels | | 1 | won | 20 | 20 | | 1373.6 | 1925.29 |\" Excerpt: \"712.56000000000006 | 4011.45 | 4011.4500000000003\" Excerpt: \"51.10 | egw-tus-enk-mid | 4 | WB213a | Infrarood panelen i.p.v. gaskachels | | 1 | won | 20 | 20 | | 1373.6 | 1925.29 | | 1925.29 | | | 3298.89 | 3298.89 | 712.56000000000006 | 4011.45 | 4011.4500000000003\" Excerpt: \"nw. infrarood paneel | 4 | st | 1.5 | 6 | 68.680000000000007 | 412.08 | 256.64 | | 1026.56 | | |\""
     },
     {
       "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_p_property_insulat",
@@ -2379,7 +2379,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Plastics: average plastic rigid | tonnes | 3351.9645500000001 | 1913.3966600000001\" Excerpt: \"Metal: steel cans | tonnes | 2861.5825100000002 | 1821.58251\" Excerpt: \"Plastics: PS (incl. forming) | tonnes | 4374.3868499999999 | 2667.3454900000002\" Excerpt: \"Plastics: HDPE (incl. forming) | tonnes | 3092.8926999999999 | 1768.47219\" Excerpt: \"Concrete | tonnes | 118.80307000000001 | 3.2239800000000001\" Excerpt: \"Aggregates | tonnes | 7.80307 | 2.21 | 3.2239800000000001\" Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Wood pellets | tonnes | 177\" Excerpt: \"Wood Pellets | 2026 | 17.28\" Excerpt: \"Wood chips | tonnes | 30.4\" Excerpt: \"Wood Chips | 2026 | 13.6\" Page opened by the second estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_first_rows. Excerpt: \"Metal: scrap metal | tonnes | 3470.9111400000002 | 1704.2727199999999\" Excerpt: \"Metal: aluminium cans and foil (excl. forming) | tonnes | 9113.5825100000002 | 993.59114\" Excerpt: \"Electrical items - small | tonnes | 5647.9456300000002\""
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Plastics: average plastic rigid | tonnes | 3351.9645500000001 | 1913.3966600000001\" Excerpt: \"Metal: steel cans | tonnes | 2861.5825100000002 | 1821.58251\" Excerpt: \"Plastics: PS (incl. forming) | tonnes | 4374.3868499999999 | 2667.3454900000002\" Excerpt: \"Plastics: HDPE (incl. forming) | tonnes | 3092.8926999999999 | 1768.47219\" Excerpt: \"Concrete | tonnes | 118.80307000000001 | 3.2239800000000001\" Excerpt: \"Aggregates | tonnes | 7.80307 | 2.21 | 3.2239800000000001\" Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Wood pellets | tonnes | 177\" Excerpt: \"Wood Pellets | 2026 | 17.28\" Excerpt: \"Wood chips | tonnes | 30.4\" Excerpt: \"Wood Chips | 2026 | 13.6\" Page opened by the second estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"Metal: scrap metal | tonnes | 3470.9111400000002 | 1704.2727199999999\" Excerpt: \"Metal: aluminium cans and foil (excl. forming) | tonnes | 9113.5825100000002 | 993.59114\" Excerpt: \"Electrical items - small | tonnes | 5647.9456300000002\" Excerpt: \"Electrical items - large | tonnes | 3267\" Excerpt: \"Insulation | tonnes | 1861.8030699999999 | 1852.13294\""
     },
     {
       "id": "src_web_enter_blog_perimeterdammung_fur_kellerraume",
@@ -6245,7 +6245,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_first_rows. Excerpt: \"Het algemene btw-tarief is 21%. Voor som\" Excerpt: \"Het 21%-tarief geldt voor alle goederen en diensten die niet vrijgesteld zijn, en die niet onder het 9%-tarief of het 0%-tarief vallen.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"Het algemene btw-tarief is 21%. Voor som\" Excerpt: \"Het 21%-tarief geldt voor alle goederen en diensten die niet vrijgesteld zijn, en die niet onder het 9%-tarief of het 0%-tarief vallen.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_fuel_prices_heating_oil_belgium",
@@ -6415,7 +6415,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_energy_prices. Excerpt: \"28,23 \u20ac/Srm) und 866\u2013927 kWh/Srm f\u00fcr Kiefer bei 20 % Wassergehalt (je n\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_heat_generators. Excerpt: \"28,23 \u20ac/Srm) und 866\u2013927 kWh/Srm f\u00fcr Kiefer bei 20 % Wassergehalt (je n\" Excerpt: \"F\u00fcr ein Einfamilienhaus mit 15\u201330 kW nennt die Redaktion einen Orientierungswert von 28.000\u201338.000 \u20ac vor F\u00f6rderung. Dies\""
     },
     {
       "id": "src_web_co2emissiefactoren_media_sources_berekeningen_en_achtergrond",
@@ -6435,7 +6435,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_energy_prices. Excerpt: \"33,86 n.v.t. 13,83\" Excerpt: \"Definitief, individueel 3.226,66\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_nl_energy_prices, 2026-12-22_nl_heat_generators. Excerpt: \"33,86 n.v.t. 13,83\" Excerpt: \"Definitief, individueel 3.226,66\" Excerpt: \"Individuele en centrale aansluitingen t/m 100 kW 4.377,11\""
     },
     {
       "id": "src_web_overstappen_nieuws_acm_stelt_maximum_warmtetarieven_2026_vas",
@@ -6506,7 +6506,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"All-electric warmtepomp \u20ac 8.000 \u2013 \u20ac 16.000+ Goed ge\u00efsoleerde woning + lage temperatuurverwarming Groter\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"All-electric warmtepomp \u20ac 8.000 \u2013 \u20ac 16.000+ Goed ge\u00efsoleerde woning + lage temperatuurverwarming Groter\" Excerpt: \"reken in de praktijk meestal op \u20ac 1.600 tot \u20ac 2.700. De prijs hangt vooral af van CW-klasse, merk, wel/geen roo\" Excerpt: \"Materiaal (cv-ketel zelf): ca. \u20ac 1.260 (70%)\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_cloudinary_deueykgii_image_upload_v1732711361_lcc_nota_hypot",
@@ -6516,7 +6516,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"Warmtepomp lucht-water 15 3.00% EN15459:2007\" Excerpt: \"Fotovolta\u00efsche energie 25 1.55% 3E\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"Warmtepomp lucht-water 15 3.00% EN15459:2007\" Excerpt: \"Fotovolta\u00efsche energie 25 1.55% 3E\" Excerpt: \"Gascondensatieketel 20 1.50% EN15459:2007\" Excerpt: \"Biomassaketel 20 1.50% EN15459:2007\" Excerpt: \"Verdeelsysteem warmte / koude 35 - Inbegrepen in\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_bobex_nl_be_verwarmingsketel",
@@ -6536,7 +6536,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"Het isoleren, schilderen, stukadoren en behangen van woningen die ouder zijn dan twee jaar valt onder het lage 9% btw-tarief.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"Het isoleren, schilderen, stukadoren en behangen van woningen die ouder zijn dan twee jaar valt onder het lage 9% btw-tarief.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_nn_inspiratie_kosten_verduurzamen_woning_htm",
@@ -6566,7 +6566,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"Warmtepomp 15\" Excerpt: \"Omvormer 10\" Excerpt: \"Elektrische verdeelinrichting/meterkast 25\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"Warmtepomp 15\" Excerpt: \"Omvormer 10\" Excerpt: \"Elektrische verdeelinrichting/meterkast 25\" Excerpt: \"Kachel (gas-, hout-, pelletkachel, inbouw) 20\" Excerpt: \"Leidingwerk 40\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_ce_wp_content_uploads_2023_03_ce_delft_210348_update_kentall",
@@ -6576,7 +6576,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_nl_first_rows. Excerpt: \"Onderhoud warmtepomp 1% %\" Excerpt: \"Levensduur 27 Jaar Een zonnestroomsysteem gaat gemiddeld\" Excerpt: \"27 Jaar Een zonnestroomsysteem gaat gemiddeld\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"Onderhoud warmtepomp 1% %\" Excerpt: \"Levensduur 27 Jaar Een zonnestroomsysteem gaat gemiddeld\" Excerpt: \"27 Jaar Een zonnestroomsysteem gaat gemiddeld\" Excerpt: \"Zie aardgasketel (\u20ac 138,82/jaar)\" Excerpt: \"Investeringskosten woning \u20ac 4.750 \u20ac/woning (Vlaams Parlement, 2021)\" Excerpt: \"Investeringskosten woning \u20ac 6.300 \u20ac/woning Engie, 2021 (Verwarminginfo.nl, sd)\" Excerpt: \"\u20ac 200-250/jaar. Deze bestaan uit onderhoudskosten voor de olieketel (\u20ac 100-\" Excerpt: \"Afschrijftermijn 25 Jaar\" Excerpt: \"Investeringskosten woning gem. \u20ac 15.119 \u20ac/woning Pelletketel (Arcadis, 2020)\" Excerpt: \"Onderhoudskosten woningen 1% % Vergelijking van aanbieders\" Excerpt: \"De totale kosten voor een pelletketel bedragen daarmee minimaal \u20ac 8.850 (incl. btw)\" Excerpt: \"Onderhoud biomassaketels Procent 1.00 CE Delft\" Excerpt: \"Levensduur 15 Jaar Werkwaarde2\" Excerpt: \"Infraroodpanelen hebben geen of nauwelijks onderhoud nodig. Daarom wor\" Excerpt: \"De kosten van een waterstofketel zullen hoger liggen dan de kosten van een aardgasketel.\""
     },
     {
       "id": "src_web_mitsubishielectric_pdf_download_full_5461",
@@ -6716,7 +6716,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_nl_first_rows, 2026-12-22_nl_heat_generators. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\""
     },
     {
       "id": "src_web_energievergelijk_nieuws_weiger_je_een_slimme_meter_dit_zijn",
@@ -6738,6 +6738,107 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is committed only where the project owner decided that value. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.arb.ca.gov/lists/com-attach/8-lcfs-wkshp-feb23-ws-BWkFagFmAzUDWgRn.pdf.",
       "estimate_batch": "2026-12-22_nl_first_rows"
+    },
+    {
+      "id": "src_web_consumentenbond_cv_ketel_cv_ketel_vervangen",
+      "citation": "consumentenbond.nl: Cv-ketel vervangen: wanneer nodig en wat kost het?",
+      "url": "https://www.consumentenbond.nl/cv-ketel/cv-ketel-vervangen",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"Een goede hr-ketel koop je voor \u20ac1100 tot \u20ac1600. D\" Excerpt: \"cv-ketel gaat gemiddeld zo\u2019n 15 jaar mee. Daa\""
+    },
+    {
+      "id": "src_web_werkspot_verwarming_prijzen_kosten_cv_ketel_onderhoud",
+      "citation": "werkspot.nl: Kosten onderhoud CV ketel in 2026 - Werkspot",
+      "url": "https://www.werkspot.nl/verwarming/prijzen-kosten/cv-ketel-onderhoud",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"liggen tussen de \u20ac70 en \u20ac200 per jaar. V\""
+    },
+    {
+      "id": "src_web_trustup_nl_prijs_condensatieketel",
+      "citation": "blog.trustup.be: Wat kost een condensatieketel in Belgi\u00eb in 2025? - Trustup Blog",
+      "url": "https://blog.trustup.be/nl/prijs-condensatieketel/",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"Mazoutcondensatieketel 4.500 \u20ac \u2013 8.000 \u20ac Duurdere optie, brandstofopslag vereist\""
+    },
+    {
+      "id": "src_web_schwaebisch_hall_wohnen_und_leben_energie_sparen_heizung_neu",
+      "citation": "schwaebisch-hall.de: Neue Heizung: Kosten",
+      "url": "https://www.schwaebisch-hall.de/wohnen-und-leben/energie-sparen/heizung/neue-heizung-kosten.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"Brennwertkessel ab ca. 18.500 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_meister_job_was_kosten_oelheizung_einbau",
+      "citation": "meister-job.de: \u00d6lheizung einbauen Kosten: Preise & neue Gesetzeslage",
+      "url": "https://meister-job.de/was-kosten-oelheizung-einbau/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"\u00d6l-Brennwertkessel 5.250 \u20ac\" Excerpt: \"Schornsteinsanierung (Material & Arbeit) 1.000 \u20ac\" Excerpt: \"Arbeitskosten (Demontage Altger\u00e4t, Installation Neuger\u00e4t) 2.500 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_co2online_modernisieren_und_bauen_heizung_aufbau_funktionswe",
+      "citation": "co2online.de: \u00d6lheizung 2025: Technik, Kosten, Austauschpflicht | co2online",
+      "url": "https://www.co2online.de/modernisieren-und-bauen/heizung/aufbau-funktionsweise-der-oelheizung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"j\u00e4hrliche Wartung einer \u00d6lheizung belaufen sich auf etwa 150 bis 200 Euro. F\u00fcr d\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_verivox_gas_themen_hackschnitzelheizung",
+      "citation": "verivox.de: Hackschnitzelheizung: Vorteile, Nachteile, Kosten und Funktionsweise",
+      "url": "https://www.verivox.de/gas/themen/hackschnitzelheizung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_nl_heat_generators. Excerpt: \"rund 17.000 bis 30.000 Euro f\u00fcr die Anschaffung und den Einbau einer Hackschnitzelheizu\" Excerpt: \"Insgesamt m\u00fcssen also rund 17.000 bis 30.000 Euro f\u00fcr die An\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hausjournal_hackschnitzelheizung_kosten",
+      "citation": "hausjournal.net: Hackschnitzelheizung - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://www.hausjournal.net/hackschnitzelheizung-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"Gesamtkosten 17.100 EUR\" Excerpt: \"mit j\u00e4hrlichen Kosten zwischen 200 und 400 EUR ger\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_homedeal_elektricien_meterkast_vervangen_kosten",
+      "citation": "homedeal.nl: Meterkast vervangen - 2026 prijzenoverzicht - Homedeal",
+      "url": "https://www.homedeal.nl/elektricien/meterkast-vervangen-kosten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"3-fase 8-10 groepen \u20ac 750 \u2013 \u20ac 1.000\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_nl_heat_generators",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of boilers, district heating and electric heaters in the Netherlands",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is committed only where the project owner decided that value. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_nl_heat_generators"
     }
   ]
 }

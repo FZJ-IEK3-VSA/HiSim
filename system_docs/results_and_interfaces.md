@@ -14,8 +14,8 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` ยง9 and ย
   off and on), and `golden-year-in-pants.yml` the full-year pairs, both at once and beside the rest of CI. January,
   October and the full year run at two step lengths, 60 s and RenoVisor's 900 s, because the part-load
   rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. Other stacked
-  pull requests get neither until they are labeled `run-ci` (on `bot/**`) or retargeted to `main`; dispatching both
-  workflows on a branch checks it earlier. A fork pull
+  pull requests get both from `python -m scripts.pr_stack follow`, which sets the label `run-ci` or dispatches the workflows
+  when their turn comes. A fork pull
   request never runs `golden-year-in-pants.yml` (its fork guard), so the `base` tests that read committed full-year goldens
   only re-check those committed values on a fork rather than live code; that accepted coverage loss
   (`hisim-ci-speed-60sv.11`) leaves fork pull requests with the live week tier of `golden-check.yml`, while branches

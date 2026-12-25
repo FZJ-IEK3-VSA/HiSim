@@ -17,7 +17,7 @@ The post-processing behaviour is driven entirely by the flags stored in
 option triggers a corresponding step inside :meth:`PostProcessor.run`; disabled options are
 silently skipped. Nothing else adds or removes options: the caller's simulation parameters
 are authoritative, also inside a container. (Until September 2026 an environment variable set
-by the Dockerfile restricted the set to an allow-list written in 2022 for the UTSP batch
+by a container image restricted the set to an allow-list written in 2022 for the UTSP batch
 workers; every option added since was blocked in containers until someone noticed, most
 recently the lifecycle costs. The override is gone; a container that wants no charts leaves
 them out of its simulation file. ``tests/test_postprocessing_options_are_taken_as_given.py``

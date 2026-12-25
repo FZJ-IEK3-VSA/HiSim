@@ -1,5 +1,6 @@
 """The air conditioner's controller: its two rules, its seasons, its memory and one solved step with the unit and the building."""
 
+import math
 from typing import Any, ClassVar, Dict, List, Tuple
 
 import pytest
@@ -251,6 +252,20 @@ def test_a_unit_without_effect_stays_off(missing: str, seconds_per_timestep: int
     inputs = Decision.inputs(10.0, True, **{missing: 0.0})
     initial_state = Decision.controller().component.initial_state()  # type: ignore[attr-defined]
     assert Decision.signal(inputs, initial_state, seconds_per_timestep) == 0.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+@pytest.mark.parametrize(
+    "missing", ["GreatestCoolingPowerInWatt", "IndoorAirResponseToHeatInKelvinPerWatt", "TemperatureIndoorAirWithoutAirConditionerInCelsius"]
+)
+def test_an_input_that_is_not_a_number_does_not_become_a_decision(missing: str, seconds_per_timestep: int) -> None:
+    """A running unit that reads NaN publishes NaN, which the check of the results names, and neither stops nor goes to its minimum."""
+    step = Decision.controller(seconds_per_timestep)
+    assert isinstance(step.component, AirConditionerController)
+    step.component.state_at_step_start = AirConditionerControllerState(Mode.COOLING, 0.7, 1.0, 60.0)
+    outputs = step.run(Decision.inputs(27.0, False, **{missing: math.nan}))
+    assert any(math.isnan(value) for value in outputs.values())
 
 
 @pytest.mark.base

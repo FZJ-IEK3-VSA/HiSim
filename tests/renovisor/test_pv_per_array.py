@@ -36,7 +36,7 @@ from hisim.renovisor.economics import MainSubjects, RealizedTwin
 from hisim.renovisor.kpis import KpiDocument, KpiSources
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
 from hisim.renovisor.pv_arrays import ArrayWork, PvInstallation
-from hisim.renovisor.request import ProblemCode, Request, RequestError
+from hisim.renovisor.request import Problem, ProblemCode, Request, RequestError
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.vocabulary import ReportStatus
 from tests.economics.synthetic_stages import brownfield_perspective
@@ -104,11 +104,16 @@ class TestWhatAPlanDoesWithTheArrays:
             ({"used_area_in_percent": 50, "power_in_watt": 2500}, [("azimuth_180_tilt_30_renewed", 2500.0, ArrayWork.REPLACEMENT)]),
             ({"installation_year": 2026}, [("azimuth_180_tilt_30_renewed", 3000.0, ArrayWork.REPLACEMENT)]),
             ({"installation_year": None}, [("azimuth_180_tilt_30_renewed", 3000.0, ArrayWork.REPLACEMENT)]),
-            ({"condition": "good"}, [("azimuth_180_tilt_30_renewed", 3000.0, ArrayWork.REPLACEMENT)]),
+            ({"condition": "good"}, [("azimuth_180_tilt_30", 3000.0, ArrayWork.KEPT)]),
+            ({"remaining_performance_in_percent": 85}, [("azimuth_180_tilt_30", 3000.0, ArrayWork.KEPT)]),
+            (
+                {"used_area_in_percent": 50, "power_in_watt": 5500, "condition": "medium"},
+                [("azimuth_180_tilt_30", 3000.0, ArrayWork.KEPT), ("azimuth_180_tilt_30_extension", 2500.0, ArrayWork.EXTENSION)],
+            ),
         ],
     )
     def test_a_record_on_the_same_face(self, change: Dict[str, Any], arrays: List[Tuple[str, float, ArrayWork]]) -> None:
-        """An equal record keeps, a larger share with more power extends, and anything else replaces the modules."""
+        """An equal record keeps, a larger share with more power extends, another assessment changes nothing, and anything else replaces."""
         installation = Roof.installation([Roof.SOUTH], [{**Roof.SOUTH, **change}])
 
         assert [(array.name, array.power_in_watt, array.work) for array in installation.after] == arrays
@@ -146,6 +151,53 @@ class TestWhatAPlanDoesWithTheArrays:
         assert [(array.name, array.power_in_watt) for array in PvInstallation.of({}).after] == [("pv_system", None)]
         assert not PvInstallation.of("none").after and not PvInstallation.of(None).before
         assert [array.name for array in PvInstallation.of({}, {"faces": [Roof.SOUTH]}).taken_down] == ["pv_system"]
+
+
+@pytest.mark.base
+class TestTheRecordsOfARequest:
+    """Face records that would lose an array, or that no array could be named by, are refused."""
+
+    PATHS: ClassVar[Tuple[str, str]] = ("home_inventory.already_performed_measures.photovoltaic_system.faces", "package.measures[0].options.faces")
+
+    @staticmethod
+    def problems_of(document: Dict[str, Any]) -> Tuple[Problem, ...]:
+        """Return why the request is refused; nothing when it is accepted."""
+        try:
+            Request.parse(document)
+        except RequestError as error:
+            return error.problems
+        return ()
+
+    @pytest.mark.parametrize("record, named", [
+        (Roof.SOUTH, "two records name the face azimuth 180°, tilt 30°"),
+        (Roof.UNKNOWN, "two records name no face"),
+    ])
+    def test_a_second_record_of_one_array_contradicts_the_first(self, record: Dict[str, Any], named: str) -> None:
+        """A face is one array: of 2,000 W and 3,000 W on it one would be lost, on the building and in the plan."""
+        records = [{**record, "power_in_watt": 2000}, Roof.EAST, {**record, "power_in_watt": 3000}]
+
+        problems = self.problems_of(Roof.document(records, records))
+
+        assert [(problem.path, problem.code) for problem in problems] == [(f"{path}[2]", ProblemCode.INVENTORY_CONTRADICTION) for path in self.PATHS]
+        assert [problem.message for problem in problems] == [f"{named}, and one record states all modules of a face (beside {path}[0])" for path in self.PATHS]
+
+    def test_modules_of_an_unknown_face_stand_beside_the_ones_of_a_known_face(self) -> None:
+        """They are an array of their own, on the building and in the plan."""
+        assert not self.problems_of(Roof.document([Roof.SOUTH, Roof.UNKNOWN], [Roof.UNKNOWN, Roof.SOUTH]))
+
+    @pytest.mark.parametrize("azimuth_in_degree, is_refused", [(0.00001, True), (0.0001, False), (0, False)])
+    def test_an_angle_the_name_of_an_array_cannot_hold_is_refused(self, azimuth_in_degree: float, is_refused: bool) -> None:
+        """Python writes 0.00001 as 1e-05, which no name can hold: the request is refused at the angle."""
+        document = Roof.document([], [{**Roof.NORTH, "azimuth_in_degree": azimuth_in_degree}])
+        document["home_inventory"]["building_config"]["envelope_details"]["roof"]["faces"][3]["azimuth_in_degree"] = azimuth_in_degree
+
+        problems = self.problems_of(document)
+
+        assert [(problem.path, problem.code) for problem in problems] == (
+            [(f"{self.PATHS[1]}[0].azimuth_in_degree", ProblemCode.RANGE_EXCEEDED)] if is_refused else []
+        )
+        if not is_refused:
+            assert translate(document)
 
 
 @pytest.mark.base

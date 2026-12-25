@@ -1,5 +1,6 @@
 """Test for system setup dynamic component."""
 
+import datetime
 from pathlib import Path
 import shutil
 from typing import Iterator
@@ -9,7 +10,14 @@ import pytest
 
 from hisim import hisim_main
 from hisim import utils
+from hisim.components.advanced_battery_bslib import Battery
+from hisim.components.advanced_fuel_cell import CHP
+from hisim.components.controller_l1_chp import CHPController
+from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
+from hisim.components.lpg_household import LpgHousehold
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.simulationparameters import SimulationParameters
 
 from tests.functions_for_testing import SetupTestParameters
 from tests.testing_utils import TestingUtils
@@ -49,6 +57,21 @@ def fixture_isolated_result_directory() -> Iterator[str]:
         ResultPathProviderSingleton.reset()
         if Path(directory).is_dir():
             shutil.rmtree(directory)
+
+
+def _result_column(table: pd.DataFrame, component_name: str, field_name: str) -> pd.Series:
+    """Return the one result column of ``component_name`` with the given output field name."""
+    prefix = f"{component_name} - {field_name} ["
+    matching = [column for column in table.columns if str(column).startswith(prefix)]
+    assert len(matching) == 1, (
+        f"Expected exactly one result column for {component_name}.{field_name}, found {matching}"
+    )
+    return table[matching[0]]
+
+
+def _energy_in_kilowatt_hour(power_series: pd.Series, seconds_per_timestep: int) -> float:
+    """Integrate a power series in W over the run into energy in kWh."""
+    return float(power_series.sum()) * seconds_per_timestep / 3_600_000.0
 
 
 def _cost_row(table: pd.DataFrame, component_name: str, table_name: str) -> pd.Series:
@@ -141,3 +164,58 @@ def test_dynamic_components_system_setup(isolated_result_directory: str) -> None
     assert (results_dir / "all_kpis.json").is_file(), (
         f"all_kpis.json missing in results directory: {results_dir}"
     )
+
+
+@pytest.mark.system_setups
+@utils.measure_execution_time
+def test_dynamic_components_january_week_dispatches_both_chps(isolated_result_directory: str) -> None:
+    """Catches the manager missing the occupancy's draw, leaving both CHPs at zero.
+
+    In the second January week the manager's total consumption covers the occupancy's draw, it
+    sends a positive target through each CHP's controller, and both CHPs produce electricity.
+    """
+    start = datetime.datetime(2021, 1, 10)
+    sim_params = SimulationParameters(
+        start_date=start,
+        end_date=start + datetime.timedelta(days=7),
+        seconds_per_timestep=900,
+    )
+    sim_params.post_processing_options.extend(
+        [
+            PostProcessingOptions.EXPORT_TO_CSV,
+            PostProcessingOptions.EXPORT_RESULTS_IN_ONE_FILE,
+        ]
+    )
+    sim_params.result_directory = isolated_result_directory
+
+    hisim_main.main(DYNAMIC_COMPONENTS_SETUP_PATH, sim_params)
+
+    results_dir = Path(sim_params.result_directory)
+    assert (results_dir / "finished.flag").is_file(), f"finished.flag missing in {results_dir}"
+    all_results_csv = results_dir / "all_results.csv"
+    assert all_results_csv.is_file(), f"all_results.csv was not written to {results_dir}"
+    results = pd.read_csv(all_results_csv, index_col=0)
+    seconds_per_timestep = sim_params.seconds_per_timestep
+
+    occupancy_in_watt = _result_column(results, "Household", LpgHousehold.ElectricalPowerConsumption)
+    battery_1_in_watt = _result_column(results, "Battery1", Battery.AcBatteryPowerUsed)
+    battery_2_in_watt = _result_column(results, "Battery2", Battery.AcBatteryPowerUsed)
+    total_consumption_in_watt = _result_column(
+        results,
+        "L2EMSElectricityController",
+        L2GenericEnergyManagementSystem.TotalElectricityConsumption,
+    )
+    expected_total_consumption_in_watt = occupancy_in_watt + battery_1_in_watt + battery_2_in_watt
+    assert total_consumption_in_watt.sub(expected_total_consumption_in_watt).abs().max() == pytest.approx(
+        0.0, abs=1e-6
+    ), "the manager's total consumption must be the occupancy and batteries, without the CHPs' generation"
+
+    for chp_name, controller_name in (("CHP1", "CHPController1"), ("CHP2", "CHPController2")):
+        target_in_watt = _result_column(
+            results, controller_name, CHPController.ElectricityTargetInWatt
+        )
+        produced_in_watt = _result_column(results, chp_name, CHP.ElectricityOutput)
+        assert target_in_watt.max() > 0.0, f"{controller_name} never received a positive target"
+        assert _energy_in_kilowatt_hour(produced_in_watt, seconds_per_timestep) > 0.0, (
+            f"{chp_name} produced no electricity"
+        )

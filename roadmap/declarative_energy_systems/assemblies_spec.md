@@ -15,7 +15,7 @@ All `file:line` citations are against `origin/main` at 0921f9bd, except those of
 
 ## 1. Problem
 
-### 1.1 Structure today comes from recorded twins and two switches
+### 1.1 Structure came from recorded twins and two switches
 
 An energy-system file has components, groups (one on/off flag over a set of components) and variants (one selected
 option out of several complete worlds) (`hisim/energy_system/model.py:365-407`). Expansion drops a disabled group's
@@ -24,12 +24,12 @@ namespace" and groups do not nest (`model.py:286-288`); a variant option holds c
 (`model.py:310-314`). Names are one global identifier space, and the grammar refuses wildcards and path syntax as "the
 vocabulary of a future preprocessor" (`hisim/energy_system/names.py:1-13`, `:31-34`).
 
-The RenoVisor's base files are ten recorded grouped twins, eight chosen by heat generator and two with solar thermal
-(`hisim/renovisor/translate.py:510-557`). Its rule R4 allows configuration values, constructor arguments and
-variant/group selections only; authoring an `inputs` item, a `sizing_sources` block or a component entry is forbidden
-(`translate.py:20-24`), and `DiffRule.check` enforces it on every translation (`translate.py:386-483`). "No
-photovoltaics" is therefore a zero-power pin on the array every twin carries (`translate.py:2002-2035`), and an EMS
-without a battery cannot be expressed at all (`hisim/renovisor/not_implemented_yet.yaml:77`).
+Until the switch to composed files (§13 step 5) the RenoVisor's base files were ten recorded grouped twins, eight
+chosen by heat generator and two with solar thermal; they are deleted, and so is `DiffRule`. The translator's rule R4
+allowed configuration values, constructor arguments and variant/group selections only. Authoring an `inputs` item, a
+`sizing_sources` block or a component entry was forbidden, and `DiffRule.check` enforced it on every translation. "No
+photovoltaics" was therefore a zero-power pin on the array every twin carried, and an EMS without a battery could not
+be expressed at all.
 
 ### 1.2 Why that does not scale
 
@@ -37,8 +37,8 @@ without a battery cannot be expressed at all (`hisim/renovisor/not_implemented_y
   installation year; a measure replaces a named one or adds one; at least four, batteries the same way (owner).
 - **Seven hot-water types (renovisorissues #85)**, of which only "together with the heating system" runs today
   (`not_implemented_yet.yaml:161-170`, `:309-316`): as variants ~7 × 10 = ~70 branches, each recorded and probed.
-- **Guarantees reach only the probes** ("a grouped file's guarantees reach exactly as far as its probe list",
-  `energy_systems/README.md:209`); a new DHW type with N arrays on ten generators is untested by construction.
+- **Guarantees reached only the probes**: a grouped file was proved for the worlds its probe list named and for no
+  other; a new DHW type with N arrays on ten generators would have been untested by construction.
 - **Hydronic tanks.** Tanks in series, coils and valves become composable (hydronic spec §2, §3.5); each topology as a
   variant of each twin multiplies again.
 
@@ -52,11 +52,10 @@ A second dispatch port of the same component type and weight is refused (`hisim/
 batteries need two weights. Feed resolution is deterministic: feeds are sorted by weight, participant and output
 (`hisim/energy_system/feed_resolution.py:10-14`).
 
-The rigidity is in the files. A recorded twin writes every feed explicitly with its output, tags and weight
-(`energy_systems/household_heatpump_building_sizer.grouped.energy_system.yaml:96-171`), and the format has no way to say
-"every output tagged PV": a bare name expands only the dynamic component's declared defaults for one named source
-(`feed_resolution.py:168-183`). Adding an array means editing the meter and EMS entries of both variant options, which
-R4 forbids the translator to do. Sizing has the same shape: a bare fact binds only when exactly one component provides
+The rigidity was in the files. A recorded twin writes every feed explicitly with its output, tags and weight, and the
+format had no way to say "every output tagged PV": a bare name expands only the dynamic component's declared defaults for one named source
+(`feed_resolution.py:168-183`). Adding an array meant editing the meter and EMS entries of both variant options, which
+R4 forbade the translator to do. Sizing has the same shape: a bare fact binds only when exactly one component provides
 it (`hisim/config/engine.py:13-25`, `:329-335`); the battery's laws read `pv_peak_power_in_watt`
 (`hisim/components/advanced_battery_bslib.py:58`, `:65`), which every array contributes
 (`hisim/components/generic_pv_system/config.py:176-186`), so a second array makes the read ambiguous, and the
@@ -717,8 +716,8 @@ expansion's help:
 - **Import slots replace add-on groups and assembly choices replace structural variants.** No array is no `pv` import,
   not a zero-power pin; no EMS is no `control` import; the DHW type and the heat generator are the `assembly:` of the
   `dhw` and `heating` imports; `electricity_management` becomes the presence and choice of the `control` import.
-- **What remains.** Groups and variants stay in the format, because the grouped twins are generated from grouping
-  decisions (`energy_systems/README.md:162-214`) and keep their guarantees. Imports live at the top of a system file or
+- **What remains.** Groups and variants stay in the format; the grouped twins, which were generated from grouping
+  decisions, are retired (D37). Imports live at the top of a system file or
   of an assembly, never inside a group or a variant option, and an assembly holds no group or variant except its
   parameter-selected internal variants (§2.6), resolved before anything else.
 - **Combinations are explicit assemblies** (§2.5): no inner import is optional, so an assembly holds no switch.
@@ -1490,16 +1489,18 @@ The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.
   reader moves off them and the files and their grouping decisions go. This takes up D7's "retiring them is
   revisited when no grouped twin is read". The owner chose this over keeping both and only stopping the translator
   from reading them.
-- **D38 — PV instance keys, kept arrays and the price (owner, 2026-12-11; keys and comparison changed 2026-12-24):** an
-  array is recognised by its roof side, as the contract does it; the request has no id (none of §10.4's `id`, `replaces`
-  or `mounted_on`). The instance key is made of the face: `azimuth_180_tilt_30`, and `pv_system` for modules whose face
-  is not known. A plan's `faces` is the whole installation after the measure, compared face by face: an equal record
-  keeps the array, one with a larger share and more power keeps it and adds `azimuth_180_tilt_30_extension` with the
-  difference, any other difference replaces it by `azimuth_180_tilt_30_renewed`, a face without modules gets a new
-  array, and an array whose face no record names is taken down. Each instance is its own cost subject, bound to its
-  register entry; a bought array is priced at the package's per-kWp band times its kWp; the Irish `IE_SEAI_SOLAR_PV`
-  grant is aggregated per dwelling (§10.4). Rejected: keys by order (`pv_system_2`, `pv_added`), which name another
-  array as soon as a stage adds or removes one, so that a plan buys the same array twice.
+- **D38 — PV instance keys, kept arrays and the price (owner, 2026-12-11; recognised by roof side since 2026-12-24):**
+  the owner decided on 2026-12-24 that a solar array is recognised by its roof side, without an ID: a roof side carries
+  one array, and the contract's records have no id (none of §10.4's `id`, `replaces` or `mounted_on`). The instance key
+  is therefore made of the face: `azimuth_180_tilt_30`, and `pv_system` for modules whose face is not known. A plan's
+  `faces` is the whole installation after the measure, compared face by face: an equal record keeps the array, one with
+  a larger share and more power keeps it and adds `azimuth_180_tilt_30_extension` with the difference, any other
+  difference replaces it by `azimuth_180_tilt_30_renewed`, a face without modules gets a new array, and an array whose
+  face no record names is taken down. As decided on 2026-12-11, condition and remaining performance do not make an array
+  new. Two records on one face are refused. Each instance is its own cost subject, bound to its register entry; a bought
+  array is priced at the package's per-kWp band times its kWp; the Irish `IE_SEAI_SOLAR_PV` grant is aggregated per
+  dwelling (§10.4). Rejected on 2026-12-24: the keys by order of 2026-12-11 (`pv_system_2`, `pv_added`), which name
+  another array as soon as a stage adds or removes one, so that a plan buys the same array twice.
 - **D39 — One tag-selected input for the heat devices release into the heated zone (owner, 2026-12-11):** the
   Building reads the heat devices release into its heated zone ("heat to heated zone", the outputs
   `HeatToHeatedZoneInWatt` with the port `EnergyPort(PRODUCTION, ROOM_HEAT)`) through ONE dynamic, tag-selected

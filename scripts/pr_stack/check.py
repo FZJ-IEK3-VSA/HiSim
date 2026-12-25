@@ -5,7 +5,8 @@ messages and of the pull request's text, the order of the beads, no entry in the
 what the repository holds as a generated file, the translation map and the recorded energy systems, because a change that
 leaves one behind fails a CI job only after minutes, and once per pull request above it.
 
-Of the tests it runs only the few that judge the whole repository (:attr:`Checks.REPOSITORY_TESTS`); the others are the CI's.
+Of the tests it runs only the few that judge the whole repository (:attr:`Checks.REPOSITORY_TESTS`) and one per assembly
+(:attr:`Checks.ASSEMBLY_TESTS`); the others are the CI's.
 """
 
 from __future__ import annotations
@@ -179,6 +180,10 @@ class Checks:
         "tests/test_subcomponent_import_lint.py",
         "tests/test_time_resolution_tolerances.py",
     )
+    #: The tests that compare what the devices of an assembly report with what its file states, on the defaults of each
+    #: assembly, about a minute in all. Example: a new temperature output of the heat pump needs its permitted range in
+    #: the two heat pump assemblies.
+    ASSEMBLY_TESTS = ("tests/assemblies", "-k", "test_member_contract and s000")
     LINES_SHOWN = 40
     AT_ONCE = 4
 
@@ -220,6 +225,8 @@ class Checks:
             checks["semgrep"] = self._semgrep
         if gates and gates.run_goldens:
             checks["recorded energy systems"] = self._python("scripts/record_all_setups.py", "--check")
+            if (branch.root / self.ASSEMBLY_TESTS[0]).exists():
+                checks["assemblies"] = self._python("-m", "pytest", "-q", "-p", "no:cacheprovider", *self.ASSEMBLY_TESTS)
         shown_on_the_map = [name for name in branch.changed_files if not name.startswith("tests/")]
         if shown_on_the_map and classify_paths(shown_on_the_map).run_renovisor:
             checks["translation map"] = self._translation_map

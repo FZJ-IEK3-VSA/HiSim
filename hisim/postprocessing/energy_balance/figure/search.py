@@ -315,6 +315,35 @@ class Repair:
         return max(0.0, fixed_high - moving_low + margin)
 
     @staticmethod
+    def is_shallower_sibling(graph: DrawnGraph, parameters: Parameters, path: Sequence[str], other_path: Sequence[str]) -> bool:
+        """Return whether a branch stays shallow against a sibling of the same role on the same side of their parent.
+
+        Of two children the parent feeds, the one nearest the trunk stays: a battery gives back on the side of the
+        trunk's tail, so the deeper battery's band runs under the shallow one. Of two sources that feed the parent, the
+        one farthest from the trunk stays: a source stretches away from the trunk, over the bands of the farther ones.
+        The other way round a sibling would cross the band of its neighbour. Example: of two batteries below a meter the
+        one charged more is stacked nearest the trunk and stays; of two PV systems above it the one nearest the trunk goes higher.
+
+        Args:
+            graph: The drawn graph, for the roles.
+            parameters: The library's parameters.
+            path: The first sub-diagram and its priors up to the root (``chain_to_root``).
+            other_path: The same for the second.
+        """
+        common = next((name for name in path if name in other_path), None)
+        if common is None or common in (path[0], other_path[0]):
+            return False
+        branch, other = (parameters.diagram(names[names.index(common) - 1]) for names in (path, other_path))
+        parent = parameters.diagram(common)
+        flow, other_flow = parent.flow(str(branch.prior_flow)), parent.flow(str(other.prior_flow))
+        if graph.roles[branch.component] is not graph.roles[other.component] or flow.orientation != other_flow.orientation or flow.orientation == 0:
+            return False
+        # The library stacks a frame's top in list order from the trunk and its bottom in reversed order.
+        is_nearer = (parent.index(flow.flow_id) - parent.index(other_flow.flow_id)) * flow.orientation < 0
+        feeds_parent = flow.value_kwh > 0
+        return is_nearer != feeds_parent
+
+    @staticmethod
     def band_move(
         graph: DrawnGraph, parameters: Parameters, drawn: Mapping[str, DrawnDiagram], pair: Tuple[str, str], adjustments: Adjustments, constants: LayoutConstants
     ) -> None:
@@ -322,10 +351,13 @@ class Repair:
 
         Of the two, the later one in the build order moves. In another tree than the earlier one, its tree slides away
         from the chain until clear; in the same tree, the tree connection of its branch below the common ancestor is
-        lengthened until its subtree clears the other by ``node_margin`` (siblings are staggered in depth).
+        lengthened until its subtree clears the other by ``node_margin`` (siblings are staggered in depth). Of two
+        siblings of one role on one side, ``is_shallower_sibling`` names the one that stays.
         """
         first, second = sorted(pair, key=parameters.position)
         path_first, path_second = Repair.chain_to_root(parameters, first), Repair.chain_to_root(parameters, second)
+        if Repair.is_shallower_sibling(graph, parameters, path_second, path_first):
+            first, second, path_first, path_second = second, first, path_second, path_first
         box_first = TreePlacement.box_of(drawn, [first])
         if path_first[-1] != path_second[-1]:
             root = path_second[-1]
@@ -339,6 +371,8 @@ class Repair:
         if child.prior is None or child.prior_flow is None:
             return
         direction = drawn[child.prior].direction(child.prior_flow)
+        if parameters.diagram(child.prior).flow(child.prior_flow).value_kwh > 0:
+            direction = direction.opposite()  # a source moves away against its band
         subtree = [d.component for d in parameters.diagrams if branch in Repair.chain_to_root(parameters, d.component)]
         distance = Repair.clearing_distance(box_first, TreePlacement.box_of(drawn, subtree), direction, constants.node_margin)
         Adjustments.add(adjustments.pathlength, child.prior_flow, max(distance, constants.grow))
@@ -445,7 +479,8 @@ class Repair:
         """Apply one move per finding, in the findings' order; a label or tree moves once per round.
 
         A failed or blind connector slides a further tree at one of its ends; a failed one with both ends in the chain's
-        tree, which never slides, is turned to one side of it instead (``turn``).
+        tree, which never slides, is turned to one side of it instead (``turn``), but not in a round that still separates
+        bands: the way may open when the nodes have moved.
         """
         moved: set = set()
         labels = {label.key: label for label in drawing.labels}
@@ -479,7 +514,8 @@ class Repair:
                 continue
             connector = next(c for c in parameters.connectors if c.link_id == link_id)
             if route.shape == "failed" and all(flow_id.split("|", 1)[0] in trees[0] for flow_id in (connector.source_flow, connector.target_flow)):
-                Repair.turn(parameters, connector, adjustments)
+                if not any(finding.kind == "band/band" for finding in findings):
+                    Repair.turn(parameters, connector, adjustments)
                 continue
             for flow_id in (connector.source_flow, connector.target_flow):
                 tree = next(t for t in trees if flow_id.split("|", 1)[0] in t)

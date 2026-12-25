@@ -591,6 +591,39 @@ class DynamicComponent(Component):
         log.trace(f"Resolved dispatch output {label} on {self.component_name}")
         return created_output
 
+    def _duplicate_feed_error(
+        self,
+        *,
+        source_object_name: str,
+        source_component_output: str,
+        existing_input_field_name: Optional[str],
+    ) -> DuplicateComponentFeedError:
+        """Build the refusal of a second feed of one source output into this component.
+
+        Args:
+            source_object_name: The source component publishing the output.
+            source_component_output: The source output's field name.
+            existing_input_field_name: The input already fed by it, or None when the same output
+                appears twice in the call being resolved.
+
+        Returns:
+            The refusal naming the component, source, output, existing feed and the usual cause.
+        """
+        location = (
+            f"through input '{existing_input_field_name}'"
+            if existing_input_field_name is not None
+            else "by a duplicate entry in the same call"
+        )
+        return DuplicateComponentFeedError(
+            f"'{self.component_name}' is already fed by "
+            f"'{source_object_name}.{source_component_output}' {location}, so it is being added a "
+            f"second time. A dynamic component sums what it is given, so the second feed would "
+            f"count that flow twice and every total derived from it would be wrong without looking "
+            f"wrong. The usual cause is a setup wiring a source by hand and also passing "
+            f"connect_automatically=True, which applies the component's own default "
+            f"connection for the same source: do one or the other, not both."
+        )
+
     def add_component_input_and_connect(
         self,
         source_component_output: str,
@@ -629,15 +662,10 @@ class DynamicComponent(Component):
                 existing_input.src_object_name == source_object_name
                 and existing_input.src_field_name == str(source_component_output)
             ):
-                raise DuplicateComponentFeedError(
-                    f"'{self.component_name}' is already fed by "
-                    f"'{source_object_name}.{source_component_output}' through input "
-                    f"'{existing_input.field_name}', and something is adding it a second time. A "
-                    f"dynamic component sums what it is given, so the second feed would count that "
-                    f"flow twice and every total derived from it would be wrong without looking "
-                    f"wrong. The usual cause is a setup wiring a source by hand and also passing "
-                    f"connect_automatically=True, which applies the component's own default "
-                    f"connection for the same source: do one or the other, not both."
+                raise self._duplicate_feed_error(
+                    source_object_name=source_object_name,
+                    source_component_output=str(source_component_output),
+                    existing_input_field_name=existing_input.field_name,
                 )
 
         # Label Input and generate variable
@@ -683,47 +711,100 @@ class DynamicComponent(Component):
         source_tags: List[Union[lt.ComponentType, lt.InandOutputType]],
         source_weight: int,
     ) -> None:
-        """Adds and connects inputs.
+        """Adds and connects one input per matching output of every listed component.
 
-        Finds all outputs of listed components containing outputstring in outputname,
-        adds inputs to dynamic component and connects the outputs.
+        The field name is matched **exactly** against each output's ``field_name``; it is not a
+        substring match against the display name, and a partial name such as ``"Electricity"``
+        does not select an output named ``ElectricityOutput``. Every listed source component must
+        publish an output with that exact field name: a component that does not (or an empty
+        list) is refused before any input is added, so a typo or a source that stopped publishing
+        a port cannot silently leave the aggregator without a feed.
+
+        Args:
+            source_component_classes: The components whose matching outputs to connect.
+            source_component_field_name: The exact ``field_name`` of the output to connect on
+                every listed component.
+            source_load_type: The created inputs' load type.
+            source_unit: The created inputs' unit.
+            source_tags: The tags the runtime lookups find the created inputs by.
+            source_weight: The created inputs' rank or monitored-only weight.
+
+        Raises:
+            ValueError: If no source component is listed, or if a listed component publishes no
+                output whose ``field_name`` equals ``source_component_field_name`` naming the
+                component, the field name and the outputs that component does publish.
+            DuplicateComponentFeedError: If one source output is listed twice or already feeds this
+                component through an existing input.
         """
+        field_name = str(source_component_field_name)
+        if not source_component_classes:
+            raise ValueError(
+                f"'{self.component_name}' cannot connect field '{field_name}': the call lists no source "
+                "components to connect it from."
+            )
 
-        # Label Input and generate variable
-        num_inputs = len(self.inputs)
-
-        # Connect Input and define it as DynamicConnectionInput
+        # Resolve every component before creating anything, so a refusal leaves the component unchanged.
+        matches_by_component: List[Tuple[Component, List[ComponentOutput]]] = []
         for component in source_component_classes:
-            for output_var in component.outputs:
-                if source_component_field_name in output_var.display_name:
-                    source_component_output = output_var.display_name
+            matching_outputs = [
+                output_var for output_var in component.outputs if output_var.field_name == field_name
+            ]
+            if not matching_outputs:
+                available = sorted(output_var.field_name for output_var in component.outputs)
+                raise ValueError(
+                    f"'{self.component_name}' cannot connect '{component.component_name}.{field_name}': "
+                    f"'{component.component_name}' publishes no output with that exact field name. Its "
+                    f"outputs are {available}. The field name is matched exactly against an output's "
+                    "field_name, not as a substring of its display name."
+                )
+            matches_by_component.append((component, matching_outputs))
 
-                    participant = NameSyntax.port_name_part(component.component_name)
-                    label = f"Input_{participant}_{source_component_output}_{num_inputs}"
-                    vars(self)[label] = label
-
-                    # Define Input as Component Input and add it to inputs
-                    myinput = ComponentInput(self.component_name, label, source_load_type, source_unit, True)
-                    self.inputs.append(myinput)
-                    myinput.src_object_name = component.component_name
-                    myinput.src_field_name = str(source_component_output)
-                    setattr(self, label, myinput)
-                    num_inputs += 1
-                    log.trace(f"Added component inputs and connection {label}")
-                    self.connect_input(label, component.component_name, output_var.field_name)
-                    self.my_component_inputs.append(
-                        DynamicConnectionInput(
-                            source_component_class=label,
-                            # The bookkeeping stores the field name — the string the wire above
-                            # actually connects and the summation key sorts on — while the label
-                            # keeps embedding the display name it always has, so no port renames.
-                            source_component_field_name=output_var.field_name,
-                            source_load_type=source_load_type,
-                            source_unit=source_unit,
-                            source_tags=source_tags,
-                            source_weight=source_weight,
-                        )
+        feeds_by_input: Dict[Tuple[str, str], Optional[str]] = {}
+        for existing_input in self.inputs:
+            if existing_input.src_object_name is not None and existing_input.src_field_name is not None:
+                feeds_by_input[(existing_input.src_object_name, existing_input.src_field_name)] = existing_input.field_name
+        for component, matching_outputs in matches_by_component:
+            for output_var in matching_outputs:
+                feed = (component.component_name, str(output_var.field_name))
+                if feed in feeds_by_input:
+                    raise self._duplicate_feed_error(
+                        source_object_name=feed[0],
+                        source_component_output=feed[1],
+                        existing_input_field_name=feeds_by_input[feed],
                     )
+                feeds_by_input[feed] = None
+
+        num_inputs = len(self.inputs)
+        for component, matching_outputs in matches_by_component:
+            for output_var in matching_outputs:
+                source_component_output = output_var.display_name
+
+                participant = NameSyntax.port_name_part(component.component_name)
+                label = f"Input_{participant}_{source_component_output}_{num_inputs}"
+                vars(self)[label] = label
+
+                # Define Input as Component Input and add it to inputs
+                myinput = ComponentInput(self.component_name, label, source_load_type, source_unit, True)
+                self.inputs.append(myinput)
+                myinput.src_object_name = component.component_name
+                myinput.src_field_name = str(source_component_output)
+                setattr(self, label, myinput)
+                num_inputs += 1
+                log.trace(f"Added component inputs and connection {label}")
+                self.connect_input(label, component.component_name, output_var.field_name)
+                self.my_component_inputs.append(
+                    DynamicConnectionInput(
+                        source_component_class=label,
+                        # The bookkeeping stores the field name — the string the wire above
+                        # actually connects and the summation key sorts on — while the label
+                        # keeps embedding the display name it always has, so no port renames.
+                        source_component_field_name=output_var.field_name,
+                        source_load_type=source_load_type,
+                        source_unit=source_unit,
+                        source_tags=source_tags,
+                        source_weight=source_weight,
+                    )
+                )
 
     def connect_with_dynamic_connections_list(
         self, dynamic_component_connections: List[DynamicComponentConnection]

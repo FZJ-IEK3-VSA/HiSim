@@ -59,7 +59,9 @@ from hisim.renovisor.request_bounds import (
     derived_collector_area_violations,
     is_number as _is_number,
     photovoltaic_extension_violations,
+    photovoltaic_repeated_faces,
     photovoltaic_sum_violations,
+    photovoltaic_unnameable_angles,
 )
 from hisim.renovisor.vocabulary import (
     AirTightness,
@@ -1990,6 +1992,8 @@ class FaceRecords:
         names no face is ``measure.option.missing`` at its azimuth, and a share of a face whose area is 0
         is ``inventory.contradiction``. The collector's known areas are summed as the translator sums
         them and refused with ``range.exceeded`` when the total leaves :attr:`Bounds.COLLECTOR_AREA_IN_M2`.
+        For a photovoltaic system a second record on one face, or a second one naming no face, is
+        ``inventory.contradiction``: every face is one array, so one of the two would be lost.
 
         Args:
             inventory: The request's ``home_inventory``.
@@ -2051,16 +2055,11 @@ class FaceRecords:
                     )
                 )
         if measure_id in cls.AREA_MEASURES:
-            problems.extend(cls._derived_area_problems(faces, records, path))
-        return problems
-
-    @classmethod
-    def _derived_area_problems(cls, faces: Sequence[Mapping[str, Any]], records: Any, path: str) -> List[Problem]:
-        """Refuse a collector's summed face-record area outside the solar-thermal assembly's area range."""
-        return [
-            Problem(path=where, code=ProblemCode.RANGE_EXCEEDED, message=message)
-            for where, message in derived_collector_area_violations(faces, records, path, cls.find, cls.SHARE, cls.FACE_AREA)
-        ]
+            out_of_range = derived_collector_area_violations(faces, records, path, cls.find, cls.SHARE, cls.FACE_AREA)
+        else:
+            out_of_range = photovoltaic_unnameable_angles(records, path)
+            problems.extend(Problem(where, ProblemCode.INVENTORY_CONTRADICTION, message) for where, message in photovoltaic_repeated_faces(records, path))
+        return problems + [Problem(where, ProblemCode.RANGE_EXCEEDED, message) for where, message in out_of_range]
 
 
 class InventoryRules:

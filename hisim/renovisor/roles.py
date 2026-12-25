@@ -566,7 +566,7 @@ class ComposedRoleTable:
     PRESENCE_IMPORTS: ClassVar[Mapping[WriteRole, Tuple[str, Tuple[str, ...], str, str]]] = MappingProxyType(
         {
             WriteRole.PV_PRESENT: ("pv", ("pv",), "present", "absent"),
-            WriteRole.BATTERY_PRESENT: ("battery", ("battery", "control"), "ems_with_battery", "metered_directly"),
+            WriteRole.BATTERY_PRESENT: ("battery", ("battery", "control"), "present", "absent"),
         }
     )
 

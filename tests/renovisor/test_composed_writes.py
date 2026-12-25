@@ -137,7 +137,7 @@ class TestTheWriterOnAComposedFile:
         chosen = opened.writer.set_present(WriteRole.BATTERY_PRESENT, False, source="request", note="none", provenance=Composed.PROVENANCE)
 
         model = opened.editor.build()
-        assert chosen == "metered_directly" and not {"battery", "control"} & set(model.imports)
+        assert chosen == "absent" and not {"battery", "control"} & set(model.imports)
         entries: List[Any] = [*model.components.values(), *model.imports.values()]
         partners = [partner for entry in entries for partner in entry.verbs.optional_bind.values()]
         assert not [partner for partner in partners if partner.split(".")[0] in ("battery", "control")]

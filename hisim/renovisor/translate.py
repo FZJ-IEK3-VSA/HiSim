@@ -67,9 +67,9 @@ from hisim.renovisor.translate_editor import (
 class BaseFiles:
     """Which composed base file one heat generator runs, and whether its boiler has to be exchanged for the other type.
 
-    Two generators run a base file whose boiler is of the other type, so its heating assembly is exchanged:
-    ``conventional_gas_heating`` takes ``heating/gas_conventional_boiler`` in the gas file and
-    ``condensing_oil_heating`` takes ``heating/oil_condensing_boiler`` in the oil file. Every other generator that
+    Three generators run a base file whose boiler is of the other type, so its heating assembly is exchanged:
+    ``conventional_gas_heating`` and ``conventional_lpg_heating`` take ``heating/gas_conventional_boiler`` in the gas
+    file and ``condensing_oil_heating`` takes ``heating/oil_condensing_boiler`` in the oil file. Every other generator that
     shares a file with another is an approximation the whitelist carries a note for, not a change of the file.
     """
 

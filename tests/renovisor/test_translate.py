@@ -394,7 +394,7 @@ class TestTheImportsAHouseMayBeWithout:
             assert line is not None and line.status is ReportStatus.DEFAULTED, name
 
     def test_a_house_without_a_battery_is_metered_directly(self) -> None:
-        """Without a battery, both battery and control imports are dropped (metered_directly shape)."""
+        """Without a battery, both battery and control imports are dropped."""
         system = translate(baseline())
 
         assert "battery" not in system.model.imports and "control" not in system.model.imports

@@ -713,7 +713,7 @@ data is replaced.
 
 155 of the 444 pointers have the list `[]`; no band with a value has an empty list. The
 median non-empty list has 16 ids, the longest 127 (the comparison). Worked example, the
-photovoltaic system of the plan (`/plan/by_subject/6`): its investment is its size in kW
+photovoltaic system of the plan (`/plan/by_subject/18`): its investment is its size in kW
 times 750 / 900 / 1,150 EUR/kW; its list has 4 inputs — the price, the size, the
 fixed installation cost (0 EUR) and the planning cost (0 EUR). The plan's sunk cost lists 16
 inputs: for each of the four assets the package replaces, its price, size, service life and

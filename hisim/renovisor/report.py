@@ -198,7 +198,11 @@ class MappingReport:
         self._fields[path] = FieldLine(path=path, status=status, target=target, value=value, note=note)
 
     def used(self, path: str, target: Optional[str], value: Any = None, note: Optional[str] = None) -> None:
-        """Record a leaf that was written to a HiSim target exactly as the request stated it."""
+        """Record a leaf the translation acted on exactly as the request stated it.
+
+        The target is ``None`` where the leaf decides something but is written nowhere, for example the shape of a roof
+        that carries nothing.
+        """
         self.field(path, ReportStatus.USED, target=target, value=value, note=note)
 
     def approximated(self, path: str, note: str, target: Optional[str] = None, value: Any = None) -> None:

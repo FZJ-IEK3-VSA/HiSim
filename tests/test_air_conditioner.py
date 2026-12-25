@@ -1,6 +1,6 @@
 """The air conditioner unit: its rating points, its Carnot law through them, its heat and its electricity."""
 
-from typing import Any, ClassVar, Dict, List
+from typing import Any, Dict, List
 
 import pytest
 
@@ -15,9 +15,6 @@ from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
 class Units:
     """The units these tests compute with."""
-
-    #: The Daikin of the bundled catalogue, 3.5 kW of cooling at 35 °C.
-    DAIKIN: ClassVar[Dict[str, str]] = {"manufacturer": "Daikin", "model_name": "FTXZ35N/RXZ35N"}
 
     @staticmethod
     def with_points(**fields: Any) -> AirConditionerConfig:
@@ -83,7 +80,7 @@ def test_the_efficiency_follows_the_carnot_law_away_from_the_rating_point() -> N
 @pytest.mark.parametrize("ratio", [0.4, 1.0])
 def test_heat_and_electricity_follow_the_power_share_and_the_part_of_the_step(signal: float, ratio: float) -> None:
     """The heat is the capacity times share and ratio, and the efficiency stays that of full power."""
-    config = AirConditionerConfig.for_device("AirConditioner", **Units.DAIKIN)
+    config = AirConditionerConfig.for_device("AirConditioner", "Daikin", "FTXZ35N/RXZ35N")
     conditions = {"TemperatureOutside": 10.0, "TemperatureIndoorAir": 24.0}
     full = Units.step(config, ModulatingPowerSignal=signal / abs(signal), **conditions)
     part = Units.step(config, ModulatingPowerSignal=signal, RequestedPartLoadRatio=ratio, **conditions)

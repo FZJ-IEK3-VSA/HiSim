@@ -19,7 +19,8 @@ It applies to people and agents alike.
    other pull request gets none.
 
    Before a run the pull request below is merged in, so that the CI tests what `main` will hold. While runners are free, the script goes
-   up the whole stack this way, up to the first pull request that is not reviewed or whose CI failed. When a new commit below touches a file one of them
+   up the whole stack this way, up to the first pull request that is not reviewed or whose CI failed. Above that one, only a pull request that changes
+   the program and never had a CI gets one. When a new commit below touches a file one of them
    changes itself, its CI runs again; a change of texts or beads does not count. Otherwise only the two Pants workflows run,
    if they have not run on it yet: they must succeed before a merge as well. After the merge the next one holds the same
    files, so it needs no other run, and a run that is not finished yet goes on and counts. Its last commit then says
@@ -28,7 +29,10 @@ It applies to people and agents alike.
    Special cases:
    - A pull request to `main` gets `main` merged in, and its CI runs again, when both changed the same file. The label
      `ready to merge` waits for that.
-   - One whose CI failed is tested once more when the one below it changed and succeeded: that may have been the correction.
+   - One that was built on a merged pull request waits until `follow` has prepared it. GitHub lets it target `main` at once,
+     but a plain merge of `main` could bring back lines the merged one had taken out.
+   - One whose CI failed is tested once more when the one below it changed the program and succeeded: that may have been the
+     correction.
    - A cancelled run is started a second time. When it is cancelled again, or GitHub refuses the start, a person has to look.
    - Nothing is ever pushed to `main` or to a fork.
    - A title or text with a marker like `[skip ci]` blocks the label: a squash merge takes the text over, and `main` would

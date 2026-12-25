@@ -284,10 +284,10 @@ class RequestCostOrigins:
     def year_pointer(document: Mapping[str, Any], path: str) -> str:
         """Return the JSON Pointer of the installation year a register asset is dated by, read from the request.
 
-        A path with ``[]`` names one year per record, e.g. ``…photovoltaic_system.faces[].installation_year``; the
+        A path with ``[]`` names one year per record, e.g. ``…solar_thermal_system.faces[].installation_year``; the
         oldest record's year dates the asset, so the pointer names that record (the first of equal years).
 
-        Example: faces stating 2015 and 2009 give ``/home_inventory/already_performed_measures/photovoltaic_system/faces/1/installation_year``.
+        Example: faces stating 2015 and 2009 give ``/home_inventory/already_performed_measures/solar_thermal_system/faces/1/installation_year``.
 
         Args:
             document: The request as read.

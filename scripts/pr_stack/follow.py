@@ -5,9 +5,10 @@ the original commits. Git sees them twice and reports conflicts that are none. `
 pull request with the merged one's last commit as the common base, so that only what the pull request itself changed is
 applied. Nothing is rebased, so the pull requests above keep their base and their CI results.
 
-Before the push it runs the test files both sides changed. While it waits for the next merge, it merges the waiting pull
-request into the next one and runs the CI there when runners have nothing to do (:mod:`scripts.pr_stack.ci_start`). After the
-merge the next one then holds the same files as before, so it needs no other CI run.
+Before the push it runs the test files both sides changed. While it waits for the next merge, it goes up the whole stack when
+runners have nothing to do: it merges each pull request into the one above it and runs the CI there
+(:mod:`scripts.pr_stack.ci_start`). After the merge the next one then holds the same files as before, so it needs no other CI
+run. It also names each pull request of the stack whose report from the review panel is there and waits for verdicts.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from scripts.pr_stack.checkout import Checkout, RealConflict, Update
 from scripts.pr_stack.checks import PullRequestSnapshot, ci_result_counts
 from scripts.pr_stack.ci_start import CiClient, CiRule, CiStarter
+from scripts.pr_stack.findings import ReportWatch, ReviewFolder
 from scripts.pr_stack.next_up import ReadyRule, next_pull_requests
 
 
@@ -36,13 +38,6 @@ class FollowClient(CiClient):
         """Return the commit of ``main`` that merged a pull request."""
         out = self._run_checked(["gh", "pr", "view", str(pr_number), "--repo", self.repo, "--json", "mergeCommit"])
         return str(json.loads(out)["mergeCommit"]["oid"])
-
-    def merged_heads(self) -> Dict[str, int]:
-        """Return the last commits of the pull requests merged into ``main`` lately, each with its number."""
-        out = self._run_checked(
-            ["gh", "pr", "list", "--repo", self.repo, "--state", "merged", "--base", ReadyRule.MAIN, "--limit", "100", "--json", "number,headRefOid"]
-        )
-        return {str(item["headRefOid"]): int(item["number"]) for item in json.loads(out)}
 
     def target_main(self, pr_number: int) -> None:
         """Let a pull request target ``main``."""
@@ -63,9 +58,11 @@ class Follower:
     #: Answers that waiting does not change: the login is refused, or there is no such pull request.
     LASTING_FAILURES = ("HTTP 401", "Could not resolve to a PullRequest")
     #: While waiting for a merge, the labels are looked at so often: a CI that ends makes a pull request ready.
-    SECONDS_BETWEEN_LABELS = 120.0
+    SECONDS_BETWEEN_LABELS = 30.0
     #: So often it looks whether the CI has room for another pull request; idle runners should not wait long.
-    SECONDS_BETWEEN_CI_STARTS = 90.0
+    SECONDS_BETWEEN_CI_STARTS = 60.0
+    #: So often it looks for finished reports of the review panel. A round of the panel takes an hour or two.
+    SECONDS_BETWEEN_REPORTS = 300.0
 
     def __init__(self, client: FollowClient, checkout: Checkout, dry_run: bool, runs_tests: bool = True, maximal_branches: int = CiRule.MAXIMAL_BRANCHES) -> None:
         """Hold the access to GitHub and to git, whether to report only, whether to test a merge, and the limit of the CI."""
@@ -75,10 +72,13 @@ class Follower:
         self.runs_tests = runs_tests
         self.ci_starter = CiStarter(client, checkout, maximal_branches, dry_run)
         self.starts_ci = True
+        self.report_watch = ReportWatch(ReviewFolder(ReviewFolder.DEFAULT))
         #: The pull requests passed over at the last look, by reason; printed when they change.
         self._held: Dict[str, List[int]] = {}
-        #: What a person has to settle, as reason and pull request; each is printed once.
+        #: What a person has to settle, as reason and pull request; each is printed once, until a look finds it settled.
         self._problems: Set[Tuple[str, int]] = set()
+        #: The pull requests this command prepares itself.
+        self._followed: Set[int] = set()
 
     def prepare(self, merged: PullRequestSnapshot, following: PullRequestSnapshot) -> dict[str, Any]:
         """Bring the next pull request up to ``main`` and let it target ``main``.
@@ -103,8 +103,9 @@ class Follower:
         report: dict[str, Any] = {"merged": merged.number, "next": following.number, "branch": following.head_ref}
         main = self.client.merge_commit(merged.number)
         self.checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, following.head_ref, f"refs/pull/{merged.number}/head")
-        merged_heads = self.client.merged_heads()
-        for commit in self.checkout.commits_between(merged.head_sha, following.head_sha):
+        between = self.checkout.commits_between(merged.head_sha, following.head_sha)
+        merged_heads = {commit: number for number, commit in self.checkout.merged_since(between).items()}
+        for commit in between:
             if commit in merged_heads:  # GitHub let the next one target main when it deleted that pull request's branch
                 raise WrongStack(f"#{following.number} was built on #{merged_heads[commit]}, which is merged and missing in the list.")
         update: Optional[Update] = None
@@ -117,7 +118,8 @@ class Follower:
                 update = self.checkout.update(main, merged.head_sha, following.head_sha, merged.number, ci_result_counts(following))
             except RealConflict as conflict:
                 return {**report, "conflict": str(conflict)}
-            report["done"] = f"main merged in, {'the CI result before it counts' if update.skips_ci else 'CI runs'}"
+            keeps = "the CI result before it counts" + (", but the Pants workflows run again" if update.pants_again else "")
+            report["done"] = f"main merged in, {keeps if update.skips_ci else 'CI runs'}"
             report["files_main_brings_in"] = len(update.brought_in)
             report["changed_on_both_sides"] = list(update.changed_on_both_sides)
             if self.runs_tests and update.tests_changed_on_both_sides:
@@ -126,7 +128,7 @@ class Follower:
                     return {**report, "done": "nothing was pushed", "commit": update.commit, "failed_tests": outcome}
                 report["tests_changed_on_both_sides"] = outcome
         if not self.dry_run:
-            if update and not update.skips_ci and ReadyRule.LABEL in following.labels:  # before the push: its CI has yet to succeed
+            if update and (update.pants_again or not update.skips_ci) and ReadyRule.LABEL in following.labels:  # before the push: its CI has yet to succeed
                 self.client.remove_label(following.number, ReadyRule.LABEL)
             if following.base_ref != ReadyRule.MAIN:  # first, so that the push starts the CI of a pull request to main
                 self.client.target_main(following.number)
@@ -195,13 +197,21 @@ class Follower:
             return
         if result["started"] is not None or (not result["no_room"] and result["held"] != self._held):
             print(json.dumps({"ci": result}), flush=True)
+        prepares = {ReadyRule.NOT_PREPARED.format(number=number) for number in self._followed}
+        problems = {
+            (reason, number) for reason, numbers in result["held"].items() if CiRule.needs_a_person(reason) for number in numbers
+            if not (number in self._followed and reason in prepares) and not self._may_pass(reason, number)
+        }
         if not result["no_room"]:
             self._held = result["held"]
-        problems = {(reason, number) for reason, numbers in result["held"].items() if CiRule.needs_a_person(reason) for number in numbers}
         for reason, number in sorted(problems - self._problems, key=lambda problem: problem[1]):
             print(json.dumps({"needs_a_person": number, "because": reason}), flush=True)
-        if not result["no_room"]:
-            self._problems = problems
+        looked_at = {number for numbers in result["held"].values() for number in numbers} | {result["started"]}
+        self._problems = problems | {problem for problem in self._problems if problem[1] not in looked_at}
+
+    def _may_pass(self, reason: str, number: int) -> bool:
+        """Return whether a pull request lacks the one below it for the first time: GitHub needs a moment after a merge to let it target ``main``."""
+        return reason.startswith(CiRule.BASE_WITHOUT_PULL_REQUEST) and number not in (self._held or {}).get(reason, [])
 
     def until_all_are_merged(self, numbers: Sequence[int], seconds_between_looks: float) -> int:
         """Carry out one step after each merge until every pull request of the list was merged.
@@ -217,9 +227,10 @@ class Follower:
             RuntimeError: If a step keeps failing, or GitHub gives an answer that waiting does not change.
         """
         left = list(numbers)
+        self._followed = set(numbers)
         failures = 0
         pause = seconds_between_looks
-        labels_are_due = ci_start_is_due = time.monotonic()
+        labels_are_due = ci_start_is_due = reports_are_due = time.monotonic()
         while left:
             try:
                 state = self.client.fetch_pr(left[0]).state
@@ -244,6 +255,9 @@ class Follower:
                     if time.monotonic() >= ci_start_is_due:
                         self.start_next_ci()
                         ci_start_is_due = time.monotonic() + self.SECONDS_BETWEEN_CI_STARTS
+                    if time.monotonic() >= reports_are_due:
+                        self.name_new_reports()
+                        reports_are_due = time.monotonic() + self.SECONDS_BETWEEN_REPORTS
                 failures = 0
             except RuntimeError as failure:
                 failures += 1
@@ -253,6 +267,12 @@ class Follower:
             if left:
                 time.sleep(seconds_between_looks)
         return 0
+
+    def name_new_reports(self) -> None:
+        """Print each pull request of the stack once when the review panel's report on it waits for verdicts."""
+        in_the_stack = [item for item in self.client.open_pull_requests() if item.number in self._followed]
+        for state in self.report_watch.new_reports(in_the_stack):
+            print(json.dumps({"needs_a_person": state["pr"], "because": f"the review panel's report is there: {state['next']}"}), flush=True)
 
     def renew_labels(self) -> None:
         """Keep the label ``ready to merge`` true and print what can be merged, but only when a label changed."""

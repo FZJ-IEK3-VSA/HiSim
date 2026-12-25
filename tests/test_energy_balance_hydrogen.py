@@ -138,13 +138,16 @@ def test_the_chps_electricity_and_hydrogen_pass_their_meters_and_no_port_is_unme
 
     The CHPs run in the week, and both meters agree with their reads; the hydrogen meter's conversion of a mass flow is
     tested on its own in ``tests/test_gas_meter.py``. Catches a CHP port taking the "hydrogen supply" boundary past
-    the meter, a meter that reads a port of another carrier, and an unmetered port left in the setup.
+    the meter, a meter that reads a port of another carrier, and an unmetered port left in the setup. A CHP
+    that never runs agrees with its meters too, so both must make electricity and burn hydrogen.
     """
     _, results = setup_results
     report = report_of(results)
     for component in ("CHP1", "CHP2"):
         peers = {port["output"]: port["peer"] for port in balance_entry(results, component)["ports"]}
         assert {output: peers[output] for output in Expected.CHP_METERS} == Expected.CHP_METERS, component
+        energies = {port["output"]: port["total_kwh"] for port in balance_entry(results, component)["ports"]}
+        assert all(abs(energies[output]) > 0.0 for output in Expected.CHP_METERS), (component, energies)
     assert not report["unmetered"]["ports"]
     meters = {meter["meter"]: meter for meter in report["meters"]}
     assert {name: meter["carrier"] for name, meter in meters.items()} == {"ElectricityMeter": "electricity", "HydrogenMeter": "hydrogen"}

@@ -23,6 +23,7 @@ from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
+from hisim.renovisor.apply_types import RoomSetPoint
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BuildingDefaults, DesignTemperatures, RoofDefaults, StorageDefaults
 from hisim.renovisor.composer import GeneratorBlueprints
@@ -260,9 +261,8 @@ class TestEveryTargetReceivesItsValue:
         """An absent area keeps the archetype's own, scaled to the conditioned floor area."""
         system = translate(baseline({"building_config.envelope_details.facade": {"u_value_in_watt_per_m2_per_kelvin": 1.1, "area_in_m2": 173}}))
 
-        config = config_of(system, Targets.BUILDING)
-        assert config["facade_area_in_m2"] == 173
-        assert "roof_area_in_m2" not in config
+        assert config_of(system, Targets.BUILDING)["facade_area_in_m2"] == 173
+        assert "roof_area_in_m2" not in config_of(system, Targets.BUILDING)
 
     def test_the_emitters_reach_the_heat_distribution_controller(self) -> None:
         """The request's word becomes the HiSim member's name, which the controller reads."""
@@ -274,8 +274,8 @@ class TestEveryTargetReceivesItsValue:
         """The room thermostat owns the set point and contributes it as a sizing fact; the building has no such field."""
         system = translate(baseline({"already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius": 23}))
 
-        assert config_of(system, Targets.ROOM_THERMOSTAT)[Targets.SET_HEATING_TEMPERATURE] == 23
-        assert Targets.SET_HEATING_TEMPERATURE not in config_of(system, Targets.BUILDING)
+        assert config_of(system, Targets.ROOM_THERMOSTAT)[RoomSetPoint.HEATING.field_name] == 23
+        assert RoomSetPoint.HEATING.field_name not in config_of(system, Targets.BUILDING)
 
     def test_a_kept_heat_pumps_rated_scop_reaches_the_machine(self) -> None:
         """hisim-component-physics-4g9.15: both ratings land on the heat pump config, which calibrates its COP law."""

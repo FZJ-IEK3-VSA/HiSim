@@ -148,4 +148,8 @@ the translator's own build rather than a user's request.
 #: ``7.3.0`` a solar thermal collector is simulated beside every heat generator, no longer only beside a gas boiler and an
 #: air-source heat pump. The energy manager also shifts the heat pump of a house with a collector into the photovoltaic
 #: surplus, as it does without one, so such a house buys less electricity.
-TRANSLATOR_VERSION: str = "7.3.0"
+#: ``7.4.0`` an air conditioner is simulated: it cools the house outside the heating season to the cooling set point, which
+#: ``temperature_setpoints`` now sets too, and the house's windows stay shut. An evaporative cooler and a unit that only heats
+#: are priced and not simulated, as before. The unit is priced by its capacity at 35 °C instead of its largest one, and one
+#: that states no size at the 2 kW it is simulated with.
+TRANSLATOR_VERSION: str = "7.4.0"

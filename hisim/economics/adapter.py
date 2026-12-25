@@ -132,6 +132,12 @@ class FactsExtractors:
             size_unit=Units.KWH,
             kpi_tag=KpiTagEnumClass.BATTERY,
         ),
+        "SimpleAirConditioner": lambda config: ComponentCostFacts(
+            asset_class=ComponentType.AIR_CONDITIONER_SPLIT,
+            size=config.nominal_cooling_power_w * 1e-3,
+            size_unit=Units.KILOWATT,
+            kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
+        ),
         "PVSystem": lambda config: ComponentCostFacts(
             asset_class=ComponentType.PV,
             size=config.power_in_watt * 1e-3,

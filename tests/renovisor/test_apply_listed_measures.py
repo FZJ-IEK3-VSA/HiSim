@@ -59,8 +59,7 @@ class TestListedMeasureWritesAndResolution:
     ) -> None:
         """Every measure leaves a mark on the house, or the value it wrote was already set.
 
-        A measure the table gives no field -- air conditioning since contract 12da9bb, and every
-        measure HiSim has no model for -- writes nothing at all, and neither does a measure the
+        A measure the table gives no field, which HiSim has no model for, writes nothing at all, and neither does a measure the
         whitelist matches at measure level: it acts on nothing. Only the literal set derived from
         the list may take that no-change branch, so wrongly listing an implemented measure fails.
         """

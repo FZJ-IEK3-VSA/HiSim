@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
+from hisim.renovisor.apply_types import RoomSetPoint
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.pv_arrays import PvArray
 from hisim.renovisor.roles import ProvenanceSpec, WriteOrigin
@@ -111,26 +112,15 @@ def occupancy_constructor(stated: StatedLookup, profile_name: str) -> Dict[str, 
 
 
 def room_setpoint(
-    stated: StatedLookup,
-    inventory_path: str,
-    planned_options: Optional[Mapping[str, Any]],
+    stated: StatedLookup, inventory_path: str, planned_options: Optional[Mapping[str, Any]], point: RoomSetPoint
 ) -> ProvenanceSpec:
-    """Build provenance for ``RoomThermostat.set_heating_temperature_in_celsius``."""
-    sources, from_plan = _with_planned(
-        stated, inventory_path, "temperature_setpoints", "heating_setpoint_in_celsius", planned_options
-    )
+    """Build provenance for a set point of the ``RoomThermostat``."""
+    sources, from_plan = _with_planned(stated, inventory_path, "temperature_setpoints", point.option, planned_options)
+    inventory = f"the building inventory {point.value} setpoint"
     if from_plan:
-        return ProvenanceSpec(
-            WriteOrigin.REQUEST_DIRECT,
-            sources,
-            "Copied directly from the planned temperature_setpoints measure"
-            f"{_overriding(sources[inventory_path], 'the building inventory heating setpoint')}.",
-        )
-    return ProvenanceSpec(
-        WriteOrigin.REQUEST_DIRECT,
-        sources,
-        "Copied directly from the building inventory heating setpoint.",
-    )
+        overriding = _overriding(sources[inventory_path], inventory)
+        return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, sources, f"Copied directly from the planned temperature_setpoints measure{overriding}.")
+    return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, sources, f"Copied directly from {inventory}.")
 
 
 def element_u_value(

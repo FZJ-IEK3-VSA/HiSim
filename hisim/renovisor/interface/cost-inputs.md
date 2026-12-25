@@ -590,7 +590,7 @@ and there is no default:
 - **none** — it changes no energy use: a facade render, a consumer unit, an assessment, a
   survey. Pricing it without a simulation is exact, and nothing is flagged.
 - **not simulated** — it changes energy use, but HiSim has no physics for it yet. Hydraulic
-  balancing lowers the use, an air conditioner raises it. The cost is counted, while the energy
+  balancing lowers the use, an evaporative cooler raises it. The cost is counted, while the energy
   the plan is priced with is simulated without the measure.
 
 A figure that simulating the effect would change is flagged, not withheld: it is the price of
@@ -644,14 +644,14 @@ energy use, the running costs and the CO2 from the next year on, for every `from
 **Which measures are not simulated today.** Nine change no energy use: `facade_surface`,
 `roof_covering` (without reflective paint), `consumer_unit`, `hygrothermal_assessment`,
 `ventilation_concept`, `wooden_beam_end_survey`, `airtightness_test`,
-`overheating_risk_assessment`, `electrical_grid_capacity_check`. Sixteen change it without
+`overheating_risk_assessment`, `electrical_grid_capacity_check`. Fifteen change it without
 HiSim simulating it: `window_shading`, `window_thermal_covers`, `ventilation_system`,
 `shallow_air_tightness_measures`, `diy_sealing_of_air_leaks`, `chimney_removal`,
 `dehumidifier`, `hydraulic_balancing`, `radiator_reflector_panels`, `low_energy_lighting`,
-`white_appliances`, `air_conditioners`, `temperature_control_system`,
+`white_appliances`, `temperature_control_system`,
 `optimize_behaviour_for_self_consumption_of_pv`, `other_electricity_generation`,
-`external_foundation_insulation`. For two the options decide: `roof_covering` changes it with
-reflective paint, and `vehicles` when a car is charged at home, fully or partly
+`external_foundation_insulation`. For three the options decide: `roof_covering` changes it with
+reflective paint, `air_conditioners` is not simulated as an evaporative cooler or with heating points only, and `vehicles` when a car is charged at home, fully or partly
 (`charging_location` `home` or `mixed`). A combustion car and a car charged at `work` change
 nothing at the home's meter; an electric car that states no location counts as charged at home.
 HiSim acts on such a measure, and the flag names it, once its cost database prices everything the

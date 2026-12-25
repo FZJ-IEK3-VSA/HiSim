@@ -1,0 +1,310 @@
+"""The air conditioner of a RenoVisor house: whether it is simulated, how large and efficient it is, and what the report says.
+
+A unit with a refrigerant is written as the assembly ``cooling/simple_air_conditioner``. An evaporative cooler and a unit that
+only heats are priced and not simulated. The last tests simulate a summer day and a winter day.
+"""
+
+import copy
+import json
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+
+import pandas as pd
+import pytest
+
+from hisim.energy_system.executor import run_energy_system
+from hisim.loadtypes import ComponentType
+from hisim.renovisor.cooling import AirConditioning
+from hisim.renovisor.cooling_unit import CoolingUnit
+from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.request import ProblemCode, Request, RequestError
+from hisim.renovisor.translate import TranslatedSystem
+from hisim.renovisor.translate_editor import default_assembly_resolver
+from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
+from tests.renovisor.test_translate import baseline, config_of, translate
+
+
+class Units:
+    """Air conditioners as a request states them, and the houses that have them."""
+
+    #: The name of the unit in the translated file.
+    UNIT: ClassVar[str] = "cooling-SimpleAirConditioner"
+    #: Where the inventory states the house's own unit.
+    OCCURRENCE: ClassVar[str] = "already_performed_measures.air_conditioners"
+    SET_POINTS: ClassVar[str] = "already_performed_measures.temperature_setpoints"
+    GENERATOR: ClassVar[str] = "already_performed_measures.heating_system.type_of_system"
+
+    @staticmethod
+    def point(outdoor_temperature_in_celsius: float, efficiency: float, capacity_in_watt: float) -> Dict[str, float]:
+        """Return one rating point."""
+        return {
+            "outdoor_temperature_in_celsius": outdoor_temperature_in_celsius, "efficiency": efficiency, "capacity_in_watt": capacity_in_watt,
+        }
+
+    @classmethod
+    def house(cls, options: Optional[Mapping[str, Any]], changes: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        """Return the mockup's house with the unit, or without one for None, and with further inventory keys changed."""
+        return baseline({cls.OCCURRENCE: options, **(changes or {})})
+
+    @staticmethod
+    def planned(options: Mapping[str, Any], document: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return a document whose package plans the unit."""
+        with_plan = copy.deepcopy(dict(document))
+        with_plan["package"]["measures"].append({"id": "air_conditioners", "options": copy.deepcopy(dict(options))})
+        return with_plan
+
+    @staticmethod
+    def option_line(system: TranslatedSystem, option: str) -> Tuple[ReportStatus, Optional[str]]:
+        """Return the status and the note of one option of the planned unit."""
+        measure = next(line for line in system.report.measures() if line["id"] == "air_conditioners")
+        found = next(line for line in measure["options"] if line["name"] == option)
+        return ReportStatus(found["status"]), found.get("note")
+
+
+@pytest.mark.base
+class TestCoolingUnit:
+    """What HiSim reads out of an occurrence's options."""
+
+    @pytest.mark.parametrize(
+        "options, expected_in_watt",
+        [
+            (None, None),
+            ({"type_of_system": "evaporative_cooling"}, None),
+            ({"type_of_system": "evaporative_cooling", "cooling_rating_points": [Units.point(35, 12.0, 4000)]}, None),
+            ({"type_of_system": "split", "heating_rating_points": [Units.point(7, 4.0, 4000)]}, None),
+            ({}, 2000.0),
+            ({"type_of_system": "vrf", "cooling_rating_points": [Units.point(35, 3.0, 7000)]}, 7000.0),
+            ({"cooling_rating_points": [Units.point(35, 3.0, 3500)], "heating_rating_points": [Units.point(7, 4.0, 4000)]}, 3500.0),
+        ],
+        ids=["no unit", "evaporative", "evaporative with a point", "heating only", "nothing stated", "vrf", "cools and heats"],
+    )
+    def test_only_a_unit_that_cools_with_a_refrigerant_is_simulated(
+        self, options: Optional[Mapping[str, Any]], expected_in_watt: Optional[float]
+    ) -> None:
+        """None stands for a unit that is not simulated; a unit that only heats must not become a cooler of the default size."""
+        unit = CoolingUnit.of(options)
+        assert (unit.nominal_cooling_power_in_watt if unit is not None else None) == expected_in_watt
+        assert unit is None or unit.is_assumed == (options == {})
+
+    @pytest.mark.parametrize("temperatures, chosen", [((20, 30, 40), 40), ((20, 33, 40), 33), ((25,), 25), ((46, 35), 35)])
+    def test_the_point_nearest_35_degrees_counts(self, temperatures: Tuple[int, ...], chosen: int) -> None:
+        """At the same distance the warmer point counts."""
+        point = CoolingUnit.nominal_point({"cooling_rating_points": [Units.point(value, 3.0, 1000 + value) for value in temperatures]})
+        assert point is not None and point["outdoor_temperature_in_celsius"] == chosen
+
+    @pytest.mark.parametrize("outdoor_in_celsius, efficiency, expected", [(35, 3.0, 3.0), (25, 5.0, 10.0 / 3.0), (45, 3.0, 4.0)])
+    def test_the_efficiency_is_converted_to_35_degrees(self, outdoor_in_celsius: float, efficiency: float, expected: float) -> None:
+        """The refrigerant is lifted by 20 K at 25 °C, 30 K at 35 °C and 40 K at 45 °C; the efficiency is inversely proportional to that."""
+        assert CoolingUnit.rated_efficiency(Units.point(outdoor_in_celsius, efficiency, 2000)) == pytest.approx(expected)
+
+    def test_a_plan_keeps_what_it_leaves_open(self) -> None:
+        """A plan that states only its type keeps the points of the unit it replaces."""
+        points = [Units.point(35, 3.0, 5000)]
+        merged = CoolingUnit.merged({"type_of_system": "split", "cooling_rating_points": points}, {"type_of_system": "vrf", "installation_year": None})
+        assert merged == {"type_of_system": "vrf", "cooling_rating_points": points}
+
+    def test_the_default_unit_and_the_efficiencies_are_those_of_the_assembly(self) -> None:
+        """The assembly refuses a value outside its range, so the check of the request must know the same range."""
+        parameters = default_assembly_resolver().resolve("cooling/simple_air_conditioner", "test").model.parameters
+        power, efficiency = parameters["nominal_cooling_power_in_watt"], parameters["rated_energy_efficiency_ratio"]
+        unit = CoolingUnit.of({})
+        assert unit is not None
+        assert (power.default, efficiency.default) == (unit.nominal_cooling_power_in_watt, unit.rated_energy_efficiency_ratio)
+        assert efficiency.range == (
+            CoolingUnit.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO, CoolingUnit.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO
+        )
+        assert power.range == (500, 50000)
+
+
+@pytest.mark.base
+class TestTheRequest:
+    """A size or an efficiency the simulation cannot take is refused where it is stated."""
+
+    IMPOSSIBLE: ClassVar[Dict[str, Any]] = {"cooling_rating_points": [Units.point(35, 3.0, 3000), Units.point(40, 14.0, 3000)]}
+
+    @pytest.mark.parametrize("capacity_in_watt, is_accepted", [(499, False), (500, True), (50000, True), (50001, False)])
+    def test_the_accepted_sizes_are_those_of_the_assembly(self, capacity_in_watt: float, is_accepted: bool) -> None:
+        """The assembly takes 500 W to 50 kW."""
+        document = Units.house({"cooling_rating_points": [Units.point(35, 3.0, capacity_in_watt)]})
+        if is_accepted:
+            Request.parse(document)
+            return
+        with pytest.raises(RequestError) as refused:
+            Request.parse(document)
+        assert [problem.code for problem in refused.value.problems] == [ProblemCode.RANGE_EXCEEDED]
+
+    def test_an_impossible_efficiency_is_refused_in_the_house_and_in_the_plan(self) -> None:
+        """An efficiency of 14 at 40 °C is above the Carnot process; both statements are named by their path."""
+        with pytest.raises(RequestError) as refused:
+            Request.parse(Units.planned(self.IMPOSSIBLE, Units.house(self.IMPOSSIBLE)))
+        assert [(problem.path, problem.code) for problem in refused.value.problems] == [
+            (f"{InventoryPaths.occurrence('air_conditioners')}.cooling_rating_points[1].efficiency", ProblemCode.RANGE_EXCEEDED),
+            ("package.measures[0].options.cooling_rating_points[1].efficiency", ProblemCode.RANGE_EXCEEDED),
+        ]
+
+    def test_an_evaporative_cooler_may_have_it(self) -> None:
+        """It uses only a fan and a pump, so its efficiency is far above that of a unit with a refrigerant."""
+        Request.parse(Units.house({"type_of_system": "evaporative_cooling", **self.IMPOSSIBLE}))
+
+
+@pytest.mark.base
+class TestTheTranslatedHouse:
+    """What the translator writes and reports."""
+
+    def test_the_house_s_own_unit_is_written_and_reported(self) -> None:
+        """5.0 at 25 °C is written as 3.33 at 35 °C, and the windows are shut."""
+        document = Units.house({"type_of_system": "split", "cooling_rating_points": [Units.point(25, 5.0, 3500)]})
+        system = translate(document)
+
+        system.report.assert_complete(document)
+        config = config_of(system, Units.UNIT)
+        assert config["nominal_cooling_power_w"] == 3500.0
+        assert config["rated_energy_efficiency_ratio"] == pytest.approx(10.0 / 3.0)
+        assert config_of(system, "Building")["enable_opening_windows"] is False
+        for option in ("type_of_system", "cooling_rating_points"):
+            line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.{option}")
+            assert line is not None and line.status is ReportStatus.USED and "imports.cooling" in str(line.target), option
+
+    @pytest.mark.parametrize(
+        "options",
+        [{"type_of_system": "evaporative_cooling"}, {"type_of_system": "split", "heating_rating_points": [Units.point(7, 4.0, 4000)]}],
+        ids=["evaporative", "heating only"],
+    )
+    def test_a_unit_that_is_not_simulated_changes_no_component(self, options: Mapping[str, Any]) -> None:
+        """The energy system is that of the house without a unit, and the report says that the unit is priced and not simulated."""
+        without = translate(Units.house(None))
+        own, planned = translate(Units.house(options)), translate(Units.planned(options, Units.house(None)))
+
+        for system in (own, planned):
+            assert (system.model.components, system.model.imports) == (without.model.components, without.model.imports)
+        line = own.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
+        assert line is not None and (line.status, line.note) == (ReportStatus.APPROXIMATED, AirConditioning.NOT_SIMULATED_NOTE)
+        assert planned.report.to_json()["energy_effect_not_simulated"] == ["air_conditioners"]
+
+    def test_a_planned_unit_replaces_the_house_s_and_keeps_its_size(self) -> None:
+        """A plan that states only a new type is simulated with the 5 kW and the efficiency of the old unit."""
+        house = Units.house({"type_of_system": "split", "cooling_rating_points": [Units.point(35, 3.0, 5000)]})
+        system = translate(Units.planned({"type_of_system": "multi_split"}, house))
+
+        config = config_of(system, Units.UNIT)
+        assert (config["nominal_cooling_power_w"], config["rated_energy_efficiency_ratio"]) == (5000.0, pytest.approx(3.0))
+        assert Units.option_line(system, "type_of_system") == (ReportStatus.APPROXIMATED, AirConditioning.SEVERAL_ROOMS_NOTE)
+        assert not system.report.to_json()["energy_effect_not_simulated"]
+
+    def test_the_assumed_size_is_reported(self) -> None:
+        """A plan without points for a house without a unit gets HiSim's default unit, and the report states it."""
+        system = translate(Units.planned({"type_of_system": "split"}, Units.house(None)))
+
+        assert system.model.imports["cooling"].parameters["nominal_cooling_power_in_watt"] == 2000.0
+        status, note = Units.option_line(system, "cooling_rating_points")
+        assert status is ReportStatus.DEFAULTED and "2000 W" in str(note) and "3.75" in str(note)
+
+    def test_several_points_are_reported_as_approximated(self) -> None:
+        """The simulation takes one of them, and the note names its capacity."""
+        points = [Units.point(35, 3.0, 3500), Units.point(20, 4.0, 4100)]
+        system = translate(Units.planned({"type_of_system": "split", "cooling_rating_points": points}, Units.house(None)))
+        status, note = Units.option_line(system, "cooling_rating_points")
+        assert status is ReportStatus.APPROXIMATED and "3500 W" in str(note)
+
+    def test_both_set_points_reach_the_thermostat(self) -> None:
+        """Set points that overlap are accepted: the house is heated to 24 °C in winter and cooled to 23 °C in summer."""
+        system = translate(Units.house({}, {Units.SET_POINTS: {"heating_setpoint_in_celsius": 24, "cooling_setpoint_in_celsius": 23}}))
+        thermostat = config_of(system, "RoomThermostat")
+        assert (thermostat["set_heating_temperature_in_celsius"], thermostat["set_cooling_temperature_in_celsius"]) == (24.0, 23.0)
+
+    @pytest.mark.parametrize(
+        "kind, asset_class",
+        [
+            ("split", ComponentType.AIR_CONDITIONER_SPLIT), ("multi_split", ComponentType.AIR_CONDITIONER_MULTI_SPLIT),
+            ("vrf", ComponentType.AIR_CONDITIONER_VRF),
+        ],
+    )
+    @pytest.mark.parametrize("is_planned", [True, False])
+    def test_the_unit_is_bought_once_at_the_price_of_its_type(self, kind: str, asset_class: ComponentType, is_planned: bool) -> None:
+        """The simulated component is a split unit for every type; its own cost facts give way to those of the stated type."""
+        options = {"type_of_system": kind, "cooling_rating_points": [Units.point(35, 3.0, 7000)]}
+        system = translate(Units.planned(options, Units.house(None)) if is_planned else Units.house(options))
+        assert system.economic_context is not None
+
+        subject = system.economic_context.purchased_as[Units.UNIT]
+        assert subject == ("air_conditioners" if is_planned else "existing_air_conditioners")
+        facts = [item.facts for item in system.economic_context.extra_cost_facts if item.subject == subject]
+        assert [(item.asset_class, item.size) for item in facts] == [(asset_class, 7.0)]
+
+    def test_a_house_without_a_unit_states_no_purchase(self) -> None:
+        """No component is taken out of the costs of a house that has no air conditioner."""
+        context = translate(Units.house(None)).economic_context
+        assert context is not None and context.purchased_as == {}
+
+
+class OneDay:
+    """The results of a translated house on one day of 2019, in steps of 15 minutes, whose energy balance closes."""
+
+    #: Divides a sum over the steps of a power in watt into kilowatt hours.
+    WATT_STEPS_PER_KILOWATT_HOUR: ClassVar[float] = 4000.0
+
+    def __init__(self, document: Mapping[str, Any], day: str, directory: Path) -> None:
+        """Translate the request and run it from midnight to midnight; `day` is written as "2019-07-25"."""
+        system = translate(document)
+        energy_system = directory / system.file_name
+        energy_system.write_text(system.yaml_text, encoding="utf-8")
+        parameters = directory / "one_day.simulation.yaml"
+        parameters.write_text(
+            f"start_date: '{day}T00:00:00'\nend_date: '{pd.Timestamp(day) + pd.Timedelta(days=1):%Y-%m-%dT%H:%M:%S}'\n"
+            "seconds_per_timestep: 900\ncountry: IE\nlogging_level: 1\npost_processing_options: [EXPORT_ENERGY_BALANCE]\n",
+            encoding="utf-8",
+        )
+        results = directory / "results"
+        self.results: pd.DataFrame = run_energy_system(energy_system, parameters, result_directory=str(results)).simulator.results_data_frame
+        assert json.loads((results / "balance_report.json").read_text(encoding="utf-8"))["verdict"] == "closes"
+
+    def series(self, component: str, output: str) -> "pd.Series[float]":
+        """Return one output; its column is named "component - output [load type - unit]"."""
+        columns: List[str] = [column for column in self.results.columns if column.startswith(f"{component} - {output} [")]
+        assert len(columns) == 1, (component, output, columns)
+        return self.results[columns[0]]
+
+    def energy_in_kilowatt_hour(self, component: str, output: str) -> float:
+        """Return the energy of a power output over the day."""
+        return float(self.series(component, output).sum()) / self.WATT_STEPS_PER_KILOWATT_HOUR
+
+
+@pytest.mark.system_setups
+class TestASimulatedDay:
+    """A house whose set points overlap, with a battery and an air conditioner beside its heat generator."""
+
+    @staticmethod
+    def house(generator: HeatGenerator) -> Dict[str, Any]:
+        """Return the house: heated to 24 °C, cooled to 23 °C, with a unit of 3.5 kW."""
+        return Units.house(
+            {"cooling_rating_points": [Units.point(35, 3.0, 3500)]},
+            {
+                Units.GENERATOR: generator.value, "already_performed_measures.battery_system": {"capacity_in_kwh": 8},
+                Units.SET_POINTS: {"heating_setpoint_in_celsius": 24, "cooling_setpoint_in_celsius": 23},
+            },
+        )
+
+    @pytest.mark.parametrize(
+        "generator", [HeatGenerator.CONDENSING_GAS_HEATING, HeatGenerator.DISTRICT_HEATING, HeatGenerator.ELECTRIC_HEATING], ids=lambda generator: generator.value
+    )
+    def test_a_warm_day_in_july(self, generator: HeatGenerator, tmp_path: Path) -> None:
+        """At 24 °C outdoors the unit draws about 11 kWh from the rooms, and the energy manager counts its electricity.
+
+        One house per site template. The energy manager's exchange with the grid equals the meter's; with the unit left out
+        of its inputs it would leave the battery idle while the unit draws from the grid.
+        """
+        day = OneDay(self.house(generator), "2019-07-25", tmp_path)
+
+        drawn = day.energy_in_kilowatt_hour(Units.UNIT, "HeatDrawnForCoolingInWatt")
+        assert drawn == pytest.approx(11.4, abs=2.5)
+        assert drawn / day.energy_in_kilowatt_hour(Units.UNIT, "ElectricalPowerConsumption") > 3.0
+        meter = day.series("grid-ElectricityMeter", "ElectricityToGridInWatt") - day.series("grid-ElectricityMeter", "ElectricityFromGridInWatt")
+        assert day.series("control-EMS", "TotalElectricityToOrFromGrid").to_numpy() == pytest.approx(meter.to_numpy(), abs=1.0)
+
+    def test_the_unit_rests_in_the_heating_season(self, tmp_path: Path) -> None:
+        """On a day in January the boiler heats the rooms above the cooling set point, and the unit does not work against it."""
+        day = OneDay(self.house(HeatGenerator.CONDENSING_GAS_HEATING), "2019-01-20", tmp_path)
+
+        assert day.series("Building", "TemperatureIndoorAir").max() > 23.5
+        assert day.energy_in_kilowatt_hour("heating-Boiler", "ThermalOutputPowerSh") > 10.0
+        assert day.energy_in_kilowatt_hour(Units.UNIT, "HeatDrawnForCoolingInWatt") == 0.0

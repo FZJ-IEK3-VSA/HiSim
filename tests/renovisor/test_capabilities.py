@@ -10,7 +10,7 @@ nobody can send, which is a promise no run can keep.
 **T-CAP** is the tally: the document's measure-level counts, computed from the probes rather
 than declared, compared against the frontend side's §4.2 table adjusted for decision D-D. D-D
 moves five measures the spec counted as implemented onto the list, because the recorded twins
-have no night-setback group, no air conditioner and no energy management system without a
+had no night-setback group, no air conditioner and no energy management system without a
 battery.
 """
 
@@ -48,7 +48,6 @@ from hisim.renovisor.capabilities import (
 )
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostField, CostSchema
-from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.kpis import KpiField, KpiSchema
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
@@ -116,6 +115,8 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: since their effect is not simulated (20 / 19 / 11 became 20 / 21 / 9).
 #: The dehumidifiers and the air conditioners got Irish cost rows and are `approximated`,
 #: since their effect is not simulated (20 / 21 / 9 became 20 / 23 / 7).
+#: The air conditioners are simulated since, and stay `approximated`: an evaporative cooler is only priced, and a unit with
+#: several indoor units is simulated as one.
 #: Hydraulic balancing, LED lighting and the small wind and hydro generators got Irish cost rows and are `approximated`,
 #: since their effect is not simulated (20 / 23 / 7 became 20 / 26 / 4).
 #: The removal of a chimney got Irish cost rows and is `approximated`,
@@ -485,14 +486,15 @@ class TestTheDocument:
 
     @pytest.mark.renovisor_probes
     def test_an_option_of_records_is_probed_and_announced_like_any_other(self, document: CapabilityDocument) -> None:
-        """Since schema version 2 a list of records is an option value: the PV faces and the cooling points are used, the heating points listed."""
+        """Since schema version 2 a list of records is an option value: the PV faces are used, unstated cooling points have a default, the heating points are listed."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
         faces = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "faces")
 
         assert faces == {"name": "faces", "status": ReportStatus.USED.value, "access_level": "basic", "required": True}
+        assumed = "no cooling point stated, so HiSim's default unit of 2000 W with an efficiency of 3.75 at 35 °C"
         for name, status, note in (
-            ("cooling_rating_points", ReportStatus.USED, EconomicsOnly.PRICED_BY_NOTE),
-            ("heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET, "Not simulated; the price is per kW of cooling."),
+            ("cooling_rating_points", ReportStatus.DEFAULTED, assumed),
+            ("heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET, "HiSim simulates no heating with an air conditioner; the price is per kW of cooling."),
         ):
             option = next(option for option in measures["air_conditioners"]["options"] if option["name"] == name)
             assert option == {"name": name, "status": status.value, "access_level": "advanced", "required": False, "note": note}, name

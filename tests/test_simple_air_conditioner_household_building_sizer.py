@@ -9,7 +9,7 @@ Covers four concerns:
 2.  That ``energy_systems/simple_air_conditioner_household_building_sizer.composed.energy_system.yaml``
     builds the expected eight-component graph (Building, RoomThermostat, Household, Weather,
     HeatingCurveController, SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter) with the
-    AC → Building ThermalPowerDelivered and HeatRemovedByCoolingInWatt connections, the residents' heat gains
+    AC → Building HeatRemovedByAirConditionerInWatt connection, the residents' heat gains
     and the heating curve's heating season wired to the building, and that all mandatory inputs resolve.
 3.  That the expanded composed energy system declares the same eight
     components and expected presets, and its building and cooling assembly wire together.
@@ -148,8 +148,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
     with a short one-day simulation, then verifies:
     - exactly eight components (Building, RoomThermostat, Household, Weather, HeatingCurveController,
       SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter);
-    - the AC → Building ThermalPowerDelivered and HeatRemovedByCoolingInWatt
-      connections are set;
+    - the AC → Building HeatRemovedByAirConditionerInWatt connection is set;
     - ``prepare_calculation`` and ``connect_all_components`` succeed (all
       mandatory inputs resolve), the meter reads the residents' and the air conditioner's
       electricity, and the building's two heat-gain inputs read the residents.
@@ -177,7 +176,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
         assert ElectricityMeter in component_types
         assert len(my_sim.wrapped_components) == 8
 
-        # ---- Verify the AC → Building ThermalPowerDelivered & cooling connections --
+        # ---- Verify the AC → Building cooling connection --
         my_building = next(
             wrapped.my_component
             for wrapped in my_sim.wrapped_components
@@ -193,10 +192,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
             for wrapped in my_sim.wrapped_components
             if isinstance(wrapped.my_component, ElectricityMeter)
         )
-        thermal_power_input = my_building.thermal_power_delivered_channel
-        assert thermal_power_input.src_object_name == my_air_conditioner.component_name
-        assert thermal_power_input.src_field_name == my_air_conditioner.ThermalPowerDelivered
-        cooling_input = my_building.heat_removed_by_cooling_channel
+        cooling_input = my_building.heat_removed_by_air_conditioner_channel
         assert cooling_input.src_object_name == my_air_conditioner.component_name
         assert cooling_input.src_field_name == my_air_conditioner.HeatDrawnForCoolingInWatt
 

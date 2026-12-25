@@ -22,6 +22,7 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.economics_only_costs import ClassChoice, CostPart, EconomicsOnlyCosts, Renewal, SizeBasis
@@ -140,9 +141,9 @@ def facts_of(
 class TestTheTable:
     """Every economics-only measure states what it buys, in terms of the catalogue."""
 
-    def test_the_table_covers_exactly_the_economics_only_measures(self) -> None:
-        """A measure without an entry would have no subject; an entry without a spec would never run."""
-        assert set(EconomicsOnlyCosts.COSTS) == set(EconomicsOnly.SPECS) | {"hot_water_tank_and_pipe_insulation"}
+    def test_the_table_covers_exactly_the_measures_priced_from_the_request(self) -> None:
+        """These are the economics-only measures and two that the simulation knows too: the insulation of the hot-water tank and the air conditioner."""
+        assert set(EconomicsOnlyCosts.COSTS) == set(EconomicsOnly.SPECS) | {"hot_water_tank_and_pipe_insulation", "air_conditioners"}
 
     @pytest.mark.parametrize("measure_id", sorted(EconomicsOnly.SPECS))
     def test_the_spec_s_priced_options_are_exactly_the_ones_a_part_reads(self, measure_id: str) -> None:
@@ -150,6 +151,11 @@ class TestTheTable:
         read = {name for part in EconomicsOnlyCosts.COSTS[measure_id].parts for name in (part.choice.option, part.when, part.option) if name}
 
         assert read == set(EconomicsOnly.SPECS[measure_id].priced_by)
+
+    def test_an_air_conditioner_that_is_not_simulated_is_priced_by_the_options_its_part_reads(self) -> None:
+        """Its type and its cooling points: the report calls both ``used``."""
+        part, = EconomicsOnlyCosts.COSTS["air_conditioners"].parts
+        assert (part.choice.option, part.option) == AirConditioning.PRICED_ONLY.priced_by
 
     @pytest.mark.parametrize(
         "measure_id, part",
@@ -372,23 +378,49 @@ class TestTheSizeBases:
 
         assert (facts.size, facts.size_unit, facts.asset_class) == (3.0, Units.KILOWATT, ComponentType.WINDTURBINE)
 
-    def test_an_air_conditioner_is_sized_by_its_largest_rated_cooling_capacity(self) -> None:
-        """Of 3.5 kW at 35 °C and 4.1 kW at 20 °C the unit is 4.1 kW."""
+    def test_an_air_conditioner_is_sized_by_its_cooling_capacity_at_35_degrees(self) -> None:
+        """Of 3.5 kW at 35 °C and 4.1 kW at 20 °C the unit is one of 3.5 kW, which is the size it is sold by."""
         points = [
             {"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 3500},
             {"outdoor_temperature_in_celsius": 20, "efficiency": 4.5, "capacity_in_watt": 4100},
         ]
         facts = facts_of({"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": points}})
 
-        assert (facts.size, facts.size_unit) == (4.1, Units.KILOWATT)
+        assert (facts.size, facts.size_unit) == (3.5, Units.KILOWATT)
 
-    def test_an_unstated_capacity_leaves_one_unpriced_unit(self) -> None:
-        """Without rating points the unit cannot be sized: it is booked as one unit, unpriced, and the note says why."""
+    def test_an_air_conditioner_of_unstated_size_is_priced_as_the_unit_that_is_simulated(self) -> None:
+        """Without rating points HiSim simulates 2 kW, so the unit is booked with 2 kW and the note says that this is an assumption."""
         facts, _assets, result = built(request_with({"id": "air_conditioners", "options": {"type_of_system": "split"}}))
+
+        assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (2.0, Units.KILOWATT)
+        assert "so the unit is taken to be of 2 kW, HiSim's default" in result.subject_notes["air_conditioners"]
+        assert not facts["air_conditioners"].price_is_unknown
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"type_of_system": "evaporative_cooling"},
+            {"type_of_system": "split", "heating_rating_points": [{"outdoor_temperature_in_celsius": 7, "efficiency": 4.0, "capacity_in_watt": 4000}]},
+        ],
+        ids=["evaporative cooler", "unit that only heats"],
+    )
+    def test_a_unit_that_is_not_simulated_and_states_no_cooling_capacity_is_unpriced(self, options: Dict[str, Any]) -> None:
+        """HiSim assumes no size for a unit it does not simulate: it is one unit without a price, and the note says why."""
+        facts, _assets, result = built(request_with({"id": "air_conditioners", "options": options}))
 
         assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (1.0, Units.ANY)
         assert "states no cooling_rating_points" in result.subject_notes["air_conditioners"]
         assert facts["air_conditioners"].price_is_unknown
+
+    def test_a_planned_unit_of_unstated_size_has_the_size_of_the_one_it_replaces(self) -> None:
+        """A plan that states only the type replaces a 5 kW unit by one of 5 kW."""
+        points = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 5000}]
+        facts = facts_of(
+            {"id": "air_conditioners", "options": {"type_of_system": "vrf"}},
+            stage_zero={"air_conditioners": {"type_of_system": "split", "cooling_rating_points": points}},
+        )
+
+        assert (facts.size, facts.asset_class) == (5.0, ComponentType.AIR_CONDITIONER_VRF)
 
     def test_one_unit_is_one_unit(self) -> None:
         """A consumer unit is one unit, priced per unit."""
@@ -791,23 +823,10 @@ class TestTheStaticParts:
         """Only electric cars charged at home or mixed count."""
         assert EconomicsOnlyCosts.cars_charged_at_home(cars) == expected
 
-    @pytest.mark.parametrize(
-        "points, expected",
-        [
-            (None, None),
-            ([], None),
-            ([{"capacity_in_watt": 3500}, {"capacity_in_watt": 4100}], 4100.0),
-            ([{"efficiency": 3.0}, "not a point", {"capacity_in_watt": 2000}], 2000.0),
-        ],
-    )
-    def test_the_largest_rated_capacity_is_read(self, points: Any, expected: Optional[float]) -> None:
-        """The largest stated ``capacity_in_watt``, or None."""
-        assert EconomicsOnlyCosts.largest_capacity_in_watt(points) == expected
-
     def test_the_renewal_rules_and_size_bases_are_closed_sets(self) -> None:
         """A new rule or basis needs its handling here and a test; the sets are the documented ones."""
         assert [rule.value for rule in Renewal] == ["register", "register_when_present", "new", "one_off"]
-        assert len(SizeBasis) == 9
+        assert len(SizeBasis) == 10
 
     @pytest.mark.parametrize(
         "block, expected",

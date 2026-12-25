@@ -48,6 +48,7 @@ from hisim.renovisor.constants import (
     OpeningUValues,
     Placement,
 )
+from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.grant_thickness import GrantDoor, GrantThickness
@@ -60,7 +61,6 @@ from hisim.renovisor.request import (
     Material,
     Measure,
     Request,
-    SemanticChecks,
     _as_float,
     emitter_type_written_by_plan,
 )
@@ -81,6 +81,7 @@ from hisim.renovisor.apply_types import (
     HousePaths,
     MeasureLine,
     OptionLine,
+    RoomSetPoint,
     SelectsNothing,
 )
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist, WhitelistEntry
@@ -1286,39 +1287,22 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_setpoints(cls, context: MeasureContext) -> None:
-        """Change the heating setpoint on the house's room thermostat.
+        """Change the heating and the cooling setpoint of the house's room thermostat, each when the measure states it.
 
-        The cooling setpoint the measure may state as well (contract ``12da9bb``) has no target and
-        is deferred to the list. A plan that leaves the heating setpoint unset keeps it in place, as
-        the catalogue says: nothing is written, no target is named, and the option is reported
-        ``defaulted`` with the setpoint the house keeps. The building's occurrence may leave it out
-        as well: the ``RoomThermostat``'s own then stands, which the translator reports ``defaulted``.
+        A plan that leaves a setpoint unset keeps the one in place, as the catalogue says: the option is reported
+        ``defaulted`` with the setpoint the house keeps. The building's occurrence may leave one out as well: the
+        thermostat's own then stands, which the translator reports.
         """
-        _measure_id, option = SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        setpoint = context.option(option)
-        if setpoint is None and not context.stage_zero:
-            kept_in_celsius = context.effects.read(HousePaths.SET_HEATING_TEMPERATURE)
-            note = cls.SETPOINT_KEPT_NOTE.format(kept=kept_in_celsius) if kept_in_celsius is not None else cls.SETPOINT_UNSTATED_NOTE
-            context.record(option, ReportStatus.DEFAULTED, note)
+        stated = [point for point in RoomSetPoint if context.option(point.option) is not None]
+        for point in RoomSetPoint:
+            if point in stated:
+                context.effects.set(point.house_path, context.option(point.option))
+                context.record(point.option, ReportStatus.USED)
+            elif not context.stage_zero:
+                context.record(point.option, ReportStatus.DEFAULTED, point.kept_note(context.effects.read(point.house_path)))
+        context.target(*(f"RoomThermostat.config.{point.field_name}" for point in (list(RoomSetPoint) if context.stage_zero else stated)))
+        if not stated:
             context.declare_no_target()
-            return
-        if setpoint is not None:
-            context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
-            context.record(option, ReportStatus.USED)
-        context.target("RoomThermostat.config.set_heating_temperature_in_celsius")
-
-    #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
-    SETPOINT_KEPT_NOTE: ClassVar[str] = (
-        "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, "
-        "the house's {kept} °C"
-    )
-
-    #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset on a
-    #: building that states none either.
-    SETPOINT_UNSTATED_NOTE: ClassVar[str] = (
-        "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, and the "
-        "building states none, so the thermostat's own stands"
-    )
 
     @classmethod
     def optimize_behaviour_for_self_consumption_of_pv(cls, context: MeasureContext) -> None:
@@ -1350,6 +1334,7 @@ MeasureRegistry.BY_ID = EconomicsOnly.bind({
     "photovoltaic_system": MeasureRegistry.photovoltaic_system,
     "battery_system": MeasureRegistry.battery_system,
     "solar_thermal_system": MeasureRegistry.solar_thermal_system,
+    "air_conditioners": AirConditioning.apply,
     "temperature_setpoints": MeasureRegistry.temperature_setpoints,
     "optimize_behaviour_for_self_consumption_of_pv":
         MeasureRegistry.optimize_behaviour_for_self_consumption_of_pv,

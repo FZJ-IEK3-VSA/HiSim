@@ -1,6 +1,7 @@
 """Data models, path constants, and generator rating rules shared across RenoVisor measure application."""
 
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 from hisim.renovisor.request import Material
@@ -17,7 +18,6 @@ class HousePaths:
 
     #: The building block and the five elements under it.
     BUILDING: ClassVar[str] = "building"
-    SET_HEATING_TEMPERATURE: ClassVar[str] = "building.set_heating_temperature_in_celsius"
 
     #: The blocks a measure writes into, each of which a request may leave out entirely.
     OCCUPANCY: ClassVar[str] = "occupancy"
@@ -57,6 +57,46 @@ class HousePaths:
     def u_value(cls, element: ThermalElement) -> str:
         """Return the path of one envelope element's U-value."""
         return f"{cls.element(element)}.{cls.U_VALUE}"
+
+
+class RoomSetPoint(Enum):
+    """The two room temperatures the measure ``temperature_setpoints`` sets on the room thermostat.
+
+    ``HEATING`` is the temperature the rooms are heated to, ``COOLING`` the one they are cooled to. The value is the word
+    of the option, of the field and of the sentences: ``heating`` gives ``heating_setpoint_in_celsius``.
+    """
+
+    HEATING = "heating"
+    COOLING = "cooling"
+
+    @property
+    def option(self) -> str:
+        """Return the measure's option, e.g. ``heating_setpoint_in_celsius``."""
+        return f"{self.value}_setpoint_in_celsius"
+
+    @property
+    def field_name(self) -> str:
+        """Return the field of the room thermostat, which is the key in the house's building block too."""
+        return f"set_{self.value}_temperature_in_celsius"
+
+    @property
+    def house_path(self) -> str:
+        """Return the path in the house model, e.g. ``building.set_heating_temperature_in_celsius``."""
+        return f"{HousePaths.BUILDING}.{self.field_name}"
+
+    @property
+    def role(self) -> WriteRole:
+        """Return the role the translator writes it by."""
+        return WriteRole.SITE_ROOM_SET_TEMPERATURE if self is RoomSetPoint.HEATING else WriteRole.SITE_ROOM_COOLING_SET_TEMPERATURE
+
+    def kept_note(self, kept_in_celsius: Optional[float]) -> str:
+        """Return the sentence of a planned measure that leaves this setpoint unset.
+
+        Args:
+            kept_in_celsius: The setpoint the house has, or None when the inventory states none.
+        """
+        kept = f"the house's {kept_in_celsius} °C" if kept_in_celsius is not None else "and the building states none, so the thermostat's own stands"
+        return f"absent from the request; a plan that leaves it unset keeps the {self.value} setpoint in place, {kept}"
 
 
 @dataclass(frozen=True)

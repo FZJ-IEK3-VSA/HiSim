@@ -601,7 +601,13 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   report states the area under `house.building.basement.<measure>_area_in_m2`, as `approximated`.
 - **Options whose value is a list of records** (the `faces` of `photovoltaic_system` and
   `solar_thermal_system`, the rating points of `air_conditioners`) are accepted, record by record: the faces
-  size the PV and the collector (above), the air conditioner is listed as a whole until the twins have its group.
+  size the PV and the collector (above), the cooling points the air conditioner (below).
+- **Air conditioner** (`air_conditioners`): simulated as one unit that cools the whole house, outside the heating season
+  only, to the cooling set point of `temperature_setpoints`. Its size and its efficiency at 35 °C come from the cooling
+  point nearest 35 °C. Example: 3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. A unit that states neither
+  cooling nor heating points is taken to be of 2000 W with 3.75, reported `defaulted` and priced at that size. An
+  evaporative cooler and a unit with heating points only are priced and not simulated. The occupants of a house with a
+  simulated unit keep the windows shut in summer.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.
 
@@ -858,7 +864,7 @@ investment enters it, so it is stated when `unpriced_investment` withholds the o
 A measure priced in the economics only -- one with no HiSim target (`hisim/renovisor/economics_only.py`) --
 states its energy effect, and there is no default: `none` for a measure that changes no energy use (a
 facade render, a consumer unit, an assessment), `not_simulated` for one that does without HiSim
-simulating it (hydraulic balancing lowers the use, an air conditioner raises it). The second kind is priced
+simulating it (hydraulic balancing lowers the use, an evaporative cooler raises it). The second kind is priced
 like any other while the energy the plan is priced with is simulated without its effect. Its
 `by_subject` rows state `energy_effect_not_simulated: true` (every other row `false`), and the
 top-level `energy_effect_not_simulated` names the measures once, with the JSON Pointers of the
@@ -885,7 +891,7 @@ value, else a default the mapping report calls `approximated`), a size basis and
   ceiling divided by the cosine of the largest stated roof face's pitch, else of 30 degrees), the conditioned floor
   area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
   the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
-  its largest rated cooling capacity, a wind or hydro generator), one unit (a consumer unit, a chimney, a
+  its cooling capacity at 35 °C, a wind or hydro generator), one unit (a consumer unit, a chimney, a
   ventilation system), one home charger per electric car charged at home or mixed beyond those the
   household already charges there (`vehicles`, never the car; an inventory that states no cars counts as
   none, and the row's note says so), or one flat job (an assessment);
@@ -1006,7 +1012,7 @@ someone writing the sentence users will read.
 
 Every household is simulated as the precomputed `CHR01 Couple both at Work` profile, because the
 image ships no LoadProfileGenerator (decision D-C). The composer
-(`hisim/renovisor/composer.py`) builds no night setback, no air conditioner,
+(`hisim/renovisor/composer.py`) builds no night setback,
 no energy management system without a battery and no electric vehicle, so these are all `not_implemented_yet`. Every
 one of those is an entry in the list with a note, and the capability document announces them
 before a request is ever submitted.

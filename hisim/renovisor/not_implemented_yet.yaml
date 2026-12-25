@@ -639,10 +639,6 @@
   note: No energy management system without a battery yet.
   tracked: hisim-renovisor-translator-epc.3
 
-- measure: temperature_setpoints.cooling_setpoint_in_celsius
-  note: No cooling is simulated yet; the cooling setpoint is recorded only.
-  tracked: hisim-route-e-physics-options-2f38
-
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 
 # chimney_removal: priced and not simulated.
@@ -655,21 +651,22 @@
   note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
   tracked: hisim-9mma
 
-# dehumidifier, air_conditioners: priced and not simulated.
+# dehumidifier: priced and not simulated.
 - path: home_inventory.already_performed_measures.dehumidifier.type_of_system
   note: Not simulated and not priced; a planned dehumidifier is priced as an addition.
   tracked: hisim-route-e-new-measures-0a81
 
+# air_conditioners: simulated, except an evaporative cooler and a unit that only heats, which are priced only.
 - measure: air_conditioners.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: air_conditioners.installation_year
-  note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
+  note: The simulation reads no year. The costs read the year of what the house has, to date its renewal, and not the planned year.
   tracked: hisim-9mma
 
 - measure: air_conditioners.heating_rating_points
-  note: Not simulated; the price is per kW of cooling.
+  note: HiSim simulates no heating with an air conditioner; the price is per kW of cooling.
   tracked: hisim-renovisor-translator-epc.5
 
 # ventilation_system, diy_sealing_of_air_leaks: priced and not simulated.

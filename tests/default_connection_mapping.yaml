@@ -34,6 +34,7 @@ dynamic:
       - [ElectricHeating, ElectricOutputDhwPower, ELECTRICITY, WATT, [ELECTRIC_HEATING_DHW, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 3]
       - [SolarThermalSystem, ElectricityConsumptionOutput, ELECTRICITY, WATT, [SOLAR_THERMAL_SYSTEM, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 4]
       - [L1Controller, BatteryChargingPowerToEMS, ELECTRICITY, WATT, [CAR_BATTERY, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 5]
+      - [SimpleAirConditioner, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
 generated:
   Building:
     german_single_family_home:
@@ -100,8 +101,7 @@ static:
       - [HeatDistribution, HeatDrawnForCoolingInWatt, HeatRemovedByCoolingInWatt]
       - [ElectricHeating, ThermalOutputShPower, ThermalPowerDelivered]
       - [ElectricHeating, ThermalOutputShPower, HeatReceivedInWatt]
-      - [SimpleAirConditioner, ThermalPowerDelivered, ThermalPowerDelivered]
-      - [SimpleAirConditioner, HeatDrawnForCoolingInWatt, HeatRemovedByCoolingInWatt]
+      - [SimpleAirConditioner, HeatDrawnForCoolingInWatt, HeatRemovedByAirConditionerInWatt]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [RoomThermostat, SetHeatingTemperatureInCelsius, SetHeatingTemperatureInCelsius]
       - [RoomThermostat, SetCoolingTemperatureInCelsius, SetCoolingTemperatureInCelsius]

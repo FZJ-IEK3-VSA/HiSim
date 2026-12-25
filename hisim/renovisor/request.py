@@ -51,6 +51,7 @@ from referencing.jsonschema import DRAFT202012
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request_bounds import (
     Bound,
@@ -2287,11 +2288,7 @@ class InventoryRules:
             for index, point in enumerate(unit.get(option) or []):
                 where = f"{InventoryPaths.occurrence_option('air_conditioners', option)}[{index}]"
                 problems.extend(
-                    Problem(
-                        path=f"{where}.{name}",
-                        code=ProblemCode.MEASURE_OPTION_MISSING,
-                        message=f"every record of '{option}' of 'air_conditioners' states '{name}'",
-                    )
+                    Problem(f"{where}.{name}", ProblemCode.MEASURE_OPTION_MISSING, f"every record of '{option}' of 'air_conditioners' states '{name}'")
                     for name in CatalogueTable.required_fields("air_conditioners", option)
                     if isinstance(point, Mapping) and name not in point
                 )
@@ -2300,9 +2297,7 @@ class InventoryRules:
                     continue
                 path = f"{where}.outdoor_temperature_in_celsius"
                 if temperature in seen:
-                    problems.append(
-                        cls._problem(path, f"{option}[{seen[temperature]}]", f"two {option} at {temperature} °C")
-                    )
+                    problems.append(cls._problem(path, f"{option}[{seen[temperature]}]", f"two {option} at {temperature} °C"))
                 seen.setdefault(temperature, index)
         return problems
 
@@ -2477,6 +2472,7 @@ class SemanticChecks:
         problems.extend(cls._measures(measures))
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
+        problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, CoolingUnit.IMPOSSIBLE) for path in CoolingUnit.impossible_efficiencies(inventory, measures))
         problems.extend(cls._cost_bands(measures))
         problems.extend(cls._set_point_below_emitter_return(inventory, measures))
         problems.extend(cls._emitters_without_water_circuit(inventory, measures))

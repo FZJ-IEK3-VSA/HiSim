@@ -166,9 +166,6 @@ class EconomicsOnly:
         "radiator_reflector_panels": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
         "low_energy_lighting": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
         "white_appliances": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
-        # The rating points state the unit's cooling capacity per outside temperature; no base file has an
-        # air conditioner yet, so the capacity sizes the price only.
-        "air_conditioners": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system", "cooling_rating_points"), None),
         "temperature_control_system": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system",), None),
         # A behaviour change: costless, its energy effect missing.
         "optimize_behaviour_for_self_consumption_of_pv": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),

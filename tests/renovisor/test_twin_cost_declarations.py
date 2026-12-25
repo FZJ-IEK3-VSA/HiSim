@@ -4,8 +4,8 @@ A RenoVisor calculation always asks for lifecycle costs, and the setup rules `CB
 (`hisim/setup_rules/components.py`) refuse such a run before its first timestep when a component's class declares no
 `cost_relevance`, or declares `PRICED` with nothing that can produce its cost facts. Several
 component classes are in the second state today (the list is the bead hisim-cost-data-l07.12), among them
-the car pair and the air conditioner. The composer never uses the two assemblies that wire them
-(an electric vehicle and an air conditioner are ``not_implemented_yet``), so no calculation is
+the car pair. The composer never uses the assembly that wires it
+(an electric vehicle is ``not_implemented_yet``), so no calculation is
 refused (decision of 2026-09-23). This test keeps it that way: a blueprint added to `GeneratorBlueprints` with
 such a class fails here, not in a user's cost run.
 
@@ -72,25 +72,16 @@ def test_every_composed_house_passes_the_cost_declaration_check(generator: HeatG
     Whether those facts are then priced against the country's cost database is checked by the
     end-to-end run tests, not here.
     """
-    assert not refused_by_the_check(set(components_of(AssemblyComposer.compose(generator, with_solar_thermal)).values()))
+    assert not refused_by_the_check(set(components_of(AssemblyComposer.compose(generator, with_solar_thermal, with_cooling=True)).values()))
 
 
-@pytest.mark.parametrize(
-    "file_name, refused",
-    [
-        ("household_heatpump_car_building_sizer.composed.energy_system.yaml", {"Car", "CarBattery"}),
-        ("simple_air_conditioner_household_building_sizer.composed.energy_system.yaml", {"SimpleAirConditioner"}),
-    ],
-)
-def test_the_two_unselected_houses_are_the_ones_the_check_refuses(file_name: str, refused: Set[str]) -> None:
-    """The check has teeth: the car and air-conditioner houses fail it, and the composer builds neither.
+def test_the_check_refuses_the_house_with_an_electric_car() -> None:
+    """The check has teeth: the car pair declares no cost facts, and the composer builds no car.
 
-    It pins exactly the classes the check refuses in each, so when the car pair or the air
-    conditioner gains a facts source this test fails and says the exclusion is no longer needed
-    for cost reasons, and a further refused class in either house is noticed too.
+    When the pair gains a facts source this test fails and says that the composer may build the house as far as the costs go.
     """
-    model = load_energy_system(ComposedHouses.DIRECTORY / file_name)
-    assert set(refused_by_the_check(set(components_of(model).values()))) == refused
+    model = load_energy_system(ComposedHouses.DIRECTORY / "household_heatpump_car_building_sizer.composed.energy_system.yaml")
+    assert set(refused_by_the_check(set(components_of(model).values()))) == {"Car", "CarBattery"}
 
 
 def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter() -> None:

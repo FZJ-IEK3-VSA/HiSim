@@ -1,8 +1,8 @@
 # Simple split air conditioner with a Carnot-efficiency cooling law and hysteresis controller.
 # It cools outside the heating season, which the site's heating curve publishes, and holds the cooling set point of the
 # site's room thermostat. The unit and its controller read the indoor air temperature at the start of the step, so the
-# result does not depend on the order of evaluation. The Building reads the cooling power back through its cooling
-# partner port (ThermalPowerDelivered and HeatRemovedByCoolingInWatt). The site's grid connection meters the electricity.
+# result does not depend on the order of evaluation. The Building reads the heat drawn from the rooms through its
+# cooling partner port (HeatRemovedByAirConditionerInWatt), beside a heating assembly or alone. The site's grid connection meters the electricity.
 
 schema_version: 6
 kind: assembly

@@ -238,7 +238,7 @@ class BoundsTable:
             origin="HiSim: keeps a rated 0.2 kWh battery's usable capacity at the measured 0.008 kWh minimum (D35)",
         ),
         "solar_thermal_system.faces.power_in_watt": Bound(1, None, origin="the catalogue's note"),
-        "air_conditioners.cooling_rating_points.capacity_in_watt": Bound(0, 50000),
+        "air_conditioners.cooling_rating_points.capacity_in_watt": Bound(500, 50000, origin="HiSim: the capacities the assembly cooling/simple_air_conditioner accepts"),
         "air_conditioners.heating_rating_points.capacity_in_watt": Bound(0, 50000),
         "vehicles.cars.construction_year": YEAR,
     }

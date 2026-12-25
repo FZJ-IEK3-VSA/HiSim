@@ -116,23 +116,33 @@ class CostlessPart:
 class SubjectCostOverride:
     """What a caller states about the purchase of one simulated component (`EconomicContext.subject_cost_overrides`).
 
-    Example: a plan's solar array of 2 kW at the 1,000 to 1,400 EUR per kW its request quotes.
+    Example: a plan's solar array of 2 kW at the 1,000 to 1,400 EUR per kW its request quotes. The component's own class and
+    size always stay, so what is priced is what is simulated.
 
     Attributes:
         installed_price_in_euro: The price of the component with its installation, or None to keep the database's.
         price_source: Where that price comes from, recorded as the override's source.
         price_origin: Its provenance.
         own_register_entry: `ComponentCostFacts.own_register_entry`: True for an addition to a unit the house keeps.
+        subject: The name of the cost subject the component is filed under, or None for the component's own name. Example:
+            the RenoVisor translator files an air conditioner a plan installs as "air_conditioners".
+        size_origin: Where the simulated size comes from, or None when nothing but the simulation states it.
     """
 
     installed_price_in_euro: Optional[UncertainValue] = None
     price_source: str = ""
     price_origin: Optional[StatedProvenance] = None
     own_register_entry: bool = False
+    subject: Optional[str] = None
+    size_origin: Optional[StatedProvenance] = None
 
     def applied_to(self, facts: ComponentCostFacts) -> ComponentCostFacts:
         """Return a copy of the facts with what is stated; the installation is in the stated price and costs nothing more."""
-        facts = replace(facts, own_register_entry=self.own_register_entry or facts.own_register_entry)
+        size_origins = {} if self.size_origin is None else {"size": self.size_origin}
+        facts = replace(
+            facts, own_register_entry=self.own_register_entry or facts.own_register_entry,
+            stated_provenance={**facts.stated_provenance, **size_origins},
+        )
         if self.installed_price_in_euro is None:
             return facts
         origins = {} if self.price_origin is None else {"investment_cost_override_in_euro": self.price_origin}
@@ -165,9 +175,8 @@ class EconomicContext:
     - `technical_attributes_by_subject`: per-subject values merged into the extracted facts for subsidy conditions
       (SCOP, refrigerant, achieved U-value).
     - `costless_subjects`: components that are part of another's purchase (`CostlessPart`).
-    - `purchased_as`: components whose purchase is one of `extra_cost_facts`, by component name. Example: the RenoVisor
-      translator prices an air conditioner as the subject `air_conditioners`, by its type; `{"cooling-SimpleAirConditioner":
-      "air_conditioners"}` takes the component's own cost facts out, so that the unit is not priced twice.
+    - `subject_cost_overrides`: what the caller states about the purchase of a component, by component name
+      (`SubjectCostOverride`): a quoted price, or the subject it is filed under.
     - `purchased_sizes_by_subject`: the size a component is bought and priced at, where the simulation runs it at
       another, by subject name. Example: a battery with a state of health of 80 % is simulated with 8 of its rated
       10 kWh, but a replacement buys, and the database prices, 10 kWh; `{"Battery": 10.0}` replaces the extracted
@@ -204,9 +213,7 @@ class EconomicContext:
     # that comes with a battery): they stay cost subjects, priced at zero, and live that system's
     # life.
     costless_subjects: Dict[str, CostlessPart] = field(default_factory=dict)
-    # Component -> the extra cost subject that is its purchase, whose facts replace the component's own:
-    purchased_as: Dict[str, str] = field(default_factory=dict)
-    # What the caller states about the purchase of a simulated component, by subject name (a quoted solar array):
+    # What the caller states about the purchase of a simulated component, by component name (a quoted solar array):
     subject_cost_overrides: Dict[str, SubjectCostOverride] = field(default_factory=dict)
     # The size each subject is bought at, by subject name, where it differs from the size the
     # simulation runs (a faded battery), in the size unit the adapter extracts:
@@ -882,27 +889,6 @@ def build_evaluation_inputs(
     return inputs
 
 
-def _take_out_components_purchased_as_extra_subjects(inputs: EvaluationInputs, context: EconomicContext) -> None:
-    """Take the cost facts of the components in `EconomicContext.purchased_as` out of the inputs, in place.
-
-    Args:
-        inputs: The simulation-derived record, before the extra cost subjects are added.
-        context: What the system setup declared.
-
-    Raises:
-        ValueError: If a component has no cost facts, or the subject it is purchased as is not an extra cost subject.
-            Either would price the device twice or not at all.
-    """
-    components, extra = {item.subject for item in inputs.cost_facts}, {item.subject for item in context.extra_cost_facts}
-    wrong = [f"{name} as {subject}" for name, subject in context.purchased_as.items() if name not in components or subject not in extra]
-    if wrong:
-        raise ValueError(
-            f"EconomicContext.purchased_as names {', '.join(wrong)}, but the component must be an extracted cost subject and the other an "
-            f"extra one. Extracted: {', '.join(sorted(components))}. Extra: {', '.join(sorted(extra))}."
-        )
-    inputs.cost_facts = [item for item in inputs.cost_facts if item.subject not in context.purchased_as]
-
-
 def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
     """Merge the setup-declared `EconomicContext` into the simulation-derived inputs, in place.
 
@@ -920,7 +906,6 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         inputs.existing_assets = context.existing_assets
     if context.subsidy_context is not None:
         inputs.subsidy_context = context.subsidy_context
-    _take_out_components_purchased_as_extra_subjects(inputs, context)
     for subject_facts in context.extra_cost_facts:
         inputs.cost_facts.append(subject_facts)
     matched_subjects = set()
@@ -950,12 +935,13 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         if part is not None:
             zeroed_subjects.add(subject_facts.subject)
             subject_facts.facts = part.applied_to(subject_facts.facts)
+    known_subjects = ", ".join(sorted(item.subject for item in inputs.cost_facts)) or "(none)"
+    unmatched_overrides = sorted(set(context.subject_cost_overrides) - {item.subject for item in inputs.cost_facts})
     for subject_facts in inputs.cost_facts:
         override = context.subject_cost_overrides.get(subject_facts.subject)
         if override is not None:
             subject_facts.facts = override.applied_to(subject_facts.facts)
-    known_subjects = ", ".join(sorted(item.subject for item in inputs.cost_facts)) or "(none)"
-    unmatched_overrides = sorted(set(context.subject_cost_overrides) - {item.subject for item in inputs.cost_facts})
+            subject_facts.subject = override.subject or subject_facts.subject
     if unmatched_overrides:
         raise ValueError(
             f"EconomicContext.subject_cost_overrides names {', '.join(unmatched_overrides)}, which no extracted cost subject "

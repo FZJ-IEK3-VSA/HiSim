@@ -7,9 +7,10 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
+from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.capabilities import CapabilityDocument, ProbeSet
 from hisim.renovisor.cooling import AirConditioning
-from hisim.renovisor.cooling_unit import CoolingCapacities, CoolingUnit
+from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.report import ReportStatus
 from hisim.renovisor.roles import WriteOrigin
 from hisim.renovisor.run import Calculation, ExitCode
@@ -59,8 +60,7 @@ class Sizes:
     @staticmethod
     def priced(system: TranslatedSystem, subject: str) -> List[float]:
         """Return the size of each purchase of a cost subject."""
-        assert system.economic_context is not None
-        return [item.facts.size for item in system.economic_context.extra_cost_facts if item.subject == subject]
+        return [facts.size for name, facts in Units.purchases(system).items() if name == subject]
 
     @staticmethod
     def registered(system: TranslatedSystem) -> List[float]:
@@ -153,18 +153,14 @@ class TestTheSizeOfAUnit:
 
     def test_the_note_of_a_unit_within_the_sizes(self) -> None:
         """Only a unit above the largest size gets the sentence on the rounding."""
-        assert "rounded up" not in AirConditioning.sized_note(CoolingUnit.for_load(7100.0), AirConditioning.HOUSE_AFTER_THE_PACKAGE)
-        assert "rounded up" in AirConditioning.sized_note(CoolingUnit.for_load(7101.0), AirConditioning.HOUSE_AFTER_THE_PACKAGE)
+        assert "rounded up" not in AirConditioning.sized_note(CoolingUnit.for_load(7100.0, AirConditionerType.SPLIT), AirConditioning.HOUSE_AFTER_THE_PACKAGE)
+        assert "rounded up" in AirConditioning.sized_note(CoolingUnit.for_load(7101.0, AirConditionerType.SPLIT), AirConditioning.HOUSE_AFTER_THE_PACKAGE)
 
     def test_the_note_of_a_house_that_needs_more_than_hisim_simulates(self) -> None:
         """A load of 55 kW gets the 50 kW the assembly takes, and the note says that this is less than the load."""
         assert "50000 W (less than the load, because it is the largest unit HiSim simulates)" in AirConditioning.sized_note(
-            CoolingUnit.for_load(55000.0), AirConditioning.HOUSE_BEFORE_THE_PACKAGE
+            CoolingUnit.for_load(55000.0, AirConditionerType.SPLIT), AirConditioning.HOUSE_BEFORE_THE_PACKAGE
         )
-
-    def test_a_house_without_a_unit_has_no_capacity(self) -> None:
-        """Neither a missing house nor one without a unit gives the costs a size."""
-        assert AirConditioning.capacities(None, None) == CoolingCapacities(None, None)
 
 
 @pytest.mark.base

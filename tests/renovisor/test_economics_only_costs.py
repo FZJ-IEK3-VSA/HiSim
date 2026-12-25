@@ -23,7 +23,6 @@ from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling import AirConditioning
-from hisim.renovisor.cooling_unit import CoolingCapacities
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.economics_only_costs import ClassChoice, CostPart, EconomicsOnlyCosts, Renewal, SizeBasis
@@ -105,7 +104,7 @@ def acting_on(*measure_ids: str) -> Whitelist:
 
 
 def built(
-    request: Request, database: Optional[CostDatabase] = None, also_implemented: Sequence[str] = (), cooling: CoolingCapacities = CoolingCapacities()
+    request: Request, database: Optional[CostDatabase] = None, also_implemented: Sequence[str] = ()
 ) -> Tuple[Dict[str, ComponentCostFacts], List[ExistingAsset], EconomicContextResult]:
     """Build the economics-only subjects of *request*, with the measures of its package implemented.
 
@@ -113,7 +112,6 @@ def built(
         request: The request.
         database: The cost database, the shipped one when None.
         also_implemented: Further measures off the list, whose part of the house is then kept and renewed.
-        cooling: The capacities the air conditioners are simulated with.
 
     Returns:
         ``(facts by subject, register entries, result)``.
@@ -121,7 +119,7 @@ def built(
     whitelist = acting_on(*also_implemented, *(measure.id for measure in request.measures))
     applied = apply(request, request.measures, whitelist)
     result = EconomicContextResult(context=EconomicContext())
-    subjects, assets = EconomicsOnlyCosts(request, applied, House.envelope(), House.FLOOR_AREA_IN_M2, database, whitelist, cooling).build(result)
+    subjects, assets = EconomicsOnlyCosts(request, applied, House.envelope(), House.FLOOR_AREA_IN_M2, database, whitelist).build(result)
     return {item.subject: item.facts for item in subjects}, assets, result
 
 
@@ -164,11 +162,12 @@ class TestTheTable:
         [(measure_id, part) for measure_id, cost in sorted(EconomicsOnlyCosts.COSTS.items()) for part in cost.parts if part.choice.option],
     )
     def test_every_value_of_a_choosing_option_has_its_class(self, measure_id: str, part: CostPart) -> None:
-        """Each catalogue value names a class, and no class is named for a value the catalogue lacks."""
+        """Each catalogue value names a class, and no class is named for a value the catalogue lacks; the simulated air conditioners have none."""
         option = CatalogueTable.option(measure_id, str(part.choice.option))
 
         assert option is not None and option.values is not None
-        assert set(part.choice.by_value) == set(option.values)
+        simulated = {"split", "multi_split", "vrf"} if measure_id == "air_conditioners" else set()
+        assert set(part.choice.by_value) == set(option.values) - simulated
 
     def test_a_measure_is_acted_on_only_when_ireland_has_a_row_for_every_class_it_can_buy(self) -> None:
         """A measure off the list with one class unpriced would leave some Irish plans without their totals."""
@@ -272,8 +271,11 @@ class TestWhatEachMeasureBuys:
         "low_energy_lighting": ({}, [("low_energy_lighting", ComponentType.LOW_ENERGY_LIGHTING, 1.0, Units.ANY, 1, False)]),
         "white_appliances": ({}, [("white_appliances", ComponentType.WHITE_APPLIANCES, 1.0, Units.ANY, 1, False)]),
         "air_conditioners": (
-            {"type_of_system": "vrf", "cooling_rating_points": [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]},
-            [("air_conditioners", ComponentType.AIR_CONDITIONER_VRF, 7.0, Units.KILOWATT, 1, False)],
+            {
+                "type_of_system": "evaporative_cooling",
+                "cooling_rating_points": [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}],
+            },
+            [("air_conditioners", ComponentType.EVAPORATIVE_COOLER, 7.0, Units.KILOWATT, 1, False)],
         ),
         "temperature_control_system": (
             {"type_of_system": "smart_heating_control_system"},
@@ -379,28 +381,19 @@ class TestTheSizeBases:
 
         assert (facts.size, facts.size_unit, facts.asset_class) == (3.0, Units.KILOWATT, ComponentType.WINDTURBINE)
 
-    def test_an_air_conditioner_is_sized_by_its_cooling_capacity_at_35_degrees(self) -> None:
+    def test_an_evaporative_cooler_is_sized_by_its_cooling_capacity_at_35_degrees(self) -> None:
         """Of 3.5 kW at 35 °C and 4.1 kW at 20 °C the unit is one of 3.5 kW, which is the size it is sold by."""
         points = [
             {"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 3500},
             {"outdoor_temperature_in_celsius": 20, "efficiency": 4.5, "capacity_in_watt": 4100},
         ]
-        facts = facts_of({"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": points}})
+        facts = facts_of({"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling", "cooling_rating_points": points}})
 
         assert (facts.size, facts.size_unit) == (3.5, Units.KILOWATT)
 
-    def test_an_air_conditioner_of_unstated_size_is_priced_as_the_unit_that_is_simulated(self) -> None:
-        """Without cooling points the translator sizes the unit for the house after the package, here 3.5 kW; the price is that size's."""
-        request = request_with({"id": "air_conditioners", "options": {"type_of_system": "split"}})
-        facts, _assets, result = built(request, cooling=CoolingCapacities(after_in_kilowatt=3.5))
-
-        assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (3.5, Units.KILOWATT)
-        assert "so the unit is of 3.5 kW, sized for the house" in result.subject_notes["air_conditioners"]
-        assert not facts["air_conditioners"].price_is_unknown
-
-    def test_an_air_conditioner_of_unstated_size_needs_the_simulated_capacity(self) -> None:
-        """Without it the price would be a guess, so the costs are refused."""
-        with pytest.raises(TranslatorError, match="its simulated capacity, which was not given"):
+    def test_a_split_unit_without_a_component_is_refused(self) -> None:
+        """A split unit is priced as its component; without one its price would be a second reading of the request."""
+        with pytest.raises(TranslatorError, match="'air_conditioners' states type_of_system 'split', which is neither simulated nor priced"):
             built(request_with({"id": "air_conditioners", "options": {"type_of_system": "split"}}))
 
     def test_an_evaporative_cooler_without_a_cooling_capacity_is_unpriced(self) -> None:

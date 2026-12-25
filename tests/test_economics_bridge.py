@@ -46,7 +46,7 @@ from hisim import loadtypes, utils
 from hisim.config import SizingContext
 from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.economics import bridge, serialization
-from hisim.economics.bridge import EconomicContext
+from hisim.economics.bridge import EconomicContext, SubjectCostOverride
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError, CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -54,6 +54,7 @@ from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.plausibility import CheckIds, CheckStatus, run_plausibility_checks
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.reporting import render_plausibility_findings
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.uncertainty import UncertainValue
@@ -739,29 +740,19 @@ class TestContextMerge:
         assert "BatteryControllr" in logged and "PVSystem" in logged and "not zeroed" in logged
         assert inputs.cost_facts[0].facts.investment_cost_override_in_euro is None
 
-    def test_a_component_purchased_as_an_extra_subject_is_priced_once(self):
-        """The component's own facts go and the extra subject's stay, so the device is bought once, at the caller's class and size."""
+    def test_a_component_is_filed_under_the_subject_its_caller_names(self):
+        """Its class and size stay those of the component; only the name, the register rule and the size's origin are the caller's."""
         inputs = self._inputs()
-        purchase = SubjectCostFacts(
-            subject="solar_roof",
-            facts=ComponentCostFacts(asset_class=loadtypes.ComponentType.PV, size=6.0, size_unit=loadtypes.Units.KILOWATT),
-        )
-        context = EconomicContext(extra_cost_facts=[purchase], purchased_as={"PVSystem": "solar_roof"})
+        before = inputs.cost_facts[0].facts
+        origin = StatedProvenance(ParameterOrigin.REQUEST, source_text="the calculation request", request_pointer="/size")
+        override = SubjectCostOverride(own_register_entry=True, subject="solar_roof", size_origin=origin)
 
-        bridge._merge_context(inputs, context)  # pylint: disable=protected-access
+        bridge._merge_context(inputs, EconomicContext(subject_cost_overrides={"PVSystem": override}))  # pylint: disable=protected-access
 
-        assert [(item.subject, item.facts.size) for item in inputs.cost_facts] == [("solar_roof", 6.0)]
-
-    @pytest.mark.parametrize("component, subject", [("PVSystem", "misspelled_roof"), ("MisspelledComponent", "solar_roof")])
-    def test_a_purchase_that_names_nothing_is_refused(self, component, subject):
-        """A misspelled component would be priced twice, and one whose purchase is not declared not at all."""
-        purchase = SubjectCostFacts(
-            subject="solar_roof",
-            facts=ComponentCostFacts(asset_class=loadtypes.ComponentType.PV, size=6.0, size_unit=loadtypes.Units.KILOWATT),
-        )
-        context = EconomicContext(extra_cost_facts=[purchase], purchased_as={component: subject})
-        with pytest.raises(ValueError, match=f"purchased_as names {component} as {subject}"):
-            bridge._merge_context(self._inputs(), context)  # pylint: disable=protected-access
+        assert [item.subject for item in inputs.cost_facts] == ["solar_roof"]
+        facts = inputs.cost_facts[0].facts
+        assert (facts.asset_class, facts.size, facts.own_register_entry) == (before.asset_class, before.size, True)
+        assert facts.stated_provenance["size"] == origin
 
     def test_a_costless_subject_keeps_its_facts_but_costs_nothing(self):
         """Part of another purchase (renovisorissues #77), so every amount of its own is zero.

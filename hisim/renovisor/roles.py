@@ -134,6 +134,7 @@ class WriteRole(str, Enum):
 
     COOLING_POWER = "cooling.nominal_cooling_power_in_watt"
     COOLING_RATED_EFFICIENCY = "cooling.rated_energy_efficiency_ratio"
+    COOLING_TYPE = "cooling.air_conditioner_type"
 
     @classmethod
     def element_u_value(cls, element: ThermalElement) -> "WriteRole":
@@ -363,6 +364,7 @@ class ComposedRoleTable:
             WriteRole.SOLAR_TILT: ImportParamTarget("solar", "tilt_in_degree"),
             WriteRole.COOLING_POWER: ImportParamTarget("cooling", "nominal_cooling_power_in_watt"),
             WriteRole.COOLING_RATED_EFFICIENCY: ImportParamTarget("cooling", "rated_energy_efficiency_ratio"),
+            WriteRole.COOLING_TYPE: ImportParamTarget("cooling", "air_conditioner_type"),
         }
     )
 
@@ -415,6 +417,7 @@ class ComposedRoleTable:
             WriteRole.SOLAR_TILT: FieldTarget(names.solar_thermal, "tilt"),
             WriteRole.COOLING_POWER: FieldTarget(names.cooling, "nominal_cooling_power_w"),
             WriteRole.COOLING_RATED_EFFICIENCY: FieldTarget(names.cooling, "rated_energy_efficiency_ratio"),
+            WriteRole.COOLING_TYPE: FieldTarget(names.cooling, "air_conditioner_type"),
         }
 
     @property

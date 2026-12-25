@@ -12,10 +12,14 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 import pytest
 
+from hisim.economics.bridge import _merge_context
+from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
+from hisim.economics.facts import ComponentCostFacts
 from hisim.energy_system.executor import run_energy_system
-from hisim.loadtypes import ComponentType
+from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.cooling_unit import CoolingUnit
+from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import ProblemCode, Request, RequestError
 from hisim.renovisor.run import Calculation, ExitCode
@@ -62,6 +66,21 @@ class Units:
         found = next(line for line in measure["options"] if line["name"] == option)
         return ReportStatus(found["status"]), found.get("note")
 
+    @classmethod
+    def purchases(cls, system: TranslatedSystem) -> Dict[str, ComponentCostFacts]:
+        """Return the cost facts of every air conditioner the engine prices, by subject, as a run merges them."""
+        assert system.economic_context is not None
+        twin = RealizedTwin.of(system.model)
+        facts = {name: twin.facts_of_component(name) for name, _, _ in twin.components}
+        inputs = EvaluationInputs(
+            simulation_year=2026, simulated_period_fraction=1.0,
+            cost_facts=[SubjectCostFacts(name, found) for name, found in facts.items() if found is not None],
+        )
+        _merge_context(inputs, copy.deepcopy(system.economic_context))
+        found_units = [item for item in inputs.cost_facts if "air_conditioners" in item.subject or item.subject == cls.UNIT]
+        assert len({item.subject for item in found_units}) == len(found_units)
+        return {item.subject: item.facts for item in found_units}
+
 
 @pytest.mark.base
 class TestCoolingUnit:
@@ -102,7 +121,7 @@ class TestCoolingUnit:
     )
     def test_the_smallest_size_that_covers_the_load_is_taken(self, load_in_watt: float, expected_in_watt: float) -> None:
         """Above 7.1 kW the sizes go in steps of 0.5 kW, up to the 50 kW HiSim simulates."""
-        unit = CoolingUnit.for_load(load_in_watt)
+        unit = CoolingUnit.for_load(load_in_watt, AirConditionerType.VRF)
         assert (unit.nominal_cooling_power_in_watt, unit.design_load_in_watt) == (expected_in_watt, load_in_watt)
 
     @pytest.mark.parametrize("temperatures, chosen", [((20, 30, 40), 40), ((20, 33, 40), 33), ((25,), 25), ((46, 35), 35)])
@@ -120,7 +139,7 @@ class TestCoolingUnit:
         """The assembly refuses a value outside its range, so the check of the request must know the same range."""
         parameters = default_assembly_resolver().resolve("cooling/simple_air_conditioner", "test").model.parameters
         power, efficiency = parameters["nominal_cooling_power_in_watt"], parameters["rated_energy_efficiency_ratio"]
-        unit = CoolingUnit.for_load(0.0)
+        unit = CoolingUnit.for_load(0.0, AirConditionerType.SPLIT)
         assert (power.default, efficiency.default) == (unit.nominal_cooling_power_in_watt, unit.rated_energy_efficiency_ratio)
         assert efficiency.range == (
             CoolingUnit.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO, CoolingUnit.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO
@@ -357,9 +376,7 @@ class TestTheTranslatedHouse:
         status, note = Units.option_line(system, "cooling_rating_points")
         assert status is ReportStatus.DEFAULTED and "heating points do not say how much a unit cools" in str(note)
         assert not system.report.to_json()["energy_effect_not_simulated"]
-        assert system.economic_context is not None
-        facts = [item.facts for item in system.economic_context.extra_cost_facts if item.subject == "air_conditioners"]
-        assert [item.size for item in facts] == [2.0]
+        assert Units.purchases(system)["air_conditioners"].size == 2.0
 
     def test_the_type_of_a_planned_unit_counts(self) -> None:
         """A multi-split unit in place of a split unit is reported as approximated, because it is simulated as one unit."""
@@ -411,30 +428,6 @@ class TestTheTranslatedHouse:
         system = translate(Units.house({}, {Units.SET_POINTS: {"heating_setpoint_in_celsius": 24, "cooling_setpoint_in_celsius": 23}}))
         thermostat = config_of(system, "RoomThermostat")
         assert (thermostat["set_heating_temperature_in_celsius"], thermostat["set_cooling_temperature_in_celsius"]) == (24.0, 23.0)
-
-    @pytest.mark.parametrize(
-        "kind, asset_class",
-        [
-            ("split", ComponentType.AIR_CONDITIONER_SPLIT), ("multi_split", ComponentType.AIR_CONDITIONER_MULTI_SPLIT),
-            ("vrf", ComponentType.AIR_CONDITIONER_VRF),
-        ],
-    )
-    @pytest.mark.parametrize("is_planned", [True, False])
-    def test_the_unit_is_bought_once_at_the_price_of_its_type(self, kind: str, asset_class: ComponentType, is_planned: bool) -> None:
-        """The simulated component is a split unit for every type; its own cost facts give way to those of the stated type."""
-        options = {"type_of_system": kind, "cooling_rating_points": [Units.point(35, 3.0, 7000)]}
-        system = translate(Units.planned(options, Units.house(None)) if is_planned else Units.house(options))
-        assert system.economic_context is not None
-
-        subject = system.economic_context.purchased_as[Units.UNIT]
-        assert subject == ("air_conditioners" if is_planned else "existing_air_conditioners")
-        facts = [item.facts for item in system.economic_context.extra_cost_facts if item.subject == subject]
-        assert [(item.asset_class, item.size) for item in facts] == [(asset_class, 7.0)]
-
-    def test_a_house_without_a_unit_states_no_purchase(self) -> None:
-        """No component is taken out of the costs of a house that has no air conditioner."""
-        context = translate(Units.house(None)).economic_context
-        assert context is not None and context.purchased_as == {}
 
 
 class OneDay:

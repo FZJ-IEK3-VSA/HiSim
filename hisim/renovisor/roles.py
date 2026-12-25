@@ -171,8 +171,8 @@ class SystemNames:
 
     Centralising the names removes repeated string literals across the translator, economics
     context builder, emitter reach check, result builder, and package measure registry. A component of the house itself
-    has a plain name (``"Building"``), one inside an assembly the address of its import and member
-    (``"heating-Boiler"``, ``"battery-battery-Battery"``).
+    has a plain name (``"Building"``), one inside an assembly the address of its import, the import's instance where it has
+    instances, and its member (``"heating-Boiler"``, ``"battery-battery-Battery"``).
 
     Args:
         building: Component name of the building.

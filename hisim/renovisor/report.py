@@ -135,7 +135,7 @@ class MappingReport:
     MEASURES_FIELD: ClassVar[str] = "measures"
 
     #: The key of the write-provenance table, one entry per written config field, constructor
-    #: argument, or variant selection, sorted by target field name.
+    #: argument or import, sorted by target field name.
     WRITES_FIELD: ClassVar[str] = "writes"
 
     #: The statuses of a measure line the translation acts on. A measure whose line reads

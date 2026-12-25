@@ -5921,7 +5921,7 @@
                   "nominal_cooling_power_w": {
                     "type": "number"
                   },
-                  "eta_carnot": {
+                  "rated_energy_efficiency_ratio": {
                     "type": "number"
                   },
                   "evaporator_approach_in_kelvin": {
@@ -5969,9 +5969,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "setpoint_temperature_c": {
-                    "type": "number"
-                  },
                   "deadband_k": {
                     "type": "number"
                   }

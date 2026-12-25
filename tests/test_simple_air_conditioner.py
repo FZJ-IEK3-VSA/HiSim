@@ -127,47 +127,6 @@ def _wire_component_inputs(
     return stsv, index_map
 
 
-def _wire_controller_and_component(
-    controller: SimpleAirConditionerController,
-    component: SimpleAirConditioner,
-    *,
-    outdoor_air_temperature_in_celsius: float,
-    indoor_air_temperature_in_celsius: float,
-) -> tuple[cp.SingleTimeStepValues, dict[str, int]]:
-    """Wire a controller and a component to fake air temperatures and return the stsv and its component output slots."""
-    number_of_values = 3 + len(component.outputs)
-    stsv: cp.SingleTimeStepValues = cp.SingleTimeStepValues(number_of_values)
-
-    t_out_output = cp.ComponentOutput(
-        "FakeWeather",
-        component.TemperatureOutside,
-        lt.LoadTypes.TEMPERATURE,
-        lt.Units.CELSIUS,
-        component_id=ComponentID("FakeWeather"),
-    )
-    t_in_output = cp.ComponentOutput(
-        "FakeBuilding",
-        component.TemperatureIndoorAir,
-        lt.LoadTypes.TEMPERATURE,
-        lt.Units.CELSIUS,
-        component_id=ComponentID("FakeBuilding"),
-    )
-
-    # 0 = controller signal, 1 = outdoor air, 2 = indoor air, 3.. = component outputs.
-    controller.operation_modulating_signal_channel.global_index = 0
-    t_out_output.global_index = 1
-    t_in_output.global_index = 2
-    controller.indoor_air_temperature_channel.source_output = t_in_output
-    component.t_out_channel.source_output = t_out_output
-    component.t_indoor_channel.source_output = t_in_output
-    component.modulating_power_signal_channel.source_output = controller.operation_modulating_signal_channel
-    index_map = _assign_output_indices(component, first_output_index=3)
-
-    stsv.values[1] = outdoor_air_temperature_in_celsius
-    stsv.values[2] = indoor_air_temperature_in_celsius
-    return stsv, index_map
-
-
 @pytest.mark.base
 def test_component_cop_calculation() -> None:
     """The published EER is eta_carnot times the Carnot EER between the two refrigerant temperatures."""
@@ -360,6 +319,28 @@ def test_component_rating_point_matches_the_daikin_datasheet_eer() -> None:
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"rated_energy_efficiency_ratio": 5.2},
+        {"rated_energy_efficiency_ratio": 5.2, "evaporator_approach_in_kelvin": 8.0, "condenser_approach_in_kelvin": 14.0},
+    ],
+)
+def test_the_stated_rated_eer_is_reached_at_the_rating_point(fields: dict[str, float]) -> None:
+    """Catches a rated EER that has no effect, or one that other heat exchangers move away from the stated value."""
+    config = SimpleAirConditionerConfig(component_id=ComponentID(name="SimpleAirConditioner"), **fields)
+    energy_efficiency_ratio = SimpleAirConditioner.energy_efficiency_ratio(
+        indoor_air_temperature_in_celsius=27.0,
+        outdoor_air_temperature_in_celsius=35.0,
+        evaporator_approach_in_kelvin=config.evaporator_approach_in_kelvin,
+        condenser_approach_in_kelvin=config.condenser_approach_in_kelvin,
+        eta_carnot=config.eta_carnot,
+        minimal_refrigerant_lift_in_kelvin=config.minimal_refrigerant_lift_in_kelvin,
+    )
+    assert energy_efficiency_ratio == pytest.approx(5.2, rel=1e-12)
+
+
+@pytest.mark.base
 def test_component_eer_falls_as_outdoor_temperature_rises() -> None:
     """The EER decreases strictly from 20 to 45 °C outdoors at 27 °C indoors."""
     config = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
@@ -458,13 +439,14 @@ def test_component_eer_refuses_invalid_parameters(invalid_argument: dict[str, fl
     "invalid_field",
     [
         {"nominal_cooling_power_w": 0.0},
-        {"eta_carnot": 0.0},
+        {"rated_energy_efficiency_ratio": 0.0},
+        {"rated_energy_efficiency_ratio": 9.7},
         {"evaporator_approach_in_kelvin": -1.0},
         {"condenser_approach_in_kelvin": -1.0},
         {"minimal_refrigerant_lift_in_kelvin": 0.0},
         {"nominal_cooling_power_w": float("nan")},
         {"nominal_cooling_power_w": float("inf")},
-        {"eta_carnot": float("nan")},
+        {"rated_energy_efficiency_ratio": float("nan")},
         {"evaporator_approach_in_kelvin": float("nan")},
         {"evaporator_approach_in_kelvin": float("inf")},
         {"condenser_approach_in_kelvin": float("nan")},
@@ -597,96 +579,6 @@ def test_component_does_not_warn_above_the_minimal_lift_or_when_off(recorded_war
 
     assert not recorded_warnings
     assert not component.minimal_refrigerant_lift_warning_logged
-
-
-# ==============================================================================
-# Integration test: controller + component end-to-end
-# ==============================================================================
-
-
-@pytest.mark.base
-def test_integration_controller_and_component_end_to_end() -> None:
-    """End-to-end: controller reads indoor temp, commands modulation, component outputs powers.
-
-    Scenario: indoor temp 26 °C (above 24.5 deadband), outdoor 35 °C.
-    The controller should command -1.0, and the component should deliver
-    negative thermal power (cooling) with a positive EER and positive electrical consumption.
-    """
-    my_simulation_parameters = _make_simulation_parameters()
-
-    controller_config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=my_simulation_parameters,
-        config=controller_config,
-    )
-
-    ac_config = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
-    ac = SimpleAirConditioner(
-        my_simulation_parameters=my_simulation_parameters,
-        config=ac_config,
-    )
-
-    stsv, idx = _wire_controller_and_component(
-        controller, ac, outdoor_air_temperature_in_celsius=35.0, indoor_air_temperature_in_celsius=26.0
-    )
-
-    controller.i_save_state()
-    controller.i_restore_state()
-    controller.i_simulate(0, stsv, False)
-    assert stsv.values[0] == pytest.approx(0.0)
-
-    controller.i_save_state()
-    controller.i_restore_state()
-    controller.i_simulate(1, stsv, False)
-    assert stsv.values[0] == pytest.approx(-1.0)
-
-    ac.i_simulate(1, stsv, False)
-
-    expected_energy_efficiency_ratio = _expected_energy_efficiency_ratio(
-        ac.config, indoor_air_temperature_in_celsius=26.0, outdoor_air_temperature_in_celsius=35.0
-    )
-    assert stsv.values[idx["cop"]] == pytest.approx(expected_energy_efficiency_ratio, rel=1e-12)
-    assert stsv.values[idx["thermal_power"]] == pytest.approx(-2000.0, rel=1e-6, abs=1e-3)
-    assert stsv.values[idx["electric_power"]] == pytest.approx(2000.0 / expected_energy_efficiency_ratio, rel=1e-12)
-    assert stsv.values[idx["running_state"]] == 1
-    assert stsv.values[idx["thermal_power"]] < 0
-    assert stsv.values[idx["electric_power"]] > 0
-
-
-@pytest.mark.base
-def test_integration_controller_off_and_component_idle() -> None:
-    """End-to-end: indoor temp 22 °C (below 23.5) commands off; component outputs zero."""
-    my_simulation_parameters = _make_simulation_parameters()
-
-    controller_config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=my_simulation_parameters,
-        config=controller_config,
-    )
-
-    ac_config = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
-    ac = SimpleAirConditioner(
-        my_simulation_parameters=my_simulation_parameters,
-        config=ac_config,
-    )
-
-    stsv, idx = _wire_controller_and_component(
-        controller, ac, outdoor_air_temperature_in_celsius=30.0, indoor_air_temperature_in_celsius=22.0
-    )
-
-    controller.i_save_state()
-    controller.i_restore_state()
-    controller.i_simulate(0, stsv, False)
-    assert stsv.values[0] == pytest.approx(0.0)
-
-    controller.i_save_state()
-    controller.i_restore_state()
-    controller.i_simulate(1, stsv, False)
-    assert stsv.values[0] == pytest.approx(0.0)
-
-    ac.i_simulate(1, stsv, False)
-
-    assert all(stsv.values[index] == 0.0 for index in idx.values())
 
 
 # ==============================================================================

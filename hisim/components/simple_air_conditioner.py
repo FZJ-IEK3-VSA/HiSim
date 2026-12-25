@@ -4,8 +4,8 @@ This module provides a physically-grounded, minimal air-conditioning component f
 The :class:`SimpleAirConditioner` computes an energy efficiency ratio (EER) from a Carnot cycle
 between the evaporator and condenser refrigerant temperatures, and delivers a negative thermal
 power (heat removed from the space) whenever :class:`SimpleAirConditionerController` commands
-cooling. The controller uses a hysteresis band around a 24 °C setpoint to avoid rapid on/off
-cycling.
+cooling. The controller cools only outside the heating season and holds the room thermostat's cooling
+set point within a hysteresis band, which avoids rapid on/off cycling.
 
 The EER is the cooling power divided by the electrical power; the electrical power and the heat
 drawn from the building together leave the device as heat to the ambient air. The unit cools even
@@ -109,14 +109,14 @@ class SimpleAirConditionerConfig(ConfigBase):
         EER = eta_carnot * T_evaporator[K] / max(T_condenser[K] - T_evaporator[K], minimal_refrigerant_lift_in_kelvin)
         electrical_power_in_watt = cooling_power_in_watt / EER
 
-    ``eta_carnot`` is calibrated so the law gives the rated EER of a named split unit at the EN 14511 cooling
-    rating condition (35 °C outdoor dry bulb, 27 °C indoor dry bulb). The source is the Daikin FTXP20N + RXP20N
+    ``eta_carnot`` (:attr:`eta_carnot`) follows from the rated EER: the law gives that EER at the EN 14511 cooling
+    rating condition (35 °C outdoor dry bulb, 27 °C indoor dry bulb). The default is a named split unit. The source is the Daikin FTXP20N + RXP20N
     pair: 2.00 kW nominal cooling capacity, 0.530 kW nominal cooling power input and a nominal EER of 3.75, in
     "FTXP-N + RXP-N Product flyer" ECPEN23-046 (01/2023),
     https://www.daikin.eu/content/dam/document-library/catalogues/ac/split/FTXP-N,%20RXP-N_Product%20flyer_ECPEN23-046_English.pdf,
     read 2026-12-10. With approaches of 12 K and 10 K the rated lift is 35 + 10 - 27 + 12 = 30 K and the evaporator
-    is at 27 - 12 + 273.15 = 288.15 K, so ``eta_carnot = 3.75 * 30 / 288.15 = 0.390421``. Changing either approach
-    without recalibrating ``eta_carnot`` moves the rated EER.
+    is at 27 - 12 + 273.15 = 288.15 K, so ``eta_carnot = 3.75 * 30 / 288.15 = 0.390421``. With other approaches
+    ``eta_carnot`` changes and the rated EER stays.
 
     The 10 K minimum lift is the model limit the owner chose on 2026-12-10: below it the Carnot law has no evidence
     and the EER would grow without bound. It is a clamp on the model, not a device limit; it is written down here,
@@ -145,21 +145,9 @@ class SimpleAirConditionerConfig(ConfigBase):
     component_id: ComponentID
     #: Nominal cooling power of the Daikin FTXP20N + RXP20N at 35/27 °C, in W (product flyer named above).
     nominal_cooling_power_w: float = field(default=2000.0, metadata={"unit": Units.WATT})
-    #: Dimensionless share of the Carnot EER the machine reaches, calibrated by the formula in the class docstring.
-    eta_carnot: float = field(
-        default=RATED_ENERGY_EFFICIENCY_RATIO
-        * (
-            RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
-            + DEFAULT_CONDENSER_APPROACH_IN_KELVIN
-            - RATING_INDOOR_AIR_TEMPERATURE_IN_CELSIUS
-            + DEFAULT_EVAPORATOR_APPROACH_IN_KELVIN
-        )
-        / (
-            RATING_INDOOR_AIR_TEMPERATURE_IN_CELSIUS
-            - DEFAULT_EVAPORATOR_APPROACH_IN_KELVIN
-            + RefrigerantCycle.ZERO_CELSIUS_IN_KELVIN
-        )
-    )
+    #: Cooling power divided by electrical power at the EN 14511 rating condition of 35 °C outdoors and 27 °C indoors,
+    #: dimensionless. At most about 9.6 with the default approaches, where the machine would reach the Carnot limit.
+    rated_energy_efficiency_ratio: float = field(default=RATED_ENERGY_EFFICIENCY_RATIO, metadata={"unit": Units.ANY})
     #: Difference between indoor air and evaporating refrigerant, in K: 12 K, the upper end of the typical 8-12 K
     #: direct-expansion air-coil range in the Elysia Tools "Condensing / Evaporating Temperature Calculator",
     #: https://elysiatools.com/en/tools/condensing-temperature-calculator (last updated 2026-07-25, read 2026-12-10).
@@ -172,15 +160,35 @@ class SimpleAirConditionerConfig(ConfigBase):
         default=DEFAULT_MINIMAL_REFRIGERANT_LIFT_IN_KELVIN, metadata={"unit": Units.KELVIN}
     )
 
+    @property
+    def eta_carnot(self) -> float:
+        """Return the share of the Carnot EER the machine reaches, from its rated EER.
+
+        Example: 3.75 * 30 K / 288.15 K = 0.390421 for the default unit.
+        """
+        rated_lift_in_kelvin = max(
+            self.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
+            + self.condenser_approach_in_kelvin
+            - self.RATING_INDOOR_AIR_TEMPERATURE_IN_CELSIUS
+            + self.evaporator_approach_in_kelvin,
+            self.minimal_refrigerant_lift_in_kelvin,
+        )
+        rated_evaporator_temperature_in_kelvin = (
+            self.RATING_INDOOR_AIR_TEMPERATURE_IN_CELSIUS - self.evaporator_approach_in_kelvin + RefrigerantCycle.ZERO_CELSIUS_IN_KELVIN
+        )
+        return self.rated_energy_efficiency_ratio * rated_lift_in_kelvin / rated_evaporator_temperature_in_kelvin
+
     def __post_init__(self) -> None:
         """Refuse a configuration that would make the cooling power or the EER undefined.
 
         Raises:
-            ValueError: If the nominal power, the Carnot share, an approach or the minimum lift is NaN, infinite or
-                outside its domain.
+            ValueError: If the nominal power, the rated EER, an approach or the minimum lift is NaN, infinite or outside
+                its domain, or if the rated EER is above the Carnot limit.
         """
         if not math.isfinite(self.nominal_cooling_power_w) or self.nominal_cooling_power_w <= 0.0:
             raise ValueError(f"The nominal cooling power must be finite and positive, not {self.nominal_cooling_power_w} W.")
+        if not math.isfinite(self.rated_energy_efficiency_ratio) or self.rated_energy_efficiency_ratio <= 0.0:
+            raise ValueError(f"The rated EER must be finite and positive, not {self.rated_energy_efficiency_ratio}.")
         RefrigerantCycle.check_parameters(
             eta_carnot=self.eta_carnot,
             evaporator_approach_in_kelvin=self.evaporator_approach_in_kelvin,
@@ -191,10 +199,10 @@ class SimpleAirConditionerConfig(ConfigBase):
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> SimpleAirConditionerConfig:
-        """Return the 2 kW Daikin FTXP20N + RXP20N split unit with its sourced Carnot calibration.
+        """Return the 2 kW Daikin FTXP20N + RXP20N split unit with its sourced rated EER.
 
         The 2 kW nominal cooling power, the 12 K evaporator and 10 K condenser approaches, the 10 K minimum
-        refrigerant lift and ``eta_carnot`` calibrated to the rated EER of 3.75 at 35/27 °C are the machine the
+        refrigerant lift and the rated EER of 3.75 at 35/27 °C are the machine the
         preset names. ``standard`` is the one fleet default; a different unit is configured through its fields.
 
         Args:
@@ -388,12 +396,12 @@ class SimpleAirConditioner(cp.PhysicsComponent):
         ]
 
     def get_default_connections_from_building(self) -> list[cp.ComponentConnection]:
-        """Connect to default building component for indoor air temperature."""
+        """Return the connection of the indoor air temperature at the start of the step, which is the same in every pass."""
         return [
             cp.ComponentConnection(
                 self.TemperatureIndoorAir,
                 "Building",
-                "TemperatureIndoorAir",
+                "TemperatureIndoorAirAtStartOfStepInCelsius",
             )
         ]
 
@@ -799,58 +807,38 @@ class SimpleAirConditioner(cp.PhysicsComponent):
 @dataclass_json
 @dataclass
 class SimpleAirConditionerControllerConfig(ConfigBase):
-    """Configuration of the simple air conditioner's controller: a setpoint and a dead band.
+    """Configuration of the simple air conditioner's controller: the dead band around the room's cooling set point.
 
-    A two-point hysteresis thermostat. Cooling starts when the indoor air rises above
-    ``setpoint_temperature_c + deadband_k`` and stops when it falls below
-    ``setpoint_temperature_c - deadband_k``; inside the band the previous state is kept,
-    which is what stops the machine cycling on and off every time step.
+    Cooling starts when the indoor air rises above the set point plus ``deadband_k`` and stops when it falls below the
+    set point minus ``deadband_k``. The set point is the room thermostat's, so it is no field here.
 
     The named default is :meth:`preset_standard`::
 
         SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-
-    The setpoint is the temperature the residents ask for and the dead band is how much
-    cycling they will tolerate, so neither is derived from the building and no field is
-    sizable.
     """
 
     MAIN_CLASS = "hisim.components.simple_air_conditioner.SimpleAirConditionerController"
 
     component_id: ComponentID
-    #: Indoor air temperature the controller aims at, in °C; the middle of the dead band.
-    setpoint_temperature_c: float = field(default=24.0, metadata={"unit": Units.CELSIUS})
-    #: Half-width of the hysteresis band around the setpoint, in kelvin; finite and positive.
+    #: Half-width of the hysteresis band around the cooling set point, in kelvin; finite and positive.
     deadband_k: float = field(default=0.5, metadata={"unit": Units.KELVIN})
 
     def __post_init__(self) -> None:
-        """Refuse a thermostat configuration whose band or setpoint is not finite.
+        """Refuse a dead band that would switch the machine wrongly.
 
         Raises:
-            ValueError: If the setpoint is NaN or infinite, or the dead band is NaN, infinite
-                or not positive. A negative band reverses the upper and lower thresholds and a
-                NaN band freezes the hysteresis comparison, while a zero band removes the
-                hysteresis the controller exists to provide.
+            ValueError: If the dead band is NaN, infinite or not positive. A negative band swaps the two switching
+                temperatures, NaN keeps the machine in its first state, and zero switches it on and off every step.
         """
-        if not math.isfinite(self.setpoint_temperature_c):
-            raise ValueError(
-                "The simple air conditioner controller needs a finite setpoint_temperature_c, "
-                f"not {self.setpoint_temperature_c!r} °C."
-            )
         if not math.isfinite(self.deadband_k) or self.deadband_k <= 0.0:
-            raise ValueError(
-                "The simple air conditioner controller needs a finite positive deadband_k, "
-                f"not {self.deadband_k!r} K."
-            )
+            raise ValueError(f"The simple air conditioner controller needs a finite positive deadband_k, not {self.deadband_k!r} K.")
 
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> SimpleAirConditionerControllerConfig:
-        """The one thermostat the fleet runs: 24 °C with half a kelvin either side.
+        """Return a dead band of half a kelvin either side of the set point.
 
-        The two field defaults are the whole thermostat, so cooling starts at 24.5 °C and
-        stops at 23.5 °C. The preset is called ``standard`` because a setpoint and a dead
-        band describe no device and no standard — there is nothing else to name it after.
+        Example: with the room thermostat's cooling set point of 25 °C cooling starts at 25.5 °C and stops at 24.5 °C.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -867,39 +855,21 @@ class SimpleAirConditionerControllerConfig(ConfigBase):
 
 
 class SimpleAirConditionerControllerState:
-    """Internal state of the :class:`SimpleAirConditionerController`.
+    """Whether the :class:`SimpleAirConditionerController` cools.
 
-    The controller commits this state at the end of every time step and starts
-    every pass of the next step from that committed copy, so nothing a pass
-    changes here can leak into another pass of the same step.
+    It is committed at the end of every time step, and every pass of the next step starts from the committed copy.
 
     Attributes:
-        state: 1 = cooling, 0 = off.
-        indoor_air_temperature_in_celsius: Indoor air temperature sampled at the
-            end of the previous step, in °C, or ``None`` before the first sample.
+        is_cooling: Whether the machine runs.
     """
 
-    def __init__(
-        self,
-        state: int = 0,
-        indoor_air_temperature_in_celsius: float | None = None,
-    ) -> None:
-        """Initialize the controller state.
-
-        Args:
-            state: 1 = cooling, 0 = off.
-            indoor_air_temperature_in_celsius: Last sampled indoor air temperature,
-                in °C, or ``None`` before any sample.
-        """
-        self.state: int = state
-        self.indoor_air_temperature_in_celsius: float | None = indoor_air_temperature_in_celsius
+    def __init__(self, is_cooling: bool = False) -> None:
+        """Create the state."""
+        self.is_cooling: bool = is_cooling
 
     def clone(self) -> SimpleAirConditionerControllerState:
-        """Return a deep copy of the current state."""
-        return SimpleAirConditionerControllerState(
-            self.state,
-            self.indoor_air_temperature_in_celsius,
-        )
+        """Return a copy of the state."""
+        return SimpleAirConditionerControllerState(self.is_cooling)
 
 
 # ==============================================================================
@@ -908,28 +878,27 @@ class SimpleAirConditionerControllerState:
 
 
 class SimpleAirConditionerController(cp.L1ControllerComponent):
-    """Hysteresis controller for the :class:`SimpleAirConditioner`.
+    """Two-point controller of the :class:`SimpleAirConditioner`.
 
-    Like a digital room thermostat, the controller samples the indoor air
-    temperature once per time step and holds its signal for the next step: every
-    step it decides on the temperature the building reported at the end of the
-    previous step, together with the state it committed then. Every pass of a
-    step therefore sends the same signal.
+    It cools only outside the heating season, which the heating curve publishes. So in winter the machine does not cool
+    away the heat of a boiler, whatever the two set points of the room are.
 
-    Turns cooling on when the sampled indoor temperature rises above
-    ``setpoint_temperature_c + deadband_k`` and off when it falls below
-    ``setpoint_temperature_c - deadband_k``. Within the deadband the previous
-    state is maintained (hysteresis) to prevent rapid cycling. Before the first
-    sample the unit stays off.
+    Outside the season cooling starts when the indoor air is above the room thermostat's cooling set point plus
+    ``deadband_k`` and stops when it is below the set point minus ``deadband_k``. In between the machine stays as it is.
+    With the first day of the heating season it stops.
 
-    The controller outputs a signed modulating power signal:
-    ``-1.0`` for cooling at full capacity, ``0.0`` when off.
+    All three inputs are the same in every pass of a step: the indoor air temperature is the one at the start of the
+    step. So the signal does not depend on the order in which the components are evaluated.
+
+    The signal is ``-1.0`` for cooling at full capacity and ``0.0`` when off.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
     # Input channel names
     TemperatureIndoorAir: str = "TemperatureIndoorAir"
+    EffectiveSetCoolingTemperatureInCelsius: str = "EffectiveSetCoolingTemperatureInCelsius"
+    HeatingSeason: str = "HeatingSeason"
 
     # Output channel names
     ModulatingPowerSignal: str = "ModulatingPowerSignal"
@@ -954,7 +923,7 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
         )
 
         # State initialization
-        self.state: SimpleAirConditionerControllerState = SimpleAirConditionerControllerState(0)
+        self.state: SimpleAirConditionerControllerState = SimpleAirConditionerControllerState()
         self.previous_state: SimpleAirConditionerControllerState = self.state.clone()
 
         # --- Inputs ---
@@ -963,6 +932,20 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
             self.TemperatureIndoorAir,
             LoadTypes.TEMPERATURE,
             Units.CELSIUS,
+            True,
+        )
+        self.cooling_set_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name,
+            self.EffectiveSetCoolingTemperatureInCelsius,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            True,
+        )
+        self.heating_season_channel: cp.ComponentInput = self.add_input(
+            self.component_name,
+            self.HeatingSeason,
+            LoadTypes.ANY,
+            Units.BINARY,
             True,
         )
 
@@ -977,14 +960,36 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
 
         # --- Default connections ---
         self.add_default_connections(self.get_default_connections_from_building())
+        self.add_default_connections(self.get_default_connections_from_room_thermostat())
+        self.add_default_connections(self.get_default_connections_from_heating_curve())
 
     def get_default_connections_from_building(self) -> list[cp.ComponentConnection]:
-        """Connect the controller input to the building indoor air temperature."""
+        """Return the connection of the indoor air temperature at the start of the step."""
         return [
             cp.ComponentConnection(
                 self.TemperatureIndoorAir,
                 "Building",
-                "TemperatureIndoorAir",
+                "TemperatureIndoorAirAtStartOfStepInCelsius",
+            )
+        ]
+
+    def get_default_connections_from_room_thermostat(self) -> list[cp.ComponentConnection]:
+        """Return the connection of the room's cooling set point."""
+        return [
+            cp.ComponentConnection(
+                self.EffectiveSetCoolingTemperatureInCelsius,
+                "RoomThermostat",
+                "EffectiveSetCoolingTemperatureInCelsius",
+            )
+        ]
+
+    def get_default_connections_from_heating_curve(self) -> list[cp.ComponentConnection]:
+        """Return the connection of the heating season."""
+        return [
+            cp.ComponentConnection(
+                self.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             )
         ]
 
@@ -1012,7 +1017,6 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
         """Write configuration to the simulation report."""
         return self.config.get_string_dict() + [
             "Simple Air Conditioner Controller",
-            f"Setpoint temperature: {self.config.setpoint_temperature_c} °C",
             f"Deadband: {self.config.deadband_k} K",
         ]
 
@@ -1021,48 +1025,49 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
     def i_simulate(
         self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool
     ) -> None:
-        """Send this step's signal from the committed state and sample the air for the next step.
-
-        The hysteresis decision reads only :attr:`previous_state`, committed at
-        the end of the previous step, so every pass of a step sends the same
-        signal. This pass's indoor air temperature is stored in the working
-        state and committed by :meth:`i_save_state` for the next step.
+        """Decide whether the machine cools in this step, and send the signal.
 
         Args:
             timestep: Index of the time step being simulated.
-            stsv: The step's values; the indoor air temperature is read from it
-                and the signal is written to it.
+            stsv: The step's values.
             force_convergence: Unused; the signal is the same in every pass.
         """
-        del force_convergence
-        decided_state = self.previous_state.clone()
-        committed_indoor_air_temperature_in_celsius = (
-            self.previous_state.indoor_air_temperature_in_celsius
+        del timestep, force_convergence
+        is_cooling = self.is_cooling_needed(
+            was_cooling=self.previous_state.is_cooling,
+            indoor_air_temperature_in_celsius=stsv.get_input_value(self.indoor_air_temperature_channel),
+            cooling_set_temperature_in_celsius=stsv.get_input_value(self.cooling_set_temperature_channel),
+            deadband_in_kelvin=self.config.deadband_k,
+            is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
         )
-        if committed_indoor_air_temperature_in_celsius is not None:
-            upper_threshold_in_celsius = (
-                self.config.setpoint_temperature_c + self.config.deadband_k
-            )
-            lower_threshold_in_celsius = (
-                self.config.setpoint_temperature_c - self.config.deadband_k
-            )
-            if committed_indoor_air_temperature_in_celsius > upper_threshold_in_celsius:
-                decided_state.state = 1  # turn on cooling
-            elif committed_indoor_air_temperature_in_celsius < lower_threshold_in_celsius:
-                decided_state.state = 0  # turn off cooling
-            # else: within deadband -> maintain previous state (hysteresis)
+        self.state = SimpleAirConditionerControllerState(is_cooling)
+        stsv.set_output_value(self.operation_modulating_signal_channel, -1.0 if is_cooling else 0.0)
 
-        decided_state.indoor_air_temperature_in_celsius = stsv.get_input_value(
-            self.indoor_air_temperature_channel
-        )
-        self.state = decided_state
+    @staticmethod
+    def is_cooling_needed(
+        *,
+        was_cooling: bool,
+        indoor_air_temperature_in_celsius: float,
+        cooling_set_temperature_in_celsius: float,
+        deadband_in_kelvin: float,
+        is_heating_season: bool,
+    ) -> bool:
+        """Return whether the machine cools in this step.
 
-        # Encode state as signed modulating signal: 0.0 = off, -1.0 = cooling
-        if decided_state.state == 1:
-            modulation = -1.0
-        else:
-            modulation = 0.0
-        stsv.set_output_value(self.operation_modulating_signal_channel, modulation)
+        Example: with a set point of 25 °C and a dead band of 0.5 K, 25.6 °C starts it and 25.0 °C leaves it as it was;
+        in the heating season it is off at any temperature.
+
+        Args:
+            was_cooling: Whether it cooled in the step before.
+            indoor_air_temperature_in_celsius: The air at the start of the step.
+            cooling_set_temperature_in_celsius: The room thermostat's cooling set point.
+            deadband_in_kelvin: How far the air may leave the set point before the machine switches.
+            is_heating_season: Whether the day belongs to the heating season.
+        """
+        if is_heating_season:
+            return False
+        excess_in_kelvin = indoor_air_temperature_in_celsius - cooling_set_temperature_in_celsius
+        return excess_in_kelvin > deadband_in_kelvin or (was_cooling and excess_in_kelvin >= -deadband_in_kelvin)
 
     # --- Cost / KPI (controller has no direct costs) ---
 

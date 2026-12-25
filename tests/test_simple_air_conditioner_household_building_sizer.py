@@ -276,12 +276,11 @@ def test_recorded_twin_structure() -> None:
     assert built.minimal_refrigerant_lift_in_kelvin == 10.0
     assert not hasattr(built, "temperature_epsilon_k")
 
-    # Controller config sanity: its preset states both numbers too, so the expanded entry carries the
+    # Controller config sanity: its preset states the dead band too, so the expanded entry carries the
     # preset name and no override, exactly as the machine's block does.
     assert components["cooling-SimpleAirConditionerController"]["preset"] == "standard"
     assert "config" not in components["cooling-SimpleAirConditionerController"]
     built_controller = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    assert built_controller.setpoint_temperature_c == 24.0
     assert built_controller.deadband_k == 0.5
 
 

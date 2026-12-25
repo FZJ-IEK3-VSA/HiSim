@@ -56,10 +56,10 @@ def test_the_electric_car_charges_on_the_surplus_of_a_day_in_may(tmp_path: Path)
 
 
 def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Path) -> None:
-    """The unit draws 22 kWh of heat from the house and holds the room near 24 °C; without it the room gets warmer than 28 °C."""
+    """The unit draws 15 kWh of heat from the house and holds the room near 25 °C; without it the room gets warmer than 28 °C."""
     day = OneDay("simple_air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
 
     unit = "cooling-SimpleAirConditioner"
-    assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == pytest.approx(22.5, abs=2.0)
-    assert day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") == pytest.approx(5.2, abs=0.5)
-    assert day.series("Building", "TemperatureIndoorAir").max() < 26.0
+    assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == pytest.approx(15.5, abs=2.0)
+    assert day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") == pytest.approx(3.4, abs=0.5)
+    assert day.series("Building", "TemperatureIndoorAir").max() < 26.5

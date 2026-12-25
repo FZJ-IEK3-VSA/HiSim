@@ -440,11 +440,13 @@ static:
   SimpleAirConditioner:
     standard:
       - [Weather, TemperatureOutside, TemperatureOutside]
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [Building, TemperatureIndoorAirAtStartOfStepInCelsius, TemperatureIndoorAir]
       - [SimpleAirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
   SimpleAirConditionerController:
     standard:
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [Building, TemperatureIndoorAirAtStartOfStepInCelsius, TemperatureIndoorAir]
+      - [RoomThermostat, EffectiveSetCoolingTemperatureInCelsius, EffectiveSetCoolingTemperatureInCelsius]
+      - [HeatingCurveController, HeatingSeason, HeatingSeason]
   SimpleCHP:
     gas:
       - [L1CHPController, CHPControllerOnOffSignal, CHPControllerOnOffSignal]

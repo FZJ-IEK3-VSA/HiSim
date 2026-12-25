@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any, Dict
 
 import pytest
 import yaml
 
+from hisim.components.building import BuildingConfig
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
@@ -236,32 +238,33 @@ def test_a_member_configured_by_a_named_constructor_always_writes_its_fed_fields
     """Pins G9's one exception: a constructor member's ``$param`` field is written even at the field's default.
 
     A named constructor computes its configuration from its arguments, so the expansion has no origin to
-    compare with before the build; it writes every fed field that carries a value. Here
-    ``location: Aachen`` equals what ``for_location`` gives, and is written all the same. Comparing with
-    the constructor's output or a field default instead would drop a value the constructor may set otherwise.
+    compare with before the build; it writes every fed field that carries a value. Here the constructor
+    builds a ``heavy`` house and the parameter asks for ``medium``, which is the field's default. Fails when
+    the expansion compares with the field default instead: the line is dropped and the house stays heavy.
     """
     library = Library(tmp_path)
     library.add(
-        "test/built_weather",
+        "test/built_house",
         """
         schema_version: 6
         kind: assembly
-        name: test/built_weather
-        description: A weather configured by its named constructor.
+        name: test/built_house
+        description: A building configured by its named constructor.
         parameters:
-          place:
-            {type: string, default: Aachen, description: Station label.}
+          capacity_class:
+            {type: string, default: medium, description: Heat capacity class of the building.}
         components:
-          Weather:
-            class: hisim.components.weather.Weather
+          Building:
+            class: hisim.components.building.Building
             constructor:
-              for_location: {location: AACHEN, data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0}
-            config: {location: {$param: place}}
+              for_tabula_code: {building_code: DE.N.SFH.05.Gen.ReEx.001.002, building_heat_capacity_class: heavy}
+            config: {building_heat_capacity_class: {$param: capacity_class}}
         tests: {bounds: [], monotone: []}
         """,
     )
-    flat, _record = expand_text(site(imports="weather: {assembly: test/built_weather}"), library.resolver())
-    assert flat.components["weather-Weather"].config == {"location": "Aachen"}
+    assert {field.name: field.default for field in dataclasses.fields(BuildingConfig)}["building_heat_capacity_class"] == "medium"
+    flat, _record = expand_text(site(imports="house: {assembly: test/built_house}"), library.resolver())
+    assert flat.components["house-Building"].config == {"building_heat_capacity_class": "medium"}
 
 
 @pytest.mark.assemblies

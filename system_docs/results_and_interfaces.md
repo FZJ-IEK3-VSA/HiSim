@@ -111,7 +111,9 @@ Rules:
 
 With the option `WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER` a run writes `<building>_kpi_config_for_building_sizer.json`, 24
 values for a program outside this repository. A run without a `Building` writes none, because most values are divided by the
-building's conditioned floor area `A` in m2.
+building's conditioned floor area `A` in m2. A run whose `Building` has set temperatures other than 20 °C for heating and
+25 °C for cooling stops with an error when it writes the file, because the two deviations at the end of the table are looked up
+under these temperatures.
 
 "Annualized" in a name means "for the simulated period": energy and its costs are the sums of the period, and an investment
 counts with its share, `investment / lifetime * simulated part of a year`, without interest. Only a run of a whole year gives
@@ -122,7 +124,7 @@ a yearly value.
 | `self_sufficiency_rate_electricity_in_percent` | `100 - 100 * electricity from grid / electricity consumption` |
 | `self_sufficiency_rate_all_energy_in_percent` | the same for electricity, gas and other fuels, weighted by consumption; other fuels count as bought |
 | `total_upfront_net_investment_costs_in_euro` | the whole investment minus subsidies, not spread over the lifetime |
-| `annualized_total_costs_in_euro_per_m2` | (maintenance + investment + energy costs) / A |
+| `annualized_total_costs_in_euro_per_m2` | (maintenance + investment after subsidies + energy costs) / A |
 | `annualized_energy_costs_in_euro_per_m2` | (electricity + gas + other heating fuels) / A |
 | `annualized_electricity_costs_in_euro_per_m2`, `annualized_gas_costs_in_euro_per_m2` | the costs of grid electricity / A, of grid gas / A |
 | `annualized_heat_costs_in_euro_per_m2` | the costs of the other heating fuels / A |

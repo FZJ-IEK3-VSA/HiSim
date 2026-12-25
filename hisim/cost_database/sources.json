@@ -1611,7 +1611,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\" Page opened by the first estimator for batches 2026-12-22_de_ventilation, 2026-12-22_de_controls_and_appliances, 2026-12-22_at_ventilation, 2026-12-22_at_controls_and_appliances. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\" Page opened by the second estimator for batches 2026-12-21_ie_outside_shading_and_window_covers, 2026-12-21_ie_dehumidifiers_and_air_conditioners. Page opened by the first estimator for batches 2026-12-22_de_ventilation_co2_decided, 2026-12-22_at_ventilation_co2_decided."
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\" Page opened by the first estimator for batches 2026-12-22_de_ventilation, 2026-12-22_de_controls_and_appliances, 2026-12-22_at_ventilation, 2026-12-22_at_controls_and_appliances. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\" Page opened by the second estimator for batches 2026-12-21_ie_outside_shading_and_window_covers, 2026-12-21_ie_dehumidifiers_and_air_conditioners. Page opened by the first estimator for batches 2026-12-22_de_ventilation_co2_decided, 2026-12-22_at_ventilation_co2_decided, 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro."
     },
     {
       "id": "src_web_42watt_magazin_rollladenkasten_daemmen",
@@ -2450,7 +2450,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances, 2026-12-22_de_ventilation_co2_decided. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances, 2026-12-22_de_ventilation_co2_decided, 2026-12-22_de_cooler_and_micro_hydro. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
@@ -2580,7 +2580,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances, 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_de_ventilation_co2_decided, 2026-12-22_at_ventilation_co2_decided. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\" Excerpt: \"Anstrich, wasserverd\u00fcnnbar, 2 Anstriche\" Excerpt: \"Faserzement-Dachschindel\" Excerpt: \"Zementm\u00f6rtel\" Excerpt: \"Backstein\" Excerpt: \"Faserzementplatte gross\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Betonziegel\" Excerpt: \"Natursteinplatte geschnitten, 15 mm\" Excerpt: \"Titanzinkblech\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"Polyethylen (PE)\" Excerpt: \"Messing- /Baubronzeblech\" Excerpt: \"Kupferblech, blank\" Excerpt: \"Aussent\u00fcre, Holz, aluminiumbeplankt\" Excerpt: \"Stahlblech, blank\" Excerpt: \"L\u00fcftungsanlage Wohnen, PE-Kan\u00e4le\" Excerpt: \"L\u00fcftungsanlage Wohnen, Blechkan\u00e4le\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances, 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_de_ventilation_co2_decided, 2026-12-22_at_ventilation_co2_decided, 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\" Excerpt: \"Anstrich, wasserverd\u00fcnnbar, 2 Anstriche\" Excerpt: \"Faserzement-Dachschindel\" Excerpt: \"Zementm\u00f6rtel\" Excerpt: \"Backstein\" Excerpt: \"Faserzementplatte gross\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Betonziegel\" Excerpt: \"Natursteinplatte geschnitten, 15 mm\" Excerpt: \"Titanzinkblech\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"Polyethylen (PE)\" Excerpt: \"Messing- /Baubronzeblech\" Excerpt: \"Kupferblech, blank\" Excerpt: \"Aussent\u00fcre, Holz, aluminiumbeplankt\" Excerpt: \"Stahlblech, blank\" Excerpt: \"L\u00fcftungsanlage Wohnen, PE-Kan\u00e4le\" Excerpt: \"L\u00fcftungsanlage Wohnen, Blechkan\u00e4le\" Excerpt: \"Polypropylen (PP)\" Excerpt: \"Tiefbaubeton\""
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_innendaemmung",
@@ -3476,7 +3476,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_controls_and_appliances, 2026-12-22_at_controls_and_appliances. Excerpt: \"Monosplit-Anlage (1 Au\u00dfenger\u00e4t, 1 Innenger\u00e4t): circa 2000 bis 5000 Euro\" Excerpt: \"Eine einfache Wartung durch einen Fachbetrieb kostet circa 100 bis 200 Euro.\" Excerpt: \"circa 2000 bis 5000 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_controls_and_appliances, 2026-12-22_at_controls_and_appliances, 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"Monosplit-Anlage (1 Au\u00dfenger\u00e4t, 1 Innenger\u00e4t): circa 2000 bis 5000 Euro\" Excerpt: \"Eine einfache Wartung durch einen Fachbetrieb kostet circa 100 bis 200 Euro.\" Excerpt: \"circa 2000 bis 5000 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_solar_p_21771",
@@ -3507,7 +3507,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_assessments, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_at_ventilation_co2_decided. Excerpt: \"Der Normalsteuersatz der Umsatzsteuer betr\u00e4gt 20 Prozent.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_assessments, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_at_ventilation_co2_decided, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"Der Normalsteuersatz der Umsatzsteuer betr\u00e4gt 20 Prozent.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_global2000_sites_global_files_20250226_bericht_amortisierung",
@@ -3537,7 +3537,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_assessments, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_at_ventilation_co2_decided. Excerpt: \"Residential buildings | Austria | 2024 | 112.2\" Excerpt: \"Residential buildings | Germany | 2024 | 146.7\" Excerpt: \"Machinery and equipment | Austria | 2024 | 100.3\" Excerpt: \"Machinery and equipment | Germany | 2024 | 98.2\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_assessments, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_at_ventilation_co2_decided, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"Residential buildings | Austria | 2024 | 112.2\" Excerpt: \"Residential buildings | Germany | 2024 | 146.7\" Excerpt: \"Machinery and equipment | Austria | 2024 | 100.3\" Excerpt: \"Machinery and equipment | Germany | 2024 | 98.2\""
     },
     {
       "id": "src_web_daibau_baukostenrechner_fassaden",
@@ -3567,7 +3567,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_assessments, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_at_ventilation_co2_decided. Excerpt: \"Residential buildings | Germany | 2025 | 151.6\" Excerpt: \"Residential buildings | Austria | 2025 | 117.6\" Excerpt: \"Machinery and equipment | Austria | 2025 | 99.5\" Excerpt: \"Households appliances | Germany | 2025 | 97.6\" Excerpt: \"Households appliances | Austria | 2025 | 108.0\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_assessments, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_at_ventilation_co2_decided, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"Residential buildings | Germany | 2025 | 151.6\" Excerpt: \"Residential buildings | Austria | 2025 | 117.6\" Excerpt: \"Machinery and equipment | Austria | 2025 | 99.5\" Excerpt: \"Households appliances | Germany | 2025 | 97.6\" Excerpt: \"Households appliances | Austria | 2025 | 108.0\""
     },
     {
       "id": "src_web_herold_blog_haussanierung_kosten_altbausanierung",
@@ -8882,6 +8882,88 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on a value is committed only where the project owner decided that value. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. German prices are derived to Austria with Eurostat's price levels: the first estimator used those of 2024 (prc_ppp_ind, since discontinued), the second those of 2025 (prc_ppp_ind_1); they differ by 1.4 % for construction. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_at_ventilation_co2_decided"
+    },
+    {
+      "id": "src_web_thequoteyard_services_evaporative_cooling_cost_2026_nsw",
+      "citation": "thequoteyard.com.au: Evaporative Cooling Cost NSW 2027 - Get Free Quotes | The Quote Yard",
+      "url": "https://www.thequoteyard.com.au/services/evaporative-cooling-cost-2026-nsw",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"$3,675 to $5,250 installed for small homes\""
+    },
+    {
+      "id": "src_web_region_evaporative_cooling_in_canberra_13641",
+      "citation": "region.com.au: Evaporative Cooling in Canberra? | Region Canberra",
+      "url": "https://region.com.au/evaporative-cooling-in-canberra/13641/",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"for about $4400, to 6 outlets\""
+    },
+    {
+      "id": "src_web_uamr_p_20875",
+      "citation": "uamr.de: Eigenes Wasserkraftwerk f\u00fcr zuhause \u2013 \u00d6ko-Energie",
+      "url": "https://www.uamr.de/?p=20875",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"zwischen 8.500 und 10.000 Euro pro Kilowatt installierter Leistung\" Excerpt: \"zwischen 7.000 und 10.000 Euro liegen\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_admin_de_publication_download_8945",
+      "citation": "pubdb.bfe.admin.ch: 8945",
+      "url": "https://pubdb.bfe.admin.ch/de/publication/download/8945",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"Tabelle 3: Gesamte Jahreskosten f\u00fcr Administration, Betrieb und Unterhalt und Reparaturen\" Excerpt: \"670\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_energypedia_wiki_micro_hydro_power_analysis_of_costs",
+      "citation": "energypedia.info: Micro-Hydro Power - Analysis of Costs - energypedia",
+      "url": "https://energypedia.info/wiki/Micro-Hydro_Power_-_Analysis_of_Costs",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"between 3.000 and 6.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ontario_page_micro_hydro_systems",
+      "citation": "Micro-hydro systems | ontario.ca",
+      "url": "https://www.ontario.ca/page/micro-hydro-systems",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_cooler_and_micro_hydro, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"$2,000\u20139,000 per kilowatt, installed\""
+    },
+    {
+      "id": "src_ai_2026_12_22_de_cooler_and_micro_hydro",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of an evaporative cooler and a micro hydro plant, without a usable source in Germany",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on a value is committed only where the project owner decided that value. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_de_cooler_and_micro_hydro"
+    },
+    {
+      "id": "src_ai_2026_12_22_at_cooler_and_micro_hydro",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of an evaporative cooler and a micro hydro plant, without a usable source in Austria",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on a value is committed only where the project owner decided that value. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. German prices are derived to Austria with Eurostat's price levels: the first estimator used those of 2024 (prc_ppp_ind, since discontinued), the second those of 2025 (prc_ppp_ind_1); they differ by 1.4 % for construction. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_at_cooler_and_micro_hydro"
     }
   ]
 }

@@ -12,6 +12,7 @@ deliberately is still honoured, and a directory a previous simulator derived for
 """
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -105,3 +106,14 @@ class TestResultDirectorySelection:
         simulator.prepare_simulation_directory()
 
         assert simulator.simulation_parameters.result_directory == str(tmp_path / "explicit")
+
+
+@pytest.mark.parametrize(("stated", "expected"), [("", "my_script"), ("Family in Aachen", "Family in Aachen")])
+def test_a_run_nobody_named_is_named_after_its_module(tmp_path: Path, stated: str, expected: str) -> None:
+    """Catches rows without a scenario name in the result tables, which nobody could tell from those of the next run."""
+    simulator = _simulator(str(tmp_path), "my_script")
+    simulator.setup_function = "none"
+    simulator.scenario_name = stated
+    steps = simulator.simulation_parameters.timesteps
+    data = simulator.prepare_post_processing(all_result_lines=[[]] * steps, start_counter=0.0)
+    assert data.scenario_name == expected

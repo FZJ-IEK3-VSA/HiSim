@@ -18,7 +18,7 @@
 # (an on/off add-on, R14) and in a variant option (one of several exclusive worlds,
 # R15).
 # ---------------------------------------------------------------------------
-schema_version: 5
+schema_version: 6
 name: Household with heat pump, two PV strings, battery and EMS
 setup_kind: residential
 description: >

@@ -156,22 +156,17 @@ class ResultPathProvider:
 
     @classmethod
     @contextlib.contextmanager
-    def scoped(cls, provider: Optional["ResultPathProvider"] = None) -> Iterator["ResultPathProvider"]:
+    def scoped(cls) -> Iterator["ResultPathProvider"]:
         """Bind a provider for the ``with`` block and give the previous one back at its end.
 
-        Without *provider* the block takes over the provider outside every calculation, once: the next block gets a new
+        The block takes over the provider outside every calculation, once: the next block gets a new
         one. A provider that a simulator set up for itself, or whose directory an earlier calculation already used, is
         not taken over, because its directory holds another run's results.
-
-        Args:
-            provider: The provider to bind; the one outside or a new one when omitted.
 
         Yields:
             The bound provider.
         """
-        if provider is not None:
-            bound = provider
-        elif (
+        if (
             cls._ambient is not None
             and not cls._ambient.configured_by_simulator
             and cls._ambient.claimed_directory is None

@@ -518,7 +518,7 @@ def test_the_double_count_check_covers_hand_written_files(tmp_path: Path, reside
     Catches a written feed that leaves its output to the meter's declaration passing as another flow.
     """
     text = f"""\
-schema_version: 5
+schema_version: 6
 name: written
 setup_kind: demo
 components:

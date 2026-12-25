@@ -39,7 +39,7 @@ class Burners:
         """Return a file with these burners, by name their preset and carrier, and these supplies, by import their assembly."""
         components = "".join(cls.BURNER.format(name=name, preset=preset, carrier=carrier) for name, (preset, carrier) in burners.items())
         imports = "".join(f"\n  {name}: {{assembly: {assembly}}}" for name, assembly in supplies.items())
-        return f"schema_version: 5\nname: burners\nsetup_kind: demo\ndescription: Burners.\ncomponents:{components}\nimports:{imports}\n"
+        return f"schema_version: 6\nname: burners\nsetup_kind: demo\ndescription: Burners.\ncomponents:{components}\nimports:{imports}\n"
 
     @staticmethod
     def expanded(text: Any) -> EnergySystemFile:

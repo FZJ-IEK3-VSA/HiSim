@@ -1,7 +1,7 @@
 # The part of a house that does not depend on its heat generator: a water heating circuit fed by the generator itself, as
 # with district heating. hydronic_buffer.site.yaml says how the file is used.
 
-schema_version: 5
+schema_version: 6
 name: renovisor_site_hydronic_direct
 setup_kind: residential
 description: House with a water heating circuit and no buffer storage.

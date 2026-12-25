@@ -6,7 +6,7 @@
 # bound port's items land. `order:` is the evaluation order within a time step.
 # The energy manager shifts the heat pump into the photovoltaic surplus, for the rooms and for the cylinder. The solar collector's solar_coil need binds the cylinder's optional solar_dhw end by default.
 
-schema_version: 5
+schema_version: 6
 name: household_heatpump_solar_thermal_building_sizer
 setup_kind: residential
 description: Basic household system setup. Shows how to set up a standard system.

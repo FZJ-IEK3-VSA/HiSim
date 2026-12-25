@@ -249,7 +249,7 @@ class BindingRules(FamilyRules):
     @staticmethod
     def file(entries: str) -> EnergySystemFile:
         """The file of a ``demo`` system whose ``components`` block holds the given entries, indented by two spaces."""
-        text = f"schema_version: 5\nname: binding rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
+        text = f"schema_version: 6\nname: binding rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
         return EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
 
     @classmethod

@@ -1,7 +1,7 @@
 # The part of a house with electric heaters: no water circuit, so the Building reads the heat of the one ElectricHeating
 # through its `heating` port. hydronic_buffer.site.yaml says how the file is used.
 
-schema_version: 5
+schema_version: 6
 name: renovisor_site_direct_electric
 setup_kind: residential
 description: House heated by electric heaters, without a water heating circuit.

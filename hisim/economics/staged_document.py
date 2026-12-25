@@ -158,6 +158,8 @@ class StagedDocument:
             part of another whose facts were zeroed (the battery's energy-management controller); each gets a zero row
             of its own where it booked no flow.
         subject_notes: Subject -> the sentence its row's `note` carries (why it has no price, or costs nothing).
+        reference_notes: The same for the reference's rows, where they differ from the plan's: the house's old heat pump and
+            the new one can share a name. `None` gives both the same notes.
         replaces_subjects: Measure subject -> the reference subjects it replaces, from the mapping report; rows without
             a measure state an empty list.
         energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating it, from
@@ -238,6 +240,7 @@ class StagedDocument:
         subject_notes: Optional[Mapping[str, str]] = None,
         replaces_subjects: Optional[Mapping[str, Sequence[str]]] = None,
         energy_effect_not_simulated: Sequence[Iterable[str]] = (),
+        reference_notes: Optional[Mapping[str, str]] = None,
     ) -> None:
         """Store the plan and its context; nothing is built until `to_json`.
 
@@ -262,10 +265,9 @@ class StagedDocument:
         self._has_measure_map = measure_ids is not None
         self._unpriced: Set[str] = set(unpriced_subjects)
         self._costless: Set[str] = set(costless_subjects)
-        self._notes: Dict[str, str] = dict(subject_notes or {})
-        self._replaces: Dict[str, List[str]] = {
-            subject: sorted(names) for subject, names in (replaces_subjects or {}).items()
-        }
+        #: The notes of the plan's rows under True and of the reference's under False.
+        self._notes = {True: dict(subject_notes or {}), False: dict((subject_notes if reference_notes is None else reference_notes) or {})}
+        self._replaces: Dict[str, List[str]] = {subject: sorted(names) for subject, names in (replaces_subjects or {}).items()}
         self._energy_effect = MissingEnergyEffect(result, energy_effect_not_simulated)
         self._catalog_id = subsidy_catalog_id
         self._cost_provenance = cost_provenance
@@ -815,7 +817,7 @@ class StagedDocument:
                     categories=categories,
                     life=self._life_fields(subject, staged),
                     replacement_years=replacements.get(subject, []),
-                    note=self._note(subject, quote),
+                    note=self._note(subject, quote, staged),
                     replaces_subjects=self._replaces.get(subject, []) if measure_id is not None else [],
                     source=self._source_of(subject),
                 )
@@ -896,14 +898,14 @@ class StagedDocument:
                     categories={},
                     life=self._life_fields(subject, staged),
                     replacement_years=[],
-                    note=self._notes.get(subject),
+                    note=self._notes[staged].get(subject),
                     replaces_subjects=self._replaces.get(subject, []) if measure_id is not None else [],
                     source=self._source_of(subject),
                 )
             )
         return rows
 
-    def _note(self, subject: str, quote: Optional[Tuple[InvestmentOverride, bool]]) -> Optional[str]:
+    def _note(self, subject: str, quote: Optional[Tuple[InvestmentOverride, bool]], staged: bool) -> Optional[str]:
         """Return one row's `note`: the mapping report's, or what a reader's quote made of the row.
 
         A quote replaces an "unpriced" note; a quoted measure with no asset class says it is bought once; a further
@@ -914,11 +916,12 @@ class StagedDocument:
         Args:
             subject: The row's subject.
             quote: The quote that priced its purchase and whether this is the main subject, or None.
+            staged: Whether the row is the plan's.
 
         Returns:
             The note, or None.
         """
-        stated = self._notes.get(subject)
+        stated = self._notes[staged].get(subject)
         if quote is None:
             return stated
         override, main = quote
@@ -1005,7 +1008,7 @@ class StagedDocument:
                     categories={},
                     life=self.NO_LIFE,
                     replacement_years=[],
-                    note=self._notes.get(subject),
+                    note=self._notes[staged].get(subject),
                     replaces_subjects=self._replaces.get(subject, []),
                     source=self._source_of(subject),
                 )

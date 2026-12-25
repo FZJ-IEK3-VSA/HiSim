@@ -1,0 +1,606 @@
+{
+  "entries": [
+    {
+      "carrier": "ELECTRICITY",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.17,
+        "best_estimate": 0.21,
+        "max": 0.27
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 170.0,
+        "best_estimate": 205.0,
+        "max": 270.0
+      },
+      "grid_exit_fee_in_euro": {
+        "min": 0.0,
+        "best_estimate": 0.0,
+        "max": 30.0
+      },
+      "emission_factor_in_kg_per_kwh": 0.0855,
+      "co2_price_exposure": 0.0,
+      "tax_and_levy_share": 0.32,
+      "quantity_unit": "kWh",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). The regulated tariff PVPC averaged over all hours of 2026, with network charges, the normal electricity tax and VAT; the tax cuts of 2026 are left out. Most households pay by time of day (one page names 10 ct off-peak and 25 ct at peak), which one price does not show. The standing charge is for 4.6 kW of contracted power with meter rent. The emission factor is Red Eléctrica's of 2025 for the mainland."
+    },
+    {
+      "carrier": "ELECTRICITY_FEED_IN",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.04,
+        "best_estimate": 0.07,
+        "max": 0.11
+      },
+      "standing_charge_in_euro_per_year": 0.0,
+      "grid_exit_fee_in_euro": 0.0,
+      "emission_factor_in_kg_per_kwh": 0.0,
+      "co2_price_exposure": 0.0,
+      "tax_and_levy_share": 0.0,
+      "quantity_unit": "kWh",
+      "feed_in_kind": "MARKET_LINKED",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "feed_in_kind": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_web_selectra_autoconsumo_tarifas_pvpc",
+            "src_web_selectra_autoconsumo_info_tarifas"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). The credit for surplus solar power under simplified compensation. It cannot exceed the month's energy charge, and what goes beyond is lost; the estimate allows for that."
+    },
+    {
+      "carrier": "NATURAL_GAS",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.052,
+        "best_estimate": 0.06,
+        "max": 0.1
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 120.0,
+        "best_estimate": 134.0,
+        "max": 260.0
+      },
+      "grid_exit_fee_in_euro": {
+        "min": 0.0,
+        "best_estimate": 0.0,
+        "max": 100.0
+      },
+      "emission_factor_in_kg_per_kwh": 0.182,
+      "co2_price_exposure": 1.0,
+      "tax_and_levy_share": 0.213,
+      "quantity_unit": "kWh",
+      "calorific_basis": "GROSS",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). The regulated tariff TUR 2, with the normal tax and VAT; free-market offers are dearer. From October 2026 the tariff is capped, and customers repay the difference from 2027. Ending the contract is free; the maximum is a paid removal. The emission factor is the ministry's 56.10 t per TJ of net calorific value times 0.901, per kWh of GCV (hisim-gas-emission-factor-basis-3c9e). Stated per kWh of gross calorific value."
+    },
+    {
+      "carrier": "HEATING_OIL",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.112,
+        "best_estimate": 0.129,
+        "max": 0.152
+      },
+      "standing_charge_in_euro_per_year": 0.0,
+      "grid_exit_fee_in_euro": 0.0,
+      "emission_factor_in_kg_per_kwh": 0.2668,
+      "co2_price_exposure": 1.0,
+      "tax_and_levy_share": 0.247,
+      "quantity_unit": "kWh",
+      "calorific_basis": "NET",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). The EU oil bulletin's prices of 2026 with the normal tax and VAT, averaged by judgement. Converted to kWh basis: 1.31 EUR per litre over 10.14 kWh. Stated per kWh of net calorific value."
+    },
+    {
+      "carrier": "DIESEL",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.165,
+        "best_estimate": 0.185,
+        "max": 0.205
+      },
+      "standing_charge_in_euro_per_year": 0.0,
+      "grid_exit_fee_in_euro": 0.0,
+      "emission_factor_in_kg_per_kwh": 0.249,
+      "co2_price_exposure": 1.0,
+      "tax_and_levy_share": 0.378,
+      "quantity_unit": "kWh",
+      "calorific_basis": "NET",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). Pump prices of 2026 with the normal tax and VAT, averaged by judgement. Converted to kWh basis: 1.85 EUR per litre over 10.0 kWh, for the blend B7. Stated per kWh of net calorific value."
+    },
+    {
+      "carrier": "PELLETS",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.064,
+        "best_estimate": 0.075,
+        "max": 0.1
+      },
+      "standing_charge_in_euro_per_year": 0.0,
+      "grid_exit_fee_in_euro": 0.0,
+      "emission_factor_in_kg_per_kwh": 0.0277,
+      "co2_price_exposure": 0.0,
+      "tax_and_levy_share": 0.1736,
+      "quantity_unit": "kWh",
+      "calorific_basis": "NET",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices",
+            "src_owner_decision_2026_12_23"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). AVEBIOM's price index for households, 2026. Converted to kWh basis: the index itself quotes 7.28 ct per kWh for pellets in bulk. Stated per kWh of net calorific value. Decided by the project owner, without a check of the sources: the emission factor; the batch file holds both estimates."
+    },
+    {
+      "carrier": "WOOD_CHIPS",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.034,
+        "best_estimate": 0.04,
+        "max": 0.062
+      },
+      "standing_charge_in_euro_per_year": 0.0,
+      "grid_exit_fee_in_euro": 0.0,
+      "emission_factor_in_kg_per_kwh": 0.0107,
+      "co2_price_exposure": 0.0,
+      "tax_and_levy_share": 0.1736,
+      "quantity_unit": "kWh",
+      "calorific_basis": "NET",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices",
+            "src_owner_decision_2026_12_23"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). AVEBIOM's price index for full lorries, 2026, with a surcharge for small loads. Converted to kWh basis: the index itself quotes 3.42 ct per kWh. Stated per kWh of net calorific value. Decided by the project owner, without a check of the sources: the emission factor; the batch file holds both estimates."
+    },
+    {
+      "carrier": "DISTRICT_HEATING",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.06,
+        "best_estimate": 0.088,
+        "max": 0.13
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 90.0,
+        "best_estimate": 190.0,
+        "max": 420.0
+      },
+      "grid_exit_fee_in_euro": {
+        "min": 0.0,
+        "best_estimate": 100.0,
+        "max": 400.0
+      },
+      "emission_factor_in_kg_per_kwh": 0.1,
+      "co2_price_exposure": 0.6,
+      "tax_and_levy_share": 0.18,
+      "quantity_unit": "kWh",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). Weak evidence: the first estimate rests on one old tariff of the network of Coronación in Vitoria, the second on the price of heat from gas."
+    },
+    {
+      "carrier": "HYDROGEN",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.15,
+        "best_estimate": 0.24,
+        "max": 0.36
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 120.0,
+        "best_estimate": 140.0,
+        "max": 260.0
+      },
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0.0,
+      "co2_price_exposure": 0.0,
+      "tax_and_levy_share": 0.1736,
+      "quantity_unit": "kWh",
+      "calorific_basis": "GROSS",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices",
+            "src_owner_decision_2026_12_23"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_es_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_es_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_es_energy_prices.json). Not on sale to households: studies' prices of hydrogen from a pipe, moved to 2026. The standing charge is that of natural gas. Stated per kWh of gross calorific value. Decided by the project owner, without a check of the sources: the fee for ending the connection; the batch file holds both estimates."
+    }
+  ]
+}

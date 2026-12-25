@@ -406,7 +406,7 @@ class TestTheTranslator:
         assert statement.origin is ParameterOrigin.DATABASE_ENTRY and statement.data_entry is not None
         assert statement.data_entry.data_file == "envelope_cost_overlay.yaml#IE.external_insulation[eps_rigid_board]"
         assert facts.override_source.startswith("HiSim's envelope cost overlay, IE.external_insulation[eps_rigid_board]")
-        assert facts.embodied_co2_override_in_kg is None
+        assert facts.embodied_co2_override_in_kg == pytest.approx(21.207108 * 12.0 / 11.833333 * 173.0), "the EPS of the plan, not the cost class"
 
     def test_a_measure_with_a_block_ignores_the_overlay(self) -> None:
         """The mockup's band of 50 to 70 EUR/m2, moved from 100 to its 120 mm, prices the facade; the overlay row is not read."""

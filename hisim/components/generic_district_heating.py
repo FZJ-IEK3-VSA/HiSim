@@ -193,7 +193,8 @@ class DistrictHeating(PhysicsComponent):
     HeatingMode = "HeatingMode"
 
     # Inputs for space heating
-    DeltaTemperatureNeededForSH = "DeltaTemperatureNeededForSH"  # how much water temperature needs to be increased
+    DeltaTemperatureNeededForSH = "DeltaTemperatureNeededForSH"
+    SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"  # how much water temperature needs to be increased
     WaterInputTemperatureSh = "WaterInputTemperatureSh"
     WaterInputMassFlowRateFromHeatDistributionSystem = "WaterInputMassFlowRateFromHeatDistributionSystem"
 
@@ -290,11 +291,10 @@ class DistrictHeating(PhysicsComponent):
             True,
         )
         self.delta_temperature_for_sh_channel: ComponentInput = self.add_input(
-            self.component_name,
-            DistrictHeating.DeltaTemperatureNeededForSH,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, DistrictHeating.DeltaTemperatureNeededForSH, LoadTypes.TEMPERATURE, Units.CELSIUS, True
+        )
+        self.supply_temperature_set_for_sh_channel: ComponentInput = self.add_input(
+            self.component_name, DistrictHeating.SupplyTemperatureSetForSHInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, False
         )
         self.water_input_temperature_sh_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -427,35 +427,17 @@ class DistrictHeating(PhysicsComponent):
         self,
     ):
         """Get Controller District Heating default connections."""
-        connections = []
         controller_classname = "DistrictHeatingController"
-        connections.append(
-            ComponentConnection(
-                DistrictHeating.HeatingMode,
-                controller_classname,
-                "HeatingMode",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                DistrictHeating.DeltaTemperatureNeededForDHW,
-                controller_classname,
-                "DeltaTemperatureNeededForDHW",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                DistrictHeating.DeltaTemperatureNeededForSH,
-                controller_classname,
-                "DeltaTemperatureNeededForSH",
-            )
-        )
+        connections = [
+            ComponentConnection(DistrictHeating.HeatingMode, controller_classname, "HeatingMode"),
+            ComponentConnection(DistrictHeating.DeltaTemperatureNeededForDHW, controller_classname, "DeltaTemperatureNeededForDHW"),
+            ComponentConnection(DistrictHeating.DeltaTemperatureNeededForSH, controller_classname, "DeltaTemperatureNeededForSH"),
+            ComponentConnection(DistrictHeating.SupplyTemperatureSetForSHInCelsius, controller_classname, "SupplyTemperatureSetForSHInCelsius"),
+        ]
         if self.config.with_domestic_hot_water_preparation:
             connections.append(
                 ComponentConnection(
-                    DistrictHeating.SupplyTemperatureSetForDHWInCelsius,
-                    controller_classname,
-                    "SupplyTemperatureSetForDHWInCelsius",
+                    DistrictHeating.SupplyTemperatureSetForDHWInCelsius, controller_classname, "SupplyTemperatureSetForDHWInCelsius"
                 )
             )
         return connections
@@ -552,15 +534,14 @@ class DistrictHeating(PhysicsComponent):
         """Run the circuits the controller's mode asks for and publish their heat and the heat drawn from the network.
 
         The substation books the heat its circuits' water carries, and the network bills the sum of both circuits.
-        Under ``force_convergence`` the outputs of the iteration before stay, which keeps the balance consistent:
-        the storages integrate what the frozen supply carries.
+        Physics recomputes on every pass (including ``force_convergence``), while :class:`DistrictHeatingController`
+        holds its mode and set points, so the billed heat and fluid loops always close to the last bit.
 
         Raises:
             ValueError: If the mode is unknown, a lift is implausible, or the hot water takes the whole connected
                 load in parallel mode.
         """
-        if force_convergence:
-            return
+        del force_convergence
         heating_mode = HeatingMode(stsv.get_input_value(self.heating_mode_channel))
         if heating_mode in DiverterValve.CHARGING_MODES:
             hot_water = self.hot_water_circuit_of_step(stsv, timestep)
@@ -612,7 +593,11 @@ class DistrictHeating(PhysicsComponent):
         Raises:
             ValueError: If the lift is implausible, or the hot water takes the whole connected load in parallel mode.
         """
-        lift_in_kelvin = stsv.get_input_value(self.delta_temperature_for_sh_channel)
+        return_temperature_in_celsius = stsv.get_input_value(self.water_input_temperature_sh_channel)
+        if self.supply_temperature_set_for_sh_channel.source_output is not None:
+            lift_in_kelvin = max(0.0, stsv.get_input_value(self.supply_temperature_set_for_sh_channel) - return_temperature_in_celsius)
+        else:
+            lift_in_kelvin = stsv.get_input_value(self.delta_temperature_for_sh_channel)
         self._check_delta_temperature(lift_in_kelvin, timestep)
         connected_load_in_watt = concrete(self.config.connected_load_in_w)
         if heating_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL:
@@ -627,7 +612,7 @@ class DistrictHeating(PhysicsComponent):
         return self._calculate_space_heating_outputs(
             stsv.get_input_value(self.water_input_mass_flow_rate_sh_channel),
             lift_in_kelvin,
-            stsv.get_input_value(self.water_input_temperature_sh_channel),
+            return_temperature_in_celsius,
             available_load_in_w=available_load_in_watt,
         )
 
@@ -682,19 +667,25 @@ class DistrictHeating(PhysicsComponent):
         exceeds the available load; then the lift is what the load can carry. For example, 0.2 kg/s asked for a
         10 K lift take 8360 W; with 5 kW available the lift is 5.98 K.
         """
+        if water_mass_flow_rate_in_kg_per_s <= 0.0:
+            return SpaceHeatingCircuit.idle(supply_temperature_in_celsius=water_input_temperature_deg_c)
         specific_heat_in_joule_per_kg_per_kelvin = hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
-        thermal_power_delivered_in_w = (
-            water_mass_flow_rate_in_kg_per_s * specific_heat_in_joule_per_kg_per_kelvin * delta_temperature_needed_in_celsius
+        thermal_power_delivered_in_w = hydronics.circuit_power_w(
+            mass_flow_kg_per_s=water_mass_flow_rate_in_kg_per_s,
+            t_supply_c=water_input_temperature_deg_c + delta_temperature_needed_in_celsius,
+            t_return_c=water_input_temperature_deg_c,
         )
-
         if thermal_power_delivered_in_w > available_load_in_w:
-            # make sure that not more power is delivered than available
             logging.debug("The needed thermal power for space heating is higher than the maximum connected load.")
-            thermal_power_delivered_in_w = available_load_in_w
-            delta_temperature_achieved = thermal_power_delivered_in_w / (
+            delta_temperature_achieved = available_load_in_w / (
                 water_mass_flow_rate_in_kg_per_s * specific_heat_in_joule_per_kg_per_kelvin
             )
             water_output_temperature_deg_c = water_input_temperature_deg_c + delta_temperature_achieved
+            thermal_power_delivered_in_w = hydronics.circuit_power_w(
+                mass_flow_kg_per_s=water_mass_flow_rate_in_kg_per_s,
+                t_supply_c=water_output_temperature_deg_c,
+                t_return_c=water_input_temperature_deg_c,
+            )
         else:
             water_output_temperature_deg_c = water_input_temperature_deg_c + delta_temperature_needed_in_celsius
 
@@ -886,6 +877,9 @@ class DistrictHeatingController(L1ControllerComponent):
     # Outputs
     DeltaTemperatureNeededForDHW = "DeltaTemperatureNeededForDHW"
     DeltaTemperatureNeededForSH = "DeltaTemperatureNeededForSH"
+    SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"
+    #: The supply temperature the substation's space-heating circuit aims at (the heating curve's set point while space heating runs).
+    SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"
     #: The supply temperature the substation's hot-water circuit aims at: the tank's start temperature plus the lift
     #: the controller asks for. Declared only with hot-water preparation.
     SupplyTemperatureSetForDHWInCelsius = "SupplyTemperatureSetForDHWInCelsius"
@@ -953,11 +947,12 @@ class DistrictHeatingController(L1ControllerComponent):
             output_description=f"here a description for {self.DeltaTemperatureNeededForDHW} will follow.",
         )
         self.delta_temperature_for_sh_to_district_heating_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.DeltaTemperatureNeededForSH,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
+            self.component_name, self.DeltaTemperatureNeededForSH, LoadTypes.TEMPERATURE, Units.CELSIUS,
             output_description=f"here a description for {self.DeltaTemperatureNeededForSH} will follow.",
+        )
+        self.supply_temperature_set_for_sh_in_celsius_channel: ComponentOutput = self.add_output(
+            self.component_name, self.SupplyTemperatureSetForSHInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS,
+            output_description="Space-heating supply temperature set point from the heating curve while space heating runs.",
         )
         if self.config.with_domestic_hot_water_preparation:
             self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentOutput = self.add_output(
@@ -1013,16 +1008,13 @@ class DistrictHeatingController(L1ControllerComponent):
     ):
         """Get heat ditribution default connections."""
 
-        connections = []
-        source_classname = "HeatDistribution"
-        connections.append(
+        return [
             ComponentConnection(
                 DistrictHeatingController.WaterTemperatureInputFromHeatDistributionSystem,
-                source_classname,
-                "WaterTemperatureOutput",
+                "HeatDistribution",
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
-        )
-        return connections
+        ]
 
     @staticmethod
     def get_default_connections_from_heating_curve() -> List[ComponentConnection]:
@@ -1123,13 +1115,13 @@ class DistrictHeatingController(L1ControllerComponent):
                 water_temperature_input_from_warm_water_storage_in_celsius,
             )
         )
+        stsv.set_output_value(self.delta_temperature_for_dhw_to_district_heating_channel, delta_temperature_for_dhw_in_celsius)
+        stsv.set_output_value(self.delta_temperature_for_sh_to_district_heating_channel, delta_temperature_for_space_heating_in_celsius)
         stsv.set_output_value(
-            self.delta_temperature_for_dhw_to_district_heating_channel,
-            delta_temperature_for_dhw_in_celsius,
-        )
-        stsv.set_output_value(
-            self.delta_temperature_for_sh_to_district_heating_channel,
-            delta_temperature_for_space_heating_in_celsius,
+            self.supply_temperature_set_for_sh_in_celsius_channel,
+            heating_flow_temperature_from_heat_distribution_in_celsius
+            if self.controller_mode in (HeatingMode.SPACE_HEATING, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL)
+            else water_temperature_input_from_heat_distibution_in_celsius,
         )
         if water_temperature_input_from_warm_water_storage_in_celsius is not None:
             stsv.set_output_value(

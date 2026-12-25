@@ -26,13 +26,20 @@ from tests.test_energy_balance_generators import run_household
 class Acceptance:
     """What the acceptance runs and what it reads: the two households, the meters each must have and the report."""
 
-    #: The heat-pump and the boiler household of the spec's §7, each a twin with a buffer and a hot-water tank.
-    TWINS: ClassVar[Tuple[str, ...]] = ("household_gas_building_sizer", "household_heatpump_building_sizer")
+    #: The heat-pump, gas, district-heating and bufferless gas-boiler households.
+    TWINS: ClassVar[Tuple[str, ...]] = (
+        "household_gas_building_sizer",
+        "household_heatpump_building_sizer",
+        "household_district_heating_building_sizer",
+        "gas_boiler_household",
+    )
 
-    #: The meters each household must draw as nodes: every household meters its electricity, the boiler house its gas.
+    #: The meters each household must draw as nodes: every household meters its electricity and fuel/district heat.
     METERS: ClassVar[Dict[str, Set[str]]] = {
         "household_gas_building_sizer": {"grid-ElectricityMeter", "gas-GasMeter"},
         "household_heatpump_building_sizer": {"grid-ElectricityMeter"},
+        "household_district_heating_building_sizer": {"grid-ElectricityMeter", "district_heat-FuelMeter"},
+        "gas_boiler_household": {"meter", "gas_meter"},
     }
 
     #: The node kinds of the Sankey graph that mean a flow the balance cannot place (``NodeKind`` in

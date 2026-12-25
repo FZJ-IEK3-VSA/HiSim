@@ -155,9 +155,9 @@ def test_component_get_space_heating_outputs(
         available_load_in_w=connected_load_in_w
     )
 
-    assert circuit.thermal_power_in_watt == expected_thermal_power_delivered_in_w
-    assert circuit.thermal_energy_in_watt_hour == expected_thermal_energy_delivered_in_watt_hour
-    assert circuit.supply_temperature_in_celsius == expected_water_output_temperature_deg_c
+    assert circuit.thermal_power_in_watt == pytest.approx(expected_thermal_power_delivered_in_w, rel=1e-12)
+    assert circuit.thermal_energy_in_watt_hour == pytest.approx(expected_thermal_energy_delivered_in_watt_hour, rel=1e-12)
+    assert circuit.supply_temperature_in_celsius == pytest.approx(expected_water_output_temperature_deg_c, rel=1e-15)
 
 
 def given_default_controller_testee(

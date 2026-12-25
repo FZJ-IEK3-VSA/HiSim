@@ -206,18 +206,22 @@ def test_a_step_below_the_limit_is_bit_identical_to_the_unmixed_law() -> None:
 def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() -> None:
     """Catches a boiler or district-heating substation that still reads the emitter circuit's design flow.
 
-    The generator of a chain without a buffer reads ``WaterMassFlowHDS``; with a hot inlet that channel must carry
-    the reduced drawn flow, not the emitter circuit's flow. Outputs of that position lag one step, so two identical
-    steps run before they are read.
+    The generator of a chain without a buffer reads ``WaterMassFlowHDS``; with a hot inlet that channel carries
+    the reduced drawn flow in the same step, and the pipe-water node closes the step energy balance.
     """
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
     cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
-    for _ in range(2):
-        step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
+    step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
     outputs = step.outputs
-    return_temperature_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
+    emitter_return_c = HeatDistribution.exchange_with_the_building(
+        emitter_law=rig.hds.emitter_law,
+        supply_temperature_in_celsius=cap_in_celsius,
+        room_temperature_in_celsius=20.0,
+        mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
+        is_heating=True,
+    ).return_temperature_in_celsius
     expected_in_kg_per_second = (
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - return_temperature_in_celsius) / (50.0 - return_temperature_in_celsius)
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - emitter_return_c) / (50.0 - emitter_return_c)
     )
     assert outputs[HeatDistribution.WaterMassFlowHDS] == pytest.approx(expected_in_kg_per_second)
     assert outputs[HeatDistribution.WaterMassFlowHDS] < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
@@ -225,24 +229,25 @@ def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() ->
 
 
 @pytest.mark.base
-def test_a_chain_without_a_buffer_publishes_flow_temperatures_and_heat_of_one_step() -> None:
-    """Catches a circuit without a buffer that publishes this step's flow beside the previous step's heat.
-
-    Without a buffer the outputs lag one step. A step with the valve shut, then one with it open: the second publishes
-    the first step's values, flow 0 with heat 0, and only the third publishes the design flow with its heat.
-    """
+def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_water_node() -> None:
+    """Without a buffer, flow, temperatures, delivered heat and pipe-water stored change belong to the same step."""
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
-    rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0)
-    opened = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
-    assert opened[HeatDistribution.WaterMassFlowHDS] == 0.0
-    assert opened[HeatDistribution.ThermalPowerDelivered] == 0.0
+    shut = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
+    assert shut[HeatDistribution.WaterMassFlowHDS] == 0.0
+    assert shut[HeatDistribution.ThermalPowerDelivered] == 0.0
+    assert shut[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == 0.0
     running = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert running[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
-    assert running[HeatDistribution.ThermalPowerDelivered] == pytest.approx(
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
+    loop_wh = (
+        running[HeatDistribution.WaterMassFlowHDS]
         * Water.SPECIFIC_HEAT_J_PER_KG_K
         * (running[HeatDistribution.WaterTemperatureInlet] - running[HeatDistribution.WaterTemperatureOutput])
+        * 900.0
+        / 3600.0
     )
+    delivered_wh = running[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
+    stored_wh = running[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
+    assert loop_wh == pytest.approx(delivered_wh + stored_wh, rel=1e-12, abs=1e-9)
 
 
 class NonPumpingRig:

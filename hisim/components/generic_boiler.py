@@ -957,6 +957,8 @@ class GenericBoiler(PhysicsComponent):
     TemperatureDelta = "TemperatureDelta"
     #: The hot-water supply temperature the controller aims at: the boiler's hot-water supply never exceeds it.
     SupplyTemperatureSetForDHWInCelsius = "SupplyTemperatureSetForDHWInCelsius"
+    #: The space-heating supply set point the controller aims at, used when firing on the distribution flow without a buffer.
+    SupplyTemperatureSetForShInCelsius = "SupplyTemperatureSetForShInCelsius"
     #: The requested part-load ratio of a hot-water charge: the fraction of the step the controller commands it to run.
     RequestedPartLoadRatioDhw = "RequestedPartLoadRatioDhw"
     #: The requested part-load ratio of a space-heating charge: the fraction of the step the controller commands it to run.
@@ -1041,11 +1043,10 @@ class GenericBoiler(PhysicsComponent):
             True,
         )
         self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentInput = self.add_input(
-            self.component_name,
-            GenericBoiler.SupplyTemperatureSetForDHWInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
-            True,
+            self.component_name, GenericBoiler.SupplyTemperatureSetForDHWInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+        )
+        self.supply_temperature_set_for_sh_in_celsius_channel: ComponentInput = self.add_input(
+            self.component_name, GenericBoiler.SupplyTemperatureSetForShInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False
         )
         self.dhw_part_load_command = PartLoadCommand(
             self,
@@ -1279,52 +1280,17 @@ class GenericBoiler(PhysicsComponent):
         """Get Controller Generic Boiler default connections."""
         connections = []
         l1_controller_classname = "GenericBoilerController"
-        connections.append(
-            ComponentConnection(
-                GenericBoiler.ControlSignal,
-                l1_controller_classname,
-                "ControlSignalToGenericBoiler",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                GenericBoiler.IsModulating,
-                l1_controller_classname,
-                "IsModulating",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                GenericBoiler.OperatingMode,
-                l1_controller_classname,
-                "OperatingMode",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                GenericBoiler.TemperatureDelta,
-                l1_controller_classname,
-                "TemperatureDelta",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                GenericBoiler.SupplyTemperatureSetForDHWInCelsius,
-                l1_controller_classname,
-                "SupplyTemperatureSetForDHWInCelsius",
-            )
-        )
         for input_name, output_name in (
+            (GenericBoiler.ControlSignal, "ControlSignalToGenericBoiler"),
+            (GenericBoiler.IsModulating, "IsModulating"),
+            (GenericBoiler.OperatingMode, "OperatingMode"),
+            (GenericBoiler.TemperatureDelta, "TemperatureDelta"),
+            (GenericBoiler.SupplyTemperatureSetForDHWInCelsius, "SupplyTemperatureSetForDHWInCelsius"),
+            (GenericBoiler.SupplyTemperatureSetForShInCelsius, "TargetTemperatureShInCelsius"),
             (GenericBoiler.RequestedPartLoadRatioDhw, "RequestedPartLoadRatioDhw"),
             (GenericBoiler.RequestedPartLoadRatioSh, "RequestedPartLoadRatioSh"),
-            (
-                GenericBoiler.ControlSignalForSpaceHeatingRemainder,
-                "ControlSignalForSpaceHeatingRemainder",
-            ),
-            (
-                GenericBoiler.TemperatureDeltaForSpaceHeatingRemainderInKelvin,
-                "TemperatureDeltaForSpaceHeatingRemainderInKelvin",
-            ),
+            (GenericBoiler.ControlSignalForSpaceHeatingRemainder, "ControlSignalForSpaceHeatingRemainder"),
+            (GenericBoiler.TemperatureDeltaForSpaceHeatingRemainderInKelvin, "TemperatureDeltaForSpaceHeatingRemainderInKelvin"),
         ):
             connections.append(ComponentConnection(input_name, l1_controller_classname, output_name))
         return connections
@@ -1538,14 +1504,15 @@ class GenericBoiler(PhysicsComponent):
         requested_ratios: Dict[str, float] = {}
         # the control signal of each circuit the controller has fired, keyed like the firings
         commanded_signals: Dict[str, float] = {}
-        # a circuit without a lift moves no water, so it carries no heat and the controller asks for no fire
-        if fired is not None and lift_in_kelvin > 0:
+        # a circuit without a lift moves no water, except a bufferless space-heating circuit wired to the heating curve
+        bufferless_setpoint_wired = (
+            fired is self.space_heating_circuit
+            and not self.space_heating_loop.pumps
+            and self.supply_temperature_set_for_sh_in_celsius_channel.source_output is not None
+        )
+        if fired is not None and (lift_in_kelvin > 0 or bufferless_setpoint_wired):
             firing, requested_ratio = self.commanded_firing(
-                stsv,
-                fired=fired,
-                control_signal=control_signal,
-                lift_in_kelvin=lift_in_kelvin,
-                is_modulating=is_modulating,
+                stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin, is_modulating=is_modulating
             )
             circuit_name = "hot_water" if fired is self.hot_water_circuit else "space_heating"
             firings[circuit_name], requested_ratios[circuit_name] = firing, requested_ratio
@@ -1801,6 +1768,22 @@ class GenericBoiler(PhysicsComponent):
             raise ValueError(
                 f"Expected the available fraction of the step to lie in (0, 1], not {available_fraction!r}"
             )
+        if fired is self.space_heating_circuit and not self.space_heating_loop.pumps and self.supply_temperature_set_for_sh_in_celsius_channel.source_output is not None:
+            supply_limit_c = min(
+                self.maximal_flow_temperature_in_celsius,
+                stsv.get_input_value(self.supply_temperature_set_for_sh_in_celsius_channel),
+            )
+            firing = self.burner.fired_on_distribution_flow_to_setpoint(
+                mass_flow_in_kg_per_second=stsv.get_input_value(self.water_input_mass_flow_sh_channel),
+                return_temperature_in_celsius=stsv.get_input_value(fired.return_temperature),
+                supply_limit_in_celsius=supply_limit_c,
+                is_modulating=is_modulating,
+            )
+            requested_ratio = min(self.space_heating_part_load_command.requested_ratio(stsv), available_fraction)
+            part_loaded = self.part_loaded_firing_on_distribution_flow(
+                firing, part_load_ratio=requested_ratio, return_temperature_in_celsius=stsv.get_input_value(fired.return_temperature)
+            )
+            return part_loaded, requested_ratio
         firing = self.whole_step_firing(stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin)
         return_temperature_in_celsius = stsv.get_input_value(fired.return_temperature)
         command = (

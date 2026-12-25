@@ -56,8 +56,7 @@ updates:
     commit-message:
       prefix: "deps"
 
-  # The base image of Dockerfile (python:3.12-slim) and Dockerfile.test
-  # (python:3.12-slim-bookworm).
+  # The base image of Dockerfile.test (python:3.12-slim-bookworm).
   #
   # Patch tags only. The 3.12 floor is a decision about which Python this project supports, taken
   # by the owner and stated in several places; a bot raising the image to 3.13 would quietly

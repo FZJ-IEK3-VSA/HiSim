@@ -15,8 +15,8 @@ from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWa
 from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, is_auto, preset, sized_field
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, Units
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
+from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump
@@ -279,6 +279,8 @@ class ElectricHeating(PhysicsComponent):
             )
 
         # Outputs Space Heating
+        eh_rated_w = float(concrete(self.config.maximum_electric_power_w))
+        eh_stat = StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=eh_rated_w) if math.isfinite(eh_rated_w) and eh_rated_w > 0.0 else None
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.ThermalOutputShPower,
@@ -286,6 +288,7 @@ class ElectricHeating(PhysicsComponent):
             unit=Units.WATT,
             output_description="Thermal power output for space heating",
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT),
+            statistic=eh_stat,
         )
         self.thermal_output_energy_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -334,6 +337,7 @@ class ElectricHeating(PhysicsComponent):
             load_type=LoadTypes.WARM_WATER,
             unit=Units.WATT,
             output_description="Thermal power output for domestic hot water.",
+            statistic=eh_stat,
         )
         self.thermal_output_energy_dhw_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,

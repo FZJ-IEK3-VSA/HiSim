@@ -17,7 +17,7 @@ from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, constructor, preset
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort
+from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.lpg import result_files, run_series
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
 from hisim.lpg.household_result import LpgHouseholdResult
@@ -536,6 +536,7 @@ class LpgHousehold(cp.DataSourceComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Number of people at home.",
+            statistic=StatisticTag(lt.StatisticRole.OCCUPANTS),
         )
         self.heating_by_residents_channel: cp.ComponentOutput = self.add_output(
             self.component_name,

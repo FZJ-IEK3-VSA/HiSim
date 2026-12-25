@@ -15,7 +15,7 @@ without undeclared components, when a meter publishes other than it reads or a m
 :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only decides whether the
 files are written: at the end of the post-processing, or, for a run whose balance the rules refuse, before the
 refusal propagates (:meth:`~hisim.postprocessing.postprocessing_main.PostProcessor.judge_the_results`).
-``balance_report.json`` (schema ``hisim.energy_balance/6``) lists, per
+``balance_report.json`` (schema ``hisim.energy_balance/7``) lists, per
 declared component, the run's consumption / production / loss / storage change in kWh (in total and per carrier), the residual in kWh
 and in percent of the throughput, the worst step and the verdict; then every link between declared components (a
 side that books nothing is null, and a failing link states its reason; a fluid loop is a link from its supply
@@ -42,14 +42,14 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, TypedDi
 
 import pandas as pd
 
-from hisim import log
+from hisim import loadtypes as lt, log
 from hisim.component import ComponentOutput
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PortEnergies, PortEnergy
 from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance, LinkBalance, NonFinitePort, Tolerance
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram, SankeyDrawing
-from hisim.postprocessing.energy_balance.statistics import LoopStatistics
+from hisim.postprocessing.energy_balance.statistics import LoopStatistics, StateStatistics
 
 
 class LoopStatisticsEntry(TypedDict):
@@ -92,8 +92,9 @@ class EnergyBalanceReport:
     #: the roles ``in`` and ``out`` to ``consumption`` and ``production``, and the totals ``in_kwh`` and ``out_kwh`` to
     #: ``consumption_kwh`` and ``production_kwh``; 4 drops each port's ``peer_input`` and ``peer_output`` and adds
     #: ``reads``, the output an input port reads (decision D9 of ``roadmap/fluid_loops_spec.md``); 5 names the fluid
-    #: loops and their faults; 6 adds ``statistics.loops``, the flow-weighted statistics of every resolved loop.
-    REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/6"
+    #: loops and their faults; 6 adds ``statistics.loops``, the flow-weighted statistics of every resolved loop;
+    #: 7 adds ``statistics.states`` and ``statistics.site`` from tagged component outputs.
+    REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/7"
 
     def __init__(
         self,
@@ -119,6 +120,8 @@ class EnergyBalanceReport:
         self.tolerance = tolerance
         #: The run's components, for the fluid loops they tag (:meth:`port_energies`).
         self.components: Tuple[Any, ...] = tuple(components)
+        self._results = results
+        self._all_outputs: Tuple[ComponentOutput, ...] = tuple(all_outputs)
         self.declared = DeclaredPorts.collect(results, all_outputs, components, seconds_per_timestep)
         check = BalanceCheck(tolerance)
         self.nonfinite: List[NonFinitePort] = check.nonfinite(self.declared)
@@ -217,8 +220,91 @@ class EnergyBalanceReport:
                 {"component": name, "class": self.declared.class_names.get(name, ""), "reason": reason}
                 for name, reason in self.declared.exempt.items()
             ],
-            "statistics": {"loops": self.loop_statistics()},
+            "statistics": {
+                "loops": self.loop_statistics(),
+                **self.state_and_site_statistics(),
+            },
         }
+
+    def state_and_site_statistics(self) -> Dict[str, Any]:
+        """Compute ``statistics.states`` and ``statistics.site`` from every output carrying a :class:`StatisticTag`."""
+        tagged = [
+            (idx, output)
+            for idx, output in enumerate(self._all_outputs)
+            if getattr(output, "statistic", None) is not None and idx < self._results.shape[1]
+        ]
+        index = self._results.index
+        coldest_day: Optional[str] = None
+        coldest_day_mean_c: Optional[float] = None
+        for idx, output in tagged:
+            tag = output.statistic
+            assert tag is not None
+            if tag.role is lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE:
+                coldest_day, coldest_day_mean_c = StateStatistics.coldest_day(self._results.iloc[:, idx].to_numpy(dtype=float), index)
+                break
+
+        solar_by_component: Dict[str, float] = {}
+        for balance in self.balances:
+            solar_totals = balance.carriers.get(lt.EnergyBalanceCarrier.SOLAR.value)
+            if solar_totals is not None:
+                solar_by_component[balance.component] = float(solar_totals.consumption_in_kilowatt_hour)
+
+        states: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        for idx, output in tagged:
+            tag = output.statistic
+            assert tag is not None
+            values = self._results.iloc[:, idx].to_numpy(dtype=float)
+            entry = self._compute_state_entry(
+                output.component_name, tag, values, index, coldest_day, coldest_day_mean_c, solar_by_component
+            )
+            states.setdefault(output.component_name, {})[output.field_name] = entry
+
+        site: Dict[str, Any] = {}
+        if coldest_day is not None:
+            site["coldest_day"] = coldest_day
+            site["coldest_day_mean_outdoor_in_celsius"] = coldest_day_mean_c
+        return {"states": states, "site": site}
+
+    def _compute_state_entry(
+        self,
+        component_name: str,
+        tag: Any,
+        values: Any,
+        index: Any,
+        coldest_day: Optional[str],
+        coldest_day_mean_c: Optional[float],
+        solar_by_component: Dict[str, float],
+    ) -> Dict[str, Any]:
+        """Compute the state-statistics dictionary for one tagged output."""
+        role = tag.role
+        if role is lt.StatisticRole.THERMAL_OUTPUT_POWER:
+            return StateStatistics.thermal_output_power(
+                values,
+                rated_in_watt=tag.rated_in_watt,
+                seconds_per_timestep=self.seconds_per_timestep,
+                index=index,
+                coldest_day=coldest_day,
+                coldest_day_mean_outdoor_in_celsius=coldest_day_mean_c,
+            )
+        if role is lt.StatisticRole.ELECTRIC_OUTPUT_POWER:
+            return StateStatistics.electric_output_power(
+                values,
+                rated_in_watt=tag.rated_in_watt,
+                seconds_per_timestep=self.seconds_per_timestep,
+                module_area_in_square_metre=tag.module_area_in_square_metre,
+                solar_consumption_in_kilowatt_hour=solar_by_component.get(component_name),
+            )
+        if role is lt.StatisticRole.START_COUNTER:
+            return StateStatistics.start_counter(values)
+        if role is lt.StatisticRole.STORAGE_TEMPERATURE:
+            return StateStatistics.storage_temperature(values, seconds_per_timestep=self.seconds_per_timestep)
+        if role is lt.StatisticRole.STATE_OF_CHARGE:
+            return StateStatistics.state_of_charge(values, capacity_in_kilowatt_hour=tag.capacity_in_kilowatt_hour)
+        if role is lt.StatisticRole.INDOOR_AIR_TEMPERATURE:
+            return StateStatistics.indoor_air_temperature(values)
+        if role is lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE:
+            return StateStatistics.outdoor_air_temperature(values, index=index)
+        return StateStatistics.occupants(values)
 
     def loop_statistics(self) -> Dict[str, LoopStatisticsEntryWithLimit]:
         """Return the flow-weighted statistics of every fluid loop the balance resolved, keyed by the loop's label.

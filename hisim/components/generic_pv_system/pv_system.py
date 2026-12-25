@@ -31,7 +31,7 @@ from hisim.components.generic_pv_system.config import PVSystemConfig
 from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
 from hisim.config import DisplayConfig, concrete
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
-from hisim.energy_port import EnergyPort
+from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
@@ -240,6 +240,18 @@ class PVSystem(cp.PhysicsComponent):
             True,
         )
 
+        pv_power_w = float(concrete(config.power_in_watt))
+        pv_module = PVSystemConfig.MODULES.get((config.module_name, config.module_database))
+        pv_area_m2 = pv_power_w * pv_module.area_in_m2 / pv_module.power_in_watt if pv_module is not None else None
+        pv_stat = (
+            StatisticTag(
+                lt.StatisticRole.ELECTRIC_OUTPUT_POWER,
+                rated_in_watt=pv_power_w,
+                module_area_in_square_metre=pv_area_m2,
+            )
+            if math.isfinite(pv_power_w) and pv_power_w > 0.0
+            else None
+        )
         self.electricity_output_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.ElectricityOutput,
@@ -251,6 +263,7 @@ class PVSystem(cp.PhysicsComponent):
             ],
             output_description="Electricity output of the PV system.",
             energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY),
+            statistic=pv_stat,
         )
 
         self.electricity_energy_output_channel: cp.ComponentOutput = self.add_output(

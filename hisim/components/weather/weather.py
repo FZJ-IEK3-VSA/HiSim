@@ -13,6 +13,7 @@ system and the Building take their part of the series in the preparation phase t
 from typing import Any, ClassVar, FrozenSet, Optional
 
 from hisim import loadtypes as lt, log, utils
+from hisim.energy_port import StatisticTag
 from hisim.component import ComponentOutput, DataSourceComponent, SingleTimeStepValues
 from hisim.components.weather.calculation import WeatherSourceFiles
 from hisim.components.weather.config import WeatherConfig
@@ -117,6 +118,7 @@ class Weather(DataSourceComponent):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=f"here a description for {self.TemperatureOutside} will follow.",
+            statistic=StatisticTag(lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE),
         )
 
         self.dni_output: ComponentOutput = self.add_output(

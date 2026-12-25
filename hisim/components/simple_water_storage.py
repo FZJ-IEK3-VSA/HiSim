@@ -34,7 +34,7 @@ from hisim.config import (
     sized_field,
 )
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -1262,11 +1262,9 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         )
 
         self.water_temperature_mean_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterMeanTemperatureInStorage,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterMeanTemperatureInStorage, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=f"here a description for {self.WaterMeanTemperatureInStorage} will follow.",
+            statistic=StatisticTag(lt.StatisticRole.STORAGE_TEMPERATURE),
         )
 
         self.water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
@@ -2607,6 +2605,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         self.water_temperature_at_end_of_step_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The tank's temperature at the end of the step, T_end: the next step's T0.",
+            statistic=StatisticTag(lt.StatisticRole.STORAGE_TEMPERATURE),
         )
         self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,

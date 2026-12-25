@@ -57,8 +57,8 @@ from hisim.config import (
     sized_field,
 )
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, Units
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
+from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.part_load import PartLoadCommand
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
@@ -1451,12 +1451,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
 
         self.counter_on_off_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.CounterOnOff,
-            load_type=LoadTypes.ANY,
-            unit=Units.ANY,
+            self.component_name, self.CounterOnOff, LoadTypes.ANY, Units.ANY,
             output_description=f"{self.CounterOnOff} is a counter of starting procedures hp.",
-            aggregation=OutputAggregation.LAST,
+            aggregation=OutputAggregation.LAST, statistic=StatisticTag(StatisticRole.START_COUNTER),
         )
 
         self.p_el_tot: ComponentOutput = self.add_output(
@@ -1471,11 +1468,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
 
         self.p_th_tot: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalOutputPowerTotal,
-            load_type=LoadTypes.HEATING,
-            unit=Units.WATT,
+            self.component_name, self.ThermalOutputPowerTotal, LoadTypes.HEATING, Units.WATT,
             output_description="Thermal output power for total HP in Watt",
+            statistic=StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=float(concrete(self.config.set_thermal_output_power_in_watt))),
         )
 
         self.thermal_energy_hp_tot_channel: ComponentOutput = self.add_output(

@@ -22,7 +22,7 @@ from hisim.config import DisplayConfig
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort
+from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
@@ -542,15 +542,13 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             output_description=f"here a description for {self.TemperatureInternalSurface} will follow.",
         )
         self.indoor_air_temperature_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.TemperatureIndoorAir,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.TemperatureIndoorAir, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=(
                 "The indoor air temperature of this step, computed from the heat delivered in the same pass, so it "
                 "moves while the step iterates. A component that decides on the room temperature within the step "
                 f"reads {self.TemperatureIndoorAirAtStartOfStepInCelsius} instead."
             ),
+            statistic=StatisticTag(lt.StatisticRole.INDOOR_AIR_TEMPERATURE),
         )
         self.indoor_air_temperature_at_start_of_step_channel: cp.ComponentOutput = self.add_output(
             self.component_name,

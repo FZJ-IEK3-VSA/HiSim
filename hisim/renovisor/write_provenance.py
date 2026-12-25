@@ -36,6 +36,11 @@ def _with_planned(
     return sources, False
 
 
+def _overriding(stated_value: Any, name: str) -> str:
+    """Return ``", overriding <name>"`` when the request states the value that loses, and nothing when it states none."""
+    return f", overriding {name}" if stated_value is not None else ""
+
+
 def building_constructor(stated: StatedLookup, code: str) -> Dict[str, ProvenanceSpec]:
     """Build provenance specs for the three ``Building.for_tabula_code`` constructor arguments."""
     code_sources = {
@@ -81,7 +86,7 @@ def weather_constructor(
             f"Mapped {site_path} to catalogue weather station {station}.",
         ),
         "heating_reference_temperature_in_celsius": ProvenanceSpec(
-            WriteOrigin.REQUEST_DEFAULT,
+            WriteOrigin.REQUEST_CONVERTED,
             dict(sources),
             f"Selected regional heating design temperature ({design_origin}).",
         ),
@@ -117,7 +122,8 @@ def room_setpoint(
         return ProvenanceSpec(
             WriteOrigin.REQUEST_DIRECT,
             sources,
-            "Planned temperature_setpoints measure overrides the building inventory heating setpoint.",
+            "Copied directly from the planned temperature_setpoints measure"
+            f"{_overriding(sources[inventory_path], 'the building inventory heating setpoint')}.",
         )
     return ProvenanceSpec(
         WriteOrigin.REQUEST_DIRECT,
@@ -166,10 +172,10 @@ def element_u_value(
             sources[InventoryPaths.COUNTRY] = stated(InventoryPaths.COUNTRY)  # its grant requirement caps the door's U-value
         origin = WriteOrigin.REQUEST_DIRECT if direct else WriteOrigin.REQUEST_CONVERTED
         rule = (
-            f"Planned {opening_measure} measure's stated U-value overrides the building inventory U-value."
+            f"Copied directly from the planned {opening_measure} measure's stated U-value"
             if direct
-            else f"Derived {element.value} U-value from the planned {opening_measure} measure, which states none, overriding the inventory."
-        )
+            else f"Derived {element.value} U-value from the planned {opening_measure} measure, which states none"
+        ) + f"{_overriding(sources[u_path], 'the building inventory U-value')}."
         return ProvenanceSpec(origin, sources, rule)
     return ProvenanceSpec(
         WriteOrigin.REQUEST_CONVERTED,
@@ -260,7 +266,7 @@ def heating_rating(
     if converted_rule is not None:
         return ProvenanceSpec(WriteOrigin.REQUEST_CONVERTED, sources, converted_rule)
     rule = (
-        f"Copied directly from planned heating_system.{option}, overriding the building inventory."
+        f"Copied directly from planned heating_system.{option}{_overriding(sources[inventory_path], 'the building inventory')}."
         if from_plan
         else f"Copied directly from building inventory heating_system.{option}."
     )
@@ -318,7 +324,7 @@ def pv_orientation(
     winner = "planned photovoltaic_system.faces" if from_plan else "building inventory photovoltaic_system.faces"
     if stated_value is not None:
         origin = WriteOrigin.REQUEST_DIRECT if record_count <= 1 else WriteOrigin.REQUEST_CONVERTED
-        extra = ", overriding roof.shape" if is_tilt else ""
+        extra = _overriding(roof_shape_stated, "roof.shape") if is_tilt else ""
         detail = (
             f"Copied directly from the single {winner} record{extra}."
             if record_count <= 1
@@ -448,7 +454,7 @@ def solar_orientation(
     winner = "planned solar_thermal_system.faces" if from_plan else "building inventory solar_thermal_system.faces"
     if stated_value is not None:
         origin = WriteOrigin.REQUEST_DIRECT if record_count <= 1 else WriteOrigin.REQUEST_CONVERTED
-        extra = ", overriding roof.shape" if is_tilt else ""
+        extra = _overriding(roof_shape_stated, "roof.shape") if is_tilt else ""
         detail = (
             f"Copied directly from the single {winner} record{extra}."
             if record_count <= 1
@@ -486,12 +492,23 @@ def emitter_design_load(stated: StatedLookup) -> ProvenanceSpec:
     )
 
 
-def emitter_design_supply_class(stated: StatedLookup, class_name: str, source_desc: str) -> ProvenanceSpec:
-    """Build provenance for ``HeatDistributionController.emitter_design_supply_class``."""
+def emitter_design_supply_class(
+    stated: StatedLookup, planned_options: Optional[Mapping[str, Any]], class_name: str, source_desc: str
+) -> ProvenanceSpec:
+    """Build provenance for ``HeatDistributionController.emitter_design_supply_class``.
+
+    Args:
+        stated: Looks up a value of the request.
+        planned_options: The options of the planned heat generator, when the emitters are designed for it. None for
+            emitters the house keeps, which were designed for the generator it has.
+        class_name: The class written.
+        source_desc: Which generator the emitters are designed for, in words.
+    """
     gen_path = InventoryPaths.occurrence_option("heating_system", "type_of_system")
+    sources, _ = _with_planned(stated, gen_path, "heating_system", "type_of_system", planned_options)
     return ProvenanceSpec(
         WriteOrigin.TRANSLATOR_CHOICE,
-        {gen_path: stated(gen_path)},
+        sources,
         f"Selected emitter design-supply class {class_name} ({source_desc}).",
     )
 

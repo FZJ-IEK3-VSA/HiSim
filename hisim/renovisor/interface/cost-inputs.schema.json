@@ -114,7 +114,7 @@
         "parameter": {
           "type": "string",
           "minLength": 1,
-          "description": "HiSim's dotted name of the input, e.g. `devices_IE.PV@2026.specific_investment` (file, row, the year the row is valid from, field) or `PVSystem.size` (cost item, field). A stable identifier, not a display label."
+          "description": "HiSim's dotted name of the input, e.g. `devices_IE.PV@2026.specific_investment` (file, row, the year the row is valid from, field) or `pv-pv_system-PVSystem.size` (cost item, field). A stable identifier, not a display label."
         },
         "label": {
           "type": "string",

@@ -1288,7 +1288,7 @@ class TestTheTables:
         )
 
 
-#: Where the recorded twins the translator writes into live.
+#: Where the composed base files the translator writes into live.
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
 

@@ -1061,7 +1061,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 58.5
+    "value": 58.54475990335995
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",

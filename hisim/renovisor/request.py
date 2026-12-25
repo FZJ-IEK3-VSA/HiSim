@@ -2283,8 +2283,7 @@ class InventoryRules:
         if not isinstance(unit, Mapping):
             return []
         problems: List[Problem] = []
-        for option in ("cooling_rating_points", "heating_rating_points"):
-            seen: Dict[Any, int] = {}
+        for option in CoolingUnit.RATING_POINTS:
             for index, point in enumerate(unit.get(option) or []):
                 where = f"{InventoryPaths.occurrence_option('air_conditioners', option)}[{index}]"
                 problems.extend(
@@ -2292,14 +2291,8 @@ class InventoryRules:
                     for name in CatalogueTable.required_fields("air_conditioners", option)
                     if isinstance(point, Mapping) and name not in point
                 )
-                temperature = point.get("outdoor_temperature_in_celsius") if isinstance(point, Mapping) else None
-                if temperature is None:
-                    continue
-                path = f"{where}.outdoor_temperature_in_celsius"
-                if temperature in seen:
-                    problems.append(cls._problem(path, f"{option}[{seen[temperature]}]", f"two {option} at {temperature} °C"))
-                seen.setdefault(temperature, index)
-        return problems
+        repeated = CoolingUnit.repeated_temperatures(unit, InventoryPaths.occurrence("air_conditioners"))
+        return problems + [Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in repeated]
 
 
 def emitter_type_written_by_plan(planned_emitter: Any, house_emitter: Any) -> Any:
@@ -2473,6 +2466,7 @@ class SemanticChecks:
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
         problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, why) for path, why in CoolingUnit.refusals(inventory, measures))
+        problems.extend(Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in CoolingUnit.repeated_in_plan(measures))
         problems.extend(cls._cost_bands(measures))
         problems.extend(cls._set_point_below_emitter_return(inventory, measures))
         problems.extend(cls._emitters_without_water_circuit(inventory, measures))

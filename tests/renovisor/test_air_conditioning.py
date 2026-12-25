@@ -206,6 +206,33 @@ class TestTheRequest:
         assert [(problem.path, problem.code) for problem in refused.value.problems] == [(path, ProblemCode.RANGE_EXCEEDED)]
         assert f"is {value:g}, " in refused.value.problems[0].message and accepted_range in refused.value.problems[0].message
 
+    @pytest.mark.parametrize("field", ["outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt"])
+    @pytest.mark.parametrize("number", [float("nan"), float("inf"), 10**400], ids=["nan", "infinity", "an integer of 401 digits"])
+    def test_a_number_that_is_not_finite_is_one_problem(self, field: str, number: float) -> None:
+        """The check of the simulated point adds none of its own and does not fail on a number it cannot compute with."""
+        with pytest.raises(RequestError) as refused:
+            Request.parse(Units.house({"cooling_rating_points": [{**Units.point(35, 3.0, 3000), field: number}]}))
+        assert [(problem.path, problem.code) for problem in refused.value.problems] == [
+            (f"{InventoryPaths.occurrence('air_conditioners')}.cooling_rating_points[0].{field}", ProblemCode.RANGE_EXCEEDED)
+        ]
+
+    @pytest.mark.parametrize("option", ["cooling_rating_points", "heating_rating_points"])
+    def test_a_planned_unit_with_two_points_at_one_temperature_is_refused(self, option: str) -> None:
+        """The order of the points has no meaning, so nothing says whether the unit has 3 or 4 kW."""
+        points = [Units.point(35, 3.0, 3000), Units.point(20, 5.0, 3000), Units.point(35, 3.0, 4000)]
+        with pytest.raises(RequestError) as refused:
+            Request.parse(Units.planned({"type_of_system": "split", option: points}, Units.house(None)))
+        assert [(problem.path, problem.code) for problem in refused.value.problems] == [
+            (f"package.measures[0].options.{option}[2].outdoor_temperature_in_celsius", ProblemCode.INVENTORY_CONTRADICTION)
+        ]
+        assert f"two {option} at 35 °C (beside {option}[0])" == refused.value.problems[0].message
+
+    @pytest.mark.parametrize("point, is_accepted", [((55, 9.0, 3000), False), ((25, 12.0, 3000), True)])
+    def test_the_efficiency_is_judged_after_its_conversion_to_35_degrees(self, point: Tuple[float, float, float], is_accepted: bool) -> None:
+        """9.0 at 55 °C is 15 at 35 °C, more than a unit can reach, and 12.0 at 25 °C is 8.0, which is accepted."""
+        problems = CoolingUnit.refusals({}, [{"id": "air_conditioners", "options": {"cooling_rating_points": [Units.point(*point)]}}])
+        assert [reason for _path, reason in problems] == ([] if is_accepted else [CoolingUnit.IMPOSSIBLE])
+
     def test_an_impossible_efficiency_is_refused_in_the_house_and_in_the_plan(self) -> None:
         """An efficiency of 14 at 40 °C is above the Carnot process; both statements are named by their path."""
         with pytest.raises(RequestError) as refused:

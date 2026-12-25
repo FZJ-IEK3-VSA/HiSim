@@ -12398,7 +12398,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls, 2026-12-22_es_air_conditioning, 2026-12-22_es_envelope, 2026-12-22_es_ventilation. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows, 2026-12-22_es_heat_generators, 2026-12-22_es_stores_and_solar_heat, 2026-12-22_es_heat_distribution_and_controls, 2026-12-22_es_air_conditioning, 2026-12-22_es_envelope, 2026-12-22_es_ventilation, 2026-12-22_es_assessments. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
     },
     {
       "id": "src_owner_decision_2026_12_23",
@@ -13543,7 +13543,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_air_conditioning. Excerpt: \"El precio medio del Bolet\u00edn de instalaci\u00f3n de aire acondicionado en Bilbao es de 100\u20ac+iva.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_air_conditioning, 2026-12-22_es_assessments. Excerpt: \"El precio medio del Bolet\u00edn de instalaci\u00f3n de aire acondicionado en Bilbao es de 100\u20ac+iva.\" Excerpt: \"100\u20ac+iva\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_trustlocal_bizkaia_bilbao_instalador_aire_acondicionado",
@@ -13653,7 +13653,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_air_conditioning. Excerpt: \"El precio m\u00ednimo son 100\u20ac y el precio m\u00e1ximo son 300\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_air_conditioning, 2026-12-22_es_assessments. Excerpt: \"El precio m\u00ednimo son 100\u20ac y el precio m\u00e1ximo son 300\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_autosolar_aire_acondicionado_split_aire_acondicionado_multis",
@@ -14647,6 +14647,187 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_es_ventilation"
+    },
+    {
+      "id": "src_web_certicalia_informe_pericial_humedades_bizkaia_vizcaya_bilbao",
+      "citation": "certicalia.com: Informe pericial humedades en Bilbao desde 120\u20ac | Solicita presupuesto",
+      "url": "https://www.certicalia.com/informe-pericial-humedades/bizkaia-vizcaya/bilbao",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_assessments. Excerpt: \"396\u20ac\" Excerpt: \"1.500\u20ac\" Excerpt: \"120\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_certicalia_informe_pericial_humedades_bizkaia_vizcaya",
+      "citation": "certicalia.com: Informe pericial de humedades en Bizkaia",
+      "url": "https://www.certicalia.com/informe-pericial-humedades/bizkaia-vizcaya",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_assessments. Excerpt: \"Bilbao 363,00\u20ac 679,33\u20ac 1.028,00\u20ac\" Excerpt: \"El precio m\u00ednimo son 120\u20ac y el precio m\u00e1ximo son 1500\u20ac\" Excerpt: \"el precio m\u00e1ximo son 1500\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_actas",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Informe t\u00e9cnico sobre patolog\u00edas del edificio. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Actuaciones_previas/Actas_e_informes_sobre_patologias/Actas_e_informes/0IF020_Informe_tecnico_sobre_patologias_de.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"PRECIO 353,07\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_0e_tom",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Informe t\u00e9cnico. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Actuaciones_previas/0E_Toma_de_muestras_y_ensayos_par/0ED_Ensayos_e_inspecciones_de_elem/Informe_tecnico.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"PRECIO 176,25\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_certicalia_certificado_energetico_precio",
+      "citation": "certicalia.com: Precio de Certificado energ\u00e9tico en 2026: desde 45\u20ac | Certicalia",
+      "url": "https://www.certicalia.com/certificado-energetico/precio",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_assessments. Excerpt: \"El precio del certificado energ\u00e9tico es de 65\u20ac de media.\" Excerpt: \"65\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_certicalia_proyecto_de_climatizacion_bizkaia_vizcaya",
+      "citation": "certicalia.com: Proyecto de climatizaci\u00f3n en Bizkaia",
+      "url": "https://www.certicalia.com/proyecto-de-climatizacion/bizkaia-vizcaya",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_assessments. Excerpt: \"El precio m\u00ednimo es 900\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_certicalia_estudio_termografico_bizkaia_vizcaya",
+      "citation": "certicalia.com: Estudio termogr\u00e1fico en Bizkaia",
+      "url": "https://www.certicalia.com/estudio-termografico/bizkaia-vizcaya",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"150\u20ac\" Excerpt: \"720\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_control_de_calidad_y_ensay",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Ensayo Blower Door. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Control_de_calidad_y_ensayos/Eficiencia_energetica/Blower_Door/Ensayo_Blower_Door.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_assessments. Excerpt: \"459,00\u20ac Ud\" Excerpt: \"PRECIO 459,00\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_control_de_calidad_y_ensay_2",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Informe de resultados del ensayo Blower Door. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Control_de_calidad_y_ensayos/Eficiencia_energetica/Blower_Door/XFB020_Informe_de_resultados_del_ensayo_Bl.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_assessments. Excerpt: \"102,00\u20ac Ud\" Excerpt: \"PRECIO 102,00\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_certicalia_auditoria_energetica_bizkaia_vizcaya",
+      "citation": "certicalia.com: Auditor\u00eda energ\u00e9tica en Bizkaia",
+      "url": "https://www.certicalia.com/auditoria-energetica/bizkaia-vizcaya",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"900\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_autofacil_cargar_coche_electrico_casa_guia_2026_instalacion",
+      "citation": "autofacil.es: Cargar el coche el\u00e9ctrico en casa: gu\u00eda 2026",
+      "url": "https://www.autofacil.es/cargar-coche-electrico-casa-guia-2026-instalacion-precios-normativa/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_assessments. Excerpt: \"de 60 a 150 euros\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_instalacion_electrica",
+      "citation": "habitissimo.es: Presupuesto de electricidad \u00bfQu\u00e9 conlleva y cuanto cuesta?",
+      "url": "https://www.habitissimo.es/presupuestos/instalacion-electrica",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"Revisar instalaci\u00f3n el\u00e9ctrica 200\u20ac\""
+    },
+    {
+      "id": "src_web_certicalia_informe_tecnico_estructural_bizkaia_vizcaya",
+      "citation": "certicalia.com: Informe t\u00e9cnico estructural en Bizkaia",
+      "url": "https://www.certicalia.com/informe-tecnico-estructural/bizkaia-vizcaya",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_assessments. Excerpt: \"El precio m\u00ednimo son 300\u20ac y el precio m\u00e1ximo son 9000\u20ac\" Excerpt: \"2.040\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_certicalia_diagnostico_estructural_bizkaia_vizcaya",
+      "citation": "certicalia.com: Diagn\u00f3stico estructural en Bizkaia",
+      "url": "https://www.certicalia.com/diagnostico-estructural/bizkaia-vizcaya",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"300\u20ac\" Excerpt: \"1.440\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_0e_tom_2",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Ensayos en forjado de madera. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Actuaciones_previas/0E_Toma_de_muestras_y_ensayos_par/0ED_Ensayos_e_inspecciones_de_elem/Ensayos_en_forjado_de_madera.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"PRECIO 140,99\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_0b_tra",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Cala en forjado de madera. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Actuaciones_previas/0B_Trabajos_de_campo__ensayos_e_i/Calas_de_inspeccion/Cala_en_forjado_de_madera.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"PRECIO 39,82\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_0e_tom_3",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Desplazamiento de personal y equipo a obra. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Actuaciones_previas/0E_Toma_de_muestras_y_ensayos_par/0EH_Ensayos_de_informacion_del_hor/0EH001_Desplazamiento_de_personal_y_equipo.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_assessments. Excerpt: \"PRECIO 153,26\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_es_assessments",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): prices of assessments and tests before a renovation in Spain",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_es_assessments"
     }
   ]
 }

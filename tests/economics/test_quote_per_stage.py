@@ -14,6 +14,7 @@ import pytest
 from hisim.economics.__main__ import main
 from hisim.economics.staged_cli import StagedCli
 from hisim.economics.staged_parameters import ParameterKeys
+from hisim.economics.staged_record import EconomicsStageRecord, StageCatalogue
 from hisim.renovisor.energy_management import EnergyManagement
 
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan
@@ -63,14 +64,34 @@ def test_a_quote_for_a_measure_that_buys_nothing_in_this_house_is_refused_with_t
 def test_a_later_stage_that_describes_the_subject_otherwise_does_not_move_the_quote(workspace) -> None:
     """Catches a quote that finds no purchase because a later stage calls the device a part of its battery.
 
-    The heat pump stands for the energy manager: stage 2 buys it, and in stage 3 it is a costless part of the battery.
+    The heat pump stands for the energy manager: stage 2 buys it, and in stage 3 it is a costless part of the battery. Its row
+    stays that of the measure that paid for it, without the note that it costs nothing.
     """
     heat_pump, heating = SyntheticPlan.HEAT_PUMP_SUBJECT, "heating_system"
     shutil.copytree(workspace / "heat_pump", workspace / "battery")
     Quoted.report(workspace, "heat_pump", [heating], {}, {})
-    Quoted.report(workspace, "battery", [heating, "battery_system"], {heat_pump: "battery_system", heating: heating}, {heat_pump: "", heating: ""})
+    battery = "battery_system"
+    costless = {heat_pump: "part of the battery", heating: "nothing is bought", battery: ""}
+    Quoted.report(workspace, "battery", [heating, battery], {heat_pump: battery, heating: heating, battery: battery}, costless)
 
     assert Quoted.run(workspace, 2, heating, "--stage", f"{workspace / 'battery'}:6:stage 3") == 0
     document = json.loads((workspace / "economics_result.json").read_text(encoding="utf-8"))
     (row,) = [row for row in document["plan"]["by_subject"] if row["subject"] == heat_pump]
     assert [(item["stage"], item["investment_in_euro"]["best"]) for item in row["investment_by_stage"]] == [(2, Quoted.AMOUNT_IN_EURO)]
+    assert (row["measure_id"], row["note"]) == (heating, None)
+    assert not [row for row in document["plan"]["by_subject"] if row["subject"] == heating]
+
+
+def test_a_subject_an_earlier_stage_paid_for_is_told_from_one_that_never_cost_anything() -> None:
+    """The energy manager was bought; the ventilation concept is free in every stage and the battery's own part is new."""
+    measure, manager = EnergyManagement.MEASURE, "control-EMS"
+    record = EconomicsStageRecord(
+        measures=(measure, "battery_system"),
+        subjects={manager: "battery_system", measure: measure, "ventilation_concept": "ventilation_concept", "part": "battery_system"},
+        unpriced_subjects=(), costless_subjects=(manager, measure, "ventilation_concept", "part"), subject_notes={}, replaces_subjects={},
+        energy_effect_not_simulated=(), catalogue=StageCatalogue(measure_ids=(), costless_measure_ids=(), main_subjects={}),
+    )
+    earlier = {manager: measure, "ventilation_concept": "ventilation_concept", "Building": None}
+
+    assert StagedCli.subjects_paid_earlier(record, earlier, ["ventilation_concept"]) == {manager, measure}
+    assert StagedCli.subjects_paid_earlier(record, {}, []) == set()

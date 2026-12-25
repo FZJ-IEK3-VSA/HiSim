@@ -52,7 +52,7 @@ class PullRequestSnapshot:
     is_from_fork: bool = False
     #: Whether its title or text holds a marker that keeps GitHub from starting a workflow.
     text_stops_ci: bool = False
-    #: Whether GitHub itself shows on the last commit that every required workflow succeeded, or the status that says so.
+    #: Whether the last commit carries the status that says that every required workflow succeeded.
     shows_ci_result: bool = False
 
     #: The reviewer sets one of these once every finding is settled, and takes it off when the content changes.
@@ -63,11 +63,11 @@ class PullRequestSnapshot:
     #: The commit status that shows the CI result on a commit for which GitHub does not list every run.
     CI_STATUS: ClassVar[str] = "CI of this content"
     #: GitHub starts no workflow for a push whose last commit says one of these. A squash merge takes title and text over.
-    CI_STOPPERS: ClassVar[Tuple[str, ...]] = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]")
+    CI_STOPPERS: ClassVar[Tuple[str, ...]] = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: true", "skip-checks:true")
 
     @property
     def has_own_branch(self) -> bool:
-        """Whether its branch belongs to it alone and to this repository, so that something may be pushed there.
+        """Whether its branch is one of this repository and not ``main``, so that something may be pushed there.
 
         A fork's branch lies elsewhere and may have the name of one of ours, even ``main``.
         """
@@ -147,8 +147,7 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
         mergeable=str(raw.get("mergeable") or "UNKNOWN"),
         is_from_fork=bool(raw.get("isCrossRepository", False)),
         text_stops_ci=any(stopper in text for stopper in PullRequestSnapshot.CI_STOPPERS),
-        shows_ci_result=any(check.name == PullRequestSnapshot.CI_STATUS for check in checks)
-        or all(state == SUCCESS for state in workflow_states(checks, (*CI_WORKFLOWS, *PANTS_WORKFLOWS)).values()),
+        shows_ci_result=any(check.name == PullRequestSnapshot.CI_STATUS for check in checks),
     )
 
 

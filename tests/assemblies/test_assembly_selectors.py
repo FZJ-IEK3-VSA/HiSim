@@ -55,8 +55,16 @@ class HeatPumpHouse:
     ``optional-bind:`` lines naming ``control``.
     """
 
-    #: The twin's grouped file, whose option ``metered_directly`` writes the meter's feeds by hand.
-    GROUPED: ClassVar[Path] = Real.ENERGY_SYSTEMS / "household_heatpump_building_sizer.grouped.energy_system.yaml"
+    #: The meter's expected direct feeds when the heat-pump house drops its energy manager and battery.
+    METERED_DIRECTLY_FEEDS: ClassVar[List[Tuple[Any, ...]]] = [
+        ("Household.ElectricalPowerConsumption", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("PVSystem.ElectricityOutput", "PV", ("ELECTRICITY_PRODUCTION",), 999),
+    ]
 
     @classmethod
     def document(cls) -> Dict[str, Any]:
@@ -93,13 +101,8 @@ class HeatPumpHouse:
 
     @classmethod
     def metered_directly_feeds(cls) -> List[Tuple[Any, ...]]:
-        """The meter's feeds the twin's ``metered_directly`` option writes by hand, sorted."""
-        grouped = yaml.safe_load(cls.GROUPED.read_text(encoding="utf-8"))
-        option = grouped["variants"]["electricity_management"]["options"]["metered_directly"]
-        return sorted(
-            (item["from"], item.get("component_type"), tuple(item["tags"]), item["weight"])
-            for item in option["components"]["ElectricityMeter"]["inputs"]
-        )
+        """The meter's feeds in the ``metered_directly`` shape, sorted."""
+        return list(cls.METERED_DIRECTLY_FEEDS)
 
 
 def light_house(*lines: str) -> str:

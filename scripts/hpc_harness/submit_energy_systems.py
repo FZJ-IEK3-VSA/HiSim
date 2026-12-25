@@ -7,9 +7,8 @@ time range and postprocessing. An energy-system file carries its own components,
 *which* postprocessing runs (charts, PDF report, KPIs, …) is chosen by the
 ``--sim-params`` file — pick a "plots" one for human-useful artefacts.
 
-The ``*.grouped.energy_system.yaml`` files are skipped: a grouped file is the same twin
-with its optional structure expressed as groups and variants, so submitting both would
-run one household twice. The flat twin is the runnable one.
+When both ``<stem>.composed.energy_system.yaml`` and ``<stem>.energy_system.yaml`` exist,
+the composed file is preferred so each household is submitted once.
 
 Usage (from the repo root, server already running)::
 
@@ -38,27 +37,38 @@ from hpc_harness.client import HarnessClient  # noqa: E402  # pylint: disable=wr
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ENERGY_SYSTEM_DIR = REPO_ROOT / "energy_systems"
 DEFAULT_NAME_FILTER = "building_sizer"
-#: The suffix a runnable twin carries, and the one a grouped variant of it carries.
+#: The suffix a runnable energy-system file carries, and the suffix of a composed file.
 ENERGY_SYSTEM_SUFFIX = ".energy_system.yaml"
-GROUPED_SUFFIX = ".grouped.energy_system.yaml"
+COMPOSED_SUFFIX = ".composed.energy_system.yaml"
 # A full-year, minutely profile that renders plots — charts + the usual result files.
 DEFAULT_SIM_PARAMS = "2021_minutely_plots.simulation.yaml"
 #: Where a bare ``--sim-params`` name is looked up first: the repository's shared library.
 PARAMETERS_DIR = "simulation_parameters"
 
 
+def stem_of(path: Path) -> str:
+    """The logical household stem of an energy-system path, stripping ``.composed`` when present."""
+    if path.name.endswith(COMPOSED_SUFFIX):
+        return path.name[: -len(COMPOSED_SUFFIX)]
+    return path.name[: -len(ENERGY_SYSTEM_SUFFIX)]
+
+
 def find_energy_systems(energy_system_dir: Path, name_filter: str) -> List[Path]:
     """All runnable ``*.energy_system.yaml`` files whose name contains ``name_filter``.
 
-    Case-insensitive on the filter; ``*.grouped.energy_system.yaml`` files are excluded,
-    because they describe the same household as the flat twin beside them.
+    Case-insensitive on the filter; when both ``<stem>.composed.energy_system.yaml`` and
+    ``<stem>.energy_system.yaml`` exist for the same stem, the composed file wins so each
+    household is submitted once.
     """
     needle = name_filter.lower()
-    return sorted(
-        p
-        for p in energy_system_dir.glob(f"*{ENERGY_SYSTEM_SUFFIX}")
-        if needle in p.name.lower() and not p.name.endswith(GROUPED_SUFFIX)
-    )
+    chosen: dict[str, Path] = {}
+    for path in sorted(energy_system_dir.glob(f"*{ENERGY_SYSTEM_SUFFIX}")):
+        if needle not in path.name.lower():
+            continue
+        stem = stem_of(path)
+        if stem not in chosen or path.name.endswith(COMPOSED_SUFFIX):
+            chosen[stem] = path
+    return sorted(chosen.values())
 
 
 def resolve_sim_params(sim_params: str, energy_system_dir: Path) -> Path:
@@ -116,7 +126,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         resolved = energy_system.resolve()
         jobs.append({
             "payload": {"energy_system": str(resolved), "sim_params": sim_params_str},
-            "label": energy_system.name[: -len(ENERGY_SYSTEM_SUFFIX)],
+            "label": stem_of(energy_system),
             "dedup_key": f"{resolved}|{sim_params}",
             "priority": args.priority,
         })

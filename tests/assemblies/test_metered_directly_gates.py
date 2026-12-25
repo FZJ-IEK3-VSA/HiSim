@@ -1,16 +1,18 @@
-"""Build-only gates for the metered_directly shape (``assemblies_spec.md`` §13 step 5, D34).
+"""Build-only gates for the metered_directly shape of every composed family.
 
 Each row of :data:`~hisim.energy_system.assemblies.twins.COMPOSED_TWINS` is derived from its composed file by
 :func:`~hisim.energy_system.assemblies.twins.metered_directly_shape` — the battery and control imports and the
-optional bindings naming them dropped — built without a simulation, and compared by the gates' component and sequence
-checks with the flat expansion of the grouped twin's ``metered_directly`` option. The twin's meter feeds are
-hand-written, so building the composed file selects the same feeds its meter class declares; no day is simulated.
+optional bindings naming them dropped — built without a simulation, and compared with the flat twin minus its
+battery and energy manager. Every component and the evaluation order match the flat twin's; the electricity meter
+gets the feeds written out in :class:`HouseWithoutManager`, one per electricity output of the house.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, FrozenSet, List, Tuple
 
 import pytest
 import yaml
@@ -18,36 +20,70 @@ import yaml
 from hisim.energy_system.assemblies.testing.isolation import SIMULATION_PARAMETERS
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin, metered_directly_shape
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from hisim.energy_system.groups import expand_groups
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from tests.assemblies.test_twin_gates import gate
 from tests.assemblies.twin_gate import ENERGY_SYSTEMS, Run, TwinGate, check_components, check_sequence
 
-#: The grouped twin's variant and the option whose flat shape the gates compare with the composed file.
-ELECTRICITY_MANAGEMENT = "electricity_management"
-METERED_DIRECTLY = "metered_directly"
 
+class HouseWithoutManager:
+    """The flat twin of a composed file, without its battery and energy manager, as a person would write it."""
 
-def grouped_twin_metered_directly(stem: str) -> Dict[str, Any]:
-    """The flat expanded document of the grouped twin's ``metered_directly`` option for ``stem``."""
-    grouped = yaml.safe_load((ENERGY_SYSTEMS / f"{stem}.grouped.energy_system.yaml").read_text(encoding="utf-8"))
-    grouped["variants"][ELECTRICITY_MANAGEMENT]["selected"] = METERED_DIRECTLY
-    model = load_energy_system(yaml.safe_dump(grouped, sort_keys=False))
-    expanded, _ = expand_groups(model)
-    document: Dict[str, Any] = yaml.safe_load(dump_energy_system(expanded))
-    return document
+    #: The flat twin's components that go with the energy manager.
+    DROPPED: ClassVar[FrozenSet[str]] = frozenset({"Battery", "BatteryController", "L2EMSElectricityController"})
+
+    #: The outputs whose electricity the meter counts in every house beside the generator's own, sorted.
+    IN_EVERY_HOUSE: ClassVar[Tuple[str, ...]] = ("Household.ElectricalPowerConsumption", "PVSystem.ElectricityOutput")
+
+    #: The electricity outputs of the components only some houses have. A component not named here uses no electricity
+    #: a meter counts, so a house with a gas boiler has the two feeds of every house.
+    OF_COMPONENT: ClassVar[Mapping[str, Tuple[str, ...]]] = MappingProxyType(
+        {
+            "MoreAdvancedHeatPumpHPLib": (
+                "ElectricalInputPowerBrinePump",
+                "ElectricalInputPowerDHW",
+                "ElectricalInputPowerForCooling",
+                "ElectricalInputPowerHeatingRod",
+                "ElectricalInputPowerSH",
+            ),
+            "ElectricHeating": ("ElectricOutputDhwPower", "ElectricOutputShPower"),
+            "SolarThermalSystem": ("ElectricityConsumptionOutput",),
+        }
+    )
+
+    @classmethod
+    def meter_feeds(cls, components: Iterable[str]) -> List[Dict[str, Any]]:
+        """The feeds of the electricity meter that measures every output itself: weight 999, no dispatch."""
+        outputs = [*cls.IN_EVERY_HOUSE, *(f"{name}.{output}" for name in components for output in cls.OF_COMPONENT.get(name, ()))]
+        feeds: List[Dict[str, Any]] = [
+            {"from": output, "tags": ["ELECTRICITY_CONSUMPTION_UNCONTROLLED"], "weight": 999} for output in sorted(outputs)
+        ]
+        for feed in feeds:
+            if feed["from"] == "PVSystem.ElectricityOutput":
+                feed.update(component_type="PV", tags=["ELECTRICITY_PRODUCTION"])
+        return feeds
+
+    @classmethod
+    def document(cls, entry: ComposedTwin) -> Dict[str, Any]:
+        """The flat twin without the dropped components and the inputs that name them, its meter fed by the outputs themselves."""
+        document: Dict[str, Any] = yaml.safe_load((ENERGY_SYSTEMS / entry.twin).read_text(encoding="utf-8"))
+        components = {name: dict(component) for name, component in document["components"].items() if name not in cls.DROPPED}
+        for component in components.values():
+            kept = [item for item in component.pop("inputs", []) if not (isinstance(item, str) and item in cls.DROPPED)]
+            if kept:
+                component["inputs"] = kept
+        components["ElectricityMeter"]["inputs"] = cls.meter_feeds(components)
+        return {**document, "components": components}
 
 
 def metered_directly_gate(stem: str) -> TwinGate:
-    """The build-only gate of the composed twin ``stem`` against its twin's ``metered_directly`` option."""
+    """The build-only gate of the composed twin ``stem`` in its metered_directly shape."""
     base = gate(stem)
-    twin_document = grouped_twin_metered_directly(stem)
     return TwinGate(
         base.entry,
         neutral_swaps=base.neutral_swaps,
         g7_component=None,
         g7_line=None,
-        twin_document=twin_document,
+        twin_document=HouseWithoutManager.document(base.entry),
     )
 
 
@@ -73,8 +109,8 @@ def fixture_metered_directly_built(
 
 
 @pytest.mark.assemblies
-def test_the_metered_directly_shape_is_the_twins_option(metered_directly_built: Tuple[TwinGate, Run]) -> None:
-    """Catches a composed import, optional binding or meter feed that differs from the twin's metered_directly."""
+def test_the_metered_directly_shape_is_the_twin_without_its_manager(metered_directly_built: Tuple[TwinGate, Run]) -> None:
+    """Catches a composed import, optional binding or meter feed that differs from the twin's without its energy manager."""
     metered_gate, composed = metered_directly_built
     check_components(metered_gate, {"composed": composed})
 

@@ -29,8 +29,7 @@ The package is consumed by three integration boundaries:
   translation layer converts a RenoVisor home-inventory request into a
   simulation. It no longer produces a
   :class:`~hisim.building_sizer_utils.interface_configs.modular_household_config.ModularHouseholdConfig`:
-  since its rewrite it parametrises the recorded grouped energy-system files
-  instead.
+  it writes the house into a base file composed of assemblies instead.
 
 * **Modular-household system setups** (internal) -- the
   ``system_setups/*_building_sizer.py`` entry points construct

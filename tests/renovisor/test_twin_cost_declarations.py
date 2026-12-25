@@ -44,7 +44,7 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 def class_paths(node: Any) -> Iterator[str]:
-    """Every ``class:`` value anywhere in a parsed energy-system file, grouped variants included."""
+    """Every ``class:`` value anywhere in a parsed energy-system file, its variants included."""
     if isinstance(node, dict):
         for key, value in node.items():
             if key == "class" and isinstance(value, str):
@@ -93,8 +93,8 @@ def test_every_selectable_twin_passes_the_cost_declaration_check(file_name: str)
 @pytest.mark.parametrize(
     "stem, refused",
     [
-        ("household_heatpump_car_building_sizer.grouped", {"Car", "CarBattery"}),
-        ("simple_air_conditioner_household_building_sizer.grouped", {"SimpleAirConditioner"}),
+        ("household_heatpump_car_building_sizer", {"Car", "CarBattery"}),
+        ("simple_air_conditioner_household_building_sizer", {"SimpleAirConditioner"}),
     ],
 )
 def test_the_two_unselected_twins_are_the_ones_the_check_refuses(stem: str, refused: Set[str]) -> None:

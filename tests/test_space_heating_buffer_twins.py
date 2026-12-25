@@ -65,8 +65,8 @@ class BufferTwins:
         "household_wood_chips_building_sizer",
     )
 
-    #: The kinds of derived file run beside the recorded twins: the grouped twins and the composed files.
-    DERIVED_KINDS: ClassVar[Tuple[str, ...]] = ("grouped", "composed")
+    #: The kinds of derived file run beside the recorded twins: the composed files.
+    DERIVED_KINDS: ClassVar[Tuple[str, ...]] = ("composed",)
 
     #: The car twin reads the generator's driving profile, which a predefined profile does not carry.
     NEEDS_THE_LOAD_PROFILE_GENERATOR: ClassVar[Tuple[str, ...]] = ("household_heatpump_car_building_sizer",)
@@ -115,7 +115,7 @@ class BufferTwins:
 
     @classmethod
     def derived_files(cls) -> List[str]:
-        """Return the grouped twins and composed files of the recorded twins that exist."""
+        """Return the composed files of the recorded twins that exist."""
         return [
             f"{stem}.{kind}"
             for stem in cls.TWINS
@@ -378,10 +378,10 @@ def test_the_recorded_twins_close_their_buffer_and_agree_on_both_circuits(
 
 @pytest.mark.extendedbase2
 @pytest.mark.parametrize("name", BufferTwins.derived_files())
-def test_the_grouped_twins_and_composed_files_close_their_buffer_and_agree_on_both_circuits(
+def test_the_composed_files_close_their_buffer_and_agree_on_both_circuits(
     name: str, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """The same checks for the grouped twins RenoVisor translates from and for the composed files."""
+    """The same checks for the composed files, which RenoVisor translates from."""
     check_file(name, tmp_path_factory)
 
 

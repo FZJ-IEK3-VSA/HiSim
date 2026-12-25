@@ -1550,8 +1550,7 @@ and cannot name the per-array subjects D38 needs.
   (storeys; the roof area bounds the arrays' share, `roadmap/renovisor/implementation/storeys_geometry.md`).
 - PRs **#872** (closed; salvageable: own subject and register entry for an added unit, recorder fixes in
   `recording/matrix.py` and `regrouping.py`, commit eb2be815), **#878** (hydronic coupling spec).
-- `roadmap/kpi_address_spec.md` (KPI keys, §2.4); `roadmap/declarative_energy_systems/p2_file_format_requirements.md`,
-  `grouping_overview.md`.
+- `roadmap/kpi_address_spec.md` (KPI keys, §2.4); `roadmap/declarative_energy_systems/p2_file_format_requirements.md`.
 
 ### 15.1 Bead table: the RenoVisor switch series (§13 step 5, decided 2026-12-11)
 

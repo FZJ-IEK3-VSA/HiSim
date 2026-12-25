@@ -26,8 +26,8 @@ for a file with a solar collector (whose pump first runs on 20 January), and thr
   (hisim-component-physics-4g9.53), and from controllers that decide once for a whole step, which a converged iteration cannot always
   reconcile with the plant's state. Every file's histogram is written to ``results/iteration_histogram/``.
 
-Every run test simulates a whole energy system and so runs in the ``extendedbase2`` shard: the recorded twins, their
-grouped twins, which RenoVisor translates from, and the composed files. Only the check that every file with a tank is
+Every run test simulates a whole energy system and so runs in the ``extendedbase2`` shard: the recorded twins and
+the composed files, which RenoVisor translates from. Only the check that every file with a tank is
 listed stays in ``base``. Every file except the car twin replaces its load-profile generator by the shipped
 predefined profile, so no run needs the LoadProfileGenerator; the car twin needs the generator's driving profile and
 reads the cached one.
@@ -79,8 +79,8 @@ class DhwTwins:
         "household_wood_chips_building_sizer",
     )
 
-    #: The kinds of derived file run beside the recorded twins: the grouped twins and the composed files.
-    DERIVED_KINDS: Tuple[str, ...] = ("grouped", "composed")
+    #: The kinds of derived file run beside the recorded twins: the composed files.
+    DERIVED_KINDS: Tuple[str, ...] = ("composed",)
 
     #: The prefix of every controller's requested part-load ratio output. The actual ratios its devices report start
     #: with ``ActualPartLoadRatio`` and so do not match it.
@@ -127,7 +127,7 @@ class DhwTwins:
 
     @classmethod
     def derived_files(cls) -> List[str]:
-        """The grouped twins and composed files of the recorded twins that exist."""
+        """The composed files of the recorded twins that exist."""
         return [
             f"{stem}.{kind}"
             for stem in cls.TWINS
@@ -381,8 +381,8 @@ def test_the_recorded_twins_close_their_tank_and_agree_on_every_circuit(
 
 @pytest.mark.extendedbase2
 @pytest.mark.parametrize("name", DhwTwins.derived_files())
-def test_the_grouped_twins_and_composed_files_close_their_tank_and_agree_on_every_circuit(
+def test_the_composed_files_close_their_tank_and_agree_on_every_circuit(
     name: str, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """The same checks for the grouped twins RenoVisor translates from and for the composed files."""
+    """The same checks for the composed files, which RenoVisor translates from."""
     check_file(name, tmp_path_factory)

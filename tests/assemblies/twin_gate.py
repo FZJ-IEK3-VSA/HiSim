@@ -54,7 +54,7 @@ class TwinGate:
         g7_line: That component's ``sizing_sources`` as the composed file writes it, renamed, or ``None`` with
             ``g7_component``.
         twin_document: The twin's document when it is derived in memory rather than read from :attr:`twin_path`
-            (the metered_directly option of a grouped twin); ``None`` reads the flat twin file.
+            (the flat twin without its energy manager); ``None`` reads the flat twin file.
     """
 
     entry: ComposedTwin

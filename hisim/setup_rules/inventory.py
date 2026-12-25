@@ -1,6 +1,6 @@
 """The inventory of every check HiSim applies to a setup: where each lives today, what it is, and where it moves.
 
-The inventory is the one list of the checks, the 114 that move into the rules package and the 88 that stay where
+The inventory is the one list of the checks, the 114 that move into the rules package and the 84 that stay where
 they are: a parse fault of the reader, a check the reader makes while it builds the model, a device's own physics
 guard, a call of the component API refused when it is made, a recorder check, a CI gate, a policy of the run, and
 one retired check that never fired. Each record names
@@ -1110,26 +1110,9 @@ class Inventory:
             checks="the written file loads and builds again", lives="hisim/energy_system/recording/", note="checks a recording against its run, not a system",
         ),
         RuleRecord(
-            rule_id="recorder.grouping_unassigned_difference", codes=("EF-R6",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="a grouping assigns every difference between its probes", lives="hisim/energy_system/recording/",
-            note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.grouping_unknown_option", codes=("EF-R7",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="a grouping names only options it declares", lives="hisim/energy_system/recording/", note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
             rule_id="recorder.equal_parameter_files", codes=("EF-R8",), nature=RuleNature.LAW, when="recording", enforcement="L",
             checks="no two simulation-parameter files normalise equal (the fleet driver checks it without raising)", lives="hisim/energy_system/recording/",
             note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.probe_list_malformed", codes=("EF-R9",), nature=RuleNature.LAW, when="recording", enforcement="E", checks="a probe list is well-formed",
-            lives="hisim/energy_system/recording/", note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.grouping_not_reproduced", codes=("EF-R10",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="the grouped file reproduces every probe", lives="hisim/energy_system/recording/", note="checks a recording against its run, not a system",
         ),
         RuleRecord(
             rule_id="recorder.recorded_dispatch_ambiguous", codes=("EF-R11",), nature=RuleNature.LAW, when="recording", enforcement="E",

@@ -39,17 +39,15 @@ class PinnedTwin:
     """Loads the recorded heat-pump twin, optionally with pinned sizes, and configures it.
 
     The twin is edited as plain YAML data rather than as text, so the test does not depend on the
-    file's formatting. It does depend on where the two entries sit, and names it here: the heat
-    pump is a top-level component, the battery sits in the ``ems_with_battery`` option of the
-    ``electricity_management`` variant. A re-recording that moves either fails the edit with a
-    ``KeyError`` naming the missing key.
+    file's formatting. Both the heat pump and the battery are top-level components; a re-recording
+    that moves either fails the edit with a ``KeyError`` naming the missing key.
     """
 
-    #: The recorded grouped twin of the heat-pump building-sizer setup.
+    #: The recorded flat twin of the heat-pump building-sizer setup.
     TWIN: ClassVar[Path] = (
         Path(__file__).resolve().parents[1]
         / "energy_systems"
-        / "household_heatpump_building_sizer.grouped.energy_system.yaml"
+        / "household_heatpump_building_sizer.energy_system.yaml"
     )
 
     #: Entry names in the twin.
@@ -84,8 +82,7 @@ class PinnedTwin:
         if heat_pump:
             document["components"][cls.HEAT_PUMP].setdefault("config", {}).update(heat_pump)
         if battery:
-            option = document["variants"]["electricity_management"]["options"]["ems_with_battery"]
-            option["components"][cls.BATTERY].setdefault("config", {}).update(battery)
+            document["components"][cls.BATTERY].setdefault("config", {}).update(battery)
         expanded, _ = expand_groups(load_energy_system(yaml.safe_dump(document, sort_keys=False)))
         return configure_energy_system(expanded, simulation_parameters=SimulationParameters.one_day_only(year=2021))
 

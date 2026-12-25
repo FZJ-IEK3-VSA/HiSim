@@ -13,9 +13,7 @@ preset pins and every value the system computes for itself, follows from those d
 | `gas_boiler_household.energy_system.yaml` | A single-family house with a condensing gas boiler, floor heating and grid electricity. The reference system of this directory, written by hand. |
 | `two_electric_cars.energy_system.yaml` | A household with two electric cars, each with its `CarDriving`, battery and charger, written by hand. Shows how a car names its driving: the occupancy's entry, the household's position in it and the car's name. |
 | `<setup>.energy_system.yaml` | The recorded twin of `system_setups/<setup>.py`, one per setup. Generated; see "Recording a Python setup" below. |
-| `<setup>.probes.yaml` | The module configurations `<setup>` is recorded under — the *probe list*. Authored; the first entry is always the class defaults. See "Groups and variants" below. |
-| `<setup>.grouping.yaml` | What a person decided each difference between those configurations means. Authored through a workbook and committed in this form. |
-| `<setup>.grouped.energy_system.yaml` | The twin again, with the differences that are structure expressed as groups and variants. Generated from the two files above. |
+| `<setup>.composed.energy_system.yaml` | The same household composed of the tested assemblies in `energy_systems/assemblies/`; see "Assemblies" below. |
 
 Two kinds of file live side by side and are never mixed:
 
@@ -159,11 +157,7 @@ not evaluated and the number reaches the component unchanged. In
       custom_pv_inverter_power_generic_in_watt: 5000
 ```
 
-An entry keeps its place in the file: in the grouped twin
-`household_heatpump_building_sizer.grouped.energy_system.yaml` the battery is not a top-level
-component but sits in the `ems_with_battery` option of the `electricity_management` variant
-(`variants: electricity_management: options: ems_with_battery: components: Battery:`), and the
-lines go on that entry. Write the sizes into your own copy of a file: the recorded twins in this
+Write the sizes into your own copy of a file: the recorded twins in this
 directory are regenerated from their Python setups (see below), which size both devices
 automatically, so a line added to a twin here is lost at the next recording.
 
@@ -181,7 +175,7 @@ automatic sizing. The battery assembly carries a scalar fact port for the househ
 electricity (`{fact: household_electricity_consumption_in_kwh_per_year, into: [Battery]}`), so a
 site with one occupancy provider binds it by default and one with two names its choice with
 `bind: {household_electricity: ...}`.
-`tests/test_energy_system_explicit_sizes.py` checks all of this on the recorded grouped heat-pump twin.
+`tests/test_energy_system_explicit_sizes.py` checks all of this on the recorded heat-pump twin.
 The RenoVisor translator's pinned or days-based battery sizing is
 unchanged: it always writes both battery fields, so a request that states only the capacity gets a
 power of 500 W per kWh, a C-rate of 0.5, the rule the measure catalogue states for an unset power.
@@ -292,10 +286,7 @@ machine. A twin is therefore regenerated rather than edited — change the setup
 the diff. `python scripts/record_all_setups.py --check` re-records every setup into a throwaway
 directory and fails on any difference, which is what the `energy-system-freshness` workflow runs on
 simulation-relevant pull requests selected by `scripts/ci_changes.py`, so a setup cannot change without
-its twin. A setup with a committed
-`<setup>.grouping.yaml` has its grouped twin re-recorded and compared the same way, through
-`hisim energy-system record --grouping` (see "Groups and variants" below), so a change that moves a
-grouped twin, or that the grouping pass can no longer reproduce, fails the same job.
+its twin.
 
 There is no skip list. A setup that cannot be recorded is a defect in the setup or a gap in the
 format, and the driver names every one it could not record and exits non-zero. Every setup in the
@@ -306,72 +297,12 @@ setup, and `household_heatpump_car_building_sizer` could not be recorded until t
 occupancy-data spelling the declarative path can supply existed. Both were repaired rather than
 skipped, which is the point of having no list.
 
-## Groups and variants: probe, decide, apply
+## Groups and variants
 
-A recording observes one run, so it can only describe the branch that ran. The twelve
-building-sizer setups driven by a `ModularHouseholdConfig` have branches — a battery that is there
-or is not, a rooftop share somebody picks — and which of those differences is *structure* is a
-judgement no diff can make. So
-there is a second pass with a person in the middle of it, and three files per setup.
-
-```bash
-# 1. record the setup under every configuration of its probe list and prefill the workbook
-hisim energy-system grouping probe system_setups/household_heatpump_building_sizer.py \
-    energy_systems/household_heatpump_building_sizer.probes.yaml
-
-# 2. a person fills in the two right-hand columns of the workbook, then:
-hisim energy-system grouping import energy_systems/household_heatpump_building_sizer.grouping.xlsx
-
-# 3. build the grouped file and prove it against every probe
-hisim energy-system record system_setups/household_heatpump_building_sizer.py \
-    simulation_parameters/one_day_15min_export.simulation.yaml \
-    --grouping energy_systems/household_heatpump_building_sizer.grouping.yaml
-
-# 4. re-render the page that says what all of this came to
-hisim energy-system grouping overview
-```
-
-The workbook has two sheets. `components` has one row per component in the union of the probe runs
-and one cell per probe holding `—` (not there), `=` (there, says the same) or `≠` (there, says
-something else). The third state is the point: an electricity meter is present in every
-configuration and *wired* differently in one of them, which a presence matrix cannot see and which
-is exactly what a group cannot express and a variant can. `configurations` has one row per probe,
-the module-configuration fields that produced it, and the switch positions that column stands for.
-
-A row that is `=` everywhere needs nothing and stays empty. Every other row must carry one of
-three answers: `group:<name>`, `variant:<name>` or `variant:<name>/<option>`, or `override` — the
-difference is a value a consumer sets rather than a question of membership. The tool never decides
-a row's meaning itself — it only writes down what it observed and carries a previously committed
-decision forward — and a `≠` row left empty is refused by name, twice: once by the importer
-against the cells, and once by the second pass against the recordings.
-
-Every probe column is then an assertion the second pass checks: put the grouped file's switches
-where that column stands, resolve it, and the result equals that column's flat recording byte for
-byte. The baseline column is what makes the grouped file provably the committed twin with structure
-added. `override` differences are not in the file at all — the file states the baseline's value and
-the pass lists each of them as a *consumer knob*, so a column's verdict says exactly how much the
-file itself determined.
-
-Two limits are printed rather than implied. The knob list is what the file does not decide. And a
-grouped file's guarantees reach exactly as far as its probe list: a list that toggles each fork on
-its own has tested no two of them together, so the report names every combination nobody exercised.
-
-The workbook is a scratch artefact and is git-ignored; the probe list and the grouping decision are
-committed and reviewed. Re-probing a setup carries the committed decision back into the workbook, so
-a setup that grew a component is asked about that row and no other.
-
-The fourth step answers the question the four files per setup do not: which setups have structure
-yet, what that structure is, and why each difference was called what it was called. `hisim
-energy-system grouping overview` sweeps every committed `*.grouping.yaml`, reads the grouped files
-they produced and the recorded twin of every setup, and writes
-[`roadmap/declarative_energy_systems/grouping_overview.md`](../roadmap/declarative_energy_systems/grouping_overview.md).
-It covers the whole recorded fleet rather than the grouped part of it: a fleet table with one row
-per setup, linking to that setup's own section, then a section per setup — for a grouped one a
-diagram of where the grouped file puts each component, every judgement note in full and what each
-probe column stands for; for a setup that has only a twin, its inventory and the plain statement
-that this is all the page can say about it yet. The page is generated and committed, like the twins
-themselves: a test re-renders it and compares it byte for byte, so it is re-run whenever a decision,
-a grouped file or a twin changes rather than edited by hand.
+A hand-written file may state optional structure itself: `groups:` holds components that are there or not
+together, and `variants:` holds options of which one is selected, for example a house with an energy manager
+and a battery or with neither. No file here uses them; a household with a choice of devices is composed of
+assemblies, where leaving out an import or naming another assembly makes the difference.
 
 ## Simulation-parameters files are shared, never duplicated
 

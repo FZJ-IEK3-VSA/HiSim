@@ -450,8 +450,8 @@ def test_without_a_buffer_the_auto_field_is_refused_and_a_stated_none_resolves()
     assert estimate.storage_heat_capacity_in_joule_per_kelvin is None
 
 
-def test_the_grouped_twin_s_controller_reads_its_buffer_s_heat_capacity() -> None:
-    """In the recorded grouped heat-pump twin the controller holds the buffer's heat capacity and the 600 s times.
+def test_the_recorded_twin_s_controller_reads_its_buffer_s_heat_capacity() -> None:
+    """In the recorded heat-pump twin the controller holds the buffer's heat capacity and the 600 s times.
 
     Catches a twin in which the fact does not bind, for example because a second store declared it.
     """

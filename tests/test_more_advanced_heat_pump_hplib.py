@@ -528,7 +528,7 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
     """Catches a heat pump whose COP or capacity input is wired to the daily mean instead of the hour's temperature.
 
     The defrost already reads Weather.TemperatureOutside; the COP and capacity laws read TemperatureInputPrimary and
-    TemperatureAmbient, which must carry the same hourly outdoor air in every twin, grouped twin, air-source assembly
+    TemperatureAmbient, which must carry the same hourly outdoor air in every twin, composed file, air-source assembly
     and the class's default weather connections. The space-heating controller and heating curve keep the daily mean on
     purpose, so only the heat pump's own inputs are checked.
     """

@@ -23,6 +23,9 @@ parameters:
     {type: float, unit: CELSIUS, default: 10, range: {min: 0, max: 20},
      description: DHW cylinder set point raise on a PV surplus.}
      # range: no raise up to 20 K, within a cylinder's 60-80 °C ceiling
+  incentive_signals_are_on:
+    {type: bool, default: true,
+     description: Whether the energy manager sends set-point incentives on PV surplus.}
 
 components:
   EMS:
@@ -32,6 +35,7 @@ components:
       building_indoor_temperature_offset_in_kelvin: {$param: building_offset_in_kelvin}
       space_heating_water_storage_temperature_offset_value: {$param: space_heating_storage_offset_in_celsius}
       domestic_hot_water_storage_temperature_offset_value: {$param: dhw_storage_offset_in_celsius}
+      incentive_signals_are_on: {$param: incentive_signals_are_on}
 
 interface:
   needs:

@@ -56,8 +56,8 @@ to the calculation's write guard. Set it in the environment of the server and ev
 ## Systematic test: all declarative energy systems
 
 `submit_energy_systems.py` enqueues every runnable `energy_systems/*.energy_system.yaml`
-(the `*.grouped.energy_system.yaml` variants are skipped — they describe the same
-household as the flat twin beside them) as a job under the `hisim` runner, paired with
+(preferring `<stem>.composed.energy_system.yaml` over a flat twin of the same stem so each
+household is submitted once) as a job under the `hisim` runner, paired with
 one shared `*.simulation.yaml` or `*.simulation.json` that fixes the period, the
 resolution and the post-processing:
 

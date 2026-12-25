@@ -52,7 +52,7 @@ def test_get_cost_capex_prices_low_temperature_radiator_from_legacy_table(
 
 def test_one_day_setup_with_low_temperature_radiators_completes_capex_postprocessing(tmp_path: Path) -> None:
     """A 1-day recorded twin with low-temperature radiators runs through CAPEX post-processing."""
-    model = load_energy_system(_REPO_ROOT / "energy_systems" / "household_gas_building_sizer.grouped.energy_system.yaml")
+    model = load_energy_system(_REPO_ROOT / "energy_systems" / "household_gas_building_sizer.composed.energy_system.yaml")
     components = dict(model.components)
     hds_entry = components["HeatDistributionSystem"]
     updated_config = dict(hds_entry.config)

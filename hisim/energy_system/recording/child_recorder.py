@@ -4,17 +4,13 @@ Nothing records a setup in the process that asked for it. A setup mutates module
 singletons and the local load-profile-generator index, so two setups recorded in one interpreter
 would record each other's leftovers; every caller therefore spawns a child, and this module is the
 child's whole invocation. The child is this repository's own command line rather than a private
-worker module, so that a fleet-wide run, a probe of one setup and a contributor recording a single
-setup by hand all go through the same code and cannot drift apart.
+worker module, so that a fleet-wide run and a contributor recording a single
+setup by hand both go through the same code and cannot drift apart.
 
-Two callers use it — the fleet-wide driver in ``scripts/record_all_setups.py`` and
-:class:`~hisim.energy_system.recording.probe_session.ProbeRunner` — and they share exactly four
-decisions: which command records, which environment variable must not reach the child, how the
-subprocess is run, and the machine-wide slot pool that bounds complete-system children across
-processes. What comes back is the plain ``CompletedProcess``, because the two callers are
-answerable for different things: the driver turns a nonzero exit into a per-setup outcome the run
-summarises, the probe runner turns it into a refusal naming the column, and neither reading belongs
-to the spawn.
+The fleet-wide driver in ``scripts/record_all_setups.py`` uses this helper so that the command line, the environment
+variable stripped before it reaches the child, the subprocess settings and the machine-wide slot pool that bounds the
+complete-system children across processes are stated in one place. What comes back is the plain ``CompletedProcess``,
+which the driver turns into a per-setup outcome for the run summary.
 """
 
 from __future__ import annotations
@@ -42,7 +38,7 @@ class ChildRecorder:
     the argument tail after the verb, and the working directory.
     """
 
-    #: The child command that records one setup or one probe, completed with the paths the caller
+    #: The child command that records one setup, completed with the paths the caller
     #: appends. Spelled as ``-m hisim.cli`` so that the child is the installed command line of this
     #: checkout and not a copy of it.
     COMMAND: ClassVar[Tuple[str, ...]] = ("-m", "hisim.cli", "energy-system", "record")
@@ -63,9 +59,9 @@ class ChildRecorder:
     PATH_VARIABLE: ClassVar[str] = "PYTHONPATH"
 
     #: Environment variable that suppresses writing compiled bytecode (set in ``Dockerfile.test``).
-    #: A fleet or grouped recording spawns dozens of child interpreters in sequence; when an
+    #: A fleet-wide recording spawns dozens of child interpreters in sequence; when an
     #: out-of-tree bytecode cache prefix is available, the child clears this variable so successive
-    #: children reuse compiled modules instead of recompiling HiSim from source on every probe.
+    #: children reuse compiled modules instead of recompiling HiSim from source on every setup.
     BYTECODE_DISABLE_VARIABLE: ClassVar[str] = "PYTHONDONTWRITEBYTECODE"
 
     #: Environment variable naming where the interpreter stores compiled bytecode. Pointing it at
@@ -90,7 +86,7 @@ class ChildRecorder:
 
     #: Base name of the per-user directory below the system temporary directory whose lock files
     #: are the machine-wide recording slots.
-    SLOT_DIRECTORY_PREFIX: ClassVar[str] = "hisim-recording-probe-slots"
+    SLOT_DIRECTORY_PREFIX: ClassVar[str] = "hisim-recording-slots"
 
     #: How often a waiting worker checks whether a recording slot has been released.
     SLOT_POLL_SECONDS: ClassVar[float] = 0.05

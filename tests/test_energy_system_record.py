@@ -391,7 +391,7 @@ def chain_fixture(tmp_path_factory: pytest.TempPathFactory) -> List[Path]:
 @pytest.mark.base
 @pytest.mark.parametrize(
     "stem",
-    ["household_heatpump_solar_thermal_building_sizer.grouped", "household_gas_solar_thermal_building_sizer.grouped"],
+    ["household_heatpump_solar_thermal_building_sizer.composed", "household_gas_solar_thermal_building_sizer.composed"],
 )
 def test_the_record_of_a_configuration_without_fields_loads_and_re_runs(stem: str, tmp_path: Path) -> None:
     """Catches a record whose entry for a field-less configuration says nothing about how it is configured.
@@ -407,7 +407,7 @@ def test_the_record_of_a_configuration_without_fields_loads_and_re_runs(stem: st
 
     record_path = write_records(Fixtures.build(twin, tmp_path / "first"), str(tmp_path / "first"))[0]
     reloaded = load_energy_system(record_path)
-    controller = reloaded.all_components()["SolarThermalSystemController"]
+    controller = reloaded.all_components()["solar-Controller"]
     rerun = Fixtures.build(Path(record_path), tmp_path / "second", rerun=True)
     write_records(rerun, str(tmp_path / "second"))  # EF-61 when the re-run does not reproduce the record
 

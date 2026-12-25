@@ -6,13 +6,6 @@ it, produced by running the setup and writing down what it built. This script is
 them, and with ``--check`` it is what proves they are still what the setups build — the freshness
 job runs exactly that and fails on any difference, so a setup can never change without its twin.
 
-A setup with a committed grouping decision, ``energy_systems/<stem>.grouping.yaml``, also has a
-grouped twin, ``<stem>.grouped.energy_system.yaml``, the file RenoVisor's translator starts from.
-The script records that one too, through ``hisim energy-system record --grouping``: every probe of
-the decision's probe list is recorded and the grouped file is proven against each of them before it
-is written. ``--check`` compares it with the committed one like any other twin, so a change that
-breaks the grouping pass, or moves a grouped twin, fails the freshness job as well.
-
 A twin is an authored file rather than a transcript (A-P3.1): a field a sizing law computed, whose
 facts the recorded system itself declares a provider for, is left out of the twin's ``config``
 block altogether, so the preset's own ``AUTO`` answers it and the file re-sizes for another
@@ -90,14 +83,6 @@ class Paths:
     #: Suffix of a recorded energy-system file.
     RECORDED_SUFFIX = ".energy_system.yaml"
 
-    #: Suffix of a committed grouping decision; a setup with one also has a grouped twin.
-    GROUPING_SUFFIX = ".grouping.yaml"
-
-    #: What a grouped twin's name adds to its setup's stem before :attr:`RECORDED_SUFFIX`, so that
-    #: ``household_gas_building_sizer.grouped`` names ``household_gas_building_sizer.grouped.energy_system.yaml``
-    #: and the comparison treats a grouped twin like any other recorded file.
-    GROUPED_MARK = ".grouped"
-
     #: Glob matching the shared simulation-parameters files.
     PARAMETERS_PATTERN = "*.simulation.yaml"
 
@@ -113,25 +98,18 @@ class Paths:
 
 @dataclass(frozen=True)
 class Recording:
-    """One file the run records: the setup it comes from and, for a grouped twin, the decision.
-
-    A setup yields one recording for its twin and, when a grouping decision is committed for it, a
-    second one for its grouped twin. Both go through the same child recorder and the same
-    comparison, so the only difference between them is the extra ``--grouping`` argument and the
-    name of the file that comes out.
-    """
+    """One file the run records: the setup it comes from."""
 
     setup: Path
-    grouping: Optional[Path] = None
 
     @property
     def stem(self) -> str:
         """The name of the recorded file without :attr:`Paths.RECORDED_SUFFIX`.
 
         Returns:
-            The setup's stem for a twin, the stem plus :attr:`Paths.GROUPED_MARK` for a grouped twin.
+            The setup's stem.
         """
-        return self.setup.stem + (Paths.GROUPED_MARK if self.grouping is not None else "")
+        return self.setup.stem
 
 
 @dataclass
@@ -222,34 +200,23 @@ class SetupDiscovery:
 
     @classmethod
     def recordings(cls, setups: Sequence[Path]) -> List[Recording]:
-        """Every file a run over these setups records: each twin, then each grouped twin.
-
-        The grouped twins are found from the committed decisions rather than listed, for the same
-        reason the setups are: a setup grouped tomorrow is covered the day its decision is
-        committed, and the only way to leave it out is to delete the decision.
+        """Every file a run over these setups records: one twin per setup.
 
         Args:
             setups: The selected setups.
 
         Returns:
-            One twin recording per setup in the setups' order, followed by one grouped recording
-            per setup that has a committed grouping decision, in the same order.
+            One twin recording per setup in the setups' order.
         """
-        twins = [Recording(setup) for setup in setups]
-        grouped = [
-            Recording(setup, Paths.ENERGY_SYSTEMS / f"{setup.stem}{Paths.GROUPING_SUFFIX}")
-            for setup in setups
-            if (Paths.ENERGY_SYSTEMS / f"{setup.stem}{Paths.GROUPING_SUFFIX}").exists()
-        ]
-        return twins + grouped
+        return [Recording(setup) for setup in setups]
 
 
 class Recorder:
     """Runs one setup's recording in its own interpreter and reports what came back.
 
     The child comes from :class:`~hisim.energy_system.recording.child_recorder.ChildRecorder`,
-    shared with the probe runner, so that a fleet-wide run, a probe and a contributor recording a
-    single setup by hand all go through exactly the same command line. What this class adds is the
+    so that a fleet-wide run and a contributor recording a single setup by hand go through exactly the
+    same command line. What this class adds is the
     fleet's own concerns: how many children run at once, and how a failed child becomes a line in
     the run's summary.
     """
@@ -258,53 +225,35 @@ class Recorder:
     def default_jobs(cls) -> int:
         """Return the resource-aware default concurrency for fleet recordings.
 
-        Delegates to :meth:`ChildRecorder.available_slot_limit` so fleet twins and probe children
-        scale automatically with available CPU and RAM (or ``HISIM_RECORDING_SLOT_LIMIT``).
+        Delegates to :meth:`ChildRecorder.available_slot_limit` so the number of children
+        scales automatically with available CPU and RAM (or ``HISIM_RECORDING_SLOT_LIMIT``).
         """
         return ChildRecorder.available_slot_limit()
 
     @classmethod
-    def record(
-        cls, setup: Path, parameters: Path, out_dir: Path, python: str, grouping: Optional[Path] = None
-    ) -> SetupOutcome:
-        """Records one setup in a subprocess, as its twin or, given a decision, as its grouped twin.
+    def record(cls, setup: Path, parameters: Path, out_dir: Path, python: str) -> SetupOutcome:
+        """Records one setup in a subprocess.
 
         Args:
             setup: The setup module to record.
             parameters: The simulation-parameters file the setup is started from.
             out_dir: Where the recorded file goes.
             python: The interpreter to run the recorder with.
-            grouping: The setup's committed grouping decision, to record its grouped twin instead
-                of its twin; ``None`` records the twin.
 
         Returns:
             The outcome, named by :attr:`Recording.stem`, carrying the child's output when it failed.
         """
-        recording = Recording(setup, grouping)
+        recording = Recording(setup)
         arguments = [str(setup), str(parameters), "--out", str(out_dir)]
-        if grouping is not None:
-            arguments += ["--grouping", str(grouping)]
-        if grouping is None:
-            # A twin child builds a complete system and holds one machine-wide slot for its
-            # lifetime, sharing the pool with probe children. A grouped child is only an
-            # orchestrator for its probe children, so taking a slot itself would deadlock once
-            # every slot is held by an orchestrator waiting on a probe.
-            with ChildRecorder.recording_slot():
-                completed = ChildRecorder.run(arguments, python=python, cwd=Paths.REPO_ROOT)
-        else:
+        # A child builds a complete system and holds one slot of the machine-wide pool while it does.
+        with ChildRecorder.recording_slot():
             completed = ChildRecorder.run(arguments, python=python, cwd=Paths.REPO_ROOT)
         if completed.returncode == 0:
             return SetupOutcome(stem=recording.stem, ok=True)
-        if grouping is not None:
-            message = (
-                f"the grouping pass exited with {completed.returncode}; it writes the grouped file only "
-                "after every probe column reproduced, so nothing was written"
-            )
-        else:
-            message = (
-                f"the recorder exited with {completed.returncode}; the file it named below was "
-                "left behind for inspection and must not be committed"
-            )
+        message = (
+            f"the recorder exited with {completed.returncode}; the file it named below was "
+            "left behind for inspection and must not be committed"
+        )
         return SetupOutcome(
             stem=recording.stem, ok=False, message=message, log=cls.tail(completed.stdout + completed.stderr)
         )
@@ -313,15 +262,13 @@ class Recorder:
     def record_all(
         cls, setups: Sequence[Path], parameters: Path, out_dir: Path, python: str, jobs: int = 0
     ) -> List[SetupOutcome]:
-        """Records every setup's twin and grouped twin, a few at a time, printing each verdict as it arrives.
+        """Records every setup's twin, a few at a time, printing each verdict as it arrives.
 
         Parallel across recordings because nothing the children share is order-dependent (see the
         module header), and printing as it goes rather than at the end because a fleet-wide run
-        takes minutes per setup and a caller watching it needs to see progress. The grouped twins
-        are started first: each records every probe of its list one after the other, so it is the
-        longest child of the run, and starting it last would leave the pool waiting on it alone.
-        The returned list keeps the order of :meth:`SetupDiscovery.recordings`, so the summary reads
-        the same however the children were scheduled.
+        takes minutes per setup and a caller watching it needs to see progress. The returned list
+        keeps the order of :meth:`SetupDiscovery.recordings`, so the summary reads the same however
+        the children were scheduled.
 
         Args:
             setups: The setups to record.
@@ -331,24 +278,16 @@ class Recorder:
             jobs: How many children run at once; ``0`` means :meth:`default_jobs`.
 
         Returns:
-            One outcome per twin in the setups' order, then one per grouped twin in the same order.
+            One outcome per twin in the setups' order.
         """
         workers = jobs or cls.default_jobs()
         recordings = SetupDiscovery.recordings(setups)
         results: List[Optional[SetupOutcome]] = [None] * len(recordings)
-        started_first = sorted(range(len(recordings)), key=lambda position: recordings[position].grouping is None)
         finished = 0
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {
-                pool.submit(
-                    cls.record,
-                    recordings[position].setup,
-                    parameters,
-                    out_dir,
-                    python,
-                    grouping=recordings[position].grouping,
-                ): position
-                for position in started_first
+                pool.submit(cls.record, recording.setup, parameters, out_dir, python): position
+                for position, recording in enumerate(recordings)
             }
             for future in as_completed(futures):
                 outcome = future.result()

@@ -110,7 +110,7 @@ def source_of(item: Any) -> Tuple[str, str | None]:
 
 
 def twin_files() -> List[Path]:
-    """Return every recorded twin, grouped variant, composed file and RenoVisor fixture twin."""
+    """Return every recorded twin, composed file and RenoVisor fixture twin."""
     files = sorted(Fleet.ENERGY_SYSTEMS.glob("*.energy_system.yaml"))
     files += sorted(Fleet.RENOVISOR_TWINS.rglob("*.energy_system.yaml"))
     files += sorted(Fleet.TEST_TWINS.glob("*.energy_system.yaml"))

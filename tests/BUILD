@@ -4,11 +4,30 @@ python_test_utils(name="test_utils")
 
 python_sources()
 
+# The tests of the whole repository that "pr_stack check" starts; its own test looks whether they exist.
+files(
+    name="repository_tests",
+    sources=[
+        "rules/test_direct_tests.py",
+        "test_calculation_state.py",
+        "test_component_kinds.py",
+        "test_economics_import_lint.py",
+        "test_energy_port_coverage.py",
+        "test_module_graph.py",
+        "test_no_per_step_finite_checks.py",
+        "test_renovisor_import_lint.py",
+        "test_subcomponent_import_lint.py",
+        "test_time_resolution_tolerances.py",
+    ],
+)
+
 # The tests of the pull-request scripts, by pattern: a new one needs no entry.
 python_tests(
     name="pr_stack",
     sources=["test_pr_stack_*.py"],
-    dependencies=[".github/workflows:files", ".github:files", "//:repo_metadata", "scripts:data", "scripts:script_files", "system_docs:files"],
+    dependencies=[
+        ".github/workflows:files", ".github:files", "//:repo_metadata", ":repository_tests", "scripts:data", "scripts:script_files", "system_docs:files",
+    ],
 )
 
 python_tests(

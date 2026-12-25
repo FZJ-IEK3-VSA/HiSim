@@ -28,6 +28,7 @@ Faults that really happened, each repaired one at a time:
 | A pull request got a CI run between a merge and its preparation | the state "not prepared" |
 | A merge was tested again although `main` held the same files | results that belong to the content |
 | A person and the script pushed the same merge | a check of the branch right before the push |
+| A CI run failed because the pull request between had not passed on the newest state from below | a look at the whole chain below before a run starts |
 
 ## 2. Decisions
 
@@ -47,6 +48,9 @@ histories and no simulated GitHub until a fault gives a reason for them. Consequ
 **D5 — A change of text alone does not start hours of CI, a change of code always starts the CI it concerns** (owner, 2026-12-25).
 The rule that does this for every kind of file is in section 4.6 and is a proposal.
 
+**D6 — A Rust engine with plugins that are WebAssembly modules and can be changed without a restart** (owner, 2026-12-25). Consequence:
+section 4.9.
+
 ## 3. Terms
 
 - **Mirror**: a local database with the last known state of GitHub and git.
@@ -65,7 +69,7 @@ The rule that does this for every kind of file is in section 4.6 and is a propos
 
 ### 4.1 The mirror
 
-A SQLite file, which needs no server and no new package. One part of the program fills it and nothing else reads GitHub. Measured on
+A SQLite file, which needs no server. One part of the program fills it and nothing else reads GitHub. Measured on
 2026-12-25: the state of all 81 open pull requests, with labels, base, newest commit, content and CI runs, takes 4 requests, 7 seconds
 and 4 of the 5,000 points GitHub allows per hour.
 
@@ -90,7 +94,7 @@ is one line of code and the only place that says so.
 would then be wrong, and a program that trusts it does the wrong thing. What has to be remembered are notes: `ASKED_FOR` is "there is a
 note for this content and GitHub shows no run yet".
 
-Each machine is an `Enum`, a pure function from facts and notes to the state, and a table of the changes that can happen with their
+Each machine is an `enum`, a pure function from facts and notes to the state, and a table of the changes that can happen with their
 cause. A change that is not in the table is reported by name and stops the actions for this pull request until a person has looked.
 The controllers of HiSim's components get the same form (hisim-component-physics-4g9.34).
 
@@ -158,8 +162,8 @@ per day for good.
 
 ### 4.8 The REST API and the web page
 
-`python -m scripts.pr_stack serve` starts the program with both, in a tmux session named `stack`. They read the mirror and never ask
-GitHub, so looking at them often costs nothing. Python's own `http.server` is enough for this.
+The engine serves both, in a tmux session named `stack`. They read the mirror and never ask GitHub, so looking at them often costs
+nothing.
 
 | Address | Answer |
 |---|---|
@@ -173,19 +177,55 @@ GitHub, so looking at them often costs nothing. Python's own `http.server` is en
 Nothing here can merge into `main`. The address is reachable from this computer only; another computer gets there through an ssh tunnel.
 A `POST` needs a header of its own, so that a foreign web page open in the browser cannot send one.
 
+### 4.9 The engine and its plugins
+
+The engine is a Rust program and small. It holds what must never fail or change while it runs:
+
+- the mirror and the notes (SQLite), the clock that starts a look, the list of running jobs, the REST API and the web server;
+- the only access to GitHub, to git and to programs of this computer, as a short list of functions the plugins may call;
+- the promises: nothing is pushed to `main`, no branch is overwritten, nothing is merged into `main`, one job at a time for a branch.
+  A plugin cannot break them, because the functions it gets refuse such a call.
+
+Everything that is a rule or a step is a plugin, a WebAssembly module in the folder `plugins/`:
+
+| Plugin | What it gets | What it returns |
+|---|---|---|
+| `rules` | facts and notes of the stack, the time | the states of every pull request and the list of actions |
+| one for each kind of job: `merge-below`, `start-ci`, `write-map`, `label`, `panel` | one action | its result, after calling the functions it may use |
+| one for each view: `stack`, `performance` | the answer of a query to the mirror | the page or the JSON |
+
+The three state machines and the deciding function are one plugin. They describe the same rules and change together; as four modules
+they could be loaded in versions that do not fit each other.
+
+**The interface** is one WIT file with a version. Modules are WebAssembly components, run by `wasmtime`. A module sees neither files nor
+the network. It gets only the functions its line in `plugins.toml` allows: `rules` none at all, `label` only the one that sets a label.
+A module that runs longer than its limit or uses more memory than allowed is stopped, and its job counts as failed.
+
+**Changing a plugin without a restart:**
+
+1. A new file appears in `plugins/`. The engine loads it beside the old one and checks the version of the interface.
+2. It runs the module's own examples: files with facts and the expected answer, among them every fault of section 1.
+3. If all fit, the next call goes to the new module. A job that is running ends with the old one.
+4. If not, the old one stays and `/api/problems` says why. `POST /api/plugins/<name>/back` returns to the one before.
+
+The page shows the version of every plugin and since when it is loaded, and each note names the version that wrote it. A change of the
+engine itself needs a restart. That takes seconds and loses nothing, because all that has to be remembered is in the database.
+
 ## 5. What changes and what does not
 
 - Results of HiSim, public interfaces, goldens: nothing.
 - The rules in `system_docs/pull_request_reviews.md` stay, and so does that only the owner merges into `main`.
-- The commands keep their names. New are `status`, which prints the three states of every pull request and since when it has
-  them, `performance`, and `serve`, which replaces `follow --wait`.
+- The new program replaces `follow`, `next`, `ci` and `panel`. The commands about a review (`check`, `findings`, `settle`, `lenses`) stay
+  in Python in this repository; they tell the engine through its API what they did.
 
 ## 6. Verification
 
-- The three functions that work out a state, each with a table of facts and the expected state. mypy refuses a branch over an `Enum`
-  that forgets a member.
+- The three functions that work out a state, each with a table of facts and the expected state. The Rust compiler refuses a branch
+  over an `enum` that forgets a member.
 - The deciding function with one test for every fault of section 1: the facts that led to it and the right list of actions.
 - One test per job that it does nothing when its branch has moved, and one per address of the API.
+- The engine: a push to `main` is refused whatever a plugin asks for; a plugin with a wrong version, a failing example or an endless loop
+  leaves the old one in place.
 - For two days the new program runs beside the old one and only prints what it would do. Every difference is explained before the
   change-over.
 
@@ -199,6 +239,12 @@ None yet.
 
 - **Q1. Is section 4.6 the rule the owner wants?** (D5) Recommendation: yes, because it adds no list and no exception. Bead
   hisim-ci-speed-60sv.17 (`owner-decision`).
+- **Q2. Where does the code live?** (a) In a repository of its own. A change of a rule then does not wait in the stack it is meant to
+  move, and does not start the CI of HiSim. (b) In this repository beside `scripts/pr_stack`, where rules and guideline change in one pull
+  request. Recommendation: (a). Bead hisim-ci-speed-60sv.17.
+- **Q3. Do the plugins come at once or as the last step?** The engine can be built with the same interface, but with the plugins compiled
+  in, and load them from files once the rules work. Recommendation: that order, because the first two steps then hold no WebAssembly that
+  could be the cause of a fault. The interface is the same from the first day. Bead hisim-ci-speed-60sv.17.
 
 ## 9. Beads
 
@@ -206,4 +252,4 @@ Epic hisim-ci-speed-60sv.
 
 | Bead | Content | PR |
 |---|---|---|
-| hisim-ci-speed-60sv.17 (P2) | The rebuild in four pull requests: the mirror with `status`; states and deciding function, running beside the old program without acting; the jobs and the change-over; `serve` with the API, the web page and `performance` | – |
+| hisim-ci-speed-60sv.17 (P2) | The rebuild in five steps: the engine with the mirror, the API and a page that shows the stack; the plugin `rules`, running beside the old program without acting; the jobs and the change-over; loading and changing plugins from files; the performance page | – |

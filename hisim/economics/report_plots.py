@@ -27,7 +27,7 @@ matplotlib.use("Agg")  # postprocessing runs headless
 # The backend has to be chosen before pyplot is imported, which is exactly what both linters
 # read as a misplaced import; every import below this line is in that position on purpose.
 # pylint: disable=wrong-import-position
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt  # backend must be set before pyplot
 from matplotlib.axes import Axes
 from matplotlib.colors import SymLogNorm
 from matplotlib.figure import Figure

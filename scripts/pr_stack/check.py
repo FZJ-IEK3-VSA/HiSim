@@ -122,9 +122,9 @@ class Tools:
         self._one_installation_at_a_time = threading.Lock()
 
     def linters(self) -> Path:
-        """Return the folder with pylint and ruff; other pins get another folder."""
+        """Return the folder with pylint, ruff and prospector; other pins get another folder."""
         digest = hashlib.sha256(self.pins.read_bytes()).hexdigest()[:12]
-        return self._installed(f"linters-{digest}", "--constraint", str(self.pins), "pylint", "ruff")
+        return self._installed(f"linters-{digest}", "--constraint", str(self.pins), "pylint", "ruff", "prospector")
 
     def semgrep(self) -> Path:
         """Return the folder with semgrep, which the CI installs unpinned."""
@@ -163,6 +163,11 @@ class Checks:
     TRANSLATION_MAP = "roadmap/renovisor/translation_map.html"
     #: Files that change what the linters find in any Python file.
     RUFF_RULES = ("pyproject.toml", Tools.PINS)
+    PROSPECTOR_RULES = (".prospector.yml", Tools.PINS)
+    #: What the CI runs prospector on, one at a time: given several paths, prospector takes only files.
+    PROSPECTED = ("hisim/", "tests/", "examples/", "docs/", "setup.py")
+    #: The planted mistakes, and the script that runs the linters on them.
+    LINT_RULE_CHECK = ("scripts/check_lint_rules.py", "scripts/lint_rule_examples.yaml")
     PYLINT_RULES = ("pylintrc-critical-only", Tools.PINS)
     SEMGREP_RULES = ".semgrep/"
     #: The tests that read the source of all of HiSim and compare it with a rule or a list. New code can break one that no
@@ -219,6 +224,13 @@ class Checks:
             checks["ruff"] = self._ruff(".")
         elif branch.python_files():
             checks["ruff"] = self._ruff(*branch.python_files())
+        if changed & set(self.PROSPECTOR_RULES):
+            for path in self.PROSPECTED:
+                checks[f"prospector {path}"] = self._linter("prospector", path)
+        elif branch.python_files(*self.PROSPECTED):
+            checks["prospector"] = self._linter("prospector", *branch.python_files(*self.PROSPECTED))
+        if changed & {*self.RUFF_RULES, *self.PYLINT_RULES, *self.PROSPECTOR_RULES, *self.LINT_RULE_CHECK}:
+            checks["lint rules"] = lambda: self.command([sys.executable, self.LINT_RULE_CHECK[0]], self.tools.linters())
         if branch.python_files("hisim/") or any(name.startswith(self.SEMGREP_RULES) for name in changed):
             checks["semgrep"] = self._semgrep
         if gates and gates.run_goldens:

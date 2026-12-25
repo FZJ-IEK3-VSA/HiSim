@@ -91,7 +91,7 @@ ruff:
   before_script:
     # Pinned: an unpinned linter release turns the pipeline red on its own schedule, and
     # this job gates everything else.
-    - uv pip install -q --system "ruff==0.15.18"
+    - uv pip install -q --system "ruff==0.17.8"
   script:
     - ruff check --output-format concise .
 

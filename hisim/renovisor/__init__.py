@@ -128,4 +128,6 @@ the translator's own build rather than a user's request.
 #: A new door in Ireland whose U-value the request leaves open is as good as the country's grant needs: 1.4 instead of 1.8 W/(m2K) with two panes.
 #: The economics count an insulation layer's own embodied CO2, as result.json does, instead of its cost class's.
 #: Insulation above the rafters books no yearly upkeep where the package lays a new covering on it, which books its own.
+#: The mapping report gains ``writes``, one entry per value written into the energy-system file with the request paths it came
+#: from and how, and ``fields[].value`` is the value as sent, or the default taken, no longer the written one.
 TRANSLATOR_VERSION: str = "6.4.0"

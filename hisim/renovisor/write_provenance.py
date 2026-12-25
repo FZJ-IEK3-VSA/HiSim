@@ -210,6 +210,11 @@ def boiler_type_write(
     )
 
 
+def boiler_installation_year(stated: StatedLookup, path: str) -> ProvenanceSpec:
+    """Build provenance for the kept boiler's ``installation_year``."""
+    return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, {path: stated(path)}, "Copied directly from the existing boiler's installation year.")
+
+
 def lpg_supply(stated: StatedLookup, inventory_path: str, planned_options: Optional[Mapping[str, Any]]) -> ProvenanceSpec:
     """Build provenance for the gas meter's ``gas_supply`` of a house that burns liquefied petroleum gas from a tank."""
     sources, _ = _with_planned(stated, inventory_path, "heating_system", "type_of_system", planned_options)

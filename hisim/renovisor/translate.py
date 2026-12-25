@@ -48,7 +48,7 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
-from hisim.renovisor.roles import ProvenanceSpec, RoleWriter, SystemNames, TwinNames, Targets, WriteOrigin, WriteRole
+from hisim.renovisor.roles import RoleWriter, SystemNames, TwinNames, Targets, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
 from hisim.renovisor.weather_regions import WeatherSite
@@ -1106,7 +1106,7 @@ def _heating(state: _TranslationState) -> None:
     as direct electric heating) is asked of it as the measure item it is, so the building's
     generator and a planned one take one entry (route E).
     """
-    heating, generator = state.house.heating, state.house.heating.type_of_system
+    heating, generator, planned = state.house.heating, state.house.heating.type_of_system, state.planned_options("heating_system")
     path = InventoryPaths.occurrence_option(*SemanticChecks.HEATING_MEASURE)
     word = _catalogue_word(state, "heating_system", "type_of_system", generator.value)
     sent_word = state.stated(path) if state.stated(path) is not None else word
@@ -1121,17 +1121,13 @@ def _heating(state: _TranslationState) -> None:
             state.report.used(path, state.base_file_name, value=sent_word, note=_generator_assumption(generator))
     boiler_type = BaseFiles.BOILER_TYPE.get(generator)
     if boiler_type is not None:
-        retyped = f"the twin's boiler is re-typed as {boiler_type} for this generator"
-        state.writer.write(
-            WriteRole.HEATING_BOILER_TYPE, boiler_type, source=path, note=retyped,
-            provenance=write_provenance.boiler_type_write(state.stated, path, state.planned_options("heating_system"), word, boiler_type),
-        )
+        provenance = write_provenance.boiler_type_write(state.stated, path, planned, word, boiler_type)
+        note = f"the twin's boiler is re-typed as {boiler_type} for this generator"
+        state.writer.write(WriteRole.HEATING_BOILER_TYPE, boiler_type, source=path, note=note, provenance=provenance)
     if GeneratorAssets.gas_supply(generator, state.request.country.value) is lt.GasSupply.LPG_TANK:
-        state.writer.write(
-            WriteRole.GAS_METER_SUPPLY, lt.GasSupply.LPG_TANK.name, source=path,
-            note="the bill and the CO2 are those of LPG, not of natural gas",
-            provenance=write_provenance.lpg_supply(state.stated, path, state.planned_options("heating_system")),
-        )
+        provenance = write_provenance.lpg_supply(state.stated, path, planned)
+        note = "the bill and the CO2 are those of LPG, not of natural gas"
+        state.writer.write(WriteRole.GAS_METER_SUPPLY, lt.GasSupply.LPG_TANK.name, source=path, note=note, provenance=provenance)
     _heat_distribution(state, generator)
     _flow_temperature(state, generator, heating)
     _generator_ratings(state, generator)
@@ -1783,11 +1779,9 @@ def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator
     if year is None or generator not in BaseFiles.BOILERS:
         return
     path = InventoryPaths.occurrence_option("heating_system", "installation_year")
-    landed = state.writer.write(
-        WriteRole.HEATING_INSTALLATION_YEAR, int(year), source=path,
-        note="the boiler's installation year, which picks its efficiency row",
-        provenance=ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, {path: state.stated(path)}, "Copied directly from the existing boiler's installation year."),
-    )
+    note = "the boiler's installation year, which picks its efficiency row"
+    provenance = write_provenance.boiler_installation_year(state.stated, path)
+    landed = state.writer.write(WriteRole.HEATING_INSTALLATION_YEAR, int(year), source=path, note=note, provenance=provenance)
     line = state.report.line(path)
     target = state.writer.target_of(WriteRole.HEATING_INSTALLATION_YEAR)
     energy_carrier, _ = SemanticChecks.BOILER_FUEL_AND_TYPE[generator]

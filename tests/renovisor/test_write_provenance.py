@@ -219,7 +219,7 @@ class TestWriteProvenance:
     def test_a_planned_door_without_a_u_value_names_the_country(self) -> None:
         """The U-value of a door the plan describes by its panes also depends on the country, whose grant caps it."""
         document = _baseline()
-        document["package"]["measures"] = [{"id": "external_doors", "options": {"glazing_panes": 2}}]
+        document["package"]["measures"] = [{"id": "external_doors", "options": {"glazing_panes": 2, "frame_material": "wood"}}]
         door = _translate(document).report.write_entry("Building.config.door_u_value_in_watt_per_m2_per_kelvin")
         assert door is not None and door.origin is WriteOrigin.REQUEST_CONVERTED
         assert door.sources[InventoryPaths.COUNTRY] == "IE"

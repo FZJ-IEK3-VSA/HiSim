@@ -46,17 +46,6 @@ class GasMeterConfig(ConfigBase):
     CARRIER_LAW: ClassVar[SizingLaw] = Size.ENERGY_CARRIER
 
     component_id: ComponentID
-    #: CO2 footprint of investment in kg. ``None`` lets postprocessing look the device up in
-    #: the cost database, which is what every meter in the repository does.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: The gas this meter measures. Sizable: left ``AUTO`` it is copied from the generator by
     #: :data:`CARRIER_LAW`.
     gas_loadtype: Sizable[lt.LoadTypes] = sized_field(rule=CARRIER_LAW, value_type=lt.LoadTypes)

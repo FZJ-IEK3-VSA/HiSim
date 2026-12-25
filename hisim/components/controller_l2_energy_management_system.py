@@ -54,17 +54,6 @@ class EMSConfig(ConfigBase):
     space_heating_water_storage_temperature_offset_value: float = field(
         default=10, metadata={"unit": lt.Units.CELSIUS, "minimum": 0.0}
     )
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the device up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Whether the manager sends set-temperature raises and heat-pump PV-mode power targets on PV surplus
     #: (owner decisions 2026-11-08 and 2026-12-10). When False, the manager still sums ports for its own balance,
     #: offers the surplus to the battery's L1 controller and the car, and publishes the grid balance and the

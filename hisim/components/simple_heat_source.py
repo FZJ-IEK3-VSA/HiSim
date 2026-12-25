@@ -104,18 +104,6 @@ class SimpleHeatSourceConfig(ConfigBase):
     #: system that closes a brine loop settles who moves the brine. A source that runs its nominal flow and does not
     #: pump is refused.
     pumps_the_brine_loop: bool = True
-    #: CO2 footprint of investment in kg. Todo: check value
-    device_co2_footprint_in_kg: float = 100
-    #: cost for investment in Euro. Value from
-    #: https://www.buderus.de/de/waermepumpe/kosten-einer-erdwaermeanlage-im-ueberblick
-    #: for an earth collector.
-    investment_costs_in_euro: float = 2000
-    #: lifetime in years, value from emission_factors_and_costs_devices.csv
-    lifetime_in_years: float = 25
-    #: maintenance cost in euro per year, from
-    #: https://www.buderus.de/de/waermepumpe/kosten-einer-erdwaermeanlage-im-ueberblick
-    #: for an earth collector.
-    maintenance_costs_in_euro_per_year: float = 10
 
     @preset
     @classmethod

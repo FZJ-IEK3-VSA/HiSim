@@ -486,22 +486,6 @@ METHANE_LOWER_HEATING_VALUE_IN_KWH_PER_KG: float = 13.9
 
 
 @pytest.mark.base
-def test_chp_config_leaves_the_cost_fields_unset_by_default() -> None:
-    """The five cost fields default to ``None``, which is what selects the database lookup.
-
-    They are read as a set: postprocessing looks the figures up from the device database for the
-    simulated year and country only while all five are ``None``. A default that accidentally
-    carried a number would silently pin every CHP in the fleet to it.
-    """
-    config = _build_config()
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
-
-
-@pytest.mark.base
 def test_chp_config_refuses_a_non_positive_electrical_rating() -> None:
     """A maximum electrical power of zero or less is refused at construction, by value.
 

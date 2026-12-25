@@ -130,14 +130,8 @@ class AirConditionerConfig(ConfigBase):
     cooling_capacity_ref: List[float]
     #: Heating capacity in W, one per heating reference temperature.
     heating_capacity_ref: List[float]
-    #: Purchase price plus installation costs of the unit, in euro.
-    investment_costs_in_euro: float
-    #: Service life of the unit, in years.
-    lifetime_in_years: int
     #: Manufacturing emissions of the unit, in kg CO2 equivalent.
     co2_emissions_kg_co2_eq: float
-    #: Yearly maintenance costs, in euro.
-    maintenance_costs_in_euro_per_year: float
 
     @preset(note='smart-devices catalogue, Samsung "AC120HBHFKH/SA - AC120HCAFKH/SA"')
     @classmethod
@@ -211,8 +205,6 @@ class AirConditionerConfig(ConfigBase):
                 f"The smart devices database holds: {known}."
             )
 
-        investment_costs_in_euro = get_price_in_euro(air_conditioner) + get_installation_cost_in_euro(air_conditioner)
-
         return cls(
             component_id=ComponentID(name=name),
             manufacturer=manufacturer,
@@ -224,12 +216,7 @@ class AirConditionerConfig(ConfigBase):
             cop_ref=air_conditioner["COP W/W"],
             cooling_capacity_ref=air_conditioner["Cooling capacity W"],
             heating_capacity_ref=air_conditioner["Heating capacity W"],
-            investment_costs_in_euro=investment_costs_in_euro,
-            lifetime_in_years=cls.LIFETIME_IN_YEARS,
             co2_emissions_kg_co2_eq=cls.CO2_EMISSIONS_IN_KG_CO2_EQ,
-            maintenance_costs_in_euro_per_year=(
-                cls.MAINTENANCE_COST_AS_PERCENTAGE_OF_INVESTMENT_PER_YEAR * investment_costs_in_euro
-            ),
         )
 
     @constructor(

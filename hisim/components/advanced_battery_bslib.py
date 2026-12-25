@@ -15,7 +15,6 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
-from hisim.economics.uncertainty import UncertainValue
 from hisim.energy_port import EnergyPort
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
@@ -122,17 +121,6 @@ class BatteryConfig(ConfigBase):
     #: accumulator at 0 and writes the run's discharged energy into it in post-processing (``get_cost_opex``),
     #: rounded to 0.1 kWh, for reporting (:meth:`Battery.write_to_report`; aging reads :attr:`charge_in_kwh`).
     discharge_in_kwh: float = 0
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the device up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: lifetime of battery in full cycles; estimated, see
     #: https://pv-held.de/wie-lange-haelt-batteriespeicher-photovoltaik/
     lifetime_in_cycles: float = 5e3
@@ -846,12 +834,6 @@ class Battery(PhysicsComponent):
         already in kilowatt-hours, so no conversion happens here; a factor slipped in at this line
         would silently move the whole battery investment by three orders of magnitude.
 
-        Everything monetary comes from the database unless the config carries an explicit figure
-        (from the building sizer or a RenoVisor request), in which case it is passed through as a
-        per-field override together with the `override_source` the provenance ledger requires.
-        The legacy `get_cost_capex` above is deliberately left as it is; the parity report
-        compares the two.
-
         Returns:
             The facts for this battery; never None, since the class declares `PRICED`.
         """
@@ -861,24 +843,6 @@ class Battery(PhysicsComponent):
             size=concrete(config.custom_battery_capacity_generic_in_kilowatt_hour),
             size_unit=Units.KWH,
             kpi_tag=KpiTagEnumClass.BATTERY,
-            investment_cost_override_in_euro=(
-                UncertainValue.exact(config.investment_costs_in_euro)
-                if config.investment_costs_in_euro is not None
-                else None
-            ),
-            lifetime_override_in_years=config.lifetime_in_years,
-            embodied_co2_override_in_kg=config.device_co2_footprint_in_kg,
-            # See generic_pv_system: any of the three overrides needs the provenance, not just
-            # the investment.
-            override_source=(
-                "component config (e.g. building_sizer / RenoVisor request)"
-                if (
-                    config.investment_costs_in_euro is not None
-                    or config.lifetime_in_years is not None
-                    or config.device_co2_footprint_in_kg is not None
-                )
-                else None
-            ),
         )
 
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame,) -> List[KpiEntry]:

@@ -121,17 +121,6 @@ class BuildingConfig(ConfigBase):
     #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), window
     #: opening and heating-season comfort KPIs still follow ``HeatingSeason``.
     both_set_points_every_step: bool = False
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the building up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     #: Outside design temperature the heating load is computed against, sized from the weather
     #: by the sizing engine. The design condition belongs to the place the building stands in

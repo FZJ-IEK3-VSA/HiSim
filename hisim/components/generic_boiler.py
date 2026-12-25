@@ -226,11 +226,6 @@ class GenericBoilerConfig(ConfigBase):
     #: through ``WaterInputMassFlowSh`` and passes it on. The build refuses a loop with no or two pump owners, so a
     #: wrong value is named there.
     pumps_space_heating_loop: bool = True
-    device_co2_footprint_in_kg: Optional[float] = None
-    investment_costs_in_euro: Optional[float] = None
-    lifetime_in_years: Optional[float] = None
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     consumption_in_kilowatt_hour: float = 0.0
 
     def __post_init__(self) -> None:
@@ -2149,7 +2144,6 @@ class GenericBoiler(PhysicsComponent):
         total_consumption_in_kwh = round(unrounded_total_consumption_in_kwh, 1)
         sh_consumption_in_kilowatt_hour = round(sh_consumption_in_kilowatt_hour, 1)
         dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
-        self.config.consumption_in_kilowatt_hour = total_consumption_in_kwh
         self.fuel_consumption_in_liter = round(
             unrounded_total_consumption_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1
         )

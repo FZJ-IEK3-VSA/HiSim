@@ -325,7 +325,6 @@ def test_the_preset_copies_the_carrier_from_the_generator_beside_it() -> None:
         )
         assert resolved.gas_loadtype is carrier
         assert resolved.component_id.name == "GasMeter"
-        assert resolved.investment_costs_in_euro is None
 
 
 @pytest.mark.base

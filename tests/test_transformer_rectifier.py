@@ -31,11 +31,6 @@ def test_preset_standard_returns_config_with_documented_defaults() -> None:
     assert config.received_carrier == lt.EnergyBalanceCarrier.ELECTRICITY
     # All five cost fields stay unset so that postprocessing looks the figures up from the device
     # database for the simulated year and country instead of freezing them into every caller.
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
 
 
 @pytest.mark.base

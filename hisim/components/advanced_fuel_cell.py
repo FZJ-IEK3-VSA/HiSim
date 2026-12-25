@@ -3,7 +3,7 @@
 import copy
 import math
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Optional, Tuple
+from typing import ClassVar, Dict, List, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -67,16 +67,6 @@ class CHPConfig(ConfigBase):
     temperature_max: float = 80
     #: Temperature rise of the water across the machine, in Kelvin.
     delta_temperature: float = 10
-    #: CO2 footprint of investment in kg
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    #: maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     def __post_init__(self) -> None:
         """Refuses a non-positive maximum electrical power.

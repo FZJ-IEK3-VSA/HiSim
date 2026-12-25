@@ -4,7 +4,7 @@ import difflib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -129,17 +129,6 @@ class ElectrolyzerConfig(ConfigBase):
     ramp_up_rate: float = 0.1  # [%/s]
     #: How fast the load may fall, in percent of the nominal load per second.
     ramp_down_rate: float = 0.2  # [%/s]
-    # H_s_h2 = 33.33 #kWh/kg
-    #: CO2 footprint of investment in kg
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    #: maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     def __post_init__(self) -> None:
         """Refuses a non-positive nominal load, or a maximum load below it.

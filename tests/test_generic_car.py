@@ -15,19 +15,20 @@ from tests import functions_for_testing as fft
 
 
 @pytest.mark.base
-def test_the_two_presets_are_the_two_vehicles_of_the_cost_database() -> None:
-    """Catches a changed cost, footprint or consumption, which would silently change every car's KPIs."""
+def test_the_two_presets_configure_electric_and_diesel_cars() -> None:
+    """Catches a changed fuel or consumption per km, which would silently change every car's KPIs."""
     assert list(presets_of(CarConfig)) == ["electric", "diesel"]
 
     electric = CarConfig.preset_electric("ElectricCar")
-    assert (electric.component_id, electric.fuel, electric.source_weight) == (ComponentID(name="ElectricCar"), lt.LoadTypes.ELECTRICITY, 1)
-    assert (electric.consumption_per_km, electric.device_co2_footprint_in_kg) == (0.15, 8899.4)
-    assert (electric.investment_costs_in_euro, electric.maintenance_costs_in_euro_per_year) == (44498.0, 889.96)
-    assert electric.lifetime_in_years == 18.0
+    assert (electric.component_id, electric.fuel, electric.source_weight, electric.consumption_per_km) == (
+        ComponentID(name="ElectricCar"),
+        lt.LoadTypes.ELECTRICITY,
+        1,
+        0.15,
+    )
 
     diesel = CarConfig.preset_diesel("DieselCar")
-    assert (diesel.fuel, diesel.consumption_per_km, diesel.device_co2_footprint_in_kg) == (lt.LoadTypes.DIESEL, 0.06, 9139.3)
-    assert (diesel.investment_costs_in_euro, diesel.maintenance_costs_in_euro_per_year) == (32035.0, 640.7)
+    assert (diesel.fuel, diesel.consumption_per_km) == (lt.LoadTypes.DIESEL, 0.06)
 
 
 @pytest.mark.base

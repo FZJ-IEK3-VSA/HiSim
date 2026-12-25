@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, parse_pr_snapshot
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, parse_pr_snapshot
 from scripts.pr_stack.checkout import Checkout, Update
 from scripts.pr_stack.ci_start import CiClient, CiLoad, CiRule, CiStarter
 from scripts.pr_stack.panel import ChangedFile
@@ -22,7 +22,7 @@ def _checks(conclusion: str) -> List[Dict[str, Any]]:
     return [
         {"name": f"job of {name}", "workflowName": name, "status": "COMPLETED", "conclusion": conclusion,
          "detailsUrl": "https://github.com/o/r/actions/runs/5/job/2"}
-        for name in CI_WORKFLOWS
+        for name in (*CI_WORKFLOWS, *PANTS_WORKFLOWS)
     ]
 
 
@@ -32,14 +32,32 @@ class UpToDate(Checkout):
     def __init__(self) -> None:
         """Take any folder; git is never called."""
         super().__init__(Path())
+        self.fetches = 0
 
     def git(self, *args: str, allowed: Sequence[int] = (0,)) -> subprocess.CompletedProcess[str]:
         """Answer the fetch."""
         assert args[0] == "fetch"
+        self.fetches += 1
         return subprocess.CompletedProcess(list(args), 0, "", "")
 
-    def merge_below(self, below_head: str, head: str, below_number: int) -> Optional[Update]:
+    def merge_below(self, below_head: str, head: str, below_number: int, keeps_ci: bool) -> Optional[Update]:
         """Find nothing to merge."""
+        return None
+
+    def contains(self, commit: str, ancestor: str) -> bool:
+        """Find that every pull request to ``main`` holds it."""
+        return True
+
+    def changed_by_main_too(self, head: str) -> Tuple[str, ...]:
+        """Find nothing ``main`` changed as well."""
+        return ()
+
+    def has_file(self, commit: str, file: str) -> bool:
+        """Find every workflow."""
+        return True
+
+    def on_a_commit_with_ci(self, head: str) -> Optional[Update]:
+        """Find that the last commit lets the CI start."""
         return None
 
 
@@ -64,9 +82,17 @@ class Repository:
         self.free_runners = 5
         self.label_calls: List[str] = []
         self.looked_at: List[int] = []
+        #: The workflows started by hand, as file and branch.
+        self.started: List[str] = []
+        #: The Pants workflows started by hand that GitHub knows of, by commit: name and conclusion, ``None`` while one runs.
+        self.by_hand: Dict[str, List[Tuple[str, Optional[str]]]] = {}
         #: The questions that fail: the first word of the path or command that differs from the others.
         self.failing: List[str] = []
         self.changed_lines = 1
+        #: What GitHub answers when it refuses to start a workflow, by branch.
+        self.refusals: Dict[str, str] = {}
+        #: The number of the runs started by hand.
+        self.number_by_hand = 9
 
     def answer(self, cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
         """Answer one command like ``gh``."""
@@ -75,12 +101,25 @@ class Repository:
         if any(part in " ".join(cmd) for part in self.failing):
             return subprocess.CompletedProcess(list(cmd), 1, "", "error connecting to api.github.com")
         if cmd[1:3] == ["pr", "list"]:
-            out = json.dumps([{key: value for key, value in item.items() if key != "statusCheckRollup"} for item in self.pull_requests.values()])
+            fields = cmd[cmd.index("--json") + 1].split(",")
+            out = json.dumps([{key: value for key, value in item.items() if key in fields} for item in self.pull_requests.values()])
         elif cmd[1:3] == ["pr", "view"]:
             self.looked_at.append(int(cmd[3]))
             out = json.dumps(self.pull_requests[int(cmd[3])])
+        elif cmd[1:3] == ["workflow", "run"]:
+            assert cmd[-1] == "scope=changed"
+            branch = cmd[cmd.index("--ref") + 1]
+            if branch in self.refusals:
+                return subprocess.CompletedProcess(list(cmd), 1, "", self.refusals[branch])
+            self.started.append(f"{cmd[3]} {branch}")
         elif cmd[1:3] == ["api", "graphql"]:  # the commit before a merge of main; there is none here
             out = json.dumps({"data": {"repository": {"object": {"messageHeadline": "x", "parents": {"nodes": []}, "statusCheckRollup": None}}}})
+        elif "/actions/runs?head_sha=" in path:
+            assert "event=workflow_dispatch" in path
+            out = json.dumps([
+                {"id": self.number_by_hand, "name": name, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion, "html_url": "https://x"}
+                for name, conclusion in self.by_hand.get(path.split("head_sha=")[1].split("&")[0], [])
+            ])
         elif "/actions/runs?status=" in path:
             now = datetime.now(timezone.utc)
             out = "\n".join(
@@ -124,11 +163,11 @@ NOW = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
 @pytest.mark.parametrize(
     ("load", "reason"),
     [
-        (CiLoad(frozenset("ab"), NOW - timedelta(minutes=5), 0, 1), None),
+        (CiLoad(frozenset("ab"), NOW - timedelta(minutes=2), 0, 1), None),
         (CiLoad(frozenset(), None, 0, 48), None),
         (CiLoad(frozenset(), None, 0, 0), "every runner has a job"),
         (CiLoad(frozenset("a"), NOW - timedelta(minutes=60), 1, 9), "1 jobs wait for a runner"),
-        (CiLoad(frozenset("a"), NOW - timedelta(minutes=4), 0, 9), "a run began less than 5 minutes ago and may not show all its jobs yet"),
+        (CiLoad(frozenset("a"), NOW - timedelta(minutes=1), 0, 9), "a run began less than 2 minutes ago and may not show all its jobs yet"),
         (CiLoad(frozenset("abc"), NOW - timedelta(minutes=60), 0, 9), "3 branches are in the CI"),
     ],
     ids=["room", "an idle CI", "no runner", "a waiting job", "a new run", "too many branches"],
@@ -233,22 +272,20 @@ def test_a_label_that_is_set_is_taken_off_first() -> None:
     assert repository.label_calls == ["DELETE 1/labels/run-ci", "POST 1/labels"]
 
 
-def test_data_alone_waits_until_it_is_the_next_in_line() -> None:
-    """A price pull request in the stack has its local tests; the lowest two get the CI in any case."""
+def test_data_alone_waits_until_everything_below_it_is_tested() -> None:
+    """A price pull request above unsettled ones has its local tests; the next in line get the CI in any case."""
     repository = Repository(4)
+    repository.pull_requests[2]["labels"] = []
     repository.files = {number: ["hisim/cost_database/a.json"] for number in repository.pull_requests}
     starter = repository.starter()
     assert starter.start_next()["started"] == 1
     repository.runs = {"in_progress": [(7, "pull_request", "branch-1", 60)]}
-    assert starter.start_next()["started"] == 2
-    repository.runs["in_progress"].append((8, "pull_request", "branch-2", 60))
     result = starter.start_next()
-    assert (result["started"], result["held"]) == (None, {CiRule.RUNNING: [1, 2], CiRule.LOCAL_TESTS: [3, 4]})
+    assert (result["started"], result["held"]) == (None, {CiRule.RUNNING: [1], "no review": [2], CiRule.LOCAL_TESTS: [3, 4]})
     looks = len(repository.looked_at)
     starter.start_next()
     assert repository.looked_at[looks:] == [1, 2], "#3 and #4 have not changed"
-    del repository.pull_requests[1]
-    repository.pull_requests[2]["baseRefName"] = "main"
+    repository.pull_requests[2].update(labels=[{"name": "reviewed: opus"}], statusCheckRollup=_checks("SUCCESS"))
     assert starter.start_next()["started"] == 3, "it is the next in line now"
 
 
@@ -274,16 +311,19 @@ def test_the_order_is_that_of_the_merges() -> None:
 
 def test_a_dry_run_shows_every_start_and_sets_no_label(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """The command line prints the whole order, not only the first one, also while there is no room."""
-    repository = Repository(4)
-    repository.pull_requests[2]["labels"] = []
+    repository = Repository(6)
+    for number in (2, 3, 6):
+        repository.pull_requests[number]["labels"] = []
+    for number in (5, 6):
+        repository.pull_requests[number]["baseRefName"] = "main"
     repository.free_runners = 0
     monkeypatch.setattr("scripts.pr_stack.ci_start.CiClient", lambda repo: CiClient(repo=repo, runner=repository.answer))
     monkeypatch.setattr("scripts.pr_stack.ci_start.Checkout", lambda _root: UpToDate())
     assert main(["ci", "--dry-run"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "No CI starts now: every runner has a job.",
-        "CI runs to start, in this order:", "   1. #1 branch-1", "   2. #3 branch-3", "   3. #4 branch-4",
-        "Passed over:", "   no review: #2",
+        "No CI starts now: every runner has a job.", "",
+        "Stack of 4, in merge order:", "   #1: start 1: the CI", "   #2 #3: no review", "   #4: start 3: the CI", "",
+        "On their own:", "   #5: start 2: the CI", "   #6: no review",
     ]
     assert not repository.label_calls
 
@@ -355,3 +395,217 @@ def test_a_success_above_a_failure_lifts_the_hold() -> None:
     repository.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
     repository.pull_requests[2]["statusCheckRollup"] = _checks("SUCCESS")
     assert repository.starter().start_next()["started"] == 3
+
+
+def test_a_pull_request_from_before_pants_gets_only_the_pants_workflows() -> None:
+    """Its CI succeeded, so nothing else runs again. The checks of a run by hand are found by the commit."""
+    repository = Repository(2)
+    repository.pull_requests[1]["statusCheckRollup"] = _checks("SUCCESS")
+    repository.pull_requests[2]["statusCheckRollup"] = [check for check in _checks("SUCCESS") if check["workflowName"] in CI_WORKFLOWS]
+    starter = repository.starter()
+
+    result = starter.start_next()
+
+    assert (result["started"], result["workflows"]) == (2, ["tests-pants.yml", "golden-year-in-pants.yml"])
+    assert repository.started == ["tests-pants.yml branch-2", "golden-year-in-pants.yml branch-2"] and not repository.label_calls
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1], CiRule.NOT_STARTED: [2]}
+
+    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", None)]}
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1], CiRule.RUNNING: [2]}
+    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", "failure")]}
+    assert starter.start_next()["held"]["its CI failed: golden-year-in-pants"] == [2]
+    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", "success")]}
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1, 2]}
+
+
+def test_how_far_up_the_pants_workflows_run() -> None:
+    """Up the whole stack, but not above one that is not settled."""
+    repository = Repository(9)
+    for item in repository.pull_requests.values():
+        item["statusCheckRollup"] = [check for check in _checks("SUCCESS") if check["workflowName"] in CI_WORKFLOWS]
+    assert repository.starter(dry_run=True).plan().splitlines()[3:] == [f"   #{number}: start {number}: the Pants workflows" for number in range(1, 10)]
+    repository.pull_requests[3]["labels"] = []
+    result = repository.starter(dry_run=True).plan()
+    assert f"   #3: no review\n   #4 #5 #6 #7 #8 #9: {CiRule.PANTS_LATER}" in result
+
+
+def test_one_above_an_unsettled_one_gets_its_run_later() -> None:
+    """The command remembers why it passed over #7, but only until #6 is reviewed."""
+    repository = Repository(7)
+    for item in repository.pull_requests.values():
+        item["statusCheckRollup"] = _checks("SUCCESS")
+    repository.pull_requests[7]["statusCheckRollup"] = _checks("SUCCESS")[:len(CI_WORKFLOWS)]
+    repository.pull_requests[6]["labels"] = []
+    starter = repository.starter()
+    assert starter.start_next()["held"][CiRule.PANTS_LATER] == [7]
+    repository.pull_requests[6]["labels"] = [{"name": "reviewed: opus"}]
+    assert starter.start_next()["started"] == 7
+
+
+WITHOUT_PANTS = _checks("SUCCESS")[:len(CI_WORKFLOWS)]
+
+
+def test_a_refused_start_holds_only_this_pull_request() -> None:
+    """#1 lacks the workflow file. It is not asked for again on this commit, #2 beside it starts, and #3 above #1 waits."""
+    repository = Repository(3)
+    repository.pull_requests[2]["baseRefName"] = "main"
+    repository.pull_requests[3]["baseRefName"] = "branch-1"
+    for item in repository.pull_requests.values():
+        item["statusCheckRollup"] = WITHOUT_PANTS
+    repository.refusals = {"branch-1": "could not create workflow dispatch event: HTTP 422: Workflow does not exist"}
+    starter = repository.starter()
+
+    result = starter.start_next()
+
+    refused = CiRule.REFUSED + repository.refusals["branch-1"]
+    assert (result["started"], result["held"]) == (2, {refused: [1]})
+    repository.pull_requests[2]["statusCheckRollup"] = _checks("SUCCESS")
+    repository.refusals = {}
+    assert starter.start_next()["held"] == {refused: [1], CiRule.SUCCEEDED: [2], CiRule.PANTS_LATER: [3]}
+    assert CiRule.needs_a_person(refused)
+    names: List[Tuple[str, Optional[str]]] = [(name, "success") for name in PANTS_WORKFLOWS]
+    repository.by_hand = {"commit-1": names, "commit-3": names}
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1, 2, 3]}, "somebody started them by hand"
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [("a\nHTTP 404: Not Found\n", CiRule.REFUSED + "HTTP 404: Not Found"), (" ! [rejected] a -> b (stale info)", CiRule.MOVED),
+     (" ! [remote rejected] a -> b (protected)", CiRule.REFUSED + "! [remote rejected] a -> b (protected)"), ("HTTP 502", None), ("HTTP 403: rate limit", None)],
+)
+def test_which_failures_concern_one_pull_request(failure: str, reason: Optional[str]) -> None:
+    """An outage concerns all of them, and trying the next one would change nothing."""
+    assert CiRule.refusal(failure) == reason
+
+
+@pytest.mark.parametrize("branch", ["main", "patch"])
+def test_nothing_starts_for_a_fork_and_nothing_stands_above_it(branch: str) -> None:
+    """Its branch may be called ``main``; the others target the ``main`` of this repository. Its failed CI is not theirs."""
+    repository = Repository(3)
+    repository.pull_requests[1].update(headRefName=branch, isCrossRepository=True, statusCheckRollup=_checks("FAILURE"))
+    repository.pull_requests[2]["baseRefName"] = "main"
+    repository.pull_requests[3].update(headRefName="main", baseRefName="branch-2")
+    result = repository.starter().start_next()
+    assert (result["started"], repository.looked_at) == (2, [2])
+    assert repository.starter(dry_run=True).plan().count(CiRule.NO_OWN_BRANCH) == 2
+
+
+def test_a_cancelled_pants_run_is_started_once_more_and_then_left_to_a_person() -> None:
+    """A runner may lose a job, which GitHub ends as cancelled. Somebody who cancels it twice means it. The CI itself stands."""
+    repository = Repository(1)
+    repository.pull_requests[1]["statusCheckRollup"] = WITHOUT_PANTS
+    starter = repository.starter()
+    assert starter.start_next()["started"] == 1
+    assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}
+
+    repository.by_hand = {"commit-1": [("tests (pants)", "cancelled"), ("golden-year-in-pants", "success")]}
+    result = starter.start_next()
+    assert (result["started"], result["workflows"]) == (1, ["tests-pants.yml"])
+    assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}, "the run it saw before does not count"
+
+    repository.number_by_hand = 10
+    assert starter.start_next()["held"] == {CiRule.CANCELLED_AGAIN: [1]} and CiRule.needs_a_person(CiRule.CANCELLED_AGAIN)
+    assert not repository.label_calls
+    assert repository.starter().start_next()["workflows"] == ["tests-pants.yml"], "a new process starts only what is missing"
+
+
+def test_a_remembered_success_is_looked_at_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Somebody may repeat the CI on the same commit, and it may fail."""
+    repository = Repository(1)
+    repository.pull_requests[1]["statusCheckRollup"] = _checks("SUCCESS")
+    starter = repository.starter()
+    starter.start_next()
+    repository.pull_requests[1]["statusCheckRollup"] = _checks("FAILURE")
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1]}
+    monkeypatch.setattr(CiStarter, "SECONDS_A_RESULT_IS_REMEMBERED", 0.0)
+    assert list(starter.start_next()["held"])[0].startswith(CiRule.FAILED)
+
+
+def test_a_dry_run_does_not_ask_the_panel() -> None:
+    """It only says that the panel has to look first."""
+    repository = Repository(1)
+    repository.changed_lines = 500
+    assert CiRule.PANEL_FIRST in repository.starter(dry_run=True).plan() and not repository.label_calls
+
+
+def test_above_an_unsettled_one_a_success_is_not_called_final() -> None:
+    """#1 is not reviewed, #2 has its CI but not Pants, and nothing starts for either."""
+    repository = Repository(2)
+    repository.pull_requests[1]["labels"] = []
+    repository.pull_requests[2]["statusCheckRollup"] = WITHOUT_PANTS
+    assert repository.starter().start_next()["held"] == {"no review": [1], CiRule.PANTS_LATER: [2]}
+
+
+def test_each_look_fetches_what_was_pushed_meanwhile() -> None:
+    """Somebody else's commit is merged into the pull request above it only if this clone holds it."""
+    checkout = UpToDate()
+    starter = CiStarter(CiClient(repo="o/r", runner=Repository(2).answer), checkout, CiRule.MAXIMAL_BRANCHES, dry_run=True)
+    starter.start_next()
+    starter.start_next()
+    assert checkout.fetches == 2
+
+
+def test_the_label_stays_when_only_pants_starts() -> None:
+    """Taking it off would only write two more lines on the page of the pull request."""
+    repository = Repository(1)
+    repository.pull_requests[1].update(labels=[{"name": "reviewed: opus"}, {"name": "run-ci"}], statusCheckRollup=WITHOUT_PANTS)
+    assert repository.starter().start_next()["workflows"] and not repository.label_calls
+
+
+@pytest.mark.parametrize(
+    "change", [{"labels": []}, {"statusCheckRollup": [*_checks("SUCCESS")[1:], *_checks("FAILURE")[:1]]}], ids=["not reviewed", "a job failed already"]
+)
+def test_a_run_below_that_leads_to_a_change_starts_nothing_above(change: Dict[str, Any]) -> None:
+    """The CI of #1 still runs, but #1 will get another commit in any case."""
+    repository = Repository(2)
+    repository.pull_requests[1].update(change)
+    repository.pull_requests[2]["statusCheckRollup"] = WITHOUT_PANTS
+    repository.runs = {"in_progress": [(7, "pull_request", "branch-1", 60)]}
+    assert repository.starter().start_next()["held"] == {CiRule.RUNNING: [1], CiRule.PANTS_LATER: [2]}
+
+
+def test_a_fork_does_not_count_as_the_one_below() -> None:
+    """The branch of #5 is called ``main``, and #4 targets the ``main`` of this repository."""
+    fork = parse_pr_snapshot({"number": 5, "headRefName": "main", "baseRefName": "main", "isCrossRepository": True})
+    assert [found.number for found in CiRule.lowest_first([fork, parse_pr_snapshot({"number": 4, "headRefName": "d", "baseRefName": "main"})])] == [4, 5]
+
+
+def test_a_cancelled_run_of_another_workflow_needs_the_whole_ci() -> None:
+    """Only the Pants workflows can be started by themselves, and with a cancelled run nothing is ready."""
+    repository = Repository(1)
+    documents = {**_checks("CANCELLED")[0], "name": "docs", "workflowName": "docs-build"}
+    repository.pull_requests[1]["statusCheckRollup"] = [*_checks("SUCCESS"), documents]
+    result = repository.starter().start_next()
+    assert (result["started"], result["workflows"], repository.label_calls) == (1, [], ["POST 1/labels"])
+
+
+def test_a_look_asks_only_about_the_next_ones() -> None:
+    """The start is found at #1, so nobody needs to know about the other 29. A look at the whole plan asks once about each."""
+    repository = Repository(30)
+    assert repository.starter().start_next()["started"] == 1
+    assert sorted(repository.looked_at) == list(range(1, CiStarter.ASKED_TOGETHER + 1))
+    repository.looked_at.clear()
+    repository.starter(dry_run=True).plan()
+    assert sorted(repository.looked_at) == list(range(1, 31))
+
+
+def test_a_run_above_an_unsettled_one_does_not_settle_it() -> None:
+    """#2 is in the CI, but #1 is not reviewed, so #3 would be tested in vain."""
+    repository = Repository(3)
+    repository.pull_requests[1]["labels"] = []
+    repository.pull_requests[3]["statusCheckRollup"] = WITHOUT_PANTS
+    repository.runs = {"in_progress": [(7, "pull_request", "branch-2", 60)]}
+    assert repository.starter().start_next()["held"] == {"no review": [1], CiRule.RUNNING: [2], CiRule.PANTS_LATER: [3]}
+
+
+def test_each_commit_has_its_own_two_tries() -> None:
+    """The run was cancelled twice on the commit before, but only once on this one."""
+    repository = Repository(1)
+    repository.pull_requests[1]["statusCheckRollup"] = WITHOUT_PANTS
+    starter = repository.starter()
+    for number, commit in enumerate(("commit-1", "commit-1", "another", "another"), start=20):
+        repository.pull_requests[1]["headRefOid"] = commit
+        assert starter.start_next()["started"] == 1
+        repository.number_by_hand = number
+        repository.by_hand = {commit: [("tests (pants)", "cancelled")]}
+    assert starter.start_next()["held"] == {CiRule.CANCELLED_AGAIN: [1]}

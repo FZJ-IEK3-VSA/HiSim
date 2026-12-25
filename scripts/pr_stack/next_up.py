@@ -9,9 +9,11 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from typing import Any, List, Sequence, Tuple
+from pathlib import Path
+from typing import Any, List, Optional, Sequence, Tuple
 
-from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, parse_pr_snapshot, workflows_without_success
+from scripts.pr_stack.checkout import Checkout, RealConflict
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.client import StackClient
 from scripts.pr_stack.panel import PanelClient, PanelRule
 
@@ -27,11 +29,14 @@ class ReadyRule:
     LABEL = StackClient.READY_LABEL
     LABEL_COLOR = "0e8a16"
     LABEL_DESCRIPTION = "Reviewed, no open question, CI green on this content, targets main without conflicts"
-    MAIN = "main"
+    MAIN = PullRequestSnapshot.MAIN
     #: What GitHub says about conflicts until it has worked them out.
     UNKNOWN = "UNKNOWN"
     CONFLICTS_UNKNOWN = "GitHub has not worked out yet whether it conflicts"
     PANEL_NOT_ASKED = "the review panel has to look at it first, run the command panel"
+    TEXT_STOPS_CI = "its title or text holds a marker like '[skip ci]', which would keep the CI of main from starting after the merge"
+    NOT_PREPARED = "it was built on #{number}, which is merged; the command follow has to prepare it first"
+    MAIN_CHANGED = "main changed the same files, and they were not tested together: "
 
     @classmethod
     def missing(cls, pull_request: PullRequestSnapshot, mergeable: str) -> List[str]:
@@ -48,7 +53,7 @@ class ReadyRule:
             missing.append("no review")
         if PanelRule.LABEL in pull_request.labels:
             missing.append(f"the review panel is not done, '{PanelRule.LABEL}' is still set; run the command findings")
-        not_run = workflows_without_success(pull_request)
+        not_run = workflows_without_success(pull_request, (*CI_WORKFLOWS, *PANTS_WORKFLOWS))
         evaluation = classify_pr(pull_request)
         if evaluation.phase == "FAILED":
             missing.append("CI failed: " + ", ".join(sorted({check.name for check in evaluation.failed_checks})))
@@ -56,6 +61,8 @@ class ReadyRule:
             missing.append(f"CI is {evaluation.phase.lower()}")
         elif not_run:
             missing.append("did not run: " + ", ".join(not_run))
+        if pull_request.text_stops_ci:
+            missing.append(cls.TEXT_STOPS_CI)
         if mergeable == "CONFLICTING":
             missing.append("conflicts with main")
         elif mergeable == cls.UNKNOWN:
@@ -72,7 +79,7 @@ class NextClient(PanelClient):
 
     def with_checks(self, pr_number: int) -> Tuple[PullRequestSnapshot, str]:
         """Return a pull request with its checks and what GitHub says about conflicts, asked again while unknown."""
-        fields = "number,headRefName,baseRefName,headRefOid,state,isDraft,labels,statusCheckRollup,mergeable"
+        fields = "number,headRefName,baseRefName,headRefOid,state,isDraft,labels,statusCheckRollup,mergeable,isCrossRepository,title,body"
         raw: dict[str, Any] = {}
         for attempt in range(self.ATTEMPTS):
             if attempt:
@@ -85,10 +92,40 @@ class NextClient(PanelClient):
 
 def _followers(pull_request: PullRequestSnapshot, all_open: Sequence[PullRequestSnapshot]) -> List[int]:
     """Return the pull requests that target this one's branch: what comes after it in the stack."""
-    return [other.number for other in all_open if other.base_ref == pull_request.head_ref]
+    return [other.number for other in all_open if pull_request.has_own_branch and other.base_ref == pull_request.head_ref]
 
 
-def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
+def merged_and_not_prepared(checkout: Checkout, head: str) -> Optional[int]:
+    """Return the merged pull request that one to ``main`` was built on, if ``follow`` has not prepared it since; else ``None``.
+
+    GitHub lets the next pull request target ``main`` as soon as the branch below it is deleted. It then holds the merged
+    changes as they once were. Example: #1 added a line, #2 was built on it, #1 took the line back and was merged. ``main``
+    does not hold the line, #2 does. Only a merge with the last commit of #1 as the common base (:mod:`scripts.pr_stack.follow`)
+    leaves it out; any other merge brings it back.
+
+    Args:
+        checkout: A clone with ``main`` and the pull request as they are now.
+        head: The last commit of the pull request.
+    """
+    if checkout.contains(head, checkout.MAIN):
+        return None
+    return checkout.built_on(head)
+
+
+def _missing_together_with_main(checkout: Checkout, pull_request: PullRequestSnapshot) -> List[str]:
+    """Return what a pull request misses because of what ``main`` got since: its preparation after a merge, a test of the files both changed, or nothing."""
+    checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, f"refs/pull/{pull_request.number}/head")
+    merged = merged_and_not_prepared(checkout, pull_request.head_sha)
+    if merged is not None:
+        return [ReadyRule.NOT_PREPARED.format(number=merged)]
+    try:
+        both = checkout.changed_by_main_too(pull_request.head_sha)
+    except RealConflict:
+        return ["conflicts with main"]
+    return [ReadyRule.MAIN_CHANGED + ", ".join(both)] if both else []
+
+
+def next_pull_requests(client: NextClient, checkout: Checkout, dry_run: bool) -> dict[str, Any]:
     """Report every open pull request that targets main and set or remove its label ``ready to merge``.
 
     A pull request that carries the label but targets another branch loses it as well. When all it misses is GitHub's
@@ -96,6 +133,7 @@ def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
 
     Args:
         client: The access to GitHub.
+        checkout: A clone, to compare the changes of ``main`` with those of a pull request.
         dry_run: Report only, change nothing.
 
     Returns:
@@ -113,7 +151,7 @@ def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
                 continue
         else:
             checked, mergeable = client.with_checks(listed.number)
-            missing = ReadyRule.missing(checked, mergeable)
+            missing = ReadyRule.missing(checked, mergeable) or _missing_together_with_main(checkout, checked)
             reason = None if missing else client.still_to_be_asked(checked)  # asked last, it takes more questions to GitHub
             if reason is not None:
                 missing = [f"{ReadyRule.PANEL_NOT_ASKED}: {reason}"]
@@ -122,6 +160,8 @@ def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
             waiting.append({**entry, "missing": missing})
         else:
             ready.append(entry)
+            if not checked.shows_ci_result and not dry_run:  # before the label, so that a failed try is repeated
+                client.show_ci_result(listed.head_sha, next(check.details_url for check in newest_checks(checked.checks) if check.workflow == CI_WORKFLOWS[0]))
         if labelled == (not missing) or missing == [ReadyRule.CONFLICTS_UNKNOWN]:
             continue
         changes.append(f"#{listed.number}: '{ReadyRule.LABEL}' {'removed' if missing else 'set'}")
@@ -137,7 +177,7 @@ def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
 
 def run(args: argparse.Namespace) -> int:
     """Carry out the command and print its result as JSON."""
-    print(json.dumps(next_pull_requests(NextClient(repo=args.repo), args.dry_run), indent=2))
+    print(json.dumps(next_pull_requests(NextClient(repo=args.repo), Checkout(Path(__file__).resolve().parents[2]), args.dry_run), indent=2))
     return 0
 
 

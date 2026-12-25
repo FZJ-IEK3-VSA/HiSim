@@ -13,9 +13,11 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
+from scripts.ci_changes import classify_paths
 from scripts.pr_stack.carried import CarriedChecks
+from scripts.pr_stack.checks import PullRequestSnapshot
 
 
 class RealConflict(Exception):
@@ -31,7 +33,9 @@ class Update:
     brought_in: Tuple[str, ...]
     #: Those among them that the pull request changes itself.
     changed_on_both_sides: Tuple[str, ...]
-    skips_ci: bool = False
+    skips_ci: bool
+    #: Whether the Pants workflows run again although the rest of the CI does not: both sides changed a BUILD file.
+    pants_again: bool = False
 
     @property
     def tests_changed_on_both_sides(self) -> Tuple[str, ...]:
@@ -48,6 +52,10 @@ class Checkout:
     SECONDS_FOR_TESTS = 300.0
     LINES_OF_A_FAILURE = 15
     PASSED = "passed"
+    #: ``main`` as fetched last.
+    MAIN = f"origin/{PullRequestSnapshot.MAIN}"
+    #: The number of a pull request in the title of its merge into ``main``.
+    MERGED_NUMBER = re.compile(r"\(#(\d+)\)$|^Merge pull request #(\d+) ")
     #: The exit code of pytest when no test of the files carries the marker ``base``.
     NO_TESTS = 5
 
@@ -78,12 +86,61 @@ class Checkout:
         """Return whether a commit's history contains another commit."""
         return self.git("merge-base", "--is-ancestor", ancestor, commit, allowed=(0, 1)).returncode == 0
 
+    def merged_heads(self, revisions: str, since: int = 0) -> Dict[int, str]:
+        """Return the last commits of pull requests merged into ``main`` by number, the first merged one first.
+
+        The numbers come from the commits of ``main``: GitHub ends the title of a squash merge with ``(#12)`` and starts that of
+        a merge commit with ``Merge pull request #12``. A commit without a number belongs to no pull request. What this clone
+        lacks of the commits is fetched.
+
+        Args:
+            revisions: Which commits of ``main`` to read. Example: ``abc..origin/main`` for those the commit abc lacks.
+            since: Leave out what was merged before this time, in seconds since 1970.
+        """
+        lines = [line.partition(" ") for line in self.read("log", "--first-parent", "--reverse", "--format=%ct %s", revisions).splitlines()]
+        found = [self.MERGED_NUMBER.search(subject) for seconds, _, subject in lines if int(seconds) >= since]
+        numbers = [int(match[1] or match[2]) for match in found if match]
+        if not numbers:
+            return {}
+        listed = (line.split() for line in self.read("ls-remote", "origin", "refs/pull/*/head").splitlines())
+        all_heads = {int(name.split("/")[2]): commit for commit, name in listed}
+        heads = {number: all_heads[number] for number in numbers if number in all_heads}
+        unknown = [number for number, commit in heads.items() if self.git("cat-file", "-e", f"{commit}^{{commit}}", allowed=(0, 1, 128)).returncode]
+        if unknown:
+            self.git("fetch", "--quiet", "origin", *(f"refs/pull/{number}/head" for number in unknown))
+        return heads
+
+    def merged_since(self, commits: Collection[str]) -> Dict[int, str]:
+        """Return the last commits of the pull requests that can hold one of some commits: those merged after the oldest was made."""
+        if not commits:
+            return {}
+        return self.merged_heads(self.MAIN, min(int(seconds) for seconds in self.read("show", "-s", "--format=%ct", *commits).split()))
+
+    def built_on(self, head: str) -> Optional[int]:
+        """Return the merged pull request that another one was built on and whose merge it lacks, or ``None``.
+
+        Example: #1 was merged as one new commit. #2 still holds the commits of #1 as they were. Once #2 holds the merge as well,
+        they no longer count. So a pull request #3 beside #2 may be merged: both hold the commits of #1, but #2 has none of #3.
+
+        Args:
+            head: The last commit of the pull request in question.
+        """
+        own = set(self.read("rev-list", head, f"^{self.MAIN}").split())
+        lacking = self.merged_heads(f"{head}..{self.MAIN}")
+        for number, last in lacking.items():
+            shared = own.intersection(self.read("rev-list", last, f"^{self.MAIN}").split())
+            prepared = [f"^{commit}" for other, commit in self.merged_since(shared).items() if other not in lacking]
+            if shared.intersection(self.read("rev-list", last, f"^{self.MAIN}", *prepared).split()):
+                return number
+        return None
+
     def update(self, main: str, merged_head: str, next_head: str, merged_number: int, keeps_ci: bool) -> Update:
         """Merge ``main`` into the next pull request, applying only what that pull request changed.
 
         The commit skips the CI when there is a result to keep and ``main`` brings in no change to a file the pull
         request changes itself. Files only one side changed were tested on that side. Example: ``main`` also got a new
-        test file; the pull request changes a component, and its CI result stays valid.
+        test file; the pull request changes a component, and its CI result stays valid. When both changed a BUILD file and
+        nothing else the CI tests, only the Pants workflows run again, since nothing else reads those files.
 
         Args:
             main: The commit of ``main`` the merge created.
@@ -98,17 +155,39 @@ class Checkout:
         # main's content as a commit on top of the merged pull request: git then finds the common base, or several, by itself.
         main_on_merged = self.read("commit-tree", f"{main}^{{tree}}", "-p", merged_head, "-m", "main after the merge")
         tree, brought_in, both = self._merge(main_on_merged, next_head)
-        skips_ci = keeps_ci and not both
-        message = CarriedChecks.message(merged_number) if skips_ci else f"{CarriedChecks.MERGE_OF_MAIN}{merged_number}"
-        return Update(self.read("commit-tree", tree, "-p", next_head, "-p", main, "-m", message), brought_in, both, skips_ci)
+        skips_ci, pants_again = self._what_stays_tested(both, keeps_ci)
+        message = CarriedChecks.message(merged_number, CarriedChecks.ending(skips_ci, pants_again))
+        return Update(self.read("commit-tree", tree, "-p", next_head, "-p", main, "-m", message), brought_in, both, skips_ci, pants_again)
 
-    def merge_below(self, below_head: str, head: str, below_number: int) -> Optional[Update]:
+    @classmethod
+    def _what_stays_tested(cls, both: Sequence[str], keeps_ci: bool) -> Tuple[bool, bool]:
+        """Return whether a merge keeps the CI result, and whether the Pants workflows have to run again all the same.
+
+        Args:
+            both: The files both sides of the merge changed.
+            keeps_ci: Whether there is a CI result to keep.
+        """
+        others = [file for file in both if file.rsplit("/", 1)[-1] != "BUILD"]
+        skips_ci = keeps_ci and not cls.changes_the_program(others)
+        return skips_ci, skips_ci and len(others) < len(both)
+
+    @staticmethod
+    def changes_the_program(files: Sequence[str]) -> bool:
+        """Return whether the CI tests anything when some files change, by its own rule (:mod:`scripts.ci_changes`).
+
+        Example: beads and plans under ``roadmap/`` need no run, ``system_docs/testing.md`` does: a test reads it.
+        """
+        return bool(files) and any(vars(classify_paths(files)).values())
+
+    def merge_below(self, below_head: str, head: str, below_number: int, keeps_ci: bool) -> Optional[Update]:
         """Merge the pull request below into the one above it, as it will be once the lower one is merged into ``main``.
 
         Args:
             below_head: The last commit of the pull request below.
             head: The last commit of the pull request above it.
             below_number: The number of the pull request below, for the commit message.
+            keeps_ci: Whether the CI succeeded on the upper pull request. As in :meth:`update`, the merge then skips the CI
+                unless the lower one changes a file the upper one changes itself.
 
         Returns:
             The merge, or ``None`` when the upper one already holds the lower one.
@@ -119,11 +198,58 @@ class Checkout:
         if self.contains(head, below_head):
             return None
         tree, brought_in, both = self._merge(below_head, head)
-        message = f"Merge #{below_number} into the pull request above it"
-        return Update(self.read("commit-tree", tree, "-p", head, "-p", below_head, "-m", message), brought_in, both)
+        skips_ci, pants_again = self._what_stays_tested(both, keeps_ci)
+        message = CarriedChecks.message_of_below(below_number, CarriedChecks.ending(skips_ci, pants_again))
+        return Update(self.read("commit-tree", tree, "-p", head, "-p", below_head, "-m", message), brought_in, both, skips_ci, pants_again)
+
+    def changed_by_main_too(self, head: str) -> Tuple[str, ...]:
+        """Return the files a pull request to ``main`` and ``main`` itself changed since they parted, if the CI tests any of them.
+
+        Their merged form was never tested. Empty when the pull request holds ``main``.
+
+        Raises:
+            RealConflict: If both changed the same lines; the message lists the files.
+        """
+        if self.contains(head, self.MAIN):
+            return ()
+        _tree, _brought_in, both = self._merge(self.MAIN, head)
+        return both if self.changes_the_program(both) else ()
+
+    def merge_main(self, head: str, keeps_ci: bool) -> Update:
+        """Merge ``main`` into a pull request that targets it.
+
+        Args:
+            head: The last commit of the pull request.
+            keeps_ci: Whether the CI succeeded on it. As in :meth:`update`, the merge then skips the CI unless both changed
+                the same file.
+
+        Raises:
+            RealConflict: If both changed the same lines; the message lists the files.
+        """
+        tree, brought_in, both = self._merge(self.MAIN, head)
+        skips_ci, pants_again = self._what_stays_tested(both, keeps_ci)
+        message = CarriedChecks.message_of_main(CarriedChecks.ending(skips_ci, pants_again))
+        return Update(self.read("commit-tree", tree, "-p", head, "-p", self.MAIN, "-m", message), brought_in, both, skips_ci, pants_again)
+
+    def on_a_commit_with_ci(self, head: str) -> Optional[Update]:
+        """Return an empty commit on top of one that tells GitHub to start no CI, or ``None`` if the last one does not say so."""
+        message = self.read("log", "-1", "--format=%B", head).lower()
+        if not any(stopper in message for stopper in PullRequestSnapshot.CI_STOPPERS):
+            return None
+        return Update(self.read("commit-tree", f"{head}^{{tree}}", "-p", head, "-m", "Run the CI on this content"), (), (), False)
+
+    def has_file(self, commit: str, file: str) -> bool:
+        """Return whether a commit holds a file."""
+        return bool(self.read("ls-tree", "--name-only", commit, "--", file))
 
     def push(self, commit: str, branch: str, expected: str) -> None:
-        """Push a commit to a branch, but only if the branch still ends at the expected commit."""
+        """Push a commit to a branch, but only if the branch still ends at the expected commit.
+
+        Raises:
+            RuntimeError: If the branch is ``main``: a pull request from ``main`` itself has no branch of its own.
+        """
+        if branch == PullRequestSnapshot.MAIN:
+            raise RuntimeError("Nothing is pushed to main.")
         reference = f"refs/heads/{branch}"
         self.git("push", "--quiet", f"--force-with-lease={reference}:{expected}", "origin", f"{commit}:{reference}")
 

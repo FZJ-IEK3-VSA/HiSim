@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 #: The workflows whose success shows that the CI ran on a pull request. Each reports one also when the pull request
 #: changes nothing it tests, so all three must have succeeded before a merge.
 CI_WORKFLOWS = ("tests", "quality", "golden-check")
+#: The workflows that run the tests in Pants, with their files. They must have succeeded before a merge as well. Many stacked
+#: pull requests were tested before these existed, so they can also be started by themselves.
+PANTS_WORKFLOWS = {"tests (pants)": "tests-pants.yml", "golden-year-in-pants": "golden-year-in-pants.yml"}
 #: The workflow that reports the nightly run on main: a fault of main, not of the pull request.
 NIGHTLY_WORKFLOW = "nightly-status"
 FAIL_CONCLUSIONS: frozenset[str] = frozenset(
     {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 )
 CANCELLED_CONCLUSIONS: frozenset[str] = frozenset({"CANCELLED"})
+SUCCESS = "SUCCESS"
+RUNNING = "RUNNING"
 _RUN_JOB_URL_RE = re.compile(r"/actions/runs/(\d+)/job/(\d+)")
 
 
@@ -44,11 +49,29 @@ class PullRequestSnapshot:
     labels: Tuple[str, ...]
     checks: Tuple[CheckItem, ...]
     mergeable: str = "UNKNOWN"  # what GitHub says about conflicts: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
+    is_from_fork: bool = False
+    #: Whether its title or text holds a marker that keeps GitHub from starting a workflow.
+    text_stops_ci: bool = False
+    #: Whether the last commit carries the status that says that every required workflow succeeded.
+    shows_ci_result: bool = False
 
     #: The reviewer sets one of these once every finding is settled, and takes it off when the content changes.
     REVIEWED_LABEL_PREFIX: ClassVar[str] = "reviewed:"
     #: The panel's round is over. It comes after the first review and does not replace it.
     PANEL_DONE_LABEL: ClassVar[str] = "reviewed: panel"
+    MAIN: ClassVar[str] = "main"
+    #: The commit status that shows the CI result on a commit for which GitHub does not list every run.
+    CI_STATUS: ClassVar[str] = "CI of this content"
+    #: GitHub starts no workflow for a push whose last commit says one of these. A squash merge takes title and text over.
+    CI_STOPPERS: ClassVar[Tuple[str, ...]] = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: true", "skip-checks:true")
+
+    @property
+    def has_own_branch(self) -> bool:
+        """Whether its branch is one of this repository and not ``main``, so that something may be pushed there.
+
+        A fork's branch lies elsewhere and may have the name of one of ours, even ``main``.
+        """
+        return not self.is_from_fork and self.head_ref != self.MAIN
 
     @property
     def is_reviewed(self) -> bool:
@@ -110,6 +133,8 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
         for item in (raw.get("labels") or [])
         if isinstance(item, Mapping) and item.get("name")
     )
+    checks = parse_checks(raw.get("statusCheckRollup") or [])
+    text = f"{raw.get('title') or ''}\n{raw.get('body') or ''}".lower()
     return PullRequestSnapshot(
         number=int(raw["number"]),
         head_ref=str(raw["headRefName"]),
@@ -118,8 +143,11 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
         state=str(raw.get("state") or "OPEN"),
         is_draft=bool(raw.get("isDraft", False)),
         labels=labels,
-        checks=parse_checks(raw.get("statusCheckRollup") or []),
+        checks=checks,
         mergeable=str(raw.get("mergeable") or "UNKNOWN"),
+        is_from_fork=bool(raw.get("isCrossRepository", False)),
+        text_stops_ci=any(stopper in text for stopper in PullRequestSnapshot.CI_STOPPERS),
+        shows_ci_result=any(check.name == PullRequestSnapshot.CI_STATUS for check in checks),
     )
 
 
@@ -144,10 +172,45 @@ def newest_checks(checks: Sequence[CheckItem]) -> Tuple[CheckItem, ...]:
     )
 
 
-def workflows_without_success(pull_request: PullRequestSnapshot) -> List[str]:
-    """Return the ``CI_WORKFLOWS`` that did not succeed on a pull request; all must have before a merge."""
-    succeeded = {check.workflow for check in newest_checks(pull_request.checks) if check.conclusion == "SUCCESS"}
-    return [workflow for workflow in CI_WORKFLOWS if workflow not in succeeded]
+def workflow_states(checks: Sequence[CheckItem], workflows: Iterable[str]) -> Dict[str, str]:
+    """Return what the newest run of each workflow came to: ``FAILED``, ``RUNNING``, ``CANCELLED``, ``SUCCESS`` or ``MISSING``.
+
+    One failed job decides, then one that is not done, then a cancelled one. Example: of ``tests`` 30 jobs succeeded and one
+    was cancelled, so its state is ``CANCELLED``.
+    """
+    newest = newest_checks(checks)
+    states = {}
+    for workflow in workflows:
+        own = [check for check in newest if check.workflow == workflow]
+        if any(check.conclusion in FAIL_CONCLUSIONS for check in own):
+            states[workflow] = "FAILED"
+        elif any(check.status != "COMPLETED" for check in own):
+            states[workflow] = RUNNING
+        elif any(is_cancelled_job(check) for check in own):
+            states[workflow] = "CANCELLED"
+        else:
+            states[workflow] = SUCCESS if any(check.conclusion == SUCCESS for check in own) else "MISSING"
+    return states
+
+
+def is_cancelled_job(check: CheckItem) -> bool:
+    """Return whether a job was cancelled; one cancelled before its matrix was known keeps the placeholder in its name and never was a job."""
+    return check.conclusion in CANCELLED_CONCLUSIONS and "${{" not in check.name
+
+
+def workflows_without_success(pull_request: PullRequestSnapshot, workflows: Iterable[str] = CI_WORKFLOWS) -> List[str]:
+    """Return those of some workflows that did not succeed on a pull request."""
+    return [workflow for workflow, state in workflow_states(pull_request.checks, workflows).items() if state != SUCCESS]
+
+
+def ci_result_counts(pull_request: PullRequestSnapshot) -> bool:
+    """Return whether every workflow of the CI succeeded or is still running, and nothing else failed.
+
+    Only then may a push tell GitHub to start no CI: a running one goes on, and its result counts for the pushed commit as
+    well. The Pants workflows can follow by themselves.
+    """
+    states = workflow_states(pull_request.checks, CI_WORKFLOWS).values()
+    return classify_pr(pull_request).phase != "FAILED" and all(state in (SUCCESS, RUNNING) for state in states)
 
 
 def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:
@@ -163,8 +226,7 @@ def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:
 
     checks = newest_checks(pr.checks)
     failed = tuple(c for c in checks if c.conclusion in FAIL_CONCLUSIONS)
-    # A matrix job cancelled before its matrix was known keeps the placeholder in its name; it never was a job.
-    cancelled = tuple(c for c in checks if c.conclusion in CANCELLED_CONCLUSIONS and "${{" not in c.name)
+    cancelled = tuple(c for c in checks if is_cancelled_job(c))
     pending = sum(1 for c in checks if c.status != "COMPLETED")
     passed = sum(1 for c in checks if c.conclusion == "SUCCESS")
     skipped = sum(1 for c in checks if c.conclusion == "SKIPPED")

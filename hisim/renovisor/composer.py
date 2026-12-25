@@ -1,9 +1,9 @@
 """The starting energy system of a renovated house, put together from a site template and assemblies.
 
 A site template under ``hisim/renovisor/sites/`` holds what every house of one shape has: the building, its
-thermostat, the residents, the weather and the heat distribution. The composer adds the imports: the heat generator
-with its fuel, hot water, photovoltaics, battery, energy manager, grid and, where the house has them, the solar
-collector and the air conditioner.
+thermostat, the residents, the weather and, where it has a water circuit, the heat distribution. The composer adds the
+imports: the heat generator with its fuel, hot water, photovoltaics, battery, energy manager, grid and, where the house
+has them, the solar collector and the air conditioner.
 
 Example: a house with an oil boiler is ``hydronic_buffer.site.yaml`` plus ``heating/oil_boiler``, ``supply/oil_tank``
 and the imports every house gets. A new generator is one new row in :class:`GeneratorBlueprints`, not a new file.

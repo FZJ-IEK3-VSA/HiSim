@@ -145,6 +145,83 @@ class TestTheRequest:
             Request.parse(document)
         assert [problem.code for problem in refused.value.problems] == [ProblemCode.RANGE_EXCEEDED]
 
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"type_of_system": "split", "cooling_rating_points": [Units.point(20, 9.0, 450), Units.point(35, 3.0, 2000)]},
+            {"type_of_system": "evaporative_cooling", "cooling_rating_points": [Units.point(35, 12.0, 300)]},
+        ],
+        ids=["a small point beside the simulated one", "an evaporative cooler"],
+    )
+    @pytest.mark.parametrize("is_planned", [True, False])
+    def test_only_the_simulated_point_needs_500_watt(self, options: Mapping[str, Any], is_planned: bool) -> None:
+        """A data sheet states little cooling at 20 °C, where the unit runs at part load, and an evaporative cooler is not simulated."""
+        Request.parse(Units.planned(options, Units.house(None)) if is_planned else Units.house(options))
+
+    @pytest.mark.parametrize("points, place", [([(35, 3.0, 450)], 0), ([(20, 9.0, 2000), (35, 3.0, 450)], 1)], ids=["the only point", "the second point"])
+    def test_a_simulated_point_below_500_watt_is_refused_where_it_is_stated(self, points: List[Tuple[float, float, float]], place: int) -> None:
+        """The assembly takes no smaller unit, so the problem names the capacity of the point nearest 35 °C."""
+        with pytest.raises(RequestError) as refused:
+            Request.parse(Units.house({"cooling_rating_points": [Units.point(*point) for point in points]}))
+        assert [(problem.path, problem.code, problem.message) for problem in refused.value.problems] == [
+            (f"{InventoryPaths.occurrence('air_conditioners')}.cooling_rating_points[{place}].capacity_in_watt", ProblemCode.RANGE_EXCEEDED, CoolingUnit.TOO_SMALL)
+        ]
+
+    @pytest.mark.parametrize("efficiency, is_accepted", [(0.99, False), (1.0, True), (9.5, True), (9.51, False)])
+    def test_the_accepted_efficiencies_are_those_of_the_assembly(self, efficiency: float, is_accepted: bool) -> None:
+        """At 35 °C nothing is converted, so the limits are 1 and 9.5 themselves."""
+        options = {"cooling_rating_points": [Units.point(35, efficiency, 3000)]}
+        assert CoolingUnit.refusals({}, [{"id": "air_conditioners", "options": options}]) == (
+            [] if is_accepted else [("package.measures[0].options.cooling_rating_points[0].efficiency", CoolingUnit.IMPOSSIBLE)]
+        )
+
+    @pytest.mark.parametrize("set_point_in_celsius, is_accepted", [(15.9, False), (16, True), (35, True), (35.1, False)])
+    @pytest.mark.parametrize("is_planned", [True, False])
+    def test_a_cooling_set_point_lies_between_16_and_35_degrees(self, set_point_in_celsius: float, is_accepted: bool, is_planned: bool) -> None:
+        """Both limits are accepted, in the house and in the plan, and the problem names the value and the range."""
+        document = Units.house({}, {} if is_planned else {Units.SET_POINTS: {"cooling_setpoint_in_celsius": set_point_in_celsius}})
+        path = f"home_inventory.{Units.SET_POINTS}.cooling_setpoint_in_celsius"
+        if is_planned:
+            document["package"]["measures"].append({"id": "temperature_setpoints", "options": {"cooling_setpoint_in_celsius": set_point_in_celsius}})
+            path = "package.measures[0].options.cooling_setpoint_in_celsius"
+        self._assert_refused_only_for(document, path, set_point_in_celsius, "16 to 35 °C", is_accepted)
+
+    @pytest.mark.parametrize("outdoor_in_celsius, is_accepted", [(14.9, False), (15, True), (55, True), (55.1, False)])
+    @pytest.mark.parametrize("kind", ["split", "evaporative_cooling"])
+    @pytest.mark.parametrize("is_planned", [True, False])
+    def test_a_cooling_point_is_rated_at_15_to_55_degrees_outdoors(
+        self, outdoor_in_celsius: float, is_accepted: bool, kind: str, is_planned: bool
+    ) -> None:
+        """Every point is checked, for every type of unit, and its efficiency adds no second problem."""
+        efficiency = 8.0 if outdoor_in_celsius < 35 else 2.0
+        options = {"type_of_system": kind, "cooling_rating_points": [Units.point(outdoor_in_celsius, efficiency, 3000)]}
+        document = Units.planned(options, Units.house(None)) if is_planned else Units.house(options)
+        occurrence = "package.measures[0].options" if is_planned else f"home_inventory.{Units.OCCURRENCE}"
+        path = f"{occurrence}.cooling_rating_points[0].outdoor_temperature_in_celsius"
+        self._assert_refused_only_for(document, path, outdoor_in_celsius, "15 to 55 °C", is_accepted)
+
+    def test_a_point_that_is_not_simulated_is_checked_for_its_temperature_too(self) -> None:
+        """The point at 10 °C is refused beside one at 35 °C, whose size and efficiency the simulation uses."""
+        points = [Units.point(35, 3.0, 3000), Units.point(10, 9.0, 3000)]
+        path = f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points[1].outdoor_temperature_in_celsius"
+        self._assert_refused_only_for(Units.house({"cooling_rating_points": points}), path, 10, "15 to 55 °C", False)
+
+    def test_an_efficiency_outside_the_range_of_the_conversion_adds_no_problem(self) -> None:
+        """At 14 °C an efficiency of 1.5 would convert to less than 1; only the temperature is refused."""
+        path = f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points[0].outdoor_temperature_in_celsius"
+        self._assert_refused_only_for(Units.house({"cooling_rating_points": [Units.point(14, 1.5, 3000)]}), path, 14, "15 to 55 °C", False)
+
+    @staticmethod
+    def _assert_refused_only_for(document: Mapping[str, Any], path: str, value: float, accepted_range: str, is_accepted: bool) -> None:
+        """Check that a request is accepted, or refused with the one problem that names a value and the accepted range."""
+        if is_accepted:
+            Request.parse(document)
+            return
+        with pytest.raises(RequestError) as refused:
+            Request.parse(document)
+        assert [(problem.path, problem.code) for problem in refused.value.problems] == [(path, ProblemCode.RANGE_EXCEEDED)]
+        assert f"is {value:g}, " in refused.value.problems[0].message and accepted_range in refused.value.problems[0].message
+
     def test_an_impossible_efficiency_is_refused_in_the_house_and_in_the_plan(self) -> None:
         """An efficiency of 14 at 40 °C is above the Carnot process; both statements are named by their path."""
         with pytest.raises(RequestError) as refused:
@@ -201,6 +278,22 @@ class TestTheTranslatedHouse:
         line = own.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
         assert line is not None and (line.status, line.note) == (ReportStatus.APPROXIMATED, AirConditioning.NOT_SIMULATED_NOTE)
         assert planned.report.to_json()["energy_effect_not_simulated"] == ["air_conditioners"]
+        measure = next(line for line in planned.report.measures() if line["id"] == "air_conditioners")
+        assert measure["note"] == AirConditioning.PRICED_ONLY_NOTE
+
+    @pytest.mark.parametrize("plan", [None, {"type_of_system": "vrf"}], ids=["no plan", "replaced by the plan"])
+    def test_a_type_of_null_is_a_type_that_is_not_stated(self, plan: Optional[Mapping[str, Any]]) -> None:
+        """The inventory may write null for what nobody knows; the unit is then a split unit, and the report says so."""
+        points = [Units.point(35, 3.0, 3500)]
+        with_null, without = (Units.house({**kind, "cooling_rating_points": points}) for kind in ({"type_of_system": None}, {}))
+        if plan is not None:
+            with_null, without = Units.planned(plan, with_null), Units.planned(plan, without)
+        stated_null, unstated = translate(with_null), translate(without)
+
+        stated_null.report.assert_complete(with_null)
+        assert stated_null.model.imports == unstated.model.imports
+        line = stated_null.report.line(f"home_inventory.{Units.OCCURRENCE}.type_of_system")
+        assert line is not None and (line.status, line.value, line.note) == (ReportStatus.DEFAULTED, "split", AirConditioning.DEFAULT_TYPE_NOTE)
 
     @pytest.mark.parametrize(
         "old_unit",

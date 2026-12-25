@@ -595,6 +595,13 @@ provider of any value (two burners, a boiler beside a district heating connectio
 law cannot bind (`hisim/config/engine.py:360`). Pinning the carrier from the provider, which such a file needs, is cut
 from v1 like §6's meter fuel constants (D26, §13.1).
 
+*Amended (2026-12-25).* Pinning is built (`hisim/energy_system/assemblies/meter_pinning.py`), so a second
+`energy_carrier` provider is no longer refused in general. Where a fuel fact has several providers in the file, the
+expansion writes the consumer bound to the meter as the fact's source into the meter's `sizing_sources`. Example: a gas
+boiler beside an oil boiler gives the gas meter the gas boiler's carrier and the oil meter the oil boiler's. A source or
+a value the file states itself stays. Refused, by `EF-7L`, are consumers of one meter that burn different fuels or whose
+fuel their configuration does not state. A meter wired by hand, without a carrier port, still names its source by hand.
+
 LPG is not a carrier yet: `LoadTypes` has `GAS` and `OIL` (`hisim/loadtypes.py:122`, `:129`), the balance carriers have
 no LPG (`loadtypes.py:278-285`, `energy_port.py:101-113`), and LPG houses run the gas twin (`translate.py:513`), which
 is how renovisorissues #77 bills them a gas standing charge. `supply/lpg_tank` needs that carrier first (§13).
@@ -812,8 +819,7 @@ active port whose binding changes what the assembly computes, optional ports inc
 for a fuel the assembly provides a consumer partner, and for every sizing fact a member's class reads that no member
 provides, no fact port names and no partner already in the system contributes by its class the registered provider
 of that fact (it crosses by the bare-fact rule, §6, D29; `facts_needed` in `testing/isolation.py`: a fuel meter copies
-its carrier from the consumer partner beside it, and a second `energy_carrier` provider of any value is refused at
-sizing, §5.1, D30), and for every carrier its components move through a metered port and no component of it meters
+its carrier from the consumer partner beside it, §5.1, D30, so it needs no other provider), and for every carrier its components move through a metered port and no component of it meters
 the registered provider of that carrier, its meter (every bought carrier passes a meter, Q-J of
 `roadmap/complete_energy_sankeys_spec.md`; `carriers_to_meter` in `testing/isolation.py` finds the carriers by
 building the system once without running it, since a component declares its energy ports when it is constructed:
@@ -916,6 +922,12 @@ photovoltaics, D36), and the `battery` and `control` imports with their `optiona
 together as the twins' `electricity_management` variant is selected today. The eight base files and the
 `metered_directly` shape of five of them were expanded and compared with the twins on 197871651: each equals its
 twin's option under the gate's rename map, apart from the gates' known buffer-before-cylinder swap.
+
+*Amended (2026-12-25; D17's amendment).* The translator no longer starts from the composed files. It puts each house
+together itself (`hisim/renovisor/composer.py`): one of three site templates in `hisim/renovisor/sites/`, for the three
+shapes above (`hydronic_buffer`, `hydronic_direct`, `direct_electric`), plus the imports of the house's heat generator,
+which `GeneratorBlueprints` lists. `BaseFiles` is deleted. The composed files stay as the houses of the golden
+references.
 
 ### 10.2 Coverage
 
@@ -1229,7 +1241,7 @@ shards; the nightly tier a marker run daily by its own workflow, `assemblies-nig
 | `at_most_one_of`, `requires` | expressed as an enum parameter selecting a variant | an assembly that needs them |
 | `priorities` reordering, weight derivation, `feed:` overrides (§4.4) | the controller ranks what its class ranks, in the class's order; a second instance follows the first | a tariff controller needing another order |
 | The standalone harness CLI, JSON report, summary, shard machinery | pytest | a consumer of the harness results that cannot run pytest |
-| Pinning a meter's carrier from its provider (§5.1) | the meter's carrier and fuel constants follow its class's law from the file's one `energy_carrier` provider; a second provider of any value is refused at sizing (owner, 2026-10-08, D30) | the first file with two `energy_carrier` providers: two burners or a hybrid |
+| Pinning a meter's carrier from its provider (§5.1) | the meter's carrier and fuel constants follow its class's law from the file's one `energy_carrier` provider; a second provider of any value is refused at sizing (owner, 2026-10-08, D30). *Built (2026-12-25), §5.1.* | the first file with two `energy_carrier` providers: two burners or a hybrid |
 
 The sections above that describe a cut feature remain as the design record and are marked "not in v1" where they
 start; §14.1's D7 and D23 are superseded by D26 for v1.
@@ -1290,6 +1302,8 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   family, and the assembly names are the library's, with the boiler families split per boiler type (§10.1, D21's
   amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waits
   for (D33). *(Built.)*
+  *Amendment (2026-12-25):* three site templates and one row per heat generator in the translator's composer replace the
+  composed files as the start of a translation (§10.1).
 - **D18 — Installation year and quote:** reserved import-level fields next to `assembly:`, read by the economics through
   the import record and never by a component; not a parameter every assembly redeclares, not outside the file.
   *Amendment (owner, 2026-12-11):* the reserved import field `installation_year` is the one source of the year. The
@@ -1417,7 +1431,8 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   one line differing from the twin. Amended (owner, 2026-10-08): the meter's carrier is not pinned from the provider in v1; it
   follows the meter class's law from the file's one `energy_carrier` provider, as in the twins, and a second provider
   of any value is refused at sizing (§5.1); pinning is cut from v1 (§13.1) and returns with the first file that has
-  two providers.
+  two providers. Amended (2026-12-25): it has returned, so each fuel meter takes its carrier from its own consumer and
+  several providers may stand in one file (§5.1).
 
 - **D31 — `all_or_none_of`, for sizes a component states together (owner, 2026-10-15):** from the review of PR #978
   (R4/R9). A battery that states only one of its capacity and inverter power is refused ("state both or neither"):

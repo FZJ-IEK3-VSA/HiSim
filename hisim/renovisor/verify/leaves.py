@@ -205,7 +205,7 @@ class SystemLeaves:
             {"config.facade_u_value_in_watt_per_m2_per_kelvin": 1.78, ...}``.
         other: The group flags, the variant selections and any other top-level key.
         economic_context: The economic context's leaves, each prefixed ``economic_context.``.
-        base_file: The recorded twin the file was written into.
+        base_file: The site template the house was put together from.
     """
 
     #: The top-level keys left out of the comparison: the request's hash and the version string.
@@ -239,7 +239,7 @@ class SystemLeaves:
                 renders it.
             economic_context: The translator's :class:`~hisim.economics.bridge.EconomicContext`, or
                 ``None``.
-            base_file: The twin's file name.
+            base_file: The file name of the site template.
 
         Returns:
             The three tables.

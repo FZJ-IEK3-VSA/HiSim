@@ -90,8 +90,8 @@ class EnergySystemErrorId(enum.Enum):
     of a file at once, the unit problems among them under ``EF-78``/``EF-79``), ``EF-76``/``EF-77``
     for an import's parameters and constraints, ``EF-7A`` … ``EF-7H`` for the binding of ports
     (§3.3), ``EF-7J`` for a port that does not fit its assembly's members, ``EF-7K`` for circuit
-    ends of different circuits, ``EF-7L`` for a carrier without exactly one provider or a provider
-    without a consumer, ``EF-7P`` for an evaluation order that names one number twice or a record
+    ends of different circuits, ``EF-7L`` for a carrier without exactly one provider, a provider
+    without a consumer or consumers of one fuel meter that burn different fuels, ``EF-7P`` for an evaluation order that names one number twice or a record
     whose components do not stand in the sequence its import record states. Those are found by the
     expansion of imports, from the files alone. The wiring finds the rest, on the constructed
     components: ``EF-7M`` for a consuming output whose energy port carries another carrier, ``EF-7N``

@@ -463,6 +463,13 @@ def test_component_config_refuses_invalid_fields(invalid_field: dict[str, float]
 
 
 @pytest.mark.base
+def test_a_rated_efficiency_above_the_carnot_limit_is_refused_by_the_name_of_its_field() -> None:
+    """The message names the field the user wrote and the largest value it may have: 288.15 K divided by the lift of 30 K."""
+    with pytest.raises(ValueError, match=r"^rated_energy_efficiency_ratio is 12, above the Carnot limit of 9\.6"):
+        SimpleAirConditionerConfig(component_id=ComponentID(name="SimpleAirConditioner"), rated_energy_efficiency_ratio=12.0)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(
     ("invalid_argument", "named_in_message"),
     [

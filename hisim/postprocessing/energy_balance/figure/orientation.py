@@ -68,6 +68,12 @@ class Orientation:
         Role.BUILDING: RoleSides("S", "S", "head", "head", "S", "S"),
     }
 
+    #: The side of a link out of a node where it depends on the carrier; every other link out follows the role's row.
+    LINK_OUT_SIDES: ClassVar[Mapping[Tuple[Role, Optional[str]], str]] = {
+        (Role.GENERATOR, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value): "head",
+        (Role.PV, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "S",
+    }
+
     @staticmethod
     def nominal_axis(role: Role) -> Direction:
         """Return the axis a role is drawn along unless its tree connection decides otherwise (east for most)."""
@@ -240,10 +246,8 @@ class Orientation:
         would be enclosed between the PV system and the meter in front of it.
         """
         carrier = lt.EnergyBalanceCarrier
-        if role is Role.PV and not flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.ROOM_HEAT.value:
-            return "S"
-        if role is Role.GENERATOR and not flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
-            return "head"
+        if flow.kind is FlowKind.LINK and not flow.is_input:
+            return Orientation.LINK_OUT_SIDES.get((role, flow.carrier))
         if role is Role.BUILDING:
             if flow.kind is FlowKind.LOSS:
                 return Orientation.BUILDING_LOSS_SIDES[loss_rank % len(Orientation.BUILDING_LOSS_SIDES)]

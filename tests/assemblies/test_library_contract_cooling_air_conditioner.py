@@ -1,4 +1,4 @@
-"""Assembly test contracts for ``cooling/simple_air_conditioner``."""
+"""Assembly test contracts for ``cooling/air_conditioner``."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from tests.assemblies.library_contracts import (
 )
 
 ASSEMBLY_LIBRARY = REAL_LIBRARY
-ASSEMBLY_PATH = "cooling/simple_air_conditioner"
+ASSEMBLY_PATH = "cooling/air_conditioner"
 
 pytest_generate_tests = make_generate_tests(ASSEMBLY_LIBRARY, ASSEMBLY_PATH)
 

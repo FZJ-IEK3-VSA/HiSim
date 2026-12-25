@@ -616,14 +616,17 @@ class CHP(PhysicsComponent):
         return el_power, th_power, eff_el_real, eff_th_real
 
     def calculate_control_signal(self, stsv: SingleTimeStepValues) -> float:  # pylint: disable=R0911
-        """Calculate control signal.
+        """Return the control signal at which the machine makes the electricity it is asked for.
 
-        Hoists the per-timestep invariants (input lookup, ``p_el_max``, the
-        efficiency span, the discriminant and its square root, and the shared
-        denominator) into locals so the hot path -- called every timestep in
-        ``"electricity"`` and ``"both"`` operating modes -- evaluates each of
-        them exactly once instead of up to five times. The arithmetic is
-        unchanged; only evaluation order and caching differ.
+        Below 30 W it is 0, below the lowest power a fixed signal that gives the lowest power, above the highest power 1.
+        Between them it solves ``p_el_max * x * (eff_el_min + (eff_el_max - eff_el_min) * x) = target`` for the signal
+        ``x``. For example, the hydrogen preset asked for 450 W returns 0.5.
+
+        Args:
+            stsv: The values of the step, for the electricity the machine is asked for.
+
+        Returns:
+            The control signal, 0 to 1.
         """
         target = stsv.get_input_value(self.electricity_target_channel)
         if target < 30:

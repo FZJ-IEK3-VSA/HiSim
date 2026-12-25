@@ -1090,8 +1090,8 @@ class Inventory:
         RuleRecord(
             rule_id="house.room_temperature_controllers_need_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks=(
-                "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, SimpleAirConditioner, L1CHPController, "
-                "IdealizedElectricHeaterController"
+                "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, SimpleAirConditioner, "
+                "L1CHPController, IdealizedElectricHeaterController"
             ),
             lives="hisim/components/air_conditioner.py, simple_air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
             note="right for any heated building",

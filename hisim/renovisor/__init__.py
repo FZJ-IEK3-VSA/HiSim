@@ -154,5 +154,6 @@ the translator's own build rather than a user's request.
 #: ``7.5.0`` an air conditioner is simulated: it cools the house outside the heating season to the cooling set point, which
 #: ``temperature_setpoints`` now sets too, and the house's windows stay shut. An evaporative cooler is priced and not
 #: simulated, as before. The unit is priced by the capacity of its cooling point nearest 35 °C instead of its largest one, and
-#: one that states no cooling point at the 2 kW it is simulated with.
+#: one that states no cooling point at the 2 kW it is simulated with. A cooling set point outside 16 to 35 °C and a cooling
+#: point rated outside 15 to 55 °C outdoors are refused.
 TRANSLATOR_VERSION: str = "7.5.0"

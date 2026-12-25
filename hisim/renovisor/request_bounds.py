@@ -191,6 +191,16 @@ class BoundsTable:
         origin="measured against the collector assembly's area range (D35)",
     )
 
+    #: The room temperature above which the house is cooled. Room air conditioners usually cannot be set below 16 °C, and
+    #: nobody cools a room to more than 35 °C.
+    COOLING_SET_POINT_IN_CELSIUS: ClassVar[Bound] = Bound(16, 35, origin="HiSim accepts cooling set temperatures from 16 to 35 °C")
+
+    #: The outdoor temperature a cooling point is rated at. Below 15 °C the conversion of the efficiency to 35 °C
+    #: does not hold, because a real unit keeps its condensing pressure up; above 55 °C no unit is rated.
+    COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS: ClassVar[Bound] = Bound(
+        15, 55, origin="HiSim accepts cooling points rated at 15 to 55 °C outdoors"
+    )
+
     #: Measure options, for the building's occurrences and the plan's alike.
     BY_ITEM: ClassVar[Dict[str, Bound]] = {
         **{
@@ -207,6 +217,7 @@ class BoundsTable:
         "windows.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "external_doors.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "temperature_setpoints.heating_setpoint_in_celsius": Bound(12, 28),
+        "temperature_setpoints.cooling_setpoint_in_celsius": COOLING_SET_POINT_IN_CELSIUS,
         "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
         "heating_system.scop_en14825_w35": Bound(2.5, 10, origin="measured against the W35 assembly range (D35)"),
         "heating_system.scop_en14825_w55": Bound(2.0, 10, origin="measured against the W55 assembly range (D35)"),
@@ -238,6 +249,7 @@ class BoundsTable:
             origin="HiSim: keeps a rated 0.2 kWh battery's usable capacity at the measured 0.008 kWh minimum (D35)",
         ),
         "solar_thermal_system.faces.power_in_watt": Bound(1, None, origin="the catalogue's note"),
+        "air_conditioners.cooling_rating_points.outdoor_temperature_in_celsius": COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS,
         "air_conditioners.cooling_rating_points.capacity_in_watt": Bound(0, 50000, low_exclusive=True),
         "air_conditioners.heating_rating_points.capacity_in_watt": Bound(0, 50000),
         "vehicles.cars.construction_year": YEAR,

@@ -610,7 +610,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   heating points. A planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
   simulated. The occupants of a house with a
   simulated unit keep the windows shut in summer. The simulated cooling point is refused
-  (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged.
+  (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for
+  that. Every cooling point has to be rated at 15 to 55 °C outdoors, and the cooling set point has to lie between 16 and
+  35 °C, both limits included (`range.exceeded`), whatever the type of the unit.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.
 

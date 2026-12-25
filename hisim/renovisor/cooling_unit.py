@@ -9,6 +9,7 @@ from typing import Any, ClassVar, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.request_bounds import BoundsTable
 
 
 @dataclass(frozen=True)
@@ -164,7 +165,8 @@ class CoolingUnit:
         """Return the fields of one unit's simulated cooling point that are refused, e.g. ``[1].efficiency``, each with the reason.
 
         An evaporative cooler is not judged, and neither is a unit with a point that lacks a number, which another check
-        refuses.
+        refuses. An efficiency at an outdoor temperature outside the accepted range is not judged either: the temperature is
+        refused on its own, and the conversion to 35 °C does not hold there.
 
         Args:
             options: The occurrence's options as the request states them, not checked yet.
@@ -184,6 +186,7 @@ class CoolingUnit:
         refused = []
         if 0 < simulated[cls.CAPACITY] < cls.SMALLEST_SIMULATED_IN_WATT:
             refused.append((f"[{place}].{cls.CAPACITY}", cls.TOO_SMALL))
-        if not cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO <= cls.rated_efficiency(simulated) <= cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO:
+        is_convertible = BoundsTable.COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS.holds(simulated[cls.OUTDOOR_TEMPERATURE])
+        if is_convertible and not cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO <= cls.rated_efficiency(simulated) <= cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO:
             refused.append((f"[{place}].{cls.EFFICIENCY}", cls.IMPOSSIBLE))
         return refused

@@ -667,8 +667,9 @@ class ProbeSet:
         "window_shading.area_in_m2": (1, 50),
         # A collector field of about 40 m2 gross at the median flat plate's 0.73 kW/m2 (the catalogue's note).
         "solar_thermal_system.faces.power_in_watt": (1, 30000),
-        "temperature_setpoints.cooling_setpoint_in_celsius": (22, 28),
-        **{f"other_electricity_generation.rated_power_{source}_in_watt": (500, 10000) for source in ("wind", "hydro")},
+        "other_electricity_generation.rated_power_wind_in_watt": (500, 10000),
+        "other_electricity_generation.rated_power_hydro_in_watt": (500, 10000),
+        # An efficiency of 2 is accepted at 27 °C and not at 15 °C, so the points stay inside the bound.
         "air_conditioners.cooling_rating_points.outdoor_temperature_in_celsius": (27, 46),
         "air_conditioners.cooling_rating_points.efficiency": (2, 6),
         # HiSim simulates a unit of 500 W and more, so a smaller only point is refused (``CoolingUnit.refusals``).

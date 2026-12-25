@@ -141,8 +141,10 @@ the translator's own build rather than a user's request.
 #: (``pv-azimuth_180_tilt_30-PVSystem``), where several were one system of their summed power. A plan's records are compared
 #: with the building's face by face: an equal record keeps the array, one with a larger share and more power extends it, any
 #: other difference replaces it. Only what a plan buys is paid for, and the measure's ``cost`` block, in euro per kWp, prices it.
-#: ``7.2.0`` the starting energy system is put together from a site template and assemblies instead of read from
+#: ``7.2.0`` the economics count the embodied CO2 of an ``external_foundation_insulation`` that states its material and its
+#: thickness, planned or in the house, as that material's at that thickness, no longer as its cost class's figure per m2.
+#: ``7.3.0`` the starting energy system is put together from a site template and assemblies instead of read from
 #: ``energy_systems/``. No simulated value changes. ``base_file`` of the mapping report and of ``result.json`` names the site
 #: template (``hydronic_buffer.site.yaml``), the line of the heat generator names the imported assembly as its target, and the
 #: command-line option ``--base-files`` is gone.
-TRANSLATOR_VERSION: str = "7.2.0"
+TRANSLATOR_VERSION: str = "7.3.0"

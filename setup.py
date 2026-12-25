@@ -48,7 +48,7 @@ setup(
     package_data={
         "hisim": [
             "inputs/*",
-            # The commit the image was built from, baked in by the Dockerfile (todo H6) so a
+            # The commit the image was built from, written by the image's build, so a
             # container that is not a git checkout can still say which code produced a result.
             "COMMIT",
             # Data files of the lifecycle cost engine (roadmap/cost_spec.md §3.5, §5.2):

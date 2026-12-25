@@ -64,12 +64,13 @@ class AiredBuilding:
         OneDaySnapshot.hand_over_the_synthetic_day(self.building)
         self.source_outputs = OneDaySnapshot.wire_synthetic_inputs(self.building, variant_name)
         if has_air_conditioner:
-            air_conditioner = self.building.heat_removed_by_air_conditioner_channel
             source = ComponentID(name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME)
-            air_conditioner.source_output = cp.ComponentOutput(
-                source.name, air_conditioner.field_name, air_conditioner.loadtype, air_conditioner.unit, component_id=source
-            )
-            self.source_outputs["heat_removed_by_air_conditioner_channel"] = air_conditioner.source_output
+            for channel_name in ("heat_removed_by_air_conditioner_channel", "heat_delivered_by_air_conditioner_channel"):
+                channel = getattr(self.building, channel_name)
+                channel.source_output = cp.ComponentOutput(
+                    source.name, channel.field_name, channel.loadtype, channel.unit, component_id=source
+                )
+                self.source_outputs[channel_name] = channel.source_output
         fft.add_global_index_of_components([*self.source_outputs.values(), self.building])
         self.stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*self.source_outputs.values(), self.building]))
         self.building.i_prepare_simulation()

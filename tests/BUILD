@@ -27,6 +27,7 @@ python_tests(
         "test_boiler_space_heating_balance.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_boiler_type_assemblies.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_building.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_building_air_conditioner_ports.py": {"dependencies": ["simulation_parameters:files", "tests/goldens:files"]},
         "test_building_both_set_points.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_characterization.py": {"dependencies": ["tests/goldens:files"]},
         "test_building_comfort_kpis.py": {"dependencies": ["simulation_parameters:files"]},

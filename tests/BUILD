@@ -221,6 +221,7 @@ python_tests(
         "test_postprocessing_region.py": {"dependencies": ["hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups"]},
         "test_postprocessing_run_metadata.py": {"dependencies": ["hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups"]},
         "test_preparation_declarations.py": {"dependencies": ["hisim/components:all_components", "simulation_parameters:files"]},
+        "test_presets.py": {"tags": ["repo_lint"]},
         "test_project_code_overview_generator.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_prove_golden_rename.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_pv_cache_round_trip.py": {"dependencies": ["energy_systems:files", "hisim/inputs:photovoltaic", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},

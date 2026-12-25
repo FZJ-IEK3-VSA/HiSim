@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Print the test files that Pants leaves out because they read the repository itself.
 
-Pants runs a test in a sandbox that holds only its declared files, without the ``.git`` directory. A test that scans the
-whole repository, such as the check of the file sizes, cannot run there and carries the tag ``repo_lint`` in its BUILD
+Pants runs a test in a sandbox that holds only its declared files, without the ``.git`` directory and without mypy. A test
+that scans the whole repository, such as the check of the file sizes, or needs one of the two cannot run there and carries the tag ``repo_lint`` in its BUILD
 file. The workflow ``tests (pants)`` runs these files in a job of their own, with the list this script prints::
 
     python scripts/ci_repository_tests.py

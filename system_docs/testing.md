@@ -80,8 +80,8 @@ Rules:
   (`AssemblyTier`, `ProbeTier`). That error during collection means a guard refused; run the same selection
   without `-n` to see which tests and why (owner decision 2026-10-16, hisim-x7dq).
 - **A test that reads the repository itself carries the tag `repo_lint` in its BUILD file.** Pants runs a test in a
-  sandbox with its declared files only and without `.git`, so a test that scans all files or asks git cannot run
-  there. The job `repository tests` of `tests (pants)` runs these files with plain pytest;
+  sandbox with its declared files only, without `.git` and without linters, so a test that scans all files, asks git or
+  runs mypy cannot run there. The job `repository tests` of `tests (pants)` runs these files with plain pytest;
   `scripts/ci_repository_tests.py` reads from the BUILD files which ones they are.
 - **Every run of `tests (pants)` proves that all tests ran.** Its closing job `all tests ran`
   (`scripts/ci_all_tests_ran.py`) compares pytest's list of all tests with the reports of the jobs, which Pants writes

@@ -390,6 +390,7 @@ class RecordedSystems:
             ("household_pellets_building_sizer", "Boiler"),
             ("household_wood_chips_building_sizer", "Boiler"),
             ("household_heatpump_building_sizer", "HeatPump"),
+            ("household_heatpump_car_building_sizer", "HeatPump"),
         ):
             expected[f"{stem}.composed"] = (
                 f"heating-{generator}.space_heating",

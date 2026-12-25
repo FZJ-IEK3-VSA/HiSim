@@ -547,6 +547,7 @@ priorities:                                                   # control/ems_self
   - {component_type: [HEAT_PUMP_BUILDING, ELECTRIC_HEATING_SH]}   # space heating
   - {component_type: [HEAT_PUMP_DHW, ELECTRIC_HEATING_DHW]}       # hot water
   - {component_type: SOLAR_THERMAL_SYSTEM}
+  - {component_type: CAR_BATTERY}
   - {component_type: BATTERY}                                     # instance order
 ```
 

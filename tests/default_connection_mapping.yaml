@@ -33,6 +33,7 @@ dynamic:
       - [ElectricHeating, ElectricOutputShPower, ELECTRICITY, WATT, [ELECTRIC_HEATING_SH, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 2]
       - [ElectricHeating, ElectricOutputDhwPower, ELECTRICITY, WATT, [ELECTRIC_HEATING_DHW, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 3]
       - [SolarThermalSystem, ElectricityConsumptionOutput, ELECTRICITY, WATT, [SOLAR_THERMAL_SYSTEM, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 4]
+      - [L1Controller, BatteryChargingPowerToEMS, ELECTRICITY, WATT, [CAR_BATTERY, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 5]
 generated:
   Building:
     german_single_family_home:

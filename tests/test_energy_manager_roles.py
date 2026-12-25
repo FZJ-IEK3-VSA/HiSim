@@ -233,8 +233,9 @@ def test_every_controllable_assembly_output_names_a_controller_component() -> No
             controllable = port["controllable"]
             if "target_input" not in controllable:
                 continue
-            target = controllable.get("target_component")
-            if target is None or kinds.get(target) not in Fleet.CONTROLLER_KINDS:
+            # Without a target of its own the signal goes to the component whose output is offered, as a car's charger.
+            target = controllable.get("target_component", port["output"].split(".")[0])
+            if kinds.get(target) not in Fleet.CONTROLLER_KINDS:
                 faults.append(f"{path.name}: {port_name} targets {target!r}")
     assert not faults, "assembly dispatch targets that are not controllers:\n" + "\n".join(sorted(set(faults)))
 

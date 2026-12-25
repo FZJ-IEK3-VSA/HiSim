@@ -518,10 +518,20 @@ partners:
       class: hisim.components.generic_pv_system.PVSystem
       preset: rooftop
       inputs: [Weather]
+  CarDriving:
+    # Driving schedule of one car from the household's LoadProfileGenerator result, providing distance and location.
+    serves: {partner: CarDriving}
+    requires: [Household]
+    component:
+      class: hisim.components.car_driving.CarDriving
+      config:
+        occupancy_name: Household
+        household_position: 1
+        car_name: Car 2, 22kW Charging Power, avg. Speed 30 km/h
   EnergyManager:
-    # The controller an energy-manager need binds and a battery's controllable output is ranked by; it observes
-    # what its class declares and the system's components have (beside the space-heating-only heat pump: no DHW).
-    serves: [{partner: L2GenericEnergyManagementSystem}, {controls: Battery}]
+    # The controller an energy-manager need binds and a battery's or EV charger's controllable output is ranked by;
+    # it observes what its class declares and the system's components have (beside the space-heating-only heat pump: no DHW).
+    serves: [{partner: L2GenericEnergyManagementSystem}, {controls: Battery}, {controls: L1Controller}]
     component:
       class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
       preset: optimize_own_consumption

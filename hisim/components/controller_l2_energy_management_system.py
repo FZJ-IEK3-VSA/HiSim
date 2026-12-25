@@ -245,7 +245,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
     #: The weight each kind of participant the controller ranks is fed at by default: its rank in the
     #: surplus distribution, lowest first (residents, space heating, hot water, solar thermal, the
-    #: home battery). The dynamic default connections below take their weights from here, and a
+    #: electric car, the home battery). The dynamic default connections below take their weights from here, and a
     #: controller assembly's priority list starts from these values (``assemblies_spec.md`` §4.4):
     #: the k-th further participant of one kind gets ``default + k``, refused where that reaches another
     #: kind's weight (D27). 999 (``DynamicConnectionChannel.MONITORED_ONLY_WEIGHT``) is never a rank, it
@@ -258,6 +258,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             lt.ComponentType.HEAT_PUMP_DHW: 3,
             lt.ComponentType.ELECTRIC_HEATING_DHW: 3,
             lt.ComponentType.SOLAR_THERMAL_SYSTEM: 4,
+            lt.ComponentType.CAR_BATTERY: 5,
             lt.ComponentType.BATTERY: 6,
         }
     )
@@ -603,30 +604,46 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         self.add_dynamic_default_connections(self.get_default_connections_from_advanced_battery())
         self.add_dynamic_default_connections(self.get_default_connections_from_electric_heater())
         self.add_dynamic_default_connections(self.get_default_connections_from_solar_thermal_system())
-        # self.add_dynamic_default_connections(self.get_default_connections_from_car_battery())
+        self.add_dynamic_default_connections(self.get_default_connections_from_electric_car_charger())
 
-    def get_default_connections_from_pv_system(
-        self,
-    ):
-        """Get pv system default connections."""
+    def connect_with_dynamic_connections_list(self, dynamic_component_connections: List[dynamic_component.DynamicComponentConnection]) -> None:
+        """Grow the ports of one participant, but none for the charger of a car that a setup connected itself.
 
-        dynamic_connections = []
-        pv_class_name = "PVSystem"
-        dynamic_connections.append(
+        One default rank serves one car. A Python setup with several cars connects each charger at a rank of its own, for
+        example 5 and 7 beside the home battery's 6, and those connections stay the only ones. For every other participant
+        a second connection to the same output is refused.
+        """
+        fed = {(port.src_object_name, port.src_field_name) for port in self.inputs}
+        super().connect_with_dynamic_connections_list([
+            item for item in dynamic_component_connections
+            if lt.ComponentType.CAR_BATTERY not in item.source_tags or (item.source_instance_name, item.source_component_field_name) not in fed
+        ])
+
+    def get_default_connections_from_electric_car_charger(self) -> List[dynamic_component.DynamicComponentConnection]:
+        """Get the default connection from the charge controller of an electric car, which charges on the surplus."""
+        return [
             dynamic_component.DynamicComponentConnection(
-                source_class_name=pv_class_name,
+                source_class_name="L1Controller",
+                source_component_field_name="BatteryChargingPowerToEMS",
+                source_load_type=lt.LoadTypes.ELECTRICITY,
+                source_unit=lt.Units.WATT,
+                source_tags=[lt.ComponentType.CAR_BATTERY, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
+                source_weight=self.DEFAULT_WEIGHTS[lt.ComponentType.CAR_BATTERY],
+            )
+        ]
+
+    def get_default_connections_from_pv_system(self) -> List[dynamic_component.DynamicComponentConnection]:
+        """Get pv system default connections."""
+        return [
+            dynamic_component.DynamicComponentConnection(
+                source_class_name="PVSystem",
                 source_component_field_name="ElectricityOutput",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
-                source_tags=[
-                    lt.ComponentType.PV,
-                    lt.InandOutputType.ELECTRICITY_PRODUCTION,
-                ],
+                source_tags=[lt.ComponentType.PV, lt.InandOutputType.ELECTRICITY_PRODUCTION],
                 source_weight=DynamicConnectionChannel.MONITORED_ONLY_WEIGHT,
             )
-        )
-
-        return dynamic_connections
+        ]
 
     def get_default_connections_from_lpg_household(
         self,
@@ -856,36 +873,23 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
         return dynamic_connections
 
-    def get_default_connections_from_solar_thermal_system(
-        self,
-    ):
+    def get_default_connections_from_solar_thermal_system(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get solar thermal default connections."""
-
-        dynamic_connections = []
-        solar_thermal_class_name = "SolarThermalSystem"
-        dynamic_connections.append(
+        return [
             dynamic_component.DynamicComponentConnection(
-                source_class_name=solar_thermal_class_name,
+                source_class_name="SolarThermalSystem",
                 source_component_field_name="ElectricityConsumptionOutput",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
-                source_tags=[
-                    lt.ComponentType.SOLAR_THERMAL_SYSTEM,
-                    lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED,
-                ],
+                source_tags=[lt.ComponentType.SOLAR_THERMAL_SYSTEM, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
                 source_weight=self.DEFAULT_WEIGHTS[lt.ComponentType.SOLAR_THERMAL_SYSTEM],
                 target_output=dynamic_component.DynamicComponentTargetOutput(
-                    source_output_name=f"ElectricityToOrFromGridOf{solar_thermal_class_name}_",
-                    source_tags=[
-                        lt.ComponentType.SOLAR_THERMAL_SYSTEM,
-                        lt.InandOutputType.ELECTRICITY_TARGET,
-                    ],
+                    source_output_name="ElectricityToOrFromGridOfSolarThermalSystem_",
+                    source_tags=[lt.ComponentType.SOLAR_THERMAL_SYSTEM, lt.InandOutputType.ELECTRICITY_TARGET],
                     output_description="Target electricity for solar thermal domestic hot water.",
                 ),
             )
-        )
-
-        return dynamic_connections
+        ]
 
     def sort_source_weights_and_components(
         self,

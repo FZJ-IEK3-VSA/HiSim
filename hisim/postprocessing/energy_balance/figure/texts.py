@@ -21,19 +21,21 @@ from hisim.postprocessing.energy_balance.figure.labels import Candidate, Candida
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics
 from hisim.postprocessing.energy_balance.figure.parameters import ConnectorParams, DiagramParams, FlowParams, LabelPin, LayoutConstants, Parameters
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
+from hisim.postprocessing.energy_balance.figure.warnings import SankeyWarning, WarningsCollector, annotate_metric_lines, link_loop_lines
 
 Point = Tuple[float, float]
 
 
 @dataclass(frozen=True)
 class TextContext:
-    """What the label specs need besides the drawing: the graph, inputs, style, measure and constants."""
+    """What the label specs need besides the drawing: the graph, inputs, style, measure, constants and warnings."""
 
     graph: DrawnGraph
     inputs: SankeyInputs
     style: SankeyStyle
     measure: TextMeasure
     constants: LayoutConstants
+    warnings: Tuple[SankeyWarning, ...] = ()
 
 
 class FigureTexts:
@@ -48,10 +50,19 @@ class FigureTexts:
     TITLE_LIFT: ClassVar[float] = 0.06
 
     @staticmethod
-    def title_block(graph: DrawnGraph, node: str, title: str, inputs: SankeyInputs, constants: LayoutConstants) -> TextBlock:
-        """Return a node's title block: its title lines (bold) and its metric lines."""
+    def title_block(
+        graph: DrawnGraph,
+        node: str,
+        title: str,
+        inputs: SankeyInputs,
+        constants: LayoutConstants,
+        warnings: Tuple[SankeyWarning, ...] = (),
+    ) -> TextBlock:
+        """Return a node's title block: its title lines (bold) and its metric lines (with any ``⚠n`` markers)."""
         title_lines = tuple(title.split("\n"))
-        metric_lines = tuple(Metrics.node_lines(graph, graph.node(node), inputs))
+        drawn_node = graph.node(node)
+        raw_metrics = Metrics.node_lines(graph, drawn_node, inputs)
+        metric_lines = tuple(annotate_metric_lines(drawn_node, raw_metrics, WarningsCollector.marker_map(warnings)))
         return TextBlock(title_lines + metric_lines, constants.title_pt, len(title_lines))
 
     @staticmethod
@@ -142,12 +153,17 @@ class FigureTexts:
 
     @staticmethod
     def link_block(context: TextContext, source_flow: str, params: FlowParams) -> TextBlock:
-        """Return a link's label: its display name (from the source's end) and its value, white and bold."""
+        """Return a link's label: its display name, value, and optional flow-weighted loop temperatures."""
         node = source_flow.split("|", 1)[0]
         flow = next(f for f in context.graph.node(node).flows if f.flow_id == source_flow)
-        lines = tuple(FigureTexts.flow_name(context, flow, params).split("\n"))
-        color = params.label.color if params.label is not None and params.label.inside else "white"
-        return TextBlock((*lines, FigureTexts.value_text(params)), context.constants.font_pt, len(lines) + 1, color)
+        lines = list(FigureTexts.flow_name(context, flow, params).split("\n"))
+        lines.append(FigureTexts.value_text(params))
+        bold_count = len(lines)
+        loop_lines = link_loop_lines(flow, context.inputs, WarningsCollector.marker_map(context.warnings))
+        has_red = any(is_red for _, is_red in loop_lines)
+        lines.extend(text for text, _ in loop_lines)
+        color = FigureTexts.ERROR_RED if has_red else (params.label.color if params.label is not None and params.label.inside else "white")
+        return TextBlock(tuple(lines), context.constants.font_pt, bold_count, color)
 
     @staticmethod
     def connection_spec(context: TextContext, parameters: Parameters, child: DiagramParams, drawn: Mapping[str, DrawnDiagram]) -> Optional[LabelSpec]:
@@ -170,12 +186,12 @@ class FigureTexts:
             candidate = FigureTexts.pinned_flow_candidate(drawn[child.prior], out, size, context.constants, parameters.kwh_per_unit)
             exempt = exempt + tuple(f"diagram:{name}" for name in out.label.exempt)
             if not out.label.inside:
-                block = TextBlock(block.lines, block.font_pt, 0, FigureTexts.TEXT)
+                block = TextBlock(block.lines, block.font_pt, 0, block.color if block.color == FigureTexts.ERROR_RED else FigureTexts.TEXT)
             return LabelSpec(f"flow:{child.prior_flow}", block, (candidate,), exempt, width, out.label.inside, "")
         candidates = Candidates.link(points, width, size, context.constants.label_gap)
         inside = width >= size[1] + context.constants.label_gap and bool(candidates) and abs(points[0][1] - points[1][1]) < 1e-9
         if not inside:
-            block = TextBlock(block.lines, block.font_pt, 0, FigureTexts.TEXT)
+            block = TextBlock(block.lines, block.font_pt, 0, block.color if block.color == FigureTexts.ERROR_RED else FigureTexts.TEXT)
         return LabelSpec(f"flow:{child.prior_flow}", block, tuple(candidates), exempt if inside else (), width, inside, f"path:{child.prior_flow}")
 
     @staticmethod
@@ -184,7 +200,7 @@ class FigureTexts:
         params = next(c for c in parameters.connectors if c.link_id == connector_link)
         source = parameters.diagram(params.source_flow.split("|", 1)[0]).flow(params.source_flow)
         block = FigureTexts.link_block(context, params.source_flow, source)
-        block = TextBlock(block.lines, block.font_pt, 0, FigureTexts.TEXT)
+        block = TextBlock(block.lines, block.font_pt, 0, block.color if block.color == FigureTexts.ERROR_RED else FigureTexts.TEXT)
         size = context.measure.size(block)
         width = route.width
         if params.label_pin is not None and len(route.points) >= 2:
@@ -313,7 +329,7 @@ class FigureTexts:
         specs: List[LabelSpec] = []
         kwh = parameters.kwh_per_unit
         for diagram in parameters.diagrams:
-            block = FigureTexts.title_block(context.graph, diagram.component, diagram.title, context.inputs, context.constants)
+            block = FigureTexts.title_block(context.graph, diagram.component, diagram.title, context.inputs, context.constants, context.warnings)
             specs.append(FigureTexts.title_spec(context, diagram, drawn[diagram.component], FigureTexts.trunk_box(diagram, drawn[diagram.component], kwh), block))
             kinds: Dict[str, FlowKind] = {f.flow_id: f.kind for f in context.graph.node(diagram.component).flows}
             for params in diagram.flows:

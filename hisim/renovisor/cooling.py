@@ -40,9 +40,10 @@ class AirConditioning:
         "efficiency follows the Carnot process"
     )
     #: The note of an occurrence without a cooling point.
-    ASSUMED_NOTE: ClassVar[str] = "no cooling point stated, so HiSim's default unit of {power:g} W with an efficiency of {efficiency:g} at 35 °C"
-    #: What is added to it when the occurrence states heating points.
-    HEATING_POINTS_ONLY_NOTE: ClassVar[str] = "; the heating points do not say how much it cools, and every type but the evaporative cooler cools too"
+    ASSUMED_NOTE: ClassVar[str] = (
+        "no cooling point stated, so HiSim's default unit of {power:g} W with an efficiency of {efficiency:g} at 35 °C; "
+        "heating points do not say how much a unit cools"
+    )
     #: The note of a building's unit that is not simulated.
     NOT_SIMULATED_NOTE: ClassVar[str] = "priced and not simulated: HiSim has no model of an evaporative cooler"
     #: The note of a simulated unit.
@@ -89,8 +90,7 @@ class AirConditioning:
         power, efficiency = unit.nominal_cooling_power_in_watt, unit.rated_energy_efficiency_ratio
         lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.USED, None)
         if unit.is_assumed:
-            reason = cls.HEATING_POINTS_ONLY_NOTE if options.get(CoolingUnit.HEATING_POINTS) else ""
-            lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.DEFAULTED, cls.ASSUMED_NOTE.format(power=power, efficiency=efficiency) + reason)
+            lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.DEFAULTED, cls.ASSUMED_NOTE.format(power=power, efficiency=efficiency))
         elif len(options[CoolingUnit.COOLING_POINTS]) > 1:
             lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.APPROXIMATED, cls.SEVERAL_POINTS_NOTE.format(power=power))
         return lines

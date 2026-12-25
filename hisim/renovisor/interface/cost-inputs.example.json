@@ -73,9 +73,9 @@
         "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.specific_investment",
         "label": "Heating buffer tank, price per litre",
         "value": {
-          "min": 12.0,
-          "best_estimate": 16.0,
-          "max": 22.0
+          "min": 4.2,
+          "best_estimate": 6.2,
+          "max": 9.5
         },
         "unit": "EUR/liter",
         "origin": "DATABASE_ENTRY",
@@ -84,7 +84,7 @@
         "band_basis": "judgement",
         "price_scope": "installed",
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_storages_and_control"
         ],
         "source_text": null,
         "detail": null,
@@ -97,7 +97,7 @@
         "id": 30,
         "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.service_life_in_years",
         "label": "Heating buffer tank, service life",
-        "value": 20.0,
+        "value": 23.0,
         "unit": "a",
         "origin": "DATABASE_ENTRY",
         "evidence_class": "judgement",
@@ -105,7 +105,7 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_storages_and_control"
         ],
         "source_text": null,
         "detail": null,
@@ -620,7 +620,7 @@
         "request_stage": 1
       },
       {
-        "id": 194,
+        "id": 193,
         "parameter": "existing_assets.HEAT_DISTRIBUTION_SYSTEM_RADIATOR.size",
         "label": "Existing radiators, size",
         "value": 140.0,
@@ -639,7 +639,7 @@
         "request_stage": null
       },
       {
-        "id": 195,
+        "id": 194,
         "parameter": "existing_assets.HEAT_DISTRIBUTION_SYSTEM_RADIATOR.installation_year",
         "label": "Existing radiators, installation year",
         "value": 2008.0,
@@ -658,7 +658,7 @@
         "request_stage": 1
       },
       {
-        "id": 202,
+        "id": 201,
         "parameter": "external_insulation.size",
         "label": "External wall insulation, size",
         "value": 140.0,
@@ -677,7 +677,7 @@
         "request_stage": 1
       },
       {
-        "id": 203,
+        "id": 202,
         "parameter": "external_insulation.investment_cost_override_in_euro",
         "label": "External wall insulation, stated price",
         "value": {
@@ -700,7 +700,7 @@
         "request_stage": 1
       },
       {
-        "id": 204,
+        "id": 203,
         "parameter": "external_insulation.installation_cost_override_in_euro",
         "label": "External wall insulation, stated installation cost",
         "value": 0.0,
@@ -719,7 +719,7 @@
         "request_stage": null
       },
       {
-        "id": 205,
+        "id": 204,
         "parameter": "devices_IE.WALL_EXTERNAL_INSULATION@2026.removal_cost_in_euro",
         "label": "External wall insulation, removal cost",
         "value": 0.0,
@@ -740,7 +740,7 @@
         "request_stage": null
       },
       {
-        "id": 209,
+        "id": 208,
         "parameter": "devices_IE.WALL_EXTERNAL_INSULATION@2026.specific_investment",
         "label": "External wall insulation, price per m2",
         "value": {
@@ -765,7 +765,7 @@
         "request_stage": null
       },
       {
-        "id": 210,
+        "id": 209,
         "parameter": "existing_assets.WALL_EXTERNAL_INSULATION.size",
         "label": "Existing external wall insulation, size",
         "value": 140.0,
@@ -784,7 +784,7 @@
         "request_stage": null
       },
       {
-        "id": 216,
+        "id": 215,
         "parameter": "hot_water_tank_and_pipe_insulation.quoted_purchase_in_euro",
         "label": "Hot water tank and pipe insulation, quoted price",
         "value": 450.0,
@@ -803,7 +803,7 @@
         "request_stage": null
       },
       {
-        "id": 217,
+        "id": 216,
         "parameter": "simulation.ELECTRICITY.energy_bought",
         "label": "Electricity bought per year",
         "value": 13337.492740803527,
@@ -822,7 +822,7 @@
         "request_stage": null
       },
       {
-        "id": 218,
+        "id": 217,
         "parameter": "simulation.ELECTRICITY.energy_sold",
         "label": "Electricity sold per year",
         "value": 982.707701481465,
@@ -899,6 +899,18 @@
         "retrieved": "2026-12-22",
         "author": "ai",
         "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://es.catapult.org.uk/?p=5911, https://www.theengineer.co.uk/big-four-make-price-promise-on-domestic-hydrogen-boilers/.",
+        "excerpts": [],
+        "field_data": null
+      },
+      {
+        "id": "src_ai_2026_12_22_ie_storages_and_control",
+        "kind": "EXPERT_ESTIMATE",
+        "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of heat storages, meter changes and an energy management system in Ireland",
+        "url": null,
+        "publication_year": 2026,
+        "retrieved": "2026-12-22",
+        "author": "ai",
+        "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.senetic.co.uk/product/KB300L, https://aer.gov.au/system/files/2025-02/PAL%20ATT%2012.03%20-%20Blunomy%20-%20Smart%20meters%20replacement%20benchmark%20study%20-%20Jan2025.pdf.",
         "excerpts": [],
         "field_data": null
       },
@@ -1056,13 +1068,13 @@
       ],
       "/plan/by_subject/13/investment_in_euro": [
         72,
+        201,
         202,
         203,
-        204,
-        205
+        204
       ],
       "/plan/by_subject/14/investment_in_euro": [
-        216
+        215
       ],
       "/plan/by_subject/9/npv_in_euro": [],
       "/plan/subsidies/0": [
@@ -1088,10 +1100,10 @@
         164,
         181,
         182,
+        193,
         194,
-        195,
-        209,
-        210
+        208,
+        209
       ],
       "/plan/energy_year1/0": [
         2,
@@ -1100,17 +1112,17 @@
         132,
         133,
         135,
-        217,
-        218
+        216,
+        217
       ],
       "/plan/co2/operational_year1_in_kg": [
         136,
-        217
+        216
       ],
       "/plan/co2/by_year_in_kg/0": [],
       "/plan/co2/by_year_in_kg/12": [
         136,
-        217
+        216
       ],
       "/reference/annual/0": []
     }

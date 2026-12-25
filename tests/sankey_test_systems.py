@@ -707,7 +707,7 @@ class SankeySystems:
                     "prior": "Buffer",
                     "connect": "Building.HeatReceivedInWatt",
                     "trunklength": 6.4,
-                    "title_offset": [1.28, 0.0],
+                    "title_offset": [1.8, 0.0],
                     "flows": [
                         {"link": "Building.HeatReceivedInWatt", "orientation": 0, "pathlength": 0.48},
                         {"link": "Building.HeatingByDevices", "orientation": -1, "pathlength": 0.48},

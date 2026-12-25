@@ -11,18 +11,20 @@ from __future__ import annotations
 import json
 import textwrap
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Sequence
+from typing import Any, ClassVar, Dict, List, Sequence, Tuple
 
 import matplotlib
 import numpy as np
-from matplotlib.patches import PathPatch, Polygon
+from matplotlib.patches import FancyBboxPatch, PathPatch, Polygon
 from matplotlib.path import Path as MplPath
 
 from hisim.postprocessing.energy_balance.figure.connectors import Bands
 from hisim.postprocessing.energy_balance.figure.graph import FlowKind
+from hisim.postprocessing.energy_balance.figure.metrics import Metrics
 from hisim.postprocessing.energy_balance.figure.parameters import LayoutConstants
 from hisim.postprocessing.energy_balance.figure.search import Layout
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts
+from hisim.postprocessing.energy_balance.figure.warnings import DataPanelSection, SankeyWarning, WarningSeverity
 
 
 class SankeyFigure:
@@ -38,12 +40,20 @@ class SankeyFigure:
     CAPTION_LINE_IN: ClassVar[float] = 0.19
     #: The mean width of a caption character, in px (9 pt DejaVu Sans).
     CAPTION_PX_PER_CHARACTER: ClassVar[float] = 7.6
+    #: Warning box styling and typography (§8.2).
+    WARNING_ORANGE: ClassVar[str] = "#e65100"
+    WARNING_BG: ClassVar[str] = "#fff8e1"
+    WARNING_BORDER: ClassVar[str] = "#f57c00"
+    WARNING_FONT_PT: ClassVar[float] = 8.5
+    WARNING_BOX_WIDTH_FRACTION: ClassVar[float] = 0.62
+    PANEL_LINE_IN: ClassVar[float] = 0.165
+    PANEL_PAD_IN: ClassVar[float] = 0.25
     #: The file names written into the output directory.
     STEM: ClassVar[str] = "overall"
 
     @staticmethod
     def finish(layout: Layout, constants: LayoutConstants) -> Any:
-        """Draw the connectors, residual marks, labels, title and caption onto the last round's figure and size it."""
+        """Draw connectors, residual marks, unmet stubs, labels, data panel, warnings box, title and caption."""
         drawing = layout.drawing
         assert drawing is not None  # a layout with something to draw has a drawing
         figure, axes = drawing.figure, drawing.axes
@@ -52,9 +62,10 @@ class SankeyFigure:
         axes_in = (y1 - y0) * constants.px_per_unit / constants.dpi
         caption = SankeyFigure.wrap_caption(layout.caption, width_in * constants.dpi)
         caption_in = SankeyFigure.CAPTION_IN + max(0, len(caption) - 2) * SankeyFigure.CAPTION_LINE_IN
-        height_in = SankeyFigure.TITLE_IN + axes_in + caption_in
+        panel_in = SankeyFigure.panel_height_in(layout.panel_sections, layout.warnings, width_in, constants.dpi)
+        height_in = SankeyFigure.TITLE_IN + axes_in + panel_in + caption_in
         figure.set_size_inches(width_in, height_in)
-        axes.set_position((0.0, caption_in / height_in, 1.0, axes_in / height_in))
+        axes.set_position((0.0, (caption_in + panel_in) / height_in, 1.0, axes_in / height_in))
         axes.set_xlim(x0, x1)
         axes.set_ylim(y0, y1)
         for link_id, route in sorted(drawing.routes.items()):
@@ -73,6 +84,7 @@ class SankeyFigure:
                 )
                 axes.add_patch(Polygon(head, closed=True, facecolor=layout.parameters.diagram(source).color, edgecolor=SankeyFigure.OUTLINE, linewidth=0.6, zorder=2.1))
         SankeyFigure.mark_residuals(layout, axes, constants)
+        SankeyFigure.draw_unmet_stubs(layout, axes)
         units_per_pt = constants.dpi / 72.0 / constants.px_per_unit
         for label in drawing.labels:
             line_height = label.block.font_pt * 1.25 * units_per_pt
@@ -90,9 +102,151 @@ class SankeyFigure:
                     fontweight=weight,
                     zorder=6,
                 )
+        if panel_in > 0.0:
+            SankeyFigure.draw_panel_and_warnings(figure, layout.panel_sections, layout.warnings, caption_in / height_in, panel_in / height_in, width_in, constants.dpi)
         figure.text(0.5, 1 - 0.28 / height_in, layout.title, ha="center", va="center", fontsize=14)
         figure.text(0.005, 0.08 / height_in, "\n".join(caption), fontsize=9, color="#555555", ha="left", va="bottom", linespacing=1.5)
         return figure
+
+    @staticmethod
+    def draw_unmet_stubs(layout: Layout, axes: Any) -> None:
+        """Draw a red stub arrow out of a hot-water tank's north side for unmet DHW heat demand (§8.1)."""
+        drawing = layout.drawing
+        if drawing is None:
+            return
+        for warning in layout.warnings:
+            if warning.kind != "unmet_dhw" or warning.unmet_kwh is None:
+                continue
+            picture = drawing.drawn.get(warning.component)
+            if picture is None:
+                continue
+            cx, _ = picture.centre
+            top_y = float(np.max(picture.patch.get_path().vertices[:, 1]))
+            axes.annotate(
+                f"not delivered {warning.marker}\n{Metrics.format_kwh(warning.unmet_kwh)}",
+                xy=(cx, top_y),
+                xytext=(cx, top_y + 1.4),
+                ha="center",
+                va="bottom",
+                fontsize=8.5,
+                fontweight="bold",
+                color=FigureTexts.ERROR_RED,
+                arrowprops={"arrowstyle": "<-", "color": FigureTexts.ERROR_RED, "lw": 1.6},
+                zorder=7,
+            )
+
+    @staticmethod
+    def _wrap_warning_entries(warnings: Sequence[SankeyWarning], col_width_px: float) -> List[List[Tuple[str, str, str]]]:
+        """Wrap each warning into ``(text, color, style)`` lines for one column of the warnings box."""
+        chars = max(28, int(col_width_px / 6.8))
+        wrapped: List[List[Tuple[str, str, str]]] = []
+        for w in warnings:
+            color = FigureTexts.ERROR_RED if w.severity is WarningSeverity.ERROR else SankeyFigure.WARNING_ORANGE
+            lines: List[Tuple[str, str, str]] = [(line, color, "bold") for line in (textwrap.wrap(w.heading(), chars) or [w.heading()])]
+            lines.extend((line, FigureTexts.TEXT, "normal") for line in (textwrap.wrap(w.context, chars) or [w.context]))
+            src = f"Source: {w.source}"
+            lines.extend((line, "#555555", "italic") for line in (textwrap.wrap(src, chars) or [src]))
+            wrapped.append(lines)
+        return wrapped
+
+    @staticmethod
+    def _split_columns(blocks: Sequence[Sequence[Any]]) -> Tuple[List[Sequence[Any]], List[Sequence[Any]]]:
+        """Distribute blocks across two columns balancing total line count."""
+        left: List[Sequence[Any]] = []
+        right: List[Sequence[Any]] = []
+        left_n = right_n = 0
+        for block in blocks:
+            if left_n <= right_n:
+                left.append(block)
+                left_n += len(block) + 1
+            else:
+                right.append(block)
+                right_n += len(block) + 1
+        return left, right
+
+    @staticmethod
+    def panel_height_in(sections: Sequence[DataPanelSection], warnings: Sequence[SankeyWarning], width_in: float, dpi: float) -> float:
+        """Return vertical height in inches for the data panel + warnings box band (0 if both empty)."""
+        if not sections and not warnings:
+            return 0.0
+        sec_blocks = [[(s.title, ""), *s.rows] for s in sections]
+        left_s, right_s = SankeyFigure._split_columns(sec_blocks)
+        panel_lines = max(sum(len(b) + 1 for b in left_s), sum(len(b) + 1 for b in right_s), 1)
+        warn_lines = 0
+        if warnings:
+            col_px = (width_in * dpi * SankeyFigure.WARNING_BOX_WIDTH_FRACTION - 30.0) / 2.0
+            blocks = SankeyFigure._wrap_warning_entries(warnings, col_px)
+            left_w, right_w = SankeyFigure._split_columns(blocks)
+            warn_lines = 2 + max(sum(len(b) + 1 for b in left_w), sum(len(b) + 1 for b in right_w), 1)
+        return max(panel_lines, warn_lines) * SankeyFigure.PANEL_LINE_IN + SankeyFigure.PANEL_PAD_IN
+
+    @staticmethod
+    def draw_panel_and_warnings(
+        figure: Any,
+        sections: Sequence[DataPanelSection],
+        warnings: Sequence[SankeyWarning],
+        y_bottom_frac: float,
+        height_frac: float,
+        width_in: float,
+        dpi: float,
+    ) -> None:
+        """Render the data panel (left) and warnings box (bottom-right, 62 % width when non-empty)."""
+        panel_w = (1.0 - SankeyFigure.WARNING_BOX_WIDTH_FRACTION - 0.02) if warnings else 0.98
+        if sections:
+            p_ax = figure.add_axes((0.01, y_bottom_frac + 0.005, panel_w, max(height_frac - 0.01, 0.01)))
+            p_ax.set_xlim(0.0, 1.0)
+            p_ax.set_ylim(0.0, 1.0)
+            p_ax.axis("off")
+            sec_blocks = [[(s.title, ""), *s.rows] for s in sections]
+            cols = SankeyFigure._split_columns(sec_blocks)
+            max_lines = max(sum(len(b) + 1 for b in cols[0]), sum(len(b) + 1 for b in cols[1]), 1)
+            step = 0.96 / max_lines
+            for col_idx, col_blocks in enumerate(cols):
+                x0 = 0.01 + col_idx * 0.50
+                x1 = x0 + 0.47
+                y = 0.97
+                for block in col_blocks:
+                    p_ax.text(x0, y, block[0][0], fontsize=8.5, fontweight="bold", color=FigureTexts.TEXT, va="top", ha="left")
+                    y -= step
+                    for name, value in block[1:]:
+                        p_ax.text(x0, y, name, fontsize=8.0, color="#444444", va="top", ha="left")
+                        p_ax.text(x1, y, value, fontsize=8.0, color=FigureTexts.TEXT, va="top", ha="right")
+                        y -= step
+                    y -= step * 0.6
+
+        if warnings:
+            w_ax = figure.add_axes((1.0 - SankeyFigure.WARNING_BOX_WIDTH_FRACTION - 0.005, y_bottom_frac + 0.005, SankeyFigure.WARNING_BOX_WIDTH_FRACTION, max(height_frac - 0.01, 0.01)))
+            w_ax.set_xlim(0.0, 1.0)
+            w_ax.set_ylim(0.0, 1.0)
+            w_ax.axis("off")
+            w_ax.add_patch(
+                FancyBboxPatch((0.005, 0.01), 0.99, 0.98, boxstyle="round,pad=0.01", facecolor=SankeyFigure.WARNING_BG, edgecolor=SankeyFigure.WARNING_BORDER, linewidth=1.2)
+            )
+            header = f"Warnings ({len(warnings)}) — by component, errors (red) before plausibility warnings (orange)"
+            w_ax.text(0.02, 0.96, header, fontsize=9.0, fontweight="bold", color=FigureTexts.TEXT, va="top", ha="left")
+            col_px = (width_in * dpi * SankeyFigure.WARNING_BOX_WIDTH_FRACTION - 30.0) / 2.0
+            blocks = SankeyFigure._wrap_warning_entries(warnings, col_px)
+            cols_w = SankeyFigure._split_columns(blocks)
+            max_lines = max(sum(len(b) + 1 for b in cols_w[0]), sum(len(b) + 1 for b in cols_w[1]), 1)
+            step = 0.84 / max_lines
+            for col_idx, col_blocks in enumerate(cols_w):
+                x0 = 0.02 + col_idx * 0.49
+                y = 0.86
+                for block in col_blocks:
+                    for text, color, style_kind in block:
+                        w_ax.text(
+                            x0,
+                            y,
+                            text,
+                            fontsize=SankeyFigure.WARNING_FONT_PT,
+                            color=color,
+                            fontweight="bold" if style_kind == "bold" else "normal",
+                            fontstyle="italic" if style_kind == "italic" else "normal",
+                            va="top",
+                            ha="left",
+                        )
+                        y -= step
+                    y -= step * 0.5
 
     @staticmethod
     def arrowhead(base: Sequence[float], dx: float, dy: float, width: float, constants: LayoutConstants) -> List[Any]:
@@ -264,5 +418,9 @@ class LayoutFile:
             ],
             "overlaps": [{"kind": o.kind, "first": o.first, "second": o.second} for o in layout.overlaps],
             "faults": [{"kind": f.kind, "message": f.message} for f in layout.faults],
+            "warnings": [
+                {"number": w.number, "severity": w.severity.value, "component": w.component, "kind": w.kind, "value": w.value_text, "range": w.range_text}
+                for w in layout.warnings
+            ],
         }
         return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"

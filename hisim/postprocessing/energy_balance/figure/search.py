@@ -27,6 +27,7 @@ from hisim.postprocessing.energy_balance.figure.labels import LabelPlacer, Overl
 from hisim.postprocessing.energy_balance.figure.parameters import Adjustments, ConnectorParams, FrameRule, LayoutConstants, ParameterBuilder, Parameters, TextSizes
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
+from hisim.postprocessing.energy_balance.figure.warnings import DataPanelBuilder, DataPanelSection, SankeyWarning, WarningsCollector
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,8 @@ class Layout:
     canvas: Tuple[float, float, float, float]
     caption: List[str] = field(default_factory=list)
     rounds: int = 0
+    warnings: List[SankeyWarning] = field(default_factory=list)
+    panel_sections: List[DataPanelSection] = field(default_factory=list)
 
     @property
     def nothing_to_draw(self) -> bool:
@@ -503,6 +506,10 @@ class Repair:
                     continue
                 moved.add(key)
                 kind, target = label.grows.split(":", 1)
+                if kind == "trunk" and key.startswith("title:"):
+                    diagram = parameters.diagram(target)
+                    if not diagram.axis.is_horizontal and diagram.prior is not None and parameters.diagram(diagram.prior).axis.is_horizontal:
+                        target = diagram.prior
                 # A path grows by the label's height at least, so a label squeezed between siblings reaches free room
                 # within the bounded rounds; a trunk grows by the step.
                 amount = max(constants.grow, label.box.height) if kind == "path" else constants.grow
@@ -548,7 +555,9 @@ class PlacementSearch:
         if not graph.nodes:
             empty = Parameters(1.0, 0.0, [], [])
             return Layout(title, graph, empty, None, [], [], (0.0, 10.0, 0.0, 5.0))
-        context = TextContext(graph, inputs, style, measure, constants)
+        initial_order = [d.component for d in pinned.diagrams] if pinned is not None else [n.name for n in graph.nodes]
+        warnings = WarningsCollector.collect(graph, inputs, style, component_order=initial_order)
+        context = TextContext(graph, inputs, style, measure, constants, tuple(warnings))
         sizes = PlacementSearch.text_sizes(context, {name: (s.title, s.color) for name, s in styles.items()})
         adjustments = Adjustments()
         previous: List[PlacedLabel] = []
@@ -571,6 +580,10 @@ class PlacementSearch:
             layout.faults.append(Fault("overlap", f"{len(layout.overlaps)} overlaps left" + ("" if pinned is not None else f" after {layout.rounds} rounds")))
         inflated = any(f.inflated for d in layout.parameters.diagrams for f in d.flows)
         layout.caption = FigureTexts.caption(graph, inputs, layout.parameters.kwh_per_unit, inflated, constants)
+        layout.warnings = WarningsCollector.collect(
+            graph, inputs, style, component_order=[d.component for d in layout.parameters.diagrams]
+        )
+        layout.panel_sections = DataPanelBuilder.build(graph, inputs, style, layout.parameters.kwh_per_unit)
         return layout
 
     @staticmethod
@@ -587,7 +600,12 @@ class PlacementSearch:
     def text_sizes(context: TextContext, styles: Mapping[str, Tuple[str, str]]) -> TextSizes:
         """Return the widths of every title block and link label, in u (the trunk and connection lengths need them)."""
         graph, constants = context.graph, context.constants
-        titles = {n.name: context.measure.size(FigureTexts.title_block(graph, n.name, styles[n.name][0], context.inputs, constants))[0] for n in graph.nodes}
+        titles = {
+            n.name: context.measure.size(
+                FigureTexts.title_block(graph, n.name, styles[n.name][0], context.inputs, constants, context.warnings)
+            )[0]
+            for n in graph.nodes
+        }
         links = {}
         for link in graph.links:
             flow = next(f for f in graph.node(link.source).flows if f.link_id == link.link_id)

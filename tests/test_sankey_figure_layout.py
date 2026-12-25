@@ -67,6 +67,9 @@ SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.hot_water_only,
     SankeySystems.heat_inside_chain_tree,
     SankeySystems.heat_inside_chain_tree_below_a_line,
+    SankeySystems.worked_example_dhw_waste_heat,
+    SankeySystems.electric_heating_pv_solar_battery_waste_heat,
+    SankeySystems.district_heating_pv_solar_battery_undeclared_hds,
 ]
 
 

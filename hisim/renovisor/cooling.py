@@ -224,7 +224,7 @@ class AirConditioning:
         source = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.COOLING_POINTS)
         origin = WriteOrigin.REQUEST_DEFAULT if unit.design_load_in_watt is not None else WriteOrigin.REQUEST_CONVERTED
         planned = state.planned_options(cls.MEASURE)
-        sources: Dict[str, Any] = {source: state.stated(source)} if planned is None else {f"package.measures[{cls.MEASURE}]": dict(planned)}
+        sources: Dict[str, Any] = {source: state.stated(source)} if planned is None else {f"package.measures[id={cls.MEASURE}].options": dict(planned)}
         for role, value, note, rule in (
             (
                 WriteRole.COOLING_POWER, unit.nominal_cooling_power_in_watt, "the unit's cooling capacity",

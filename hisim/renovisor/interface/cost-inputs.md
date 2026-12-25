@@ -652,7 +652,8 @@ HiSim simulating it: `window_shading`, `window_thermal_covers`, `ventilation_sys
 `shallow_air_tightness_measures`, `diy_sealing_of_air_leaks`, `chimney_removal`,
 `dehumidifier`, `hydraulic_balancing`, `radiator_reflector_panels`, `low_energy_lighting`,
 `white_appliances`, `temperature_control_system`,
-`other_electricity_generation`, `external_foundation_insulation`. For three the options decide: `roof_covering` changes it with
+`other_electricity_generation`, `external_foundation_insulation`.
+`optimize_behaviour_for_self_consumption_of_pv` is simulated in a house with a heat pump only. For three the options decide: `roof_covering` changes it with
 reflective paint, `air_conditioners` is not simulated as an evaporative cooler, and `vehicles` when a car is charged at home, fully or partly
 (`charging_location` `home` or `mixed`). A combustion car and a car charged at `work` change
 nothing at the home's meter; an electric car that states no location counts as charged at home.
@@ -715,7 +716,7 @@ data is replaced.
 
 155 of the 444 pointers have the list `[]`; no band with a value has an empty list. The
 median non-empty list has 16 ids, the longest 127 (the comparison). Worked example, the
-photovoltaic system of the plan (`/plan/by_subject/6`): its investment is its size in kW
+photovoltaic system of the plan (`/plan/by_subject/18`): its investment is its size in kW
 times 750 / 900 / 1,150 EUR/kW; its list has 4 inputs — the price, the size, the
 fixed installation cost (0 EUR) and the planning cost (0 EUR). The plan's sunk cost lists 16
 inputs: for each of the four assets the package replaces, its price, size, service life and

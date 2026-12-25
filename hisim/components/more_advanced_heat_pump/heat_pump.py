@@ -1232,7 +1232,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         # Define component outputs
         self.p_th_space_heating: ComponentOutput = self.add_output(
             object_name=self.component_name, field_name=self.ThermalOutputPowerSH, load_type=LoadTypes.HEATING, unit=Units.WATT,
-            output_description=("Thermal output power hot Water Storage in Watt"),
+            output_description="Thermal output power for space heating in W",
         )
 
         self.p_el_space_heating: ComponentOutput = self.add_output(

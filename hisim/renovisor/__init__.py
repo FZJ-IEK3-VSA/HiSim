@@ -127,5 +127,5 @@ the translator's own build rather than a user's request.
 #: An insulation layer whose thickness the request leaves open is as thick as the country's grant needs, where that is more than the usual one.
 #: A new door in Ireland whose U-value the request leaves open is as good as the country's grant needs: 1.4 instead of 1.8 W/(m2K) with two panes.
 #: The economics count an insulation layer's own embodied CO2, as result.json does, instead of its cost class's.
-#: Insulation above the rafters books no yearly upkeep where the package lays a new covering on it, which books its own.
+#: Insulation above the rafters books no yearly upkeep where the covering on it, new or kept, books its own.
 TRANSLATOR_VERSION: str = "6.4.0"

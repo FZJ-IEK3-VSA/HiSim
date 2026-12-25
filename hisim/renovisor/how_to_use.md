@@ -404,7 +404,9 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   `maximal_flow_temperature_in_celsius`, with `cannot_reach_design_day_supply`. Both are read from the
   realized record. The flag is true where the design day needs more than that limit, which is where the
   backup rod has to add lift, up to its rated power. A house that needs between 60 and 75 °C is not flagged:
-  the model's compressor heats it alone. A real unit with a refrigerant other than propane may stop at
+  the model's compressor heats it alone. Between about 70 and 75 °C the supply then stays a few kelvin below the
+  curve, since a charge ends at the latest 2 K below the limit so that the heat pump switches off (at 70.5 °C in
+  time steps of more than 10 minutes); (b) counts those hours. A real unit with a refrigerant other than propane may stop at
   about 60 °C, which the flag does not show. Beside them it holds
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
@@ -550,21 +552,21 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
 - **An insulation layer without a `thickness_in_mm`** is as thick as the country's grant needs, and at least the usual
   thickness: in Ireland the U-value SEAI asks for (outer wall 0.27, rafters 0.20, attic floor 0.16, floor 0.36 or 0.15
   beside new floor heating), in the Netherlands the R-value 3.5 of the new layer (the ISDE pays nothing for the two
-  basement wall measures), each rounded up to 10 mm. The option's line is `defaulted` and states the arithmetic where
-  the grant asks for more than the usual thickness. It starts from the U-value of the house as it is, without the
-  package's other layers, so another layer of the package or of a later stage does not change it. A material that
-  cannot be built so thick keeps the usual thickness, and the line says that the layer alone misses the grant's
-  demand: boards of cork and wood wool have a largest thickness in `materials.yaml`, plaster and screed are spread in
-  coats, and no layer is thicker than the 500 mm a request may state. Roofs and ceilings take several layers of a
-  board, walls and floors one, whose largest thickness also limits the usual one
-  (`hisim/renovisor/grant_thickness.py`). A stated thickness never changes, and a cavity fill is as thick as the
-  cavity.
-- **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same
-  insulation another thickness, material or conductivity, the staged calculation stops and names it, since nobody pays
-  for the difference. That happens when the floor is insulated first and underfloor heating follows, for which SEAI
-  asks more of the floor. In a house with underfloor heating it also happens when `warm_air_heating` follows, since HiSim
-  then renews the emitters the house has: 100 mm of PIR below the floor become 130 mm, for example. State
-  `thickness_in_mm` in both stages then.
+  basement wall measures), each rounded up to 10 mm or to the board's largest thickness, whichever is thinner. The
+  option's line is `defaulted` and states the arithmetic where the grant asks for more than the usual thickness. It
+  starts from the U-value of the house as it is, without the package's other layers, so another layer of the package or
+  of a later stage does not change it. A material that cannot be built so thick keeps the usual thickness, and the line
+  says that the layer alone misses the grant's demand: boards of cork and wood wool have a largest thickness in
+  `materials.yaml`, plaster and screed are spread in coats, and no layer is thicker than the 500 mm a request may
+  state. Roofs and ceilings take several layers of a board, walls and floors one, whose largest thickness also limits
+  the usual one (`hisim/renovisor/grant_thickness.py`). A stated thickness never changes, and a cavity fill is as thick
+  as the cavity.
+- **A plan in stages keeps its layers.** Every stage is a request of its own. When two of them give the same insulation
+  layers of different thermal resistance (thickness divided by conductivity), the staged calculation stops and names
+  it, since nobody pays for the difference. That happens when the floor is insulated first and underfloor heating
+  follows, for which SEAI asks more of the floor. In a house with underfloor heating it also happens when
+  `warm_air_heating` follows, since HiSim then renews the emitters the house has: 100 mm of PIR below the floor become
+  130 mm, for example. State `thickness_in_mm` in both stages then.
 - **Basement walls**: `basement_internal_insulation` and `basement_external_insulation` are simulated as a layer on
   the floor, since HiSim's building has no basement walls. Their cost and embodied CO2 count an assumed area, because
   the request states no size of the basement: walls 2.2 m high below the house's outer walls, whose length is the one
@@ -739,8 +741,9 @@ insulation, since it needs a scaffold of its own. The subject's note says so. Th
 insulation without a price, where HiSim has no price of its own for the finish, and beside insulation the request or the
 reader's quote prices, since such a price does not say whether it holds a finish.
 
-Yearly upkeep is booked once too. Insulation above the rafters books that of the tiles, the lead and the gutters. Where the
-package also lays a new `roof_covering`, only the covering's is booked, and the insulation's note says so.
+Yearly upkeep is booked once too. The upkeep of the tiles, the lead and the gutters is that of the roof covering, a new
+`roof_covering` or the one the house keeps (`existing_roof_covering`). Insulation above the rafters books it only where no
+covering does, because HiSim has no price for it. The insulation's note says so.
 
 A plan that replaces an oil boiler by a generator that burns no oil and no HVO also pays once for taking the tank away: a
 cost subject `heating_system.oil_tank_removal` of the class `OIL_TANK_REMOVAL`. Its price is the mean of Austrian invoices,

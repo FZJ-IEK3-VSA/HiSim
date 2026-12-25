@@ -71,6 +71,7 @@ class JobMarkers:
             "upstream_history",
             "verification",
             "golden_year",
+            "golden_week",
         }
     )
     #: The guide's group markers: they select a group inside a job, are carried beside a job marker, and are

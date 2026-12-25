@@ -626,13 +626,14 @@ class EnvelopeLayer:
 
 @dataclass(frozen=True)
 class LayerCarbon:
-    """The embodied CO2 the economics book for an envelope measure: its layer's own, as result.json states it.
+    """The embodied CO2 the economics book for an insulation layer: its material's at its thickness, as result.json states it.
 
     The cost class has a figure too, for one material and one thickness; the material's at its installed thickness is
     booked instead, so both documents state the same.
 
     Example: 120 mm of EPS over 140 m2 are 3,011 kg in both. A window has no layer, and for three materials the contract's
-    table states no footprint per m2 (:attr:`NO_FOOTPRINT_NOTE`); for these the cost class's figure stays.
+    table states no footprint per m2 (:attr:`NO_FOOTPRINT_NOTE`); for these the cost class's figure stays. The insulated
+    strip along the outer walls is a layer that is priced and not simulated, so the economics count it and result.json does not.
 
     Args:
         mass_in_kg: The layer's embodied CO2, or ``None`` where the cost class's figure stands.
@@ -669,15 +670,29 @@ class LayerCarbon:
 
         It has no mass without a layer, which is a unit replacement, and where the material's row lacks a figure.
         """
-        if layer is None:
-            return cls(None, {})
-        footprint = EnvelopeLayer.footprint_of(layer.material, layer.thickness_in_mm)
+        return cls(None, {}) if layer is None else cls.of_material(layer.material, layer.thickness_in_mm, area_in_m2)
+
+    @classmethod
+    def of_material(cls, material: Material, thickness_in_mm: float, area_in_m2: float) -> "LayerCarbon":
+        """Return the CO2 of a material at a thickness over an area.
+
+        Example: 100 mm of XPS, 25.68 kg/m2 at 116.7 mm, over 59.34 m2 hold 1,306 kg.
+
+        Args:
+            material: The material, with the footprint of its row.
+            thickness_in_mm: The installed thickness.
+            area_in_m2: The area the cost covers.
+
+        Returns:
+            The mass with its origin and a note, or no mass and the note why when the material's row lacks a figure.
+        """
+        footprint = EnvelopeLayer.footprint_of(material, thickness_in_mm)
         if footprint is None:
-            return cls(None, {}, cls.NO_FOOTPRINT_NOTE.format(asp_id=layer.material.asp_id))
-        thickness_in_cm, mass_in_kg = layer.thickness_in_mm / UValueComposer.MM_PER_CM, footprint * area_in_m2
-        what = cls.COMPUTATION.format(asp_id=layer.material.asp_id, thickness_in_cm=thickness_in_cm, area_in_m2=area_in_m2)
+            return cls(None, {}, cls.NO_FOOTPRINT_NOTE.format(asp_id=material.asp_id))
+        thickness_in_cm, mass_in_kg = thickness_in_mm / UValueComposer.MM_PER_CM, footprint * area_in_m2
+        what = cls.COMPUTATION.format(asp_id=material.asp_id, thickness_in_cm=thickness_in_cm, area_in_m2=area_in_m2)
         detail = cls.ARITHMETIC.format(
-            footprint=layer.material.co2_footprint_a1_a3_c3_c4_kg_m2, reference_in_cm=layer.material.thickness_for_u_0_3_cm,
+            footprint=material.co2_footprint_a1_a3_c3_c4_kg_m2, reference_in_cm=material.thickness_for_u_0_3_cm,
             thickness_in_cm=thickness_in_cm, area_in_m2=area_in_m2, mass_in_kg=mass_in_kg,
         )
         statement = replace(RequestCostOrigins.translator_computation(what), detail=detail)

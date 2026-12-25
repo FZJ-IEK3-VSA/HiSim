@@ -193,7 +193,7 @@
   tracked: hisim-route-e-existing-layers-8b5d
 
 - path: home_inventory.already_performed_measures.external_foundation_insulation
-  note: "Not simulated: insulation the foundation edge already has lowers the floor's heat loss along its perimeter, and HiSim's floor has no perimeter. The costs renew it like for like, at one price per m2 whatever its material and thickness."
+  note: "Not simulated: insulation the foundation edge already has lowers the floor's heat loss along its perimeter, and HiSim's floor has no perimeter. The costs renew it like for like, at one price per m2 whatever its material and thickness. Only the renewal's embodied CO2 reads the two, when both are stated."
   tracked: hisim-foundation-edge-insulation-d7c2
 
 # --- Location ---------------------------------------------------------------------------------
@@ -721,13 +721,14 @@
   tracked: hisim-route-e-new-measures-0a81
 
 # The foundation edge is priced per m2 of its strip and not simulated: EN ISO 13370 gives edge insulation as a perimeter
-# correction (a linear thermal transmittance) that needs inputs neither the request nor the Building has.
+# correction (a linear thermal transmittance) that needs inputs neither the request nor the Building has. Its embodied CO2 reads
+# the material and the thickness, and nothing else does, so both stay listed.
 - measure: external_foundation_insulation.material
-  note: "Not read: the edge's insulation is not simulated, and the cost database has one price per m2 for every material."
+  note: "Not simulated, and the cost database has one price per m2 for every material. Only the embodied CO2 reads it, when the thickness is stated too."
   tracked: hisim-foundation-edge-insulation-d7c2
 
 - measure: external_foundation_insulation.thickness_in_mm
-  note: "Not modelled: EN ISO 13370 computes the effect of edge insulation from its depth or width, the floor's perimeter and the ground's conductivity, which neither the request nor HiSim's floor states; the price is for one thickness."
+  note: "Not modelled: EN ISO 13370 computes the effect of edge insulation from its depth or width, the floor's perimeter and the ground's conductivity, which neither the request nor HiSim's floor states; the price is for one thickness. Only the embodied CO2 reads it, when the material is stated too."
   tracked: hisim-foundation-edge-insulation-d7c2
 
 - measure: external_foundation_insulation.declared_thermal_conductivity_in_w_per_m_k

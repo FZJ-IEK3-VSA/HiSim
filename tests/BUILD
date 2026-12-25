@@ -150,7 +150,7 @@ python_tests(
         "test_generic_electrolyzer_h2.py": {"dependencies": ["simulation_parameters:files"]},
         "test_generic_fuel_cell.py": {"dependencies": ["simulation_parameters:files"]},
         "test_generic_gas_heater.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_generic_heat_pump.py": {"dependencies": ["hisim/inputs:smart_devices", "simulation_parameters:files"]},
+        "test_generic_heat_pump.py": {"dependencies": ["hisim/inputs:smart_devices", "scripts:scripts", "simulation_parameters:files"]},
         "test_generic_pv_system.py": {"dependencies": ["hisim/inputs:photovoltaic", "simulation_parameters:files"], "extra_env_vars": ["HISIM_CACHE_DIRECTORIES="]},
         "test_golden_check.py": {"dependencies": ["golden_references:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "hisim/postprocessing/kpi_computation", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups"]},
         "test_golden_history.py": {"dependencies": ["golden_references:files", "hisim/postprocessing/kpi_computation", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},

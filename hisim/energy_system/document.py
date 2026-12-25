@@ -264,8 +264,9 @@ class RawDocument:
             f"{origin}.schema_version",
             f"the document declares {written}, but this HiSim reads schema_version {supported}.",
             remedy=(
-                "Fields and component names were renamed since that version, so the file has to be written anew: "
-                "record or translate it again, or, if it was written by hand, rewrite it with the present names."
+                "Fields and component names were renamed or deleted since that version, so the file has to be written anew: "
+                "run or translate the input it was made from again, or, if it was written by hand, rewrite it with the "
+                "present names."
                 if older
                 else None
             ),

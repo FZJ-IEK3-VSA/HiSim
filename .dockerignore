@@ -1,7 +1,5 @@
 # unnecessary and potentially large directory
-system_setups/results/
-# the finished.flag can prevent the calculation
-system_setups/finished.flag
+energy_systems/results/
 
 # cache folder for the inputs
 hisim/inputs/cache

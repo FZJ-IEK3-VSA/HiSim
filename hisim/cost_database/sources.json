@@ -3915,6 +3915,117 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. German prices are derived to Austria with Eurostat's price levels: the first estimator used those of 2024 (prc_ppp_ind, since discontinued), the second those of 2025 (prc_ppp_ind_1); they differ by 1.4 % for construction. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_at_controls_and_appliances"
+    },
+    {
+      "id": "src_web_revenue_en_companies_and_charities_excise_and_licences_energ",
+      "citation": "revenue.ie: Rates of tax",
+      "url": "https://www.revenue.ie/en/companies-and-charities/excise-and-licences/energy-taxes/natural-gas-carbon-tax/rate-of-tax.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_carbon_price. Excerpt: \"carbon charge of \u20ac48.50 per tonne of CO2\" Excerpt: \"This rate is based on a carbon charge of \u20ac48.50 per tonne of CO2\""
+    },
+    {
+      "id": "src_web_bgov_daily_tax_report_international_ireland_reduces_energy_t",
+      "citation": "news.bgov.com: Ireland Cuts Energy Taxes in Budget Bid to Appease Voters (2)",
+      "url": "https://news.bgov.com/daily-tax-report-international/ireland-reduces-energy-taxes-in-budget-aimed-at-appeasing-voters",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"The tax will not increase again in the lifetime of the government\""
+    },
+    {
+      "id": "src_web_climatecouncil_councilpublications_secretariatfactsheets_fs4",
+      "citation": "climatecouncil.ie: FS4%20ETS%202.pdf",
+      "url": "https://www.climatecouncil.ie/councilpublications/secretariatfactsheets/FS4%20ETS%202.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_carbon_price. Excerpt: \"the national carbon tax paid by a regulated entity is higher than the average auction clearing price\" Excerpt: \"tax rate which is equivalent or higher than the average ETS II auction price may exempt\" Excerpt: \"with ETS2 prices varying between \u20ac71/tCO2 to \u20ac261/tCO2 in 2030\" Excerpt: \"came in at \u20ac73.57/tCO2\" Excerpt: \"ETS2 prices varying between \u20ac71/tCO2 to \u20ac261/tCO2 in 2030\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_epa_our_services_licensing_climate_change_eu_emissions_tradi",
+      "citation": "epa.ie: EU Emissions Trading System 2 (ETS2) | Environmental Protection Agency",
+      "url": "https://www.epa.ie/our-services/licensing/climate-change/eu-emissions-trading-system-/eu-emissions-trading-system-2-ets2",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"continue to apply until 2030\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_carbon_pulse_557713",
+      "citation": "carbon-pulse.com: EU ETS2 prices seen rising to \u20ac90 by 2032 as auctions start in January \u00ab Carbon Pulse",
+      "url": "https://carbon-pulse.com/557713/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"from around \u20ac50 per tonne in 2028 to \u20ac90 in 2032\""
+    },
+    {
+      "id": "src_web_irishtimes_your_money_2026_10_07_carbon_tax_u_turn_calls_gov",
+      "citation": "irishtimes.com: Carbon tax U-turn calls Government\u2019s climate commitments into question \u2013 The Irish Times",
+      "url": "https://www.irishtimes.com/your-money/2026/10/07/carbon-tax-u-turn-calls-governments-climate-commitments-into-question/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"[Carbon tax on home heating fuels] will not increase again in the lifetime of this Government\""
+    },
+    {
+      "id": "src_web_umweltbundesamt_system_files_medien_11850_publikationen_2026",
+      "citation": "umweltbundesamt.de: 15_2026_CC.pdf",
+      "url": "https://www.umweltbundesamt.de/system/files/medien/11850/publikationen/2026-03/15_2026_CC.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"rising with inflation and expected to equal 56\""
+    },
+    {
+      "id": "src_web_epa_publications_monitoring_assessment_climate_change_air_em",
+      "citation": "epa.ie: InputAssumptionsGHGprojections2025to2030.pdf",
+      "url": "https://www.epa.ie/publications/monitoring--assessment/climate-change/air-emissions/InputAssumptionsGHGprojections2025to2030.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_carbon_price. Excerpt: \"reaches \u20ac100 per tonne by 2030\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_lseg_content_dam_data_analytics_en_us_documents_reports_lseg",
+      "citation": "lseg.com: lseg-eu-ets-supply-demand-and-pricing-forecast-summary.pdf",
+      "url": "https://www.lseg.com/content/dam/data-analytics/en_us/documents/reports/lseg-eu-ets-supply-demand-and-pricing-forecast-summary.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"forecast, nominal\" Excerpt: \"84 95 102 111 126 227 341\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bnef_insights_commodities_europes_new_emissions_trading_syst",
+      "citation": "about.bnef.com: Europe's New Emissions Trading System Expected to Have World's Highest Carbon Price in 2030 at \u20ac149, BloombergNEF Forecast Reveals | BloombergNEF",
+      "url": "https://about.bnef.com/insights/commodities/europes-new-emissions-trading-system",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_carbon_price. Excerpt: \"carbon prices could surge to \u20ac149 per metric ton\""
+    },
+    {
+      "id": "src_ai_2026_12_22_ie_carbon_price",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): the carbon price of household gas and kerosene in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. The 2026 point is the carbon tax on natural gas and kerosene in force since 14 October 2026; petrol, diesel and solid fuels carry other rates. Both central paths assume that Ireland's exemption from ETS2 fails for heating fuels. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.spglobal.com/energy/en/news-research/latest-news/natural-gas/112725-brussels-adopts-measures-to-curb-price-volatility-in-eu-ets2.",
+      "estimate_batch": "2026-12-22_ie_carbon_price"
     }
   ]
 }

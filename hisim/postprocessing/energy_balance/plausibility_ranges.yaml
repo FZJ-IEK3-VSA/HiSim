@@ -1,0 +1,135 @@
+# Plausibility ranges for the matplotlib energy Sankey (roadmap/sankey_matplotlib_layout_spec.md §7.3, D9, D21).
+#
+# Review rule (D9 / D21): an agent never writes a ``checked`` block. Every entry enters with ``estimate: true`` and
+# is rendered as "estimate, unsourced" in the warnings box until a human reviews the original source passage and
+# replaces ``estimate: true`` with ``estimate: false`` plus a ``checked: {by, on, against}`` block.
+
+schema: hisim.plausibility_ranges/1
+version: "2026-12-25"
+ranges:
+  - id: heat_pump_spf_air_source_existing_buildings
+    metric: seasonal_performance_factor
+    applies_to:
+      role: generator
+      consumes: [electricity, ambient_heat]
+    low: 2.6
+    high: 4.9
+    reference: 3.4
+    unit: "-"
+    basis: "Range of 61 measured air/water heat pumps in existing buildings (draft; pending human source check)."
+    source:
+      organisation: "Fraunhofer ISE"
+      title: "WP-QS im Bestand, final report; press release #30"
+      year: 2025
+      where: "press release #30, 2025"
+    estimate: true
+
+  - id: battery_round_trip_efficiency_ac_to_ac
+    metric: battery_round_trip_percent
+    applies_to:
+      role: electric_storage
+    low: 72.0
+    high: 93.0
+    reference: 84.0
+    unit: "%"
+    basis: "AC2BAT x battery x BAT2AC range derived from HTW Stromspeicher-Inspektion 2024 (draft; pending human check)."
+    source:
+      organisation: "HTW Berlin"
+      title: "Stromspeicher-Inspektion 2024"
+      year: 2024
+      where: "Bild 21 p. 25 and Bild 24 pp. 26-27"
+    estimate: true
+
+  - id: pv_performance_ratio_modern_systems
+    metric: pv_performance_ratio
+    applies_to:
+      role: pv
+    low: 0.75
+    high: 0.88
+    reference: 0.82
+    unit: "-"
+    basis: "Typical performance ratio of grid-connected residential PV systems (D20; no source prepared yet)."
+    estimate: true
+
+  - id: building_specific_space_heating
+    metric: specific_heat_to_rooms_kwh_per_m2_a
+    applies_to:
+      role: building
+    low: 15.0
+    high: 250.0
+    unit: "kWh/(m²·a)"
+    basis: "Residential specific space-heating band spanning passive/new-build to unrenovated existing stock."
+    estimate: true
+
+  - id: household_internal_gains
+    metric: internal_gains_wh_per_m2_d
+    applies_to:
+      role: household
+    low: 30.0
+    high: 120.0
+    reference: 50.0
+    unit: "Wh/(m²·d)"
+    basis: "Residential internal heat gains from appliances and occupants (draft after DIN V 18599-10; pending check)."
+    source:
+      organisation: "DIN"
+      title: "DIN V 18599-10: Energetische Bewertung von Gebäuden — Nutzungsrandbedingungen"
+      year: 2018
+      where: "residential single-family internal gains table (pending page/table verification)"
+    estimate: true
+
+  - id: hot_water_per_person_annual
+    metric: hot_water_per_person_kwh_per_a
+    applies_to:
+      role: hot_water_tank
+    low: 400.0
+    high: 1200.0
+    reference: 750.0
+    unit: "kWh/(person·a)"
+    basis: "Typical residential domestic hot-water heat demand per occupant per year."
+    estimate: true
+
+  - id: battery_equivalent_full_cycles_annual
+    metric: equivalent_full_cycles_per_a
+    applies_to:
+      role: electric_storage
+    low: 100.0
+    high: 320.0
+    reference: 200.0
+    unit: "1/a"
+    basis: "Typical annual equivalent full cycles of a residential PV home battery."
+    estimate: true
+
+  - id: building_underheating_degree_hours
+    metric: underheating_degree_hours
+    applies_to:
+      role: building
+    low: 0.0
+    high: 50.0
+    unit: "K·h"
+    basis: "Thermal comfort criterion for degree-hours more than 1.0 K below heating set point (after EN 16798-1 cat. II)."
+    estimate: true
+
+  - id: dhw_tank_hours_below_40c
+    metric: tank_hours_below_40_celsius
+    applies_to:
+      role: hot_water_tank
+    low: 0.0
+    high: 50.0
+    unit: "h"
+    basis: "Acceptable annual hours with DHW storage below the 40 °C tap temperature threshold."
+    estimate: true
+
+  - id: dhw_tank_hours_at_or_above_60c
+    metric: tank_hours_at_or_above_60_celsius
+    applies_to:
+      role: hot_water_tank
+    low: 1.0
+    high: 8760.0
+    unit: "h"
+    basis: "Hygiene reference for DHW storage reaching >= 60 °C (draft after DVGW W 551; pending human check)."
+    source:
+      organisation: "DVGW"
+      title: "Arbeitsblatt W 551: Trinkwassererwärmungs- und Trinkwasserleitungsanlagen"
+      year: 2004
+      where: "60 °C storage requirement (pending exact section verification)"
+    estimate: true

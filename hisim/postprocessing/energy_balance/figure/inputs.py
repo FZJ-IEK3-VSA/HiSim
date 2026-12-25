@@ -85,6 +85,8 @@ class SankeyInputs:
     kpis: Optional[KpiFinder] = None
     peak_power_in_watt: Mapping[str, float] = field(default_factory=dict)
     title: str = ""
+    statistics: Mapping[str, Any] = field(default_factory=dict)
+    realized_meta: Mapping[str, Any] = field(default_factory=dict)
 
     #: The prefix the view gives an undeclared component's node.
     UNDECLARED_PREFIX: ClassVar[str] = "undeclared: "
@@ -136,6 +138,8 @@ class SankeyInputs:
             kpis=kpis,
             peak_power_in_watt=SankeyInputs.peak_powers(realized or {}),
             title=str((realized or {}).get("name") or directory.name),
+            statistics=balance.get("statistics") or {},
+            realized_meta=SankeyInputs.extract_realized_meta(realized or {}),
         )
 
     @staticmethod
@@ -185,6 +189,45 @@ class SankeyInputs:
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 result[str(name)] = float(value)
         return result
+
+    @staticmethod
+    def extract_realized_meta(realized: Mapping[str, Any]) -> Dict[str, Any]:
+        """Extract the two display metadata fields the data panel shows (household profile and TABULA code)."""
+        meta: Dict[str, Any] = {}
+        for spec in (realized.get("components") or {}).values():
+            config = (spec or {}).get("config") or {}
+            if "building_code" in config and config["building_code"] and "building_code" not in meta:
+                meta["building_code"] = str(config["building_code"])
+            if "profile_name" in config and config["profile_name"] and "profile_name" not in meta:
+                meta["profile_name"] = str(config["profile_name"])
+        return meta
+
+    def state_for(self, node_name: str, role: str) -> Optional[Mapping[str, Any]]:
+        """Return the first ``statistics.states[node_name]`` entry matching ``role``, or None."""
+        comp_states = (self.statistics.get("states") or {}).get(node_name) or {}
+        for entry in comp_states.values():
+            if isinstance(entry, Mapping) and entry.get("role") == role:
+                return entry
+        return None
+
+    def states_of_role(self, role: str) -> List[Tuple[str, str, Mapping[str, Any]]]:
+        """Return all ``(component, output, entry)`` tuples in ``statistics.states`` matching ``role``."""
+        found: List[Tuple[str, str, Mapping[str, Any]]] = []
+        for comp_name, outputs in (self.statistics.get("states") or {}).items():
+            for out_name, entry in (outputs or {}).items():
+                if isinstance(entry, Mapping) and entry.get("role") == role:
+                    found.append((str(comp_name), str(out_name), entry))
+        return found
+
+    def loop_stats(self) -> Mapping[str, Mapping[str, Any]]:
+        """Return ``statistics.loops`` from the balance report (empty mapping when absent)."""
+        loops = self.statistics.get("loops")
+        return loops if isinstance(loops, Mapping) else {}
+
+    def site_stats(self) -> Mapping[str, Any]:
+        """Return ``statistics.site`` from the balance report (empty mapping when absent)."""
+        site = self.statistics.get("site")
+        return site if isinstance(site, Mapping) else {}
 
     @staticmethod
     def number(value: Any) -> Optional[float]:

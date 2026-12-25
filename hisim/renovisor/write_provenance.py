@@ -10,9 +10,9 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import InventorySchema, emitter_type_written_by_plan
+from hisim.renovisor.request import InventorySchema
 from hisim.renovisor.roles import ProvenanceSpec, WriteOrigin
-from hisim.renovisor.vocabulary import ThermalElement
+from hisim.renovisor.vocabulary import HeatDistributionType, ThermalElement
 
 StatedLookup = Callable[[str], Any]
 
@@ -271,7 +271,7 @@ def emitter_system(
     A plan with emitters HiSim does not model, such as warm-air heating, renews the ones the house has, so those decide.
     """
     planned_type = (planned_options or {}).get("type_of_system")
-    not_modelled = planned_type is not None and emitter_type_written_by_plan(planned_type, None) is None
+    not_modelled = planned_type is not None and planned_type not in {member.value for member in HeatDistributionType}
     if defaulted:
         defaulted_sources = {occurrence_key: stated(occurrence_key)}
         states_none = stated(occurrence_key) == InventorySchema.NOT_PERFORMED

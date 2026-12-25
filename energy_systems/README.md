@@ -125,10 +125,10 @@ directory binds to with its first line. The schema is generated from the same de
 preset, a constructor or a field.
 
 A component that lives in a folder is named by its package path `hisim.components.<folder>.<Class>`,
-the shortest path whose package `__init__` exports the class; the record of a run writes that spelling, so
-reorganising the folder's submodules does not change its files. The reader also accepts the
-defining-module spelling `hisim.components.<folder>.<module>.<Class>` that older files may carry,
-resolving it to the same class.
+the shortest path whose package `__init__` exports the class, so reorganising the folder's submodules
+does not change the files. The reader also accepts the defining-module spelling
+`hisim.components.<folder>.<module>.<Class>` that older files may carry, resolving it to the same class.
+The record of a run keeps the spelling of the file it ran.
 
 ### Stating a size instead of letting the system size it
 

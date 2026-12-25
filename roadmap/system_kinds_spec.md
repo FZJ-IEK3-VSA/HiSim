@@ -818,7 +818,6 @@ LPG and car profile resolution; the meters' carriers; the `NaN` fall-through bra
 | Gate | Enforces | Lives today | Scope it gets |
 |---|---|---|---|
 | golden check | every (setup, parameters) pair reproduces its KPI leaves in Python, twin and composed mode | `scripts/golden_check.py`, `golden_kpis.py`, `golden_config.json`; `.github/workflows/golden-check.yml`, `golden-year.yml`; `tests/test_golden_matrix.py` (every setup is in the config) | every kind (D8) |
-| twin freshness | every setup re-records byte-identically; no skip list; no two parameter files describe one run | `scripts/record_all_setups.py --check`; `.github/workflows/energy-system-freshness.yml`; `tests/test_energy_system_recording_fleet.py` | every kind; checks the `setup_kind` key |
 | parity | a Python setup equals its twin, wiring and results | `scripts/p3_parity_check.py`; `tests/test_p3_parity.py` | every kind |
 | schema | the committed schema equals a fresh export; every twin validates | `tests/test_energy_system_schema.py` | every kind |
 | port coverage | every component class declares ports or is exempt with a reason stated on its own body; an exempt class declares nothing | `tests/test_energy_port_coverage.py`, `tests/component_sweep.py` (sizes every preset against `ComponentSweep.REFERENCE_HOUSE`, a single-family archetype) | L; the reference house is R-shaped (a commercial sweep when a commercial archetype exists) |

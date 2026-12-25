@@ -76,13 +76,13 @@ Ready to contribute? Here's how to set up `hisim` for local development.
 
    Now you can make your changes locally.
 
-5. When you're done making changes, check that your changes pass flake8 and the
+5. When you're done making changes, check that your changes pass ruff and the
    tests on Python 3.12::
 
-    $ flake8 hisim tests
+    $ ruff check .
     $ pytest
 
-   To get flake8, just pip install it into your virtualenv.
+   To get ruff, just pip install it into your virtualenv.
 
 6. Commit your changes and push your branch to GitHub::
 

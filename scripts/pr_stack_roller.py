@@ -492,7 +492,7 @@ def _try_retry_flakes(
     return real_failures, retry_notes
 
 
-def roll_once(
+def roll_once(  # pylint: disable=too-many-return-statements  # one return per outcome of a round
     client: GitHubClient,
     config: RollerConfig,
     retries_used: Dict[Tuple[int, int], int],

@@ -2,7 +2,6 @@
 from types import ModuleType
 from typing import List, Optional, Set, TypedDict, Union
 from pathlib import Path as Pathlibpath
-import importlib
 import importlib.machinery
 import importlib.util
 from dataclasses import dataclass, field

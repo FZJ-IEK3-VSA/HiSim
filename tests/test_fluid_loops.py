@@ -334,6 +334,7 @@ class RecordedSystems:
                 "dynamic_components",
                 "electrolyzer_with_renewables",
                 "simple_air_conditioner_household_building_sizer",
+                "simple_air_conditioner_household_building_sizer.composed",
                 "simple_system_setup_one",
                 "simple_system_setup_two",
                 "two_electric_cars",

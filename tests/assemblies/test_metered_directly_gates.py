@@ -1,4 +1,4 @@
-"""Build-only gates for the metered_directly shape of every composed family.
+"""Build-only gates for the metered_directly shape of every composed family that has an energy manager.
 
 Each row of :data:`~hisim.energy_system.assemblies.twins.COMPOSED_TWINS` is derived from its composed file by
 :func:`~hisim.energy_system.assemblies.twins.metered_directly_shape` — the battery and control imports and the
@@ -21,7 +21,7 @@ from hisim.energy_system.assemblies.testing.isolation import SIMULATION_PARAMETE
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin, metered_directly_shape
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
-from tests.assemblies.test_twin_gates import gate
+from tests.assemblies.test_twin_gates import gate, has_battery
 from tests.assemblies.twin_gate import ENERGY_SYSTEMS, Run, TwinGate, check_components, check_sequence
 
 
@@ -106,7 +106,11 @@ def build_metered_directly(entry: ComposedTwin, directory: Path) -> Dict[str, An
     return document
 
 
-@pytest.fixture(scope="module", name="metered_directly_built", params=sorted(COMPOSED_TWINS))
+@pytest.fixture(
+    scope="module",
+    name="metered_directly_built",
+    params=[stem for stem in sorted(COMPOSED_TWINS) if has_battery(stem)],
+)
 def fixture_metered_directly_built(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Tuple[TwinGate, Run]:

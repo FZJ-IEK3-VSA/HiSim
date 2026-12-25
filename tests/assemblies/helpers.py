@@ -77,9 +77,10 @@ class Real:
     )
     BUILDING: ClassVar[str] = (
         "Building: {class: hisim.components.building.Building, preset: german_single_family_home, "
-        "config: {number_of_apartments: 1.0, enable_opening_windows: true}, "
-        "inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}], "
-        "ports: {heating: {partner: [HeatDistribution, ElectricHeating], optional: true}}, "
+        "config: {number_of_apartments: 1.0}, "
+        "inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}, {$port: cooling}], "
+        "ports: {heating: {partner: [HeatDistribution, ElectricHeating], optional: true}, "
+        "cooling: {partner: SimpleAirConditioner, optional: true}}, "
         "observes: [{flow: HEAT_TO_BUILDING}]}"
     )
     #: The room thermostat beside a built building, the source of its room band and of the heating set point the

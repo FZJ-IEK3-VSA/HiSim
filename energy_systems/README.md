@@ -538,8 +538,8 @@ cylinder's solar coil),
 `dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
-`supply/district_heating_connection` and `mobility/electric_car` (the car, its battery and the charge controller of its
-wallbox). `household_heatpump_building_sizer.composed.energy_system.yaml` is the site of
+`supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
+wallbox) and `cooling/simple_air_conditioner` (a split unit and its controller). `household_heatpump_building_sizer.composed.energy_system.yaml` is the site of
 the heat-pump twin plus six of them (the heat pump with DHW, the cylinder, the array, the battery, the energy manager
 and the grid); the composed files of the gas, oil, pellets, wood-chips and hydrogen-boiler twins
 (`household_<fuel>_building_sizer.composed.energy_system.yaml`) are the same site plus seven (the fuel's boiler and its
@@ -559,7 +559,9 @@ secondary, solar coil, through the cylinder's default connections.
 `household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
 site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
 home battery. A second car imported beside a battery needs a weight written on its feed, because the next free one, 6,
-is the battery's. The table
+is the battery's. `simple_air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only
+cooled: the site plus the air conditioner and the grid. The air conditioner and a heating assembly cannot stand in one
+file, because both would feed the building's one input of heat delivered. The table
 `hisim/energy_system/assemblies/twins.py` names every composed file, its twin and the rename of its members to the
 twin's names. `tests/assemblies/test_twin_gates.py`, on `tests/assemblies/twin_gate.py`, runs one gate per row: it
 expands the composed file, renames its members and asserts the twin outside the listed intended differences: G7 (the

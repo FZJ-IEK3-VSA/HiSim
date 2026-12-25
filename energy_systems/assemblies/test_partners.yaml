@@ -40,8 +40,9 @@ partners:
     # need a reader in every location (D-h of roadmap/device_location_spec.md), the subject's member or a partner, and
     # are 0 here, where the house's TABULA row puts its technical room in an unheated cellar.
     # It reads the heating season of the heating curve, as every building does: its demand heats only in the heating
-    # season and cools only outside it, and its occupants open the windows only outside it. It reads its room band from
-    # the room thermostat, as every building does.
+    # season and cools only outside it. Its windows stay closed, since a building refuses an air conditioner beside
+    # open windows. It reads its room band from the room thermostat, as every building does. Its `cooling` port reads the
+    # air conditioner beside it, if there is one.
     serves: [{partner: Building}, {fact: heating_load_in_watt}, {fact: number_of_apartments}, {fact: roof_area_in_m2},
              {fact: technical_room_location}]
     requires: [Weather, Household, RoomThermostat, HeatingCurveController]
@@ -50,10 +51,10 @@ partners:
       preset: german_single_family_home
       config:
         number_of_apartments: 1.0
-        enable_opening_windows: true
-      inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}]
+      inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}, {$port: cooling}]
       ports:
         heating: {partner: [HeatDistribution, ElectricHeating], optional: true}   # ThermalPowerDelivered
+        cooling: {partner: SimpleAirConditioner, optional: true}                  # HeatRemovedByCoolingInWatt, ThermalPowerDelivered
       observes: [{flow: HEAT_TO_BUILDING}]                                       # HeatToHeatedZoneInWatt
   RoomThermostat:
     # The room thermostat: the house's room band, 20 °C heating and 25 °C cooling, which the building and the heating

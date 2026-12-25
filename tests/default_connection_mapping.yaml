@@ -100,6 +100,8 @@ static:
       - [HeatDistribution, HeatDrawnForCoolingInWatt, HeatRemovedByCoolingInWatt]
       - [ElectricHeating, ThermalOutputShPower, ThermalPowerDelivered]
       - [ElectricHeating, ThermalOutputShPower, HeatReceivedInWatt]
+      - [SimpleAirConditioner, ThermalPowerDelivered, ThermalPowerDelivered]
+      - [SimpleAirConditioner, HeatDrawnForCoolingInWatt, HeatRemovedByCoolingInWatt]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [RoomThermostat, SetHeatingTemperatureInCelsius, SetHeatingTemperatureInCelsius]
       - [RoomThermostat, SetCoolingTemperatureInCelsius, SetCoolingTemperatureInCelsius]

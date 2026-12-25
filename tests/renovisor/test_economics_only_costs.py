@@ -405,7 +405,7 @@ class TestTheSizeBases:
         ids=["evaporative cooler", "unit that only heats"],
     )
     def test_a_unit_that_is_not_simulated_and_states_no_cooling_capacity_is_unpriced(self, options: Dict[str, Any]) -> None:
-        """HiSim assumes no size for a unit it does not simulate: it is one unit without a price, and the note says why."""
+        """No size is assumed for a unit HiSim does not simulate: it is one unit without a price, and the note says why."""
         facts, _assets, result = built(request_with({"id": "air_conditioners", "options": options}))
 
         assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (1.0, Units.ANY)

@@ -778,9 +778,7 @@ class EconomicsOnlyCosts:
             path = self._option_path(occurrence, str(part.option))
             statement = RequestCostOrigins.request_field(path, "the rated power in kW") if basis is SizeBasis.CAPACITY else RequestCostOrigins.request_field(path)
             return SizedPart(stated, self.STATED_SIZE_UNITS[basis], 1, statement)
-        if basis is SizeBasis.CAPACITY:
-            return self._unsized(part)
-        return self._element_size(occurrence.id, part)
+        return self._unsized(part) if basis is SizeBasis.CAPACITY else self._element_size(occurrence.id, part)
 
     def _unsized(self, part: CostPart) -> SizedPart:
         """Return one unpriced unit for a part whose rated power the request leaves unstated."""

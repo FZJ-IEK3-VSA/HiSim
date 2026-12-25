@@ -57,6 +57,68 @@ def test_github_is_asked_again_only_after_a_change(stack: Stack, asked: List[int
     stack.commit("branch-2", 5, "one more line")
     follower.label_for_the_panel()
     assert asked == [2, 2]
+    stack.pull_requests[2]["baseRefName"] = "branch-3"
+    follower.label_for_the_panel()
+    assert asked == [2, 2, 2], "against another target it changes other lines"
+
+
+def test_a_reviewed_draft_goes_to_the_panel_once_it_is_ready(stack: Stack, asked: List[int]) -> None:
+    """Marking it ready changes neither its commit nor its labels."""
+    stack.pull_requests[2].update({"labels": REVIEWED, "isDraft": True})
+    follower = stack.follower()
+    follower.label_for_the_panel()
+    assert not asked
+    stack.pull_requests[2]["isDraft"] = False
+    follower.label_for_the_panel()
+    assert asked == [2]
+
+
+def test_one_without_an_answer_holds_up_no_other(stack: Stack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """At first GitHub cannot list the files of the lowest one, later it can."""
+    answers = {1: False}
+
+    def changed_files(_self: Any, pr_number: int) -> List[ChangedFile]:
+        """Fail for a pull request without an answer."""
+        if not answers.get(pr_number, True):
+            raise RuntimeError("HTTP 500")
+        return [ChangedFile("hisim/simulator.py", "modified", 101)]
+
+    monkeypatch.setattr("scripts.pr_stack.panel.PanelClient.changed_files", changed_files)
+    stack.pull_requests[1]["labels"] = stack.pull_requests[2]["labels"] = REVIEWED
+    follower = stack.follower()
+    follower.label_for_the_panel()
+    assert [change for change in stack.label_changes if change.startswith("POST")] == ["POST 2/labels"]
+    assert '"no_answer_about": 1' in capsys.readouterr().out
+    answers[1] = True
+    follower.label_for_the_panel()
+    assert "POST 1/labels" in stack.label_changes
+
+
+def test_too_many_questions_end_the_look_at_once(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """GitHub would refuse the next question too, for the panel's rule as for the CI."""
+    asked: List[int] = []
+
+    def refuse(_self: Any, pr_number: int) -> Any:
+        """Note the question and refuse it."""
+        asked.append(pr_number)
+        raise RuntimeError("gh: API rate limit exceeded for user (HTTP 403)")
+
+    monkeypatch.setattr("scripts.pr_stack.panel.PanelClient.changed_files", refuse)
+    monkeypatch.setattr("scripts.pr_stack.next_up.NextClient.with_checks", refuse)
+    stack.pull_requests[1]["labels"] = stack.pull_requests[2]["labels"] = REVIEWED
+    follower = stack.follower()
+    with pytest.raises(RuntimeError, match="rate limit"):
+        follower.label_for_the_panel()
+    assert asked == [1]
+    with pytest.raises(RuntimeError, match="rate limit"):
+        follower.start_next_ci()
+
+
+def test_the_repeated_look_leaves_out_the_checks_of_the_unreviewed(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a look that asks GitHub about the checks of every open pull request twice a minute."""
+    stack.pull_requests[1]["labels"] = []
+    monkeypatch.setattr("scripts.pr_stack.next_up.NextClient.with_checks", lambda _self, number: pytest.fail(f"asked for the checks of {number}"))
+    stack.follower().renew_labels()
 
 
 @pytest.mark.parametrize("change", [{"isDraft": True}, {"labels": [*REVIEWED, {"name": PanelRule.LABEL}]}], ids=["a draft", "it has the label"])

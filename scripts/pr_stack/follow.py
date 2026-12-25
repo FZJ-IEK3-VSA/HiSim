@@ -51,8 +51,6 @@ class Follower:
 
     #: GitHub shows the runners only to an administrator of the repository.
     NO_ADMINISTRATOR = "HTTP 403"
-    #: GitHub gives the same code to somebody who asks too often; that passes.
-    TOO_MANY_QUESTIONS = "rate limit"
     #: So often in a row a step may fail while GitHub answers.
     MAXIMAL_FAILURES = 10
     #: While GitHub does not answer, the pause between two looks doubles up to this. It is the whole pause at once when GitHub
@@ -195,7 +193,7 @@ class Follower:
         try:
             result = self.ci_starter.start_next()
         except RuntimeError as failure:
-            if self.NO_ADMINISTRATOR not in str(failure) or self.TOO_MANY_QUESTIONS in str(failure):
+            if self.NO_ADMINISTRATOR not in str(failure) or self.client.TOO_MANY_QUESTIONS in str(failure):
                 raise
             self.starts_ci = False
             print(json.dumps({"no_ci_starts": str(failure)}), flush=True)
@@ -242,7 +240,7 @@ class Follower:
             except RuntimeError as failure:
                 if any(lasting in str(failure) for lasting in self.LASTING_FAILURES):
                     raise
-                if self.TOO_MANY_QUESTIONS in str(failure):
+                if self.client.TOO_MANY_QUESTIONS in str(failure):
                     pause = self.MAXIMAL_SECONDS_BETWEEN_LOOKS
                 print(json.dumps({"no_answer": str(failure), "next_look_in_seconds": pause}), flush=True)
                 time.sleep(pause)
@@ -268,7 +266,7 @@ class Follower:
                         reports_are_due = time.monotonic() + self.SECONDS_BETWEEN_REPORTS
                 failures = 0
             except RuntimeError as failure:
-                if self.TOO_MANY_QUESTIONS in str(failure):
+                if self.client.TOO_MANY_QUESTIONS in str(failure):
                     print(json.dumps({"no_answer": str(failure), "next_look_in_seconds": self.MAXIMAL_SECONDS_BETWEEN_LOOKS}), flush=True)
                     time.sleep(self.MAXIMAL_SECONDS_BETWEEN_LOOKS)
                     continue
@@ -290,23 +288,35 @@ class Follower:
         """Send each open pull request to the review panel that needs it, as soon as its first review is done.
 
         The rule takes several questions to GitHub, so it is applied to a pull request only when its last commit, its target
-        or its labels changed since the last look. One that ``follow`` has yet to prepare after a merge waits: until then
+        or its labels changed since the last look, or when a draft became ready. A question GitHub does not answer is repeated at the
+        next look and holds up no other pull request. One that ``follow`` has yet to prepare after a merge waits: until then
         GitHub counts the merged changes as its own. Example: 20 lines on top of a merged pull request of 300 lines are shown
         as 320, which is no reason for the panel.
         """
         for item in self.client.open_pull_requests():
-            state = (item.head_sha, item.base_ref, frozenset(item.labels))
+            state = (item.head_sha, item.base_ref, item.is_draft, frozenset(item.labels))
             if self._seen_by_the_rule.get(item.number) == state:
                 continue
-            if item.is_reviewed and not item.is_draft and PanelRule.LABEL not in item.labels:
-                if item.base_ref == ReadyRule.MAIN:
-                    self.checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, f"refs/pull/{item.number}/head")
-                    if merged_and_not_prepared(self.checkout, item.head_sha) is not None:
-                        continue
-                result = label_for_panel(self.client, [item], self.dry_run)
-                if result["labelled"]:
-                    print(json.dumps({"to_the_panel": result["labelled"]}), flush=True)
-            self._seen_by_the_rule[item.number] = state
+            try:
+                if self._panel_rule_is_applied(item):
+                    self._seen_by_the_rule[item.number] = state
+            except RuntimeError as failure:
+                if self.client.TOO_MANY_QUESTIONS in str(failure):
+                    raise
+                print(json.dumps({"no_answer_about": item.number, "because": str(failure)}), flush=True)
+
+    def _panel_rule_is_applied(self, item: PullRequestSnapshot) -> bool:
+        """Label one pull request if the rule asks for it; return ``False`` when ``follow`` has to prepare it first."""
+        if not item.is_reviewed or item.is_draft or PanelRule.LABEL in item.labels:
+            return True
+        if item.base_ref == ReadyRule.MAIN:
+            self.checkout.git("fetch", "--quiet", "origin", ReadyRule.MAIN, f"refs/pull/{item.number}/head")
+            if merged_and_not_prepared(self.checkout, item.head_sha) is not None:
+                return False
+        result = label_for_panel(self.client, [item], self.dry_run)
+        if result["labelled"]:
+            print(json.dumps({"to_the_panel": result["labelled"]}), flush=True)
+        return True
 
     def renew_labels(self) -> None:
         """Keep the label ``ready to merge`` true and print what can be merged, but only when a label changed."""

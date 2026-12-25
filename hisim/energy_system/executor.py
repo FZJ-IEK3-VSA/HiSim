@@ -36,7 +36,7 @@ import datetime
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 
@@ -51,7 +51,12 @@ from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.comments import AnnotatedEmitter, write_record
 from hisim.energy_system.configure import ConfigurationOutcome, ConfiguredSystem, configure_energy_system
 from hisim.energy_system.document import RawDocument
-from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemFormatError
+from hisim.energy_system.errors import (
+    EnergySystemCatalogueError,
+    EnergySystemErrorId,
+    EnergySystemFormatError,
+    EnergySystemRuleError,
+)
 from hisim.energy_system.groups import ExpansionRecord, expand_groups
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.model import EnergySystemFile
@@ -76,6 +81,7 @@ from hisim.simulationparameters import (
     SimulationWindowError,
     WeatherYearError,
 )
+from hisim.simulator import ProgressCallback
 
 
 class SimulationParametersReader:
@@ -373,21 +379,22 @@ class EnergySystemExecutor:
             The built system, its simulator ready for the run.
 
         Raises:
-            EnergySystemError: For any condition of the error catalogue; the file is rejected at
-                the earliest stage that can decide it, and nothing is constructed before the
-                sizing of the whole system has succeeded.
-            SetupRuleViolation: Listing every fault of the ``LOAD`` rules on the declared or the expanded file, or
-                of the ``BUILD`` rules that read the built file, as an ``EnergySystemWiringError`` when only the
-                wiring rules found faults.
+            EnergySystemError: For any condition of the error catalogue or any setup-rule refusal
+                of the ``LOAD`` or ``BUILD`` stage; the file is rejected at the earliest stage that
+                can decide it, and nothing is constructed before the sizing of the whole system has
+                succeeded.
         """
         built = self.construct()
         try:
             SetupRuleRegistry.collect().run(RuleStage.BUILD, built.built_document(), built.model.setup_kind)
         except SetupRuleViolation as violation:
+            refusal = EnergySystemRuleError.wrap_if_needed(violation)
             cause = built.wired.construction_cause()
             if cause is None:
-                raise
-            raise violation from cause
+                if refusal is violation:
+                    raise
+                raise refusal from violation.__cause__
+            raise refusal from cause
         self.connect(built)
         return built
 
@@ -423,13 +430,12 @@ class EnergySystemExecutor:
             The built system, its components not yet connected and its simulator still empty (:meth:`connect`).
 
         Raises:
-            EnergySystemError: For any condition of the error catalogue.
-            SetupRuleViolation: Listing every fault of the ``LOAD`` rules, the structural rules of the declared
-                file (:meth:`declared_document`) and of the expanded file (:meth:`loaded_document`) among them.
+            EnergySystemError: For any condition of the error catalogue or any setup-rule refusal
+                of the ``LOAD`` or ``BUILD`` stage.
         """
-        SetupRuleRegistry.collect().run(RuleStage.LOAD, self.declared_document(), self.model.setup_kind)
+        self._run_load_rules(self.declared_document())
         expanded, expansion, imports = self.expand()
-        SetupRuleRegistry.collect().run(RuleStage.LOAD, self.loaded_document(expanded, imports), self.model.setup_kind)
+        self._run_load_rules(self.loaded_document(expanded, imports))
         file = self.source_energy_system or None
         try:
             bindings = validate_classes(expanded, file=file, source_map=imports.source_map)
@@ -476,6 +482,16 @@ class EnergySystemExecutor:
             rerun=self.rerun,
             imports=imports,
         )
+
+    def _run_load_rules(self, document: LoadedDocument) -> None:
+        """Run the ``LOAD`` setup rules on one document, guaranteeing every refusal is an :class:`EnergySystemError`."""
+        try:
+            SetupRuleRegistry.collect().run(RuleStage.LOAD, document, self.model.setup_kind)
+        except SetupRuleViolation as violation:
+            refusal = EnergySystemRuleError.wrap_if_needed(violation)
+            if refusal is violation:
+                raise
+            raise refusal from violation.__cause__
 
     def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
         """Expands the file's imports, then its groups and variants: the file the run builds.
@@ -648,8 +664,8 @@ def build_energy_system(
         The built system, its simulator registered and wired.
 
     Raises:
-        EnergySystemError: For any condition of the error catalogue.
-        SetupRuleViolation: Listing every fault of the setup rules of the ``LOAD`` or the ``BUILD`` stage.
+        EnergySystemError: For any condition of the error catalogue or any setup-rule refusal of
+            the ``LOAD`` or ``BUILD`` stage.
     """
     path = Path(energy_system_path)
     document, origin = RawDocument.read(path)
@@ -756,13 +772,15 @@ def simulate_energy_system(
     rerun: bool = False,
     simulation_parameters_path: Any = "",
     assembly_resolver: Optional[AssemblyResolver] = None,
+    record_directory: Optional[str] = None,
+    progress_callbacks: Sequence[ProgressCallback] = (),
 ) -> BuiltEnergySystem:
     """Builds an energy-system file against parameters in hand, writes its run records and simulates it.
 
     The run itself, shared by :func:`run_energy_system`, which reads the parameters from a file, and by
-    callers that build them in memory (the golden runner, ``scripts/runner.py``). It does not open a
-    calculation: the caller runs it inside one (:class:`~hisim.calculation_scope.CalculationScope`), so
-    that its writes are guarded. For example, ``run_energy_system`` calls it with the parameters it read
+    callers that build them in memory (the golden runner, ``scripts/runner.py``, RenoVisor). It does not
+    open a calculation: the caller runs it inside one (:class:`~hisim.calculation_scope.CalculationScope`),
+    so that its writes are guarded. For example, ``run_energy_system`` calls it with the parameters it read
     and the path of their file, the golden runner with the parameters of a golden parameter set.
 
     Args:
@@ -773,13 +791,15 @@ def simulate_energy_system(
         simulation_parameters_path: Path of the parameters file, when the caller read them from one; the
             run record names it.
         assembly_resolver: Finds the assemblies the file imports; this machine's search path when omitted.
+        record_directory: Where the four run records go; the simulation's result directory when omitted.
+        progress_callbacks: Registered on the simulator before the time loop starts.
 
     Returns:
         The built system, after the simulation has finished; its simulator's parameters carry the result
         directory the run wrote to.
 
     Raises:
-        EnergySystemError: For any condition of the error catalogue.
+        EnergySystemError: For any condition of the error catalogue or setup-rule refusal.
     """
     built = build_energy_system(
         energy_system_path,
@@ -788,7 +808,12 @@ def simulate_energy_system(
         simulation_parameters_path=simulation_parameters_path,
         assembly_resolver=assembly_resolver,
     )
-    write_records(built, built.simulator.get_simulation_parameters().result_directory)
+    write_records(
+        built,
+        record_directory if record_directory is not None else built.simulator.get_simulation_parameters().result_directory,
+    )
+    for callback in progress_callbacks:
+        built.simulator.add_progress_callback(callback)
     log.information(f"Starting the simulation of '{built.model.name}'.")
     built.simulator.run_all_timesteps()
     log.information(
@@ -804,6 +829,7 @@ def run_energy_system(
     result_directory: Optional[str] = None,
     rerun: bool = False,
     assembly_resolver: Optional[AssemblyResolver] = None,
+    progress_callbacks: Sequence[ProgressCallback] = (),
 ) -> BuiltEnergySystem:
     """Runs one energy-system file over one simulation period and writes its results.
 
@@ -822,6 +848,7 @@ def run_energy_system(
             ``metadata`` block acceptable.
         assembly_resolver: Finds the assemblies the file imports; this machine's search path
             when omitted (the assembly test harness hands in the library under test).
+        progress_callbacks: Registered on the simulator before the time loop starts.
 
     Returns:
         The built system, after the simulation has finished; its simulator's parameters carry
@@ -832,8 +859,8 @@ def run_energy_system(
     directories.
 
     Raises:
-        EnergySystemError: For any condition of the error catalogue, raised before the first
-            component is constructed wherever the condition allows it.
+        EnergySystemError: For any condition of the error catalogue or setup-rule refusal, raised
+            before the first component is constructed wherever the condition allows it.
         StrayWriteError: When the run wrote outside its result directory and the cache directories.
     """
     with CalculationScope.open(label=str(energy_system_path), run_directory=result_directory):
@@ -847,4 +874,5 @@ def run_energy_system(
             rerun=rerun,
             simulation_parameters_path=simulation_parameters_path,
             assembly_resolver=assembly_resolver,
+            progress_callbacks=progress_callbacks,
         )

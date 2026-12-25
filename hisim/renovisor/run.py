@@ -39,7 +39,7 @@ import yaml
 from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
 from hisim.calculation_scope import CalculationScope
-from hisim.energy_system.executor import build_energy_system, write_records
+from hisim.energy_system.executor import ProgressCallback, simulate_energy_system
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import apply
 from hisim.renovisor.contract import ContractFiles
@@ -51,7 +51,6 @@ from hisim.renovisor.simulation import EconomicSetup, Period, SimulationSetup
 from hisim.renovisor.translate import TranslatedSystem, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 from hisim.simulationparameters import SimulationParameters
-from hisim.simulator import ProgressCallback
 
 
 class ExitCode(IntEnum):
@@ -161,9 +160,8 @@ class EnergySystemSimulationRunner:
     system it was running behind -- which is when such a description is worth the most.
 
     Args:
-        progress_callbacks: Registered on the simulator before its time loop starts
-            (:meth:`hisim.simulator.Simulator.add_progress_callback`); the calculation passes the
-            one that writes its progress lines.
+        progress_callbacks: Registered through :func:`hisim.energy_system.executor.simulate_energy_system`
+            before the time loop starts; the calculation passes the one that writes its progress lines.
     """
 
     def __init__(self, progress_callbacks: Sequence[ProgressCallback] = ()) -> None:
@@ -181,17 +179,19 @@ class EnergySystemSimulationRunner:
         Args:
             energy_system_path: The file the translator wrote.
             parameters: The parameters, their result directory already set.
-            record_directory: Where the three records go; the output directory, so that a
+            record_directory: Where the four records go; the output directory, so that a
                 caller finds them beside the file that produced them.
 
         Raises:
-            EnergySystemError: For any condition of the energy-system error catalogue.
+            EnergySystemError: For any condition of the energy-system error catalogue or
+                setup-rule refusal.
         """
-        built = build_energy_system(energy_system_path, parameters)
-        write_records(built, str(record_directory))
-        for callback in self._progress_callbacks:
-            built.simulator.add_progress_callback(callback)
-        built.simulator.run_all_timesteps()
+        simulate_energy_system(
+            energy_system_path,
+            parameters,
+            record_directory=str(record_directory),
+            progress_callbacks=self._progress_callbacks,
+        )
 
 
 class LifecycleCostsMissingError(RuntimeError):

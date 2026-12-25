@@ -5,7 +5,7 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import re
-from typing import ClassVar, Dict, Tuple
+from typing import ClassVar, Dict, List, Tuple
 
 import numpy as np
 import pandas as pd

@@ -18,14 +18,16 @@ document's ``name``, the hash of the request body, which differs because the bod
 translator version its ``description`` names (3.0.0 then, :data:`TRANSLATOR_VERSION` now); and the
 emitters' design-supply class, which every translation writes since bead
 hisim-emitter-design-point-by-generator-f3c5 and the v1 translator did not (the baseline's radiators
-``CONVENTIONAL`` for its gas boiler, the package's new floor heating ``LOW_TEMPERATURE`` for its heat
+``CONVENTIONAL`` for its gas boiler, the package's new emitters ``LOW_TEMPERATURE`` for its heat
 pump since bead hisim-renovisor-kept-emitter-design-point-f080). Since contract ``a2dc2f4`` the
 package's PV is a fourth: the roof share is gone from the contract, and the v2 mockup states the
 array as one face record of 12 030 W, the power v1's 60 % share came to on this house (12 029.54 W,
 which HiSim's roof-area law gave at sizing), where the v1 file states the share. Since bead
 hisim-renovisor-drop-52c-rating-floor-3c7r the package's heat-pump rating flow temperature is a
 fifth: the v1 translator enforced a 52 °C floor even on floor heating, whereas the current
-translator rates the heat pump at the floor-heating design flow temperature of 35 °C.
+translator rates the heat pump at the emitters' design flow temperature. The package's emitters are a
+sixth: its low-temperature radiators are written as themselves since Ireland has a cost row for them
+(translator 6.4.0), where the v1 translator wrote floor heating.
 """
 
 from pathlib import Path
@@ -90,7 +92,7 @@ class TestTheMockupUnderBothSchemaVersions:
     HP_CONFIG_PATH: ClassVar[Tuple[str, str, str]] = ("components", "MoreAdvancedHeatPumpHPLib", "config")
     HP_RATING_FLOW_FIELD: ClassVar[str] = "flow_temperature_in_celsius"
     V1_HP_RATING_FLOW_C: ClassVar[float] = 52.0
-    V2_HP_RATING_FLOW_C: ClassVar[float] = 35.0
+    V2_HP_RATING_FLOW_C: ClassVar[float] = 45.0
 
     @classmethod
     def recorded(cls, file_name: str) -> Dict[str, Any]:
@@ -99,10 +101,11 @@ class TestTheMockupUnderBothSchemaVersions:
 
     @pytest.mark.parametrize(("with_package", "file_name"), [(True, "package.energy_system.yaml"), (False, "baseline.energy_system.yaml")])
     def test_the_energy_system_is_the_v1_translators_but_for_its_name(self, with_package: bool, file_name: str) -> None:
-        """Every key of the file is the v1 translator's, but the name, the translator version, one newer field and the PV.
+        """Every key of the file is the v1 translator's, but the name, the version, one newer field, the PV and the emitters.
 
         The newer field is the emitters' design-supply class, which the v1 translator did not write; the package's PV
-        states its power where the v1 file states a roof share.
+        states its power where the v1 file states a roof share, and its emitters are the radiators the request names
+        where the v1 file has floor heating.
         """
         v2 = self.translated(with_package)
         v1 = self.recorded(file_name)
@@ -111,9 +114,13 @@ class TestTheMockupUnderBothSchemaVersions:
         controller_config = v2
         for key in self.DESIGN_SUPPLY_CLASS_PATH:
             controller_config = controller_config[key]
-        # The package's new floor heating is designed for its heat pump, the baseline's radiators for its gas boiler.
+        # The package's new radiators are designed for its heat pump, the baseline's radiators for its gas boiler.
         assert controller_config.pop(self.DESIGN_SUPPLY_CLASS_FIELD) == ("LOW_TEMPERATURE" if with_package else "CONVENTIONAL")
         if with_package:
+            v1_emitters = v1
+            for key in self.DESIGN_SUPPLY_CLASS_PATH:
+                v1_emitters = v1_emitters[key]
+            assert (v1_emitters.pop("heating_system"), controller_config.pop("heating_system")) == ("FLOORHEATING", "LOW_TEMPERATURE_RADIATOR")
             v1_pv, v2_pv = (document[self.PV_CONFIG_PATH[0]][self.PV_CONFIG_PATH[1]][self.PV_CONFIG_PATH[2]] for document in (v1, v2))
             assert (v1_pv.pop(self.V1_SHARE[0]), v2_pv.pop(self.V2_POWER[0])) == (self.V1_SHARE[1], self.V2_POWER[1])
             v1_hp, v2_hp = (document[self.HP_CONFIG_PATH[0]][self.HP_CONFIG_PATH[1]][self.HP_CONFIG_PATH[2]] for document in (v1, v2))

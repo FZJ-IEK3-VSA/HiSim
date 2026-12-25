@@ -1362,52 +1362,10 @@ def _generator_assumption(generator: HeatGenerator) -> Optional[str]:
     return None
 
 
-class EmitterSubstitution:
-    """The emitter the translator writes when the requested one cannot be carried through.
-
-    HiSim models all three emitters of ``heat_distribution.type_of_system``, but the lifecycle
-    cost database for Ireland has no row for the low-temperature radiator, and decision D7 of the cost
-    specification aborts a whole evaluation on a subject it cannot price. A heat-pump package
-    asking for the emitter a heat-pump retrofit naturally installs would therefore end at exit 5
-    with nothing written, which is a worse answer than a stated approximation.
-
-    So that one value is written as surface heating -- ``FLOORHEATING``, the heat pump's other
-    low-temperature emitter, which is priced -- and the run reports it as ``not_implemented_yet``
-    with the whitelist's sentence beside it. The substitution lives here and the sentence lives
-    in ``not_implemented_yet.yaml``; the day ``devices_IE.json`` gains the missing
-    cost row, both go away together.
-    """
-
-    #: The emitter each substituted request value is written as. An emitter absent from this
-    #: table is written as itself.
-    WRITTEN_AS: ClassVar[Dict[HeatDistributionType, HeatDistributionType]] = {
-        HeatDistributionType.LOW_TEMPERATURE_RADIATOR: HeatDistributionType.SURFACE_HEATING,
-    }
-
-    @classmethod
-    def written_as(cls, requested: HeatDistributionType) -> HeatDistributionType:
-        """Return the emitter written into the energy-system file for *requested*.
-
-        Args:
-            requested: The emitter the renovated house carries.
-
-        Returns:
-            The substitute when there is one, otherwise *requested* itself.
-        """
-        return cls.WRITTEN_AS.get(requested, requested)
-
-    @classmethod
-    def is_substituted(cls, requested: HeatDistributionType) -> bool:
-        """Return whether *requested* is written as a different emitter than itself."""
-        return requested in cls.WRITTEN_AS
-
-
 def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> None:
     """Tell the heat distribution controller which emitters the dwelling has.
 
-    One of the catalogue's values is written as another (:class:`EmitterSubstitution`): the file
-    gets the substitute so the run is priced and completes, and the report gets the list's
-    ``not_implemented_yet`` line so nobody reads the result as the emitter they asked for. A house
+    Surface heating, low-temperature radiators and conventional radiators are each written as themselves. A house
     whose inventory says nothing about its emitters (null) gets conventional radiators, reported
     ``defaulted`` (§4); ``none`` beside electric heating is the house without a water circuit. A
     package that brings one (a heat pump, boiler or district heating) gives that house conventional
@@ -1441,7 +1399,7 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
                 key, {"type_of_system": requested.value}, note=note, target=target,
             )
             defaulted = True
-    member = EmitterSubstitution.written_as(requested).hisim_member
+    member = requested.hisim_member
     word = _catalogue_word(state, "heat_distribution_system", "type_of_system", requested.value)
     if not state.write(
         Targets.HEAT_DISTRIBUTION_CONTROLLER,
@@ -1455,9 +1413,6 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         return
     _emitter_rating(state, member, generator)
     if defaulted:
-        return
-    if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
-        state.listed(path, word)
         return
     if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
         state.report.used(path, target, value=member.name)
@@ -1488,8 +1443,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: lt.HeatDistributionS
     Args:
         state: The translation, its envelope and weather written and the emitter type written onto
             the twin's heat distribution controller.
-        emitter_type: The emitter type written, after the substitution of
-            :class:`EmitterSubstitution`.
+        emitter_type: The emitter type written.
         generator: The heat generator of the house after the package.
 
     Raises:

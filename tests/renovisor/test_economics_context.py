@@ -1478,15 +1478,11 @@ class TestTheEquipmentTheHouseAlreadyHas:
             assert subjects.get(kept) is None, kept
 
     def test_a_heating_installation_replaces_the_emitters_with_the_class_it_installs(self) -> None:
-        """Radiators replaced by the emitter the run simulates, and stamped with the measure.
-
-        The mockup asks for low-temperature radiators, which the translator writes as surface
-        heating (``EmitterSubstitution``); the register says what the engine will price.
-        """
+        """The old radiators are replaced by the low-temperature radiators the mockup asks for, stamped with the measure."""
         translated = _translated(_oil_house("heating_system", "heat_distribution_system"))
 
-        emitters = _registered(translated, ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR)
-        assert emitters.replaced_by_asset_classes == [ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING]
+        replacements = _registered(translated, ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR).replaced_by_asset_classes
+        assert replacements == [ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR]
         assert translated.report.to_json()["subjects"]["HeatDistributionSystem"] == "heat_distribution_system"
 
     def test_a_hot_water_system_measure_replaces_the_cylinder(self) -> None:

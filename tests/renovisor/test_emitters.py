@@ -573,7 +573,7 @@ class TestDesignDaySupply:
         assert supply.cannot_reach() is False
 
     def test_a_heat_pump_on_new_radiators_gets_them_at_55_45_and_is_not_flagged(self) -> None:
-        """New radiators beside a heat pump are 55/45 °C (D11) and need exactly 55 °C, below the 75 °C limit.
+        """New radiators beside a heat pump are 55/45 °C and need exactly 55 °C, below the 75 °C limit.
 
         Before bead f080 the translator wrote them at 70/55 °C, which needed 70 °C and was flagged.
         """
@@ -724,25 +724,22 @@ class TestTheTranslatorRatesTheEmitters:
     @pytest.mark.parametrize(
         "measures, design_point",
         [
-            ([], (35.0, 28.0)),
-            ([HEAT_PUMP_MEASURE], (35.0, 28.0)),
-            ([NEW_LOW_TEMPERATURE_RADIATORS], (35.0, 28.0)),
-            ([HEAT_PUMP_MEASURE, NEW_LOW_TEMPERATURE_RADIATORS], (35.0, 28.0)),
+            ([], (HeatDistributionSystemType.FLOORHEATING, 35.0, 28.0)),
+            ([HEAT_PUMP_MEASURE], (HeatDistributionSystemType.FLOORHEATING, 35.0, 28.0)),
+            ([NEW_LOW_TEMPERATURE_RADIATORS], (HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, 55.0, 45.0)),
+            ([HEAT_PUMP_MEASURE, NEW_LOW_TEMPERATURE_RADIATORS], (HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, 45.0, 35.0)),
         ],
         ids=["boiler", "heat pump", "boiler, new low-temperature radiators", "heat pump, new low-temperature radiators"],
     )
-    def test_floor_heating_is_35_28_under_every_generator(self, measures: List[Dict[str, Any]], design_point: Any) -> None:
-        """Floor heating is 35/28 °C under a boiler and a heat pump (D11).
-
-        New low-temperature radiators are written as floor heating until hisim-renovisor-translator-epc.1 (D9), so
-        they are 35/28 °C too; from then on they are 45/35 °C beside a heat pump.
-        """
+    def test_floor_heating_keeps_its_design_point_and_new_low_temperature_radiators_follow_the_generator(self, measures: List[Dict[str, Any]], design_point: Any) -> None:
+        """In a house with floor heating: that is 35/28 °C under a boiler and a heat pump, new low-temperature radiators 55/45 and 45/35 °C."""
         document = mockup(measures)
         document["home_inventory"]["already_performed_measures"]["heat_distribution_system"]["type_of_system"] = "surface_heating"
         curve = realized(translate(document))["HeatingCurveController"]
 
-        assert curve.heat_distribution_system_type is HeatDistributionSystemType.FLOORHEATING
-        assert (curve.emitter_design_supply_temperature_in_celsius, curve.emitter_design_return_temperature_in_celsius) == design_point
+        assert (
+            curve.heat_distribution_system_type, curve.emitter_design_supply_temperature_in_celsius, curve.emitter_design_return_temperature_in_celsius
+        ) == design_point
 
     def test_a_package_with_the_emitter_measure_sizes_new_emitters_to_its_own_load(self) -> None:
         """The probe pair's second half: the field stays AUTO, and the report states the rating its rule resolves to.

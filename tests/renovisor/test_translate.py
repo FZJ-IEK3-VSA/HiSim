@@ -1407,7 +1407,7 @@ class TestTheEmitterOnDirectElectricHeating:
         ],
     )
     def test_every_emitter_is_reported_as_not_used(self, emitter: str) -> None:
-        """Including the low-temperature radiator, whose surface-heating substitution does not apply here."""
+        """No emitter gives off heat without a water circuit."""
         document = baseline(
             {
                 "already_performed_measures.heating_system": {"type_of_system": "electric_heating"},
@@ -1423,7 +1423,7 @@ class TestTheEmitterOnDirectElectricHeating:
         assert not config_of(system, Targets.HEAT_DISTRIBUTION_CONTROLLER)
 
     @pytest.mark.parametrize(
-        "emitter, member", [("surface_heating", "FLOORHEATING"), ("conventional_radiator", "RADIATOR")]
+        "emitter, member", [("surface_heating", "FLOORHEATING"), ("low_temperature_radiator", "LOW_TEMPERATURE_RADIATOR"), ("conventional_radiator", "RADIATOR")]
     )
     def test_a_heat_pump_still_uses_it(self, emitter: str, member: str) -> None:
         """A generator with a water circuit is unchanged."""
@@ -1488,7 +1488,7 @@ class TestAnEmitterMeasureOnDirectElectricHeating:
         }
 
         assert set(conditioned) == {
-            "heat_distribution_system", "heat_distribution_system.type_of_system", "heat_distribution_system.type_of_system=low_temperature_radiator"
+            "heat_distribution_system", "heat_distribution_system.type_of_system"
         }
         assert {(when.field, frozenset(when.values)) for when in conditioned.values()} == {("heating.type_of_system", frozenset(without))}
 

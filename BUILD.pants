@@ -23,7 +23,6 @@ files(
 files(
     name="repo_metadata",
     sources=[
-        "Dockerfile",
         "Dockerfile.test",
         "setup.py",
         "setup.cfg",

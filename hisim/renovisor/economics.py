@@ -1905,21 +1905,22 @@ class EconomicContextBuilder:
         The equipment of :class:`TwinEquipment` a measure replaces is stamped with that measure
         -- the buffer a ``heating_system`` measure installs with the new generator carries
         ``heating_system`` -- where the run has the component at all. Kept equipment is stamped
-        with nothing, which the result document reads as a subject of the house as it was.
+        with nothing, which the result document reads as a subject of the house as it was. A generator
+        priced as another kind carries the note that says so (:meth:`GeneratorAssets.stand_in_note`).
         """
         for device in DeviceAssets.ALL:
             if device.measure_id in self._measure_ids:
                 result.subjects[device.component] = device.measure_id
-        if self._generator_component and self.HEATING_MEASURE_ID in self._measure_ids:
-            result.subjects[self._generator_component] = self.HEATING_MEASURE_ID
+        if self._generator_component:
+            result.subject_notes.update(GeneratorAssets.stand_in_note(self._generator_component, self._house.heating.type_of_system))
+            if self.HEATING_MEASURE_ID in self._measure_ids:
+                result.subjects[self._generator_component] = self.HEATING_MEASURE_ID
         if self._plan_twin is None:
             return
         for equipment in TwinEquipment.ALL:
             measure_id = equipment.measure_id or equipment.part_of
-            if measure_id is None or measure_id not in self._measure_ids:
-                continue
-            installed = self._plan_twin.cost_facts(equipment.component_class)
-            if installed is not None:
+            installed = self._plan_twin.cost_facts(equipment.component_class) if measure_id in self._measure_ids else None
+            if installed is not None and measure_id is not None:
                 result.subjects[installed[0]] = measure_id
 
     #: Percent in a whole, for turning a battery's state of health into a share.

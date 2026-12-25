@@ -83,6 +83,11 @@ def _heat_pump(**overrides) -> ComponentCostFacts:
     return ComponentCostFacts(asset_class=ComponentType.HEAT_PUMP, size=10.0, size_unit=Units.KILOWATT, **overrides)
 
 
+def _windows() -> ComponentCostFacts:
+    """20 m2 of windows priced from the German row, whose price grows in proportion to the size."""
+    return ComponentCostFacts(asset_class=ComponentType.WINDOWS_TRIPLE_GLAZED, size=20.0, size_unit=Units.SQUARE_METER)
+
+
 def _asset(**fields) -> ExistingAsset:
     """A registered 18 kW gas heater of 2009, with the given fields changed."""
     return replace(ExistingAsset(asset_class=ComponentType.GAS_HEATER, size=18.0, size_unit=Units.KILOWATT, installation_year=2009), **fields)
@@ -300,7 +305,7 @@ class TestDeviceRowReads:
 
     def test_a_linear_price_records_no_exponent(self, database):
         """A row without an exponent is priced linearly and states no exponent to cite."""
-        costing, ledger = _resolve(database, _heat_pump())
+        costing, ledger = _resolve(database, _windows())
         assert not any(ledger.get(record_id).parameter.endswith("scaling_exponent") for record_id in costing.ids_of(*CostingInput))
 
     def test_a_kept_asset_cites_its_age(self, database):

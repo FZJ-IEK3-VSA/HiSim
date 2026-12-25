@@ -183,6 +183,7 @@ class TestThePriceOfTheRenewal:
         """Its row then has a price and the new note, and the plan's own unpriced measure keeps its flag and note."""
         mapping = StageMapping(
             measure_ids={}, unpriced=[Windows.OLD, "external_insulation"], costless=[], notes={Windows.OLD: "no price", "external_insulation": "no price"},
+            reference_notes={Windows.OLD: "no price"},
             catalogue=StageCatalogue(measure_ids=(), costless_measure_ids=(), main_subjects={}),
         ).with_priced({Windows.OLD: "the price of the new windows"})
 

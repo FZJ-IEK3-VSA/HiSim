@@ -29,7 +29,8 @@ class ChangedFile:
 class PanelRule:
     """Decides which pull requests the panel looks at: much changed Python code of the package, or moved results.
 
-    Tests, data and documents do not count. A person can set the label on any other pull request.
+    Tests, data, documents and deleted files do not count: what still needs a deleted file fails a test or a check of the
+    types. A person can set the label on any other pull request.
     """
 
     LABEL = "review: panel"
@@ -52,7 +53,10 @@ class PanelRule:
         """
         if head_ref.startswith(cls.GENERATED_BRANCH_PREFIXES):
             return None
-        lines = sum(file.changed_lines for file in files if file.path.startswith("hisim/") and file.path.endswith(".py"))
+        lines = sum(
+            file.changed_lines for file in files
+            if file.path.startswith("hisim/") and file.path.endswith(".py") and file.status != "removed"
+        )
         if lines > cls.MAXIMAL_LINES_WITHOUT_PANEL:
             return f"{lines} changed lines of Python in hisim/"
         moved = [

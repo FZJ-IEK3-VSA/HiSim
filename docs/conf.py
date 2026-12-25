@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 # -- Project information -----------------------------------------------------
 
 project: str = 'House Infrastructure Simulator'
-copyright: str = '2020-2022, Forschungszentrum Jülich, IEK-3'
+copyright: str = '2020-2022, Forschungszentrum Jülich, IEK-3'  # noqa: A001  # Sphinx configuration variable name
 author: str = 'Vitor Hugo Bellotto Zago, Noah Pflugradt'
 
 # The full version, including alpha/beta/rc tags

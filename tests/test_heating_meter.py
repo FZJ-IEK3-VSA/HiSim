@@ -50,7 +50,7 @@ PATH: str = "../system_setups/household_for_test_gas_meter.py"
 @pytest.mark.extendedbase
 def test_house(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Run a household simulation with a heating meter and verify heat-consumption KPIs.
 
     Builds a full household system (building, heat pump, heat distribution system,

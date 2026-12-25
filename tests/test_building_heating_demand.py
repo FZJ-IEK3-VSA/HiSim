@@ -46,7 +46,7 @@ PATH: str = "../system_setups/household_for_test_building_heat_demand.py"
 @utils.measure_execution_time
 def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Test annual heating energy demand against TABULA reference values.
 
     Builds a household simulation with occupancy (LPG connector), weather

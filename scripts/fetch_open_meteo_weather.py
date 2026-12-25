@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Download one place's hourly weather year from Open-Meteo and write it as a weather file HiSim reads.
+r"""Download one place's hourly weather year from Open-Meteo and write it as a weather file HiSim reads.
 
 The files under ``hisim/inputs/weather/open_meteo/`` were made with it; their README lists the command of each. It needs
 no account. Open-Meteo's free service is for non-commercial use; the data is licensed CC BY 4.0.
 
 Example::
 
-    python scripts/fetch_open_meteo_weather.py --name "Bilbao airport" --latitude 43.298 --longitude -2.906 \\
+    python scripts/fetch_open_meteo_weather.py --name "Bilbao airport" --latitude 43.298 --longitude -2.906 \
         --elevation 39 --utc-offset 1 --directory hisim/inputs/weather/open_meteo/spain
 """
 

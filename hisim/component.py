@@ -41,7 +41,7 @@ class ComponentConnection:
     source_instance_name: Optional[str] = None
 
 
-class ComponentOutput:  # noqa: too-few-public-methods
+class ComponentOutput:
     """Used in the component class for defining an output."""
 
     def __init__(
@@ -151,7 +151,7 @@ class ComponentOutput:  # noqa: too-few-public-methods
         return self.component_name + " - " + self.display_name + " [" + self.load_type + " - " + self.unit + "]"
 
 
-class ComponentInput:  # noqa: too-few-public-methods
+class ComponentInput:
     """Used in the component class for defining an input."""
 
     def __init__(

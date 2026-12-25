@@ -480,7 +480,7 @@ class PortBinder:
         Raises:
             PortRefused: ``EF-7D`` naming the head and the imports and components declared.
         """
-        head = target.split(".")[0]
+        head = target.split(".", maxsplit=1)[0]
         if head not in self.declared:
             raise self.error(
                 EnergySystemErrorId.BOUND_PARTNER_ABSENT,

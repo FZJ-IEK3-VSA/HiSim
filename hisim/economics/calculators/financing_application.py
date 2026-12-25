@@ -302,6 +302,7 @@ class LoanTermRecords:
             decisions: The perspective's subsidy decisions in subject order.
             ledger: The evaluation's ledger.
             catalog: The catalog the decisions were made with; None when there was none, and then no award applies.
+            eligibility_provenance_ids_by_scheme: Optional mapping from scheme id to provenance record ids for eligibility.
 
         Returns:
             The resolved plan with the id of each term's record.

@@ -59,7 +59,7 @@ PATH = "../system_setups/household_for_test_ems.py"
 @pytest.mark.extendedbase
 def test_house(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Run a one-week household simulation with an EMS and compare outputs to KPIs.
 
     Builds a residential energy system (building, occupancy loads via the LPG,

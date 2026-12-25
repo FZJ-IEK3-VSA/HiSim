@@ -4648,7 +4648,7 @@ def _inert_axis_cause(field_name: str, billed: Tuple[str, ...], co2_priced: bool
     """Return the observed cause for one overridden field, or "" when it cannot be named."""
     if field_name == ZeroSwingCauses.CO2_PRICE_FIELD:
         return _co2_axis_cause(billed, co2_priced)
-    if field_name.split(".")[0] == ZeroSwingCauses.ENERGY_ESCALATION_STEM and "." in field_name:
+    if field_name.split(".", maxsplit=1)[0] == ZeroSwingCauses.ENERGY_ESCALATION_STEM and "." in field_name:
         carrier = field_name.split(".", 1)[1]
         if carrier.upper() not in billed:
             return f"the run books no {carrier.lower()} bill for the rate to escalate"

@@ -74,7 +74,7 @@ flake8 hisim tests
 mypy hisim/                        # uses mypy.ini
 ```
 
-Line length: 170 characters (black in `pyproject.toml`, pylint in `.pylintrc`; system_docs/coding_style.md).
+Line length: 170 characters (black and ruff in `pyproject.toml`, pylint in `pylintrc-critical-only`; system_docs/coding_style.md).
 
 ### Optional environment variables
 Set in a `.env` file in the repo root or as system env vars:

@@ -603,7 +603,7 @@ def test_an_import_with_instances_refuses_import_level_reserved_fields(tmp_path:
     )
     with pytest.raises(EnergySystemFormatError, match="EF-70") as refusal:
         expand_text(site(imports=imports_text), library.resolver())
-    key = reserved.split(":")[0]
+    key = reserved.split(":", maxsplit=1)[0]
     assert key in str(refusal.value) and "each instance states its own" in str(refusal.value)
 
 

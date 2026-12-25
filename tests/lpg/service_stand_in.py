@@ -242,7 +242,7 @@ class PylpgServiceStandIn:
             do_GET = respond  # noqa: N815  # the name the base class calls
             do_POST = respond  # noqa: N815  # likewise
 
-            def log_message(self, format: str, *args: Any) -> None:  # pylint: disable=redefined-builtin  # the base class's name
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002  # BaseHTTPRequestHandler names this parameter 'format'
                 """Print nothing."""
 
             def address_string(self) -> str:

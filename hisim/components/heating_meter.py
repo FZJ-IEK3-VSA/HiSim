@@ -143,7 +143,6 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
         self.state: HeatingMeterState = HeatingMeterState(cumulative_production_in_watt_hour=0, cumulative_consumption_in_watt_hour=0)
         self.previous_state: HeatingMeterState = self.state.self_copy()
 
-        #
         self.heat_available_in_watt_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.HeatAvailableInWatt,

@@ -218,7 +218,8 @@ def _tornado_svg(rows: List[Tuple[str, float]], base_value: float) -> str:
         return ""
     row_h, left = 28, 250
     height = len(rows) * row_h + 26
-    span = max(max(abs(swing) for _label, swing in rows), 1e-9)
+    largest_swing = max(abs(swing) for _label, swing in rows)
+    span = max(largest_swing, 1e-9)
     half_width = (_ChartGeometry.WIDTH - left - 120) / 2.0
     center = left + half_width
     scale = half_width / span

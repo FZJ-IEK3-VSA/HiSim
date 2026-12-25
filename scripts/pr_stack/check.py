@@ -122,9 +122,9 @@ class Tools:
         self._one_installation_at_a_time = threading.Lock()
 
     def linters(self) -> Path:
-        """Return the folder with pylint and prospector; other pins get another folder."""
+        """Return the folder with pylint and ruff; other pins get another folder."""
         digest = hashlib.sha256(self.pins.read_bytes()).hexdigest()[:12]
-        return self._installed(f"linters-{digest}", "--constraint", str(self.pins), "pylint", "prospector")
+        return self._installed(f"linters-{digest}", "--constraint", str(self.pins), "pylint", "ruff")
 
     def semgrep(self) -> Path:
         """Return the folder with semgrep, which the CI installs unpinned."""
@@ -161,9 +161,8 @@ class Checks:
     """The checks of one branch: which of them its files call for, and how each runs."""
 
     TRANSLATION_MAP = "roadmap/renovisor/translation_map.html"
-    #: What the CI runs prospector on, and the files that change what the linters find in any file.
-    LINTED = ("hisim/", "tests/", "examples/", "docs/", "setup.py")
-    PROSPECTOR_RULES = (".prospector.yml", ".pylintrc", Tools.PINS)
+    #: Files that change what the linters find in any Python file.
+    RUFF_RULES = ("pyproject.toml", Tools.PINS)
     PYLINT_RULES = ("pylintrc-critical-only", Tools.PINS)
     SEMGREP_RULES = ".semgrep/"
     #: The tests that read the source of all of HiSim and compare it with a rule or a list. New code can break one that no
@@ -216,11 +215,10 @@ class Checks:
             checks["mypy scripts.pr_stack"] = self._python("-m", "mypy", "-p", "scripts.pr_stack")
         if any(name.endswith(".py") for name in changed) or changed & set(self.PYLINT_RULES):
             checks["pylint"] = self._pylint
-        if changed & set(self.PROSPECTOR_RULES):
-            for path in self.LINTED:
-                checks[f"prospector {path}"] = self._linter("prospector", path)
-        elif branch.python_files(*self.LINTED):
-            checks["prospector"] = self._linter("prospector", *branch.python_files(*self.LINTED))
+        if changed & set(self.RUFF_RULES):
+            checks["ruff"] = self._ruff(".")
+        elif branch.python_files():
+            checks["ruff"] = self._ruff(*branch.python_files())
         if branch.python_files("hisim/") or any(name.startswith(self.SEMGREP_RULES) for name in changed):
             checks["semgrep"] = self._semgrep
         if gates and gates.run_goldens:
@@ -267,6 +265,13 @@ class Checks:
         """Run pylint on every Python file of the repository: a name removed in one breaks those that import it."""
         files = Checkout(self.branch.root).read("ls-files", "*.py").splitlines()
         return self._linter("pylint", "--jobs", "0", "--rcfile", "pylintrc-critical-only", *files)()
+
+    def _ruff(self, *paths: str) -> Callable[[], List[str]]:
+        """Run ruff on the given paths in the version of the CI."""
+        def _run() -> List[str]:
+            packages = self.tools.linters()
+            return self.command([str(packages / "bin" / "ruff"), "check", *paths], packages)
+        return _run
 
     def _linter(self, name: str, *arguments: str) -> Callable[[], List[str]]:
         """Return a check that runs a linter in the version of the CI."""

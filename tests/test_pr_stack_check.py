@@ -128,20 +128,20 @@ class TestWhichChecksRun:
         """All linters, all mypy runs, semgrep and the translation map."""
         names = _names(tmp_path, "hisim/building.py")
         assert {"check_file_size", "check_config_attrs", "check_criteria", "mypy hisim", "mypy tests", "mypy examples"} <= set(names)
-        assert {"pylint", "prospector", "semgrep", "translation map", "tests of the whole repository"} <= set(names)
+        assert {"pylint", "ruff", "semgrep", "translation map", "tests of the whole repository"} <= set(names)
 
     @pytest.mark.parametrize(
         "file, expected",
         [
             (".semgrep/no_print.yml", {"semgrep"}),
             ("pylintrc-critical-only", {"pylint"}),
-            (".prospector.yml", {f"prospector {path}" for path in Checks.LINTED}),
-            (Tools.PINS, {"pylint", *(f"prospector {path}" for path in Checks.LINTED)}),
+            ("pyproject.toml", {"ruff"}),
+            (Tools.PINS, {"pylint", "ruff"}),
         ],
     )
     def test_a_changed_rule_runs_its_linter_on_everything(self, tmp_path: Path, file: str, expected: Set[str]) -> None:
         """A new rule can find faults in files the branch does not change; a broken one stops the linter."""
-        assert {name for name in _names(tmp_path, file) if name.startswith(("semgrep", "pylint", "prospector"))} == expected
+        assert {name for name in _names(tmp_path, file) if name.startswith(("semgrep", "pylint", "ruff"))} == expected
 
     @pytest.mark.parametrize(
         "file, runs",
@@ -171,17 +171,17 @@ class TestWhichChecksRun:
     def test_a_price_row_calls_for_the_translation_map_but_no_linter_of_python_files(self, tmp_path: Path) -> None:
         """A price is data, and the map shows it."""
         names = _names(tmp_path, "hisim/economics/prices.yaml")
-        assert "translation map" in names and not {"pylint", "prospector", "semgrep"} & set(names)
+        assert "translation map" in names and not {"pylint", "ruff", "semgrep"} & set(names)
 
     def test_a_test_changes_nothing_on_the_translation_map(self, tmp_path: Path) -> None:
         """Rendering it takes minutes."""
         names = _names(tmp_path, "tests/renovisor/test_map.py")
-        assert "prospector" in names and "translation map" not in names
+        assert "ruff" in names and "translation map" not in names
 
-    def test_the_scripts_are_not_linted_by_prospector(self, tmp_path: Path) -> None:
-        """The CI does not either; this package has its own mypy run."""
+    def test_the_scripts_are_linted_by_ruff_and_mypy(self, tmp_path: Path) -> None:
+        """Scripts are linted by ruff and pylint, and pr_stack has its own mypy run."""
         names = _names(tmp_path, "scripts/pr_stack/check.py")
-        assert {"pylint", "mypy scripts.pr_stack"} <= set(names) and "prospector" not in names
+        assert {"pylint", "ruff", "mypy scripts.pr_stack"} <= set(names)
 
 
 class TestTheBranch:
@@ -337,11 +337,11 @@ class TestTheProgramsThatRun:
 
         assert sorted(started) == [
             "hisim.renovisor map",
+            "linters/bin/ruff check hisim/changed.py scripts/pr_stack/new.py",
             "mypy --config-file mypy_moderate.ini --disable-error-code import-untyped tests/",
             "mypy --config-file mypy_moderate.ini examples/",
             "mypy -p hisim --config-file mypy.ini",
             "mypy -p scripts.pr_stack",
-            "prospector hisim/changed.py",
             "pylint --jobs 0 --rcfile pylintrc-critical-only hisim/changed.py scripts/pr_stack/new.py "
             "tests/assemblies/helpers.py tests/test_module_graph.py tests/unchanged.py",
             "pytest -q -p no:cacheprovider tests/assemblies -k test_member_contract and s000",

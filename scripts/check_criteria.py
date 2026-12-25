@@ -139,7 +139,7 @@ class CriteriaCheck:
 
     @staticmethod
     def _table_cells(line: str) -> List[str]:
-        """Return the stripped cells of one Markdown table row (honoring ``\\|``), or empty for a non-row."""
+        r"""Return the stripped cells of one Markdown table row (honoring ``\|``), or empty for a non-row."""
         stripped = line.strip()
         if not stripped.startswith("|"):
             return []

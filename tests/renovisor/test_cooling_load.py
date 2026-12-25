@@ -140,6 +140,19 @@ class TestTheSizeOfAUnit:
         assert AirConditioning.capacities(None, None) == CoolingCapacities(None, None)
 
 
+@pytest.mark.base
+def test_the_weather_of_the_sizing_is_kept_in_the_named_cache_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cache directory a calculation is given outranks the environment while the house is translated too."""
+    named, of_the_environment = tmp_path / "named", tmp_path / "environment"
+    monkeypatch.setenv("HISIM_CACHE_DIRECTORIES", str(of_the_environment))
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps(Units.planned({}, Dutch.house(None))), encoding="utf-8")
+
+    assert Calculation(request_path=request, output_directory=tmp_path / "out", cache_directory=named).translate_only() is ExitCode.FINISHED
+    assert list(named.glob("weather_series_*")) and list(named.glob("building_solar_gains_*"))
+    assert not of_the_environment.exists()
+
+
 @pytest.mark.renovisor_probes
 def test_the_capability_document_says_how_the_size_is_chosen(capability_document: CapabilityDocument) -> None:
     """Unstated cooling points give a unit sized for the house, and the heating points are on the list of what is not simulated."""

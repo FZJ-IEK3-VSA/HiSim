@@ -14,6 +14,7 @@ from hisim.renovisor.roles import SystemNames
 from hisim.renovisor.simulation import SimulationSetup
 from hisim.renovisor.translate_editor import SystemEditor, config_with_constructor_args_of
 from hisim.simulationparameters import SimulationParameters
+from hisim.write_guard import CalculationDirectories
 
 
 class HouseCoolingLoad:
@@ -26,7 +27,8 @@ class HouseCoolingLoad:
     def in_watt(cls, editor: SystemEditor, names: SystemNames, number_of_residents: int) -> float:
         """Return the cooling power the house needs on its fourth hottest day, in W (:meth:`DesignCoolingLoad.in_watt`).
 
-        The weather and the sun through the windows are the series the simulation prepares, at one value per hour.
+        The weather and the sun through the windows are the series the simulation prepares, at one value per hour. They are
+        kept in the cache directories the running calculation was given, for example with ``--cache-dir``.
 
         Args:
             editor: The translated house, its building, weather and room thermostat written.
@@ -42,7 +44,10 @@ class HouseCoolingLoad:
         information = SimulatedEnvelope(building, site["heating_reference_temperature_in_celsius"]).information()
         store = PreparedSeriesStore()
         configurations = [weather, information.buildingconfig]
-        PreparationPhase.run(configurations, SimulationParameters.full_year(SimulationSetup.YEAR, cls.SECONDS_PER_TIMESTEP), store)
+        parameters = SimulationParameters.full_year(SimulationSetup.YEAR, cls.SECONDS_PER_TIMESTEP)
+        running = CalculationDirectories.running()
+        parameters.cache_directories = [] if running is None else list(running.cache_directories)
+        PreparationPhase.run(configurations, parameters, store)
         series = store.result_for(weather.component_id.key, PreparedKind.WEATHER_SERIES)
         gains = store.result_for(information.buildingconfig.component_id.key, PreparedKind.BUILDING_SOLAR_GAIN_SERIES)
         limit_in_celsius = HeatingCurveControllerConfig.HEATING_LIMIT_TEMPERATURE_IN_CELSIUS

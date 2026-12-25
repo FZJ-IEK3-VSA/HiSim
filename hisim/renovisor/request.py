@@ -52,10 +52,10 @@ from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.pv_arrays import as_float as _as_float
 from hisim.renovisor.request_bounds import (
     Bound,
     BoundsTable,
-    as_float as _as_float,
     derived_collector_area_violations,
     is_number as _is_number,
     photovoltaic_extension_violations,
@@ -1906,6 +1906,8 @@ class FaceRecords:
     face a record names to be one face it can find. Of the contract's refusals on faces this class implements the
     ones that make that lookup fail or the collector's area unknowable; the rest are left to the
     backend's contract validation (calculation-request.md §6, where each is listed with its reason).
+    Two refusals follow from giving every solar array the name of its face: two photovoltaic records on one face, and an
+    angle above 0 that is too small to stand in a name.
     Example: a plan's ``faces: [{azimuth_in_degree: 90, tilt_in_degree: 30, ...}]`` on a roof whose
     only face is ``{azimuth_in_degree: 180, tilt_in_degree: 30}`` is ``inventory.contradiction``.
     """
@@ -1993,7 +1995,8 @@ class FaceRecords:
         is ``inventory.contradiction``. The collector's known areas are summed as the translator sums
         them and refused with ``range.exceeded`` when the total leaves :attr:`Bounds.COLLECTOR_AREA_IN_M2`.
         For a photovoltaic system a second record on one face, or a second one naming no face, is
-        ``inventory.contradiction``: every face is one array, so one of the two would be lost.
+        ``inventory.contradiction``: every face is one array, so one of the two would be lost. An azimuth or a tilt of its
+        records above 0 and below :attr:`~hisim.renovisor.pv_arrays.PvArray.SMALLEST_NAMED_ANGLE_IN_DEGREE` is ``range.exceeded``.
 
         Args:
             inventory: The request's ``home_inventory``.

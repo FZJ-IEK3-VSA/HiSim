@@ -8,7 +8,6 @@ from typing import List
 import pytest
 
 from hisim.energy_system.loader import load_energy_system
-from hisim.renovisor.economics_assets import DeviceAssets
 from hisim.renovisor.roles import (
     ComposedNames,
     ComposedRoleTable,
@@ -44,23 +43,13 @@ class GasHouse:
 
 
 class TestRoleTablesAndNames:
-    """ComposedRoleTable and SystemNames stay complete and consistent with BaseFiles and DeviceAssets."""
+    """ComposedRoleTable and SystemNames stay complete and consistent with BaseFiles."""
 
     def test_the_table_maps_every_write_role_exactly_once(self) -> None:
         """Every WriteRole member has one place in the table."""
         mapped = ComposedRoleTable(ComposedNames.SHARED).all_roles()
         assert len(mapped) == len(set(mapped))
         assert set(mapped) == set(WriteRole)
-
-    def test_every_value_written_can_be_read_in_the_expanded_system(self) -> None:
-        """A constructor and the presence of the battery are no single field; every other role names one."""
-        table = ComposedRoleTable(ComposedNames.SHARED)
-        not_fields = set(ComposedRoleTable.CONSTRUCTORS) | {WriteRole.BATTERY_PRESENT}
-        for role in set(WriteRole) - not_fields:
-            assert table.field_target(role, generator_class="GenericBoiler").field_name
-        for role in not_fields:
-            with pytest.raises(KeyError):
-                table.field_target(role)
 
     def test_element_role_helpers_cover_every_thermal_element(self) -> None:
         """Building U-value and area helpers resolve every ThermalElement."""
@@ -81,13 +70,6 @@ class TestRoleTablesAndNames:
         with pytest.raises(KeyError):
             SystemNames.for_composed("no_such_house.composed.energy_system.yaml")
 
-    def test_system_names_device_component_matches_device_assets(self) -> None:
-        """Device component lookup agrees with DeviceAssets.ALL and rejects unknown ids."""
-        for device in DeviceAssets.ALL:
-            assert ComposedNames.SHARED.device_component(device.measure_id) == device.component
-        with pytest.raises(KeyError):
-            ComposedNames.SHARED.device_component("unknown_device")
-
     @pytest.mark.parametrize(
         ("generator_class", "expected_field"),
         [
@@ -107,6 +89,8 @@ class TestRoleTablesAndNames:
             table.field_target(WriteRole.HEATING_RATED_POWER)
         with pytest.raises(KeyError):
             table.field_target(WriteRole.HEATING_RATED_POWER, generator_class="UnknownGenerator")
+        with pytest.raises(KeyError):
+            table.field_target(WriteRole.SOLAR_AREA)
 
 
 class TestRoleWriter:
@@ -163,9 +147,10 @@ class TestRoleWriter:
         with pytest.raises(KeyError):
             writer.swap(WriteRole.SITE_WEATHER_CONSTRUCTOR, {"location": "DE_Aachen"}, source="address.country", note="says nothing", provenance={})
 
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE) == "ems_with_battery"
+        kept = writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE)
         assert editor.has_import("battery") and editor.has_import("control")
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE) == "metered_directly"
+        dropped = writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE)
         assert not editor.has_import("battery") and not editor.has_import("control")
+        assert kept != dropped and [edit.value for edit in edits[-2:]] == [kept, dropped]
         assert writer.target_of(WriteRole.BATTERY_PRESENT) == "imports.battery"
         assert writer.target_of(WriteRole.PV_POWER) == "imports.pv.instances.pv_system.power_in_watt"

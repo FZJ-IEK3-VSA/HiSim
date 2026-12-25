@@ -17,6 +17,7 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "base_file": "household_gas_building_sizer.composed.energy_system.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
       "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
+      "writes": [{"field", "value", "origin", "sources": {"<request path>": "<value as sent>"}, "rule"}],
       "measures": [{"id", "status", "options": [{"name", "status", "note?"}], "targets"}],
       "subjects": {"<cost subject>": "<measure id or null>"},
       "unpriced_subjects": ["<cost subject>"],
@@ -184,7 +185,7 @@ class MappingReport:
             path: The leaf's dotted path.
             status: What the translator did with it.
             target: The HiSim component and field it reached, when it reached one.
-            value: The value written, which a default always names.
+            value: The value as sent in the request, or the default simulated, which a ``defaulted`` line always names.
             note: The sentence a person reads.
 
         Raises:
@@ -198,7 +199,11 @@ class MappingReport:
         self._fields[path] = FieldLine(path=path, status=status, target=target, value=value, note=note)
 
     def used(self, path: str, target: Optional[str], value: Any = None, note: Optional[str] = None) -> None:
-        """Record a leaf that was written to a HiSim target exactly as the request stated it."""
+        """Record a leaf the translation acted on exactly as the request stated it.
+
+        The target is ``None`` where the leaf decides something but is written nowhere, for example the shape of a roof
+        that carries nothing.
+        """
         self.field(path, ReportStatus.USED, target=target, value=value, note=note)
 
     def approximated(self, path: str, note: str, target: Optional[str] = None, value: Any = None) -> None:
@@ -338,10 +343,6 @@ class MappingReport:
     def set_writes(self, writes: Sequence[WriteProvenance]) -> None:
         """Store the write provenance entries recorded by the role writer, sorted by target field."""
         self._writes = tuple(sorted(writes, key=lambda entry: entry.field))
-
-    def writes(self) -> Tuple[WriteProvenance, ...]:
-        """Return one :class:`WriteProvenance` per written energy-system field, sorted by field."""
-        return self._writes
 
     def write_entry(self, field: str) -> Optional[WriteProvenance]:
         """Return the write provenance entry for one target field, or ``None``."""

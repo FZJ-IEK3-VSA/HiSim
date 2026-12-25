@@ -112,7 +112,7 @@ measure and a refurbished door U-value of 0, so the `Building` takes the door as
 | File | What it is |
 | --- | --- |
 | `renovisor_<hash>.energy_system.yaml` | the file that ran; `<hash>` is the first 16 hex of the SHA-256 of the canonical request |
-| `mapping_report.json` | what the translator did with every leaf of the request (`fields`, each with the value as sent or the default taken) and every measure, under `writes` where every value of the energy-system file came from (`origin`: `request_direct`, `request_converted`, `request_default` or `translator_choice`; `sources`: the request paths with the values as sent; `rule`: one sentence), and under `economics_stage` the record `python -m hisim.economics staged` reads (below) |
+| `mapping_report.json` | what the translator did with every leaf of the request (`fields`, each with the value as sent or the default taken) and every measure, under `writes` where every value the translator wrote into the energy-system file came from (`origin`: `request_direct`, `request_converted`, `request_default` or `translator_choice`; `sources`: the request paths with the values as sent; `rule`: one sentence), and under `economics_stage` the record `python -m hisim.economics staged` reads (below) |
 | `realized.energy_system.yaml`, `realized.audit.yaml`, `realized.simulation.yaml`, `component_connections.json` | what HiSim made of it, written before the first timestep |
 | `results/` | the simulation's own outputs, including `all_kpis.json` |
 | `result.json` | the KPIs and the costs, every value with its provenance |
@@ -602,7 +602,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   report states the area under `house.building.basement.<measure>_area_in_m2`, as `approximated`.
 - **Options whose value is a list of records** (the `faces` of `photovoltaic_system` and
   `solar_thermal_system`, the rating points of `air_conditioners`) are accepted, record by record: the faces
-  size the PV and the collector (above), the air conditioner is listed as a whole until the twins have its group.
+  size the PV and the collector (above), the air conditioner is listed as a whole, since no base file has one yet.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.
 

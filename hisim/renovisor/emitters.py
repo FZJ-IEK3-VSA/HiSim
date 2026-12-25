@@ -41,7 +41,7 @@ from hisim.components.heat_distribution_system import HeatDistributionController
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
 from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType
 from hisim.renovisor.layers import SimulatedEnvelope
-from hisim.renovisor.roles import ComposedNames, SystemNames
+from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.vocabulary import HeatGenerator
 from hisim.renovisor.whitelist import TranslatorError
 
@@ -568,9 +568,6 @@ class RealizedDesignDay:
     is ``T_dd``, the supply flag (a) compares with the generator's reach.
     """
 
-    #: The component of every hydronic twin that carries the curve.
-    COMPONENT: ClassVar[str] = ComposedNames.SHARED.heating_curve_controller
-
     @staticmethod
     def supply_temperature_in_celsius(curve_config: Mapping[str, Any]) -> float:
         """Return the supply the realized heating curve sets on the design day, in °C.
@@ -617,9 +614,6 @@ class DesignDaySupply:
         source: One sentence naming the inputs, for the payload's ``source``.
     """
 
-    #: The component whose presence says the house has a water circuit; a house without one has no T_dd.
-    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = ComposedNames.SHARED.heat_distribution_controller
-
     required_supply_temperature_in_celsius: float
     maximal_supply_temperature_in_celsius: Optional[float]
     generator: str
@@ -632,13 +626,7 @@ class DesignDaySupply:
         return self.required_supply_temperature_in_celsius > self.maximal_supply_temperature_in_celsius
 
     @classmethod
-    def of_realized(
-        cls,
-        realized: Any,
-        generator_component: str,
-        *,
-        names: Optional[SystemNames] = None,
-    ) -> Optional["DesignDaySupply"]:
+    def of_realized(cls, realized: Any, generator_component: str) -> Optional["DesignDaySupply"]:
         """Return flag (a) of a run from its realized record, or ``None`` for a house without a water circuit.
 
         For example, a heat pump on the 70/55 °C radiators of the mockup's unrenovated house at -3 °C needs 75.03 °C
@@ -648,7 +636,6 @@ class DesignDaySupply:
         Args:
             realized: The realized record's model (``realized.energy_system.yaml``), every sized value resolved.
             generator_component: The generator's component name in the realized record.
-            names: Optional :class:`SystemNames` supplying curve and controller component names.
 
         Returns:
             The design-day supply, the generator's reach and their inputs; ``None`` when the record has no heat
@@ -657,11 +644,10 @@ class DesignDaySupply:
         Raises:
             KeyError: When the record has no component of that generator name, which the twin always carries.
         """
-        resolved_names = names if names is not None else ComposedNames.SHARED
-        curve_component = resolved_names.heating_curve_controller
+        curve_component = ComposedNames.SHARED.heating_curve_controller
         components = realized.components
         curve = components.get(curve_component)
-        if curve is None or components.get(resolved_names.heat_distribution_controller) is None:
+        if curve is None or components.get(ComposedNames.SHARED.heat_distribution_controller) is None:
             return None
         curve_config = curve.config
         generator = components[generator_component]

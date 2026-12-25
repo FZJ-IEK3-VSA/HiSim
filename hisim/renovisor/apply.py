@@ -1052,7 +1052,10 @@ class MeasureRegistry:
 
     @classmethod
     def _defer_record_fields(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]], read: Tuple[str, ...]) -> None:
-        """Defer every face-record field the translator does not read to the list, one item per field name.
+        """Defer every face-record field that is not simulated to the list, one item per field name.
+
+        Some of them still decide something, as the notes of the list say: the condition of a solar array is compared to
+        tell a kept array from a new one.
 
         The building's records keep their year, which dates the asset, so a stage-0 ``installation_year``
         is read rather than deferred.
@@ -1196,7 +1199,7 @@ class MeasureRegistry:
                     block["installation_year"] = min(years)
             cls._defer_record_fields(context, records, cls.COLLECTOR_RECORD_FIELDS)
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)
-        context.target("groups.solar_thermal.enabled")
+        context.target("imports.solar")
 
     @classmethod
     def record_area_in_m2(cls, record: Mapping[str, Any], faces: Sequence[Mapping[str, Any]]) -> Optional[float]:
@@ -1305,7 +1308,7 @@ class MeasureRegistry:
         if setpoint is not None:
             context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
             context.record(option, ReportStatus.USED)
-        context.target("RoomThermostat.config.set_heating_temperature_in_celsius")
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.SITE_ROOM_SET_TEMPERATURE))
 
     #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
     SETPOINT_KEPT_NOTE: ClassVar[str] = (

@@ -342,6 +342,15 @@ class TestTheEconomicContext:
 
         assert line is not None and line.note == f"{EconomicContextBuilder.DEVICE_SIZE_NOTE}; {SolarArrayCosts.TAKEN_DOWN_NOTE}"
 
+    def test_a_register_entry_names_the_record_its_year_comes_from(self) -> None:
+        """Two dated records of the building give two entries, each with the request pointer of its own record's year."""
+        register = self.register(Roof.translated([Roof.SOUTH, {**Roof.EAST, "installation_year": 2012}]))
+
+        years = "/home_inventory/already_performed_measures/photovoltaic_system/faces/{index}/installation_year"
+        assert [(asset.installation_year, asset.installation_year_request_pointer) for asset in register] == [
+            (2012, years.format(index=1)), (2017, years.format(index=0)),
+        ]
+
     def test_the_array_a_plan_extends_stays_registered_as_itself(self) -> None:
         """The extension stands beside it and replaces nothing, so the kept modules are not written off."""
         translated = Roof.translated([Roof.SOUTH], [{**Roof.SOUTH, "used_area_in_percent": 50, "power_in_watt": 5500}])

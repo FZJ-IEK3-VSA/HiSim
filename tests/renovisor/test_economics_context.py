@@ -94,6 +94,11 @@ MOCKUP_BUILDING_CODE = "IE.N.SFH.05.Gen.ReEx.001.001"
 MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS = -3.0
 
 
+#: What 120 mm of EPS on a facade cost over the usual 100 mm the request's price is taken to hold for: 2 cm more at
+#: 2.0 to 3.6 EUR/m2 each on a whole job of 185.9 EUR/m2 and ten such centimetres (``insulation_price_growth.yaml``).
+FACADE_FACTOR_MINIMUM, FACADE_FACTOR_MAXIMUM = 1.0 + 2 * 2.0 / (185.9 + 20.0), 1.0 + 2 * 3.6 / (185.9 + 36.0)
+
+
 def _building(**overrides: Any) -> Dict[str, Any]:
     """A ``Building`` configuration as the translator writes one, with its archetype.
 
@@ -361,7 +366,7 @@ class TestTheEnvelopeCostSubjects:
         assert facts["external_insulation"].investment_cost_override_in_euro.best_estimate == 0.0
 
     def test_the_request_cost_block_prices_the_envelope_subject(self) -> None:
-        """The mockup's facade band times the facade's area is the subject's investment."""
+        """The mockup's facade band, moved to its 120 mm, times the facade's area is the subject's investment."""
         document = _mockup()
         band = next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]
         built = _builder(document).build()
@@ -369,10 +374,9 @@ class TestTheEnvelopeCostSubjects:
         assert "external_insulation" not in built.unpriced_subjects
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
         investment = facts["external_insulation"].investment_cost_override_in_euro
-        assert investment is not None
-        assert investment.best_estimate > 0.0
-        assert investment.minimum == pytest.approx(band["min_in_euro_per_m2"] * 173.0)
-        assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * 173.0)
+        assert investment is not None and investment.best_estimate > 0.0
+        assert investment.minimum == pytest.approx(band["min_in_euro_per_m2"] * FACADE_FACTOR_MINIMUM * 173.0)
+        assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * FACADE_FACTOR_MAXIMUM * 173.0)
 
     def test_only_area_sized_measures_are_priced_from_the_request(self) -> None:
         """The envelope measures and the two economics-only ones priced per m2; any other block is reported unread."""
@@ -471,8 +475,9 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         building = _building_areas(translated)
 
         for measure_id, area, band in (
-            ("external_insulation", building.facade_area_in_m2, (50.0, 70.0)),
-            ("solid_ground_floor_insulation", building.floor_area_in_m2, (30.0, 50.0)),
+            # 120 mm of XPS, 2 cm over the usual 100 mm, at 1.5 to 3.0 EUR/m2 each, on fixed parts of 192.5 and 95.6 EUR/m2
+            ("external_insulation", building.facade_area_in_m2, (50.0 * (1 + 2 * 1.5 / 207.5), 70.0 * (1 + 2 * 3.0 / 222.5))),
+            ("solid_ground_floor_insulation", building.floor_area_in_m2, (30.0 * (1 + 2 * 1.5 / 110.6), 50.0 * (1 + 2 * 3.0 / 125.6))),
         ):
             assert measure_id not in translated.report.unpriced_subjects()
             assert area > 0.0
@@ -489,9 +494,9 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         facade = facts["external_insulation"]
 
         assert facade.size == 140.0
-        assert facade.investment_cost_override_in_euro.minimum == pytest.approx(50.0 * 140.0)
-        assert "home_inventory.building_config.envelope_details.facade.area_in_m2" in facade.override_source
-        assert "as the request states it" in facade.override_source
+        assert facade.investment_cost_override_in_euro.minimum == pytest.approx(50.0 * FACADE_FACTOR_MINIMUM * 140.0)
+        for text in ("home_inventory.building_config.envelope_details.facade.area_in_m2", "as the request states it"):
+            assert text in facade.override_source
 
     def test_a_measure_without_a_band_stays_unpriced_with_its_area_unstated(self) -> None:
         """No price is still no price: the area does not invent one (#60's path, unchanged)."""

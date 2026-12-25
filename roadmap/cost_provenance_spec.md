@@ -671,6 +671,7 @@ and material ids:
   measure: basement_ceiling_insulation
   materials: null                     # or a list of material ids of materials.yaml; null prices any material
   price_in_euro_per_m2: {min: …, best_estimate: …, max: …}
+  reference_thickness_in_mm: 100      # the layer the price holds for; null for windows and external_doors
   price_scope: installed
   provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_...]}
 ```
@@ -685,6 +686,13 @@ and material ids:
   block travels with the override into the ledger: the override is stated as a `DATABASE_ENTRY` with the row's
   location, sources, class, author, band basis and price scope (`StatedDataEntry`), because HiSim sourced it, unlike the stated
   values of §4.5, last row. Without a row the measure stays unpriced as today.
+- **Thickness** (owner, 2026-12-22: "Yes, this rule (Recommended)"; "Scale, and ask for the field (Recommended)"). A
+  price per m2 used for every thickness makes a thicker layer free. So a price is a fixed part plus an amount per
+  centimetre (`hisim/renovisor/insulation_price_growth.yaml`). A row's price grows by the amount in euro from its
+  reference thickness. The request's price names no thickness; it is taken to hold for the measure's usual one and
+  grows by the share of the job that grows, and the result says so. The amounts come from the Dutch RVO cost sheet,
+  which prices one job at several thicknesses; where it has no such series, one agent estimated them, with a band, and
+  the next blind round estimates them again (bead hisim-insulation-amounts-per-cm-blind-5e27).
 - **Sources.** The overlay's source ids resolve against `hisim/cost_database/sources.json`; the same loader rules
   and checks apply (§4.1, §4.3).
 - **Retirement.** The loader refuses an overlay row when the vendored `materials.yaml` has a `measure_costs` row

@@ -76,6 +76,8 @@ setup(
             "renovisor/how_to_use.md",
             # HiSim's envelope prices for measures neither the request nor the materials team prices:
             "renovisor/envelope_cost_overlay.yaml",
+            # and how those prices, and the request's, grow with the thickness of the layer:
+            "renovisor/insulation_price_growth.yaml",
             # The TABULA-code -> measure mapping the refurbishment-variants document is built from,
             # and the interface bundle: the specs and schemas of the interfaces HiSim owns.
             "renovisor/tabula_measures.yaml",

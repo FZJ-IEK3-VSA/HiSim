@@ -678,6 +678,15 @@ measure clash when they share a material, and a row without materials prices eve
 they overlap, name a material the measure does not take, state a scope other than `installed`, a derivation or an
 unknown source. Without a block and a row the measure stays unpriced.
 
+The price of an insulation layer follows its thickness. A price per square metre holds for one thickness: a row states
+it as `reference_thickness_in_mm`, and the request's block, which names none, is taken to hold for the measure's usual
+thickness (the default table). `hisim/renovisor/insulation_price_growth.yaml` states per measure and material a fixed
+part and an amount per centimetre. A row's price grows by that amount with the country's VAT, the request's by the share
+of the job that grows, so a low price keeps a positive fixed part. Example: 50 to 70 EUR/m2 for EPS on the facade are
+taken for 100 mm and become 61.4 instead of 60 EUR/m2 at 120 mm. The subject's `note`, its `override_source` and a line
+`house.building.insulation.<measure>_price_in_euro_per_m2` of the mapping report say so. An amount without a series of
+prices behind it is one AI agent's estimate (`from_a_price_series: false`).
+
 The do-nothing reference renews the building's fabric (renovisorissues #59, schema version 7):
 every envelope element with an area that no measure replaces is a cost subject `envelope_<element>`
 (roof, facade, floor, window, door), kept and renewed like-for-like at the end of the cost database's

@@ -681,9 +681,9 @@
         "parameter": "external_insulation.investment_cost_override_in_euro",
         "label": "External wall insulation, stated price",
         "value": {
-          "min": 7000.0,
-          "best_estimate": 8400.0,
-          "max": 9800.0
+          "min": 7135.988343856241,
+          "best_estimate": 8602.649006622516,
+          "max": 10117.981072555205
         },
         "unit": "EUR",
         "origin": "REQUEST",
@@ -693,7 +693,7 @@
         "price_scope": null,
         "source_ids": [],
         "source_text": "materials.yaml measure_costs IE, External Wall Insulation / EPS boards",
-        "detail": "the request's measures[external_insulation].cost block, over the element's area as the request states it (home_inventory.building_config.envelope_details.facade.area_in_m2)",
+        "detail": "the request's measures[external_insulation].cost block; the price holds for 100 mm (assumed, because the request names none: the measure's usual thickness), at 120 mm it is 61.4 instead of 60.0 EUR/m2, over the element's area as the request states it (home_inventory.building_config.envelope_details.facade.area_in_m2)",
         "derivation": null,
         "checked": null,
         "request_pointer": "/package/measures/2/cost",
@@ -711,8 +711,8 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [],
-        "source_text": "the request's measures[external_insulation].cost block, over the element's area as the request states it (home_inventory.building_config.envelope_details.facade.area_in_m2)",
-        "detail": "the request's measures[external_insulation].cost block, over the element's area as the request states it (home_inventory.building_config.envelope_details.facade.area_in_m2)",
+        "source_text": "the request's measures[external_insulation].cost block; the price holds for 100 mm (assumed, because the request names none: the measure's usual thickness), at 120 mm it is 61.4 instead of 60.0 EUR/m2, over the element's area as the request states it (home_inventory.building_config.envelope_details.facade.area_in_m2)",
+        "detail": "the request's measures[external_insulation].cost block; the price holds for 100 mm (assumed, because the request names none: the measure's usual thickness), at 120 mm it is 61.4 instead of 60.0 EUR/m2, over the element's area as the request states it (home_inventory.building_config.envelope_details.facade.area_in_m2)",
         "derivation": null,
         "checked": null,
         "request_pointer": null,

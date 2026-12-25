@@ -234,7 +234,8 @@ class TestTheNames:
         boiler, names = BoilerPlans.PLACE, {BoilerPlans.PLACE: BoilerPlans.STAGE_1}
         record = EconomicsStageRecord(
             measures=(BoilerPlans.MEASURE,), subjects={boiler: BoilerPlans.MEASURE, "windows": "windows"},
-            unpriced_subjects=(boiler, "windows"), costless_subjects=(boiler,), subject_notes={boiler: "a note"}, replaces_subjects={boiler: [boiler]}, energy_effect_not_simulated=(), catalogue=StageCatalogue((), (), {}),
+            unpriced_subjects=(boiler, "windows"), costless_subjects=(boiler,), subject_notes={boiler: "a note"},
+            replaces_subjects={boiler: [boiler]}, energy_effect_not_simulated=(), catalogue=StageCatalogue((), (), {}),
         )
 
         renamed = ExchangedSubjects.in_record(record, names)

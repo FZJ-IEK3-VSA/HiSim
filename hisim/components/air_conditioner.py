@@ -463,7 +463,7 @@ class AirConditioner(cp.PhysicsComponent):
             self.component_name, self.ElectricalEnergyConsumption, LoadTypes.ELECTRICITY, Units.WATT_HOUR, output_description="Electrical energy consumption"
         )
         self.eer_channel = self.add_output(
-            self.component_name, self.Efficiency, LoadTypes.ANY, Units.ANY, 
+            self.component_name, self.Efficiency, LoadTypes.ANY, Units.ANY,
             output_description="Efficiency of the step: heat taken from the room, or delivered to it, over the electricity; 0 when off."
         )
 

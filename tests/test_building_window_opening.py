@@ -58,7 +58,6 @@ def test_the_windows_open_only_clearly_above_the_cooling_set_temperature(
         Building.occupants_have_the_windows_open(
             windows_were_open=False,
             a_device_may_cool=False,
-            window_closing_temperature_in_celsius=22.0,
             aired_temperature_in_celsius=22.0,
             set_cooling_temperature_in_celsius=25.0,
             indoor_air_temperature_in_celsius=indoor_in_celsius,
@@ -76,7 +75,6 @@ def test_the_windows_stay_shut_on_a_day_a_device_may_cool(indoor_in_celsius: flo
     assert not Building.occupants_have_the_windows_open(
         windows_were_open=windows_were_open,
         a_device_may_cool=True,
-        window_closing_temperature_in_celsius=22.0,
         aired_temperature_in_celsius=22.0,
         set_cooling_temperature_in_celsius=25.0,
         indoor_air_temperature_in_celsius=indoor_in_celsius,
@@ -100,7 +98,6 @@ def test_windows_left_open_stay_open_while_the_outside_is_cooler(
         Building.occupants_have_the_windows_open(
             windows_were_open=True,
             a_device_may_cool=False,
-            window_closing_temperature_in_celsius=22.0,
             aired_temperature_in_celsius=22.0,
             set_cooling_temperature_in_celsius=25.0,
             indoor_air_temperature_in_celsius=indoor_in_celsius,
@@ -111,17 +108,22 @@ def test_windows_left_open_stay_open_while_the_outside_is_cooler(
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("windows_were_open", [False, True])
-def test_a_cooling_set_temperature_below_the_window_closing_temperature_never_opens_the_windows(windows_were_open: bool) -> None:
-    """Airing cools toward the window closing temperature, so a cooling set temperature below it never airs."""
-    assert not Building.occupants_have_the_windows_open(
-        windows_were_open=windows_were_open,
-        a_device_may_cool=False,
-        window_closing_temperature_in_celsius=22.0,
-        aired_temperature_in_celsius=22.0,
-        set_cooling_temperature_in_celsius=21.0,
-        indoor_air_temperature_in_celsius=30.0,
-        outside_temperature_in_celsius=10.0,
+@pytest.mark.parametrize(("indoor_in_celsius", "expected"), [(21.96, False), (22.06, True), (30.0, True)])
+def test_the_windows_open_too_when_the_cooling_set_temperature_is_below_the_closing_temperature(indoor_in_celsius: float, expected: bool) -> None:
+    """A room that should be at 21 °C is aired on a cool night from 0.01 K above the 22 °C the occupants air down to.
+
+    Catches: windows that stay shut in an overheated house because its cooling set temperature is low.
+    """
+    assert (
+        Building.occupants_have_the_windows_open(
+            windows_were_open=False,
+            a_device_may_cool=False,
+            aired_temperature_in_celsius=22.0,
+            set_cooling_temperature_in_celsius=21.0,
+            indoor_air_temperature_in_celsius=indoor_in_celsius,
+            outside_temperature_in_celsius=10.0,
+        )
+        is expected
     )
 
 

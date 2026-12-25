@@ -31,10 +31,10 @@ has no carrier, appears only in ``overall``. ``cooling`` stays the pure ``COOLIN
 with cooling gets ``cooling_subsystem`` (owner decision of 2026-12-17, bead hisim-i7yq): all ``COOLING`` links plus
 the ambient-heat rejection links and the explicitly marked cooling electricity of every cooling device, so the
 device's seasonal EER is readable from the flow widths without repurposing a carrier key. Likewise, ``hydrogen``
-stays the pure ``HYDROGEN``-carrier filter, and a run with hydrogen or combined heat and power (CHP) devices gets
-``hydrogen_subsystem`` (bead hisim-svh4): all ``HYDROGEN`` links plus every link incident to hydrogen and CHP
-devices (electricity in, hydrogen storage, fuel in, electricity and heat out, and conversion/storage losses), so
-stage and round-trip efficiencies are readable from the flow widths. Links are coloured by
+stays the pure ``HYDROGEN``-carrier filter while ``hydrogen_subsystem`` (bead hisim-svh4) isolates hydrogen and CHP
+devices with their electricity, fuel, storage, heat and losses, and a run with any ``VEHICLE_ELECTRICITY``,
+``DRIVING`` or ``DIESEL`` link gets ``mobility`` (bead hisim-cw22) isolating charging electricity or diesel, losses,
+traction battery storage and driving energy. Links are coloured by
 carrier with the colour-blind-safe Okabe-Ito palette; the renderer is plotly (D4).
 
 ``energy_sankey.json`` keeps every edge of every view. :class:`SankeyDrawing` decides what a view's HTML draws
@@ -360,6 +360,16 @@ class SankeyDiagram:
             lt.EnergyBalanceCarrier.DIESEL.value,
         }
     )
+    #: The name of the explicit multi-carrier mobility view, beside the pure per-carrier filters.
+    MOBILITY: ClassVar[str] = "mobility"
+    #: The carriers whose presence triggers the mobility view (electric car battery discharge, driving, diesel).
+    MOBILITY_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
+        {
+            lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value,
+            lt.EnergyBalanceCarrier.DRIVING.value,
+            lt.EnergyBalanceCarrier.DIESEL.value,
+        }
+    )
 
     @classmethod
     def link_colour(cls, carrier: Optional[str]) -> str:
@@ -577,6 +587,106 @@ class SankeyDiagram:
         return [link for index, link in enumerate(links) if index in selected]
 
     @classmethod
+    def mobility_links(cls, links: Sequence[SankeyLink], kinds: Optional[Mapping[str, NodeKind]] = None) -> List[SankeyLink]:
+        """The edges of the mobility subsystem: charging electricity or diesel, losses, storage and driving energy.
+
+        A run has a mobility subsystem whenever it contains any ``VEHICLE_ELECTRICITY``, ``DRIVING`` or ``DIESEL``
+        link (bead hisim-cw22). The mobility devices are the components participating in those links (for example the
+        car and its traction battery, or a diesel car and its fuel tank) plus any dedicated upstream electric
+        charger/wallbox transferring electricity exclusively to mobility devices whose own non-storage inputs are all
+        electricity. Beside the seed links themselves, the view keeps:
+
+        * electricity inputs into mobility devices (for example ``ElectricityMeter -> CarBattery`` or
+          ``ElectricityMeter -> Wallbox``) and any electricity outputs leaving them,
+        * both hops of every ``LOSS`` link of a mobility device (charger, inverter, cell, or drivetrain/engine losses),
+        * every ``STORAGE`` link of a mobility device, in either direction (net charge or net discharge over the run),
+        * any ``RESIDUAL`` link of a mobility device, so an unbalanced mobility component is never hidden.
+
+        House-wide flows on the shared electricity meter (grid import/export, PV, heat pump, household appliances,
+        stationary battery) are left out so the view isolates the mobility chain.
+
+        Args:
+            links: Every edge of the run, in view order.
+            kinds: The kind of every node, so that meter, boundary, loss and storage nodes are never taken for
+                mobility devices; without it, device nodes are inferred from the edge kinds.
+
+        Returns:
+            The selected edges in the order of ``links``; empty when the run has no mobility link.
+        """
+        electricity = lt.EnergyBalanceCarrier.ELECTRICITY.value
+        driving = lt.EnergyBalanceCarrier.DRIVING.value
+        selected = {index for index, link in enumerate(links) if link.carrier in cls.MOBILITY_CARRIERS}
+        if not selected:
+            return []
+        device_kinds = (NodeKind.COMPONENT, NodeKind.UNDECLARED)
+        devices: Set[str] = set()
+        if kinds is None:
+            for index in selected:
+                link = links[index]
+                if link.kind == EdgeKind.TRANSFER:
+                    devices.add(link.source)
+                    devices.add(link.target)
+                elif link.kind == EdgeKind.BOUNDARY:
+                    devices.add(link.source if link.carrier == driving else link.target)
+                elif link.kind == EdgeKind.METERED:
+                    devices.add(link.target)
+                elif link.kind == EdgeKind.UNLINKED:
+                    if link.source != "unlinked":
+                        devices.add(link.source)
+                    if link.target != "unlinked":
+                        devices.add(link.target)
+        else:
+            for index in selected:
+                link = links[index]
+                if kinds.get(link.source) in device_kinds:
+                    devices.add(link.source)
+                if kinds.get(link.target) in device_kinds:
+                    devices.add(link.target)
+        non_flow_kinds = (EdgeKind.LOSS, EdgeKind.STORAGE, EdgeKind.RESIDUAL)
+        changed = True
+        while changed:
+            changed = False
+            for link in links:
+                if link.carrier != electricity or link.kind != EdgeKind.TRANSFER or link.target not in devices:
+                    continue
+                candidate = link.source
+                if candidate in devices:
+                    continue
+                if kinds is not None and kinds.get(candidate) not in device_kinds:
+                    continue
+                outgoing = [item for item in links if item.source == candidate and item.kind not in non_flow_kinds]
+                incoming = [item for item in links if item.target == candidate and item.kind not in non_flow_kinds]
+                if (
+                    outgoing
+                    and all(item.target in devices for item in outgoing)
+                    and incoming
+                    and all(item.carrier == electricity for item in incoming)
+                ):
+                    devices.add(candidate)
+                    changed = True
+        loss_nodes: Set[str] = set()
+        for index, link in enumerate(links):
+            if link.kind == EdgeKind.LOSS:
+                if link.source in devices:
+                    selected.add(index)
+                    if kinds is None or kinds.get(link.target) == NodeKind.LOSS:
+                        loss_nodes.add(link.target)
+                elif link.target in devices:
+                    selected.add(index)
+                    if kinds is None or kinds.get(link.source) == NodeKind.LOSS:
+                        loss_nodes.add(link.source)
+            elif link.kind in (EdgeKind.STORAGE, EdgeKind.RESIDUAL):
+                if link.source in devices or link.target in devices:
+                    selected.add(index)
+            elif link.carrier == electricity and (link.target in devices or link.source in devices):
+                selected.add(index)
+        if loss_nodes:
+            for index, link in enumerate(links):
+                if link.kind == EdgeKind.LOSS and (link.source in loss_nodes or link.target in loss_nodes):
+                    selected.add(index)
+        return [link for index, link in enumerate(links) if index in selected]
+
+    @classmethod
     def views(cls, links: Sequence[SankeyLink], kinds: Mapping[str, NodeKind]) -> Dict[str, Dict[str, Any]]:
         """``overall``, the one connected graph (D2), one filter per carrier, then subsystem views if any.
 
@@ -584,8 +694,9 @@ class SankeyDiagram:
         ``overall`` (and in a subsystem view that includes the converter). The ``cooling`` key stays that pure carrier
         filter; the explicit multi-carrier cooling-subsystem view is emitted beside it as ``cooling_subsystem`` by
         :meth:`cooling_links` when the run has a ``COOLING`` link (owner decision of 2026-12-17, bead hisim-i7yq).
-        Likewise, the ``hydrogen`` key stays the pure ``HYDROGEN`` carrier filter, while ``hydrogen_subsystem`` is
-        emitted by :meth:`hydrogen_links` whenever the run has hydrogen or CHP links (bead hisim-svh4).
+        Likewise, ``hydrogen_subsystem`` is emitted by :meth:`hydrogen_links` whenever the run has hydrogen or CHP
+        links (bead hisim-svh4), and ``mobility`` is emitted by :meth:`mobility_links` whenever the run has any
+        ``VEHICLE_ELECTRICITY``, ``DRIVING`` or ``DIESEL`` link (bead hisim-cw22).
 
         Args:
             links: Every edge of the run.
@@ -601,6 +712,8 @@ class SankeyDiagram:
         hydrogen_subsystem_links = cls.hydrogen_links(links, kinds)
         if hydrogen_subsystem_links:
             diagrams[cls.HYDROGEN_SUBSYSTEM] = cls.data(hydrogen_subsystem_links, kinds)
+        if cls.MOBILITY_CARRIERS.intersection(carriers):
+            diagrams[cls.MOBILITY] = cls.data(cls.mobility_links(links, kinds), kinds)
         return diagrams
 
     @classmethod

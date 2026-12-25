@@ -59,6 +59,7 @@ class FakeGitHub:
         ({}, []),
         ({"isDraft": True}, ["it is a draft"]),
         ({"labels": [{"name": "run-ci"}]}, ["no review"]),
+        ({"labels": [{"name": "reviewed: opus"}, {"name": "review: panel"}]}, ["the review panel is not done, 'review: panel' is still set"]),
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "FAILURE")]}, ["CI failed: quality job"]),
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "", "IN_PROGRESS")]}, ["CI is running"]),
         ({"statusCheckRollup": [_check(conclusion="SKIPPED")]}, ["CI is idle"]),
@@ -73,7 +74,7 @@ class FakeGitHub:
         ({"mergeable": "CONFLICTING"}, ["conflicts with main"]),
         ({"mergeable": "UNKNOWN"}, ["GitHub has not worked out yet whether it conflicts"]),
     ],
-    ids=["ready", "draft", "not reviewed", "failed", "running", "skipped", "tests skipped", "nightly failed", "older failure",
+    ids=["ready", "draft", "not reviewed", "panel not done", "failed", "running", "skipped", "tests skipped", "nightly failed", "older failure",
          "newer failure", "idle runs after it", "commit status", "waiting commit status", "commit status in error", "conflict", "unknown"],
 )
 def test_what_a_pull_request_misses(fields: Dict[str, Any], missing: List[str]) -> None:
@@ -95,6 +96,15 @@ def test_the_label_follows_the_state() -> None:
     assert [entry["pr"] for entry in result["ready"]] == [7, 10]
     assert result["ready"][0]["after_it"] == [9]
     assert github.changes == ["POST 7/labels", "DELETE 8/labels/ready%20to%20merge", "DELETE 9/labels/ready%20to%20merge"]
+
+
+def test_the_label_waits_for_the_review_panel() -> None:
+    """Catches a pull request called ready although the panel was asked and has not reviewed it."""
+    names = ("reviewed: opus", "review: panel", ReadyRule.LABEL)
+    github = FakeGitHub(_pull_request(7, labels=[{"name": name} for name in names]))
+
+    assert not next_pull_requests(github.client, dry_run=False)["ready"]
+    assert github.changes == ["DELETE 7/labels/ready%20to%20merge"]
 
 
 def test_an_unknown_conflict_changes_no_label() -> None:

@@ -13,13 +13,15 @@ from typing import Any, List, Sequence, Tuple
 
 from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.client import StackClient
+from scripts.pr_stack.panel import PanelRule
 
 
 class ReadyRule:
     """Decides whether a pull request can be merged by hand now.
 
-    It needs a review whose findings are settled, a green CI on its newest commit and no conflict. The approval ``main``
-    asks for is not counted: the owner overrides it when merging by hand.
+    It needs a review whose findings are settled, a green CI on its newest commit and no conflict, and the review panel must
+    be done with it if it was asked: its label comes off after the round. The approval ``main`` asks for is not counted: the
+    owner overrides it when merging by hand.
     """
 
     LABEL = "ready to merge"
@@ -44,6 +46,8 @@ class ReadyRule:
             missing.append("it is a draft")
         if not any(label.startswith(cls.REVIEWED_LABEL_PREFIX) for label in pull_request.labels):
             missing.append("no review")
+        if PanelRule.LABEL in pull_request.labels:
+            missing.append(f"the review panel is not done, '{PanelRule.LABEL}' is still set")
         not_run = workflows_without_success(pull_request)
         evaluation = classify_pr(pull_request)
         if evaluation.phase == "FAILED":

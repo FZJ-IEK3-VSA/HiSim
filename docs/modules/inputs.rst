@@ -40,10 +40,9 @@ Data Domains
   temperatures (``heating_reference_temperature_per_location.csv``),
   processed from EPiScope sources.
 
-* **loadprofiles/** — WHY-project household electricity and hot-water load
-  profiles (``WHY_reference_data/``), plus LPG (Load Profile Generator)
-  reference scalings and a predefined CHR01 household with bodily activity
-  levels (``predefined_lpg_household_chr01/``).
+* **loadprofiles/** — The predefined CHR01 household of the LoadProfileGenerator:
+  electricity, hot water, device heat gains and bodily activity levels
+  (``predefined_lpg_household_chr01/``).
 
 * **photovoltaic/** — CEC and Sandia module and inverter databases, together
   with the selection logic in

@@ -928,7 +928,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\""
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" Page opened by both estimators for batch 2026-12-22_ie_envelope."
     },
     {
       "id": "src_web_aivc_sites_default_files_vip_48_3_pdf",
@@ -1209,7 +1209,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\" Excerpt: \"Building materials, except for ready to pour concrete and concrete blocks, are liable to VAT at the standard rate of VAT.\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\" Excerpt: \"Building materials, except for ready to pour concrete and concrete blocks, are liable to VAT at the standard rate of VAT.\" Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"The standard rate of VAT applies to the following\" Excerpt: \"The supply of scaffolding, the hire of scaffolding\" Excerpt: \"building, electrical, plumbing, plastering, heating, painting, roofing, flooring\""
     },
     {
       "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
@@ -1350,7 +1350,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Concrete Tile \u20ac65-\u20ac120 40-60 yrs\" Excerpt: \"Semi-detached \u20ac9,000-\u20ac18,000\" Excerpt: \"Clay Tile \u20ac85-\u20ac150 50-80 yrs\" Excerpt: \"Natural Slate \u20ac95-\u20ac180 70-120 yrs\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Concrete Tile \u20ac65-\u20ac120 40-60 yrs\" Excerpt: \"Semi-detached \u20ac9,000-\u20ac18,000\" Excerpt: \"Clay Tile \u20ac85-\u20ac150 50-80 yrs\" Excerpt: \"Natural Slate \u20ac95-\u20ac180 70-120 yrs\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batch 2026-12-22_ie_envelope."
     },
     {
       "id": "src_web_checkatrade_blog_cost_guides_roof_installation_cost",
@@ -1430,7 +1430,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Natural slate costs approximately \u20ac180 to \u20ac260 per m\u00b2 before VAT, with a midpoint of about \u20ac220 per m\u00b2.\" Excerpt: \"natural slate at approximately \u20ac180 to \u20ac260 per m\u00b2 before VAT\""
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Natural slate costs approximately \u20ac180 to \u20ac260 per m\u00b2 before VAT, with a midpoint of about \u20ac220 per m\u00b2.\" Excerpt: \"natural slate at approximately \u20ac180 to \u20ac260 per m\u00b2 before VAT\" Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"\u20ac120 to \u20ac180 per m\u00b2 before VAT\" Excerpt: \"installed man-made slate at approximately \u20ac120 to \u20ac180 per m\u00b2 before VAT\" Excerpt: \"Revenue applies the standard 23% VAT rate to scaffolding hire\""
     },
     {
       "id": "src_web_roofers_334_blog_posts_emergency_roof_leak_what_to_do_irelan",
@@ -1581,7 +1581,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" Excerpt: \"Dishwashers \u2013 including plumbed in machines\" Excerpt: \"Refrigeration units, including deep freezes\" Excerpt: \"Air-conditioning equipment\" Excerpt: \"Generators\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" Excerpt: \"Dishwashers \u2013 including plumbed in machines\" Excerpt: \"Refrigeration units, including deep freezes\" Excerpt: \"Air-conditioning equipment\" Excerpt: \"Generators\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"Attic insulation\" Excerpt: \"Windows\" Excerpt: \"Doors (including door locks and parts)\""
     },
     {
       "id": "src_web_clean_invoice_wissen_allgemein_rolllaeden_nachruesten_kosten",
@@ -1853,7 +1853,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"Semi-D / End Terrace \u20ac3,000 \u20ac700\" Excerpt: \"Mid Terrace \u20ac2,374 \u20ac700\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"Semi-D / End Terrace \u20ac3,000 \u20ac700\" Excerpt: \"Mid Terrace \u20ac2,374 \u20ac700\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"Semi-D / End Terrace \u20ac23,219 \u20ac6,000\" Excerpt: \"Mid Terrace \u20ac14,000 \u20ac3,500\" Excerpt: \"Semi-D / End Terrace \u20ac9,843 \u20ac3,500\" Excerpt: \"Semi-D / End Terrace \u20ac23,219 \u20ac6,000 Semi-D / End Terrace \u20ac9,843 \u20ac3,500\" Excerpt: \"Apartment \u20ac5,736 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac2,101 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac1,585 \u20ac1,300 Semi-D / End Terrace \u20ac2,101 \u20ac1,500\" Excerpt: \"Semi-D / End Terrace \u20ac7,110 \u20ac3,000\""
     },
     {
       "id": "src_web_selectra_energy_guides_energy_saving_compare_smart_thermosta",
@@ -2419,7 +2419,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Kosten: 250 bis 500 Euro je m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Kosten: 80 bis 100 Euro je m\u00b2.\""
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Kosten: 250 bis 500 Euro je m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Kosten: 80 bis 100 Euro je m\u00b2.\" Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"ungef\u00e4hr 80 bis 100 Euro pro Quadratmeter\""
     },
     {
       "id": "src_web_werkspot_isolatie_prijzen_kosten_huis_isoleren",
@@ -2460,7 +2460,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" Excerpt: \"2342,38 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" Excerpt: \"2342,38 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"nachtr\u00e4gliche D\u00e4mmung, Vollkosten\" Excerpt: \"Auf- und/oder Zwischensparrend\u00e4mmung, Vollkosten\" Excerpt: \"unterseitige D\u00e4mmung ohne Bekleidung\""
     },
     {
       "id": "src_web_solar_fassadendaemmung_kosten",
@@ -2520,7 +2520,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading. Excerpt: \"335.641 Polystyrold\u00e4mmplatten, Polyurethand\u00e4mmplatten, Holzfaserd\u00e4mmplatten,\" Excerpt: \"336.111 Bekleidung D\u00e4mmplatten: Mineralschaumd\u00e4mmplatten, Calciumsilikatplatten \u2265 50 0\" Excerpt: \"353.111 Gipskartonbekleidungen \u2265 50 0\" Excerpt: \"363.512 Deckungen: Ziegel \u2265 50 0\" Excerpt: \"352.122 Fussbodend\u00e4mmung, einschl. D\u00e4mmung der obersten Geschossdecke \u2265 50 0\" Excerpt: \"353.421 D\u00e4mmung der Kellerdecke \u2265 50 0\" Excerpt: \"335.151 W\u00e4rmed\u00e4mmung erdber\u00fchrter Bauteile: Perimenterd\u00e4mmung Schaumglas \u2265 50 0\" Excerpt: \"334.212 Fenster (Rahmen und Fl\u00fcgel): Kunststoff, Nadelholz behandelt 40 1\" Excerpt: \"334.317 Dichtungsprofile 20 2\" Excerpt: \"335.711 Holzbekleidung: Nadelholz behandelt, Laubholz, Holzwerkstoff-Systeme 40 1\" Excerpt: \"335.521 Verfugungsmassen 30 1\" Excerpt: \"335.812 Metallbekleidungen: Stahl galvanisch verzinkt 40 1\" Excerpt: \"363.513 Deckungen: Beton, Faserzement \u2265 50 0\" Excerpt: \"363.511 Deckungen: Schiefer \u2265 50 0\" Excerpt: \"363.522 Metallbanddeckungen: Stahlblech galvanisch verzinkt und beschichtet 45 1\" Excerpt: \"363.112 Abdichtungsbahnen: Bitumenbahnen unterhalb der D\u00e4mmung 30 1\" Excerpt: \"363.311 Schwere Schutzschicht: Extensive Begr\u00fcnung 40 1\" Excerpt: \"338.111 Jalousien: Kunststoff, Aluminium 25 1\" Excerpt: \"334.114 Standardt\u00fcren: Kunststoff 40 1\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading. Excerpt: \"335.641 Polystyrold\u00e4mmplatten, Polyurethand\u00e4mmplatten, Holzfaserd\u00e4mmplatten,\" Excerpt: \"336.111 Bekleidung D\u00e4mmplatten: Mineralschaumd\u00e4mmplatten, Calciumsilikatplatten \u2265 50 0\" Excerpt: \"353.111 Gipskartonbekleidungen \u2265 50 0\" Excerpt: \"363.512 Deckungen: Ziegel \u2265 50 0\" Excerpt: \"352.122 Fussbodend\u00e4mmung, einschl. D\u00e4mmung der obersten Geschossdecke \u2265 50 0\" Excerpt: \"353.421 D\u00e4mmung der Kellerdecke \u2265 50 0\" Excerpt: \"335.151 W\u00e4rmed\u00e4mmung erdber\u00fchrter Bauteile: Perimenterd\u00e4mmung Schaumglas \u2265 50 0\" Excerpt: \"334.212 Fenster (Rahmen und Fl\u00fcgel): Kunststoff, Nadelholz behandelt 40 1\" Excerpt: \"334.317 Dichtungsprofile 20 2\" Excerpt: \"335.711 Holzbekleidung: Nadelholz behandelt, Laubholz, Holzwerkstoff-Systeme 40 1\" Excerpt: \"335.521 Verfugungsmassen 30 1\" Excerpt: \"335.812 Metallbekleidungen: Stahl galvanisch verzinkt 40 1\" Excerpt: \"363.513 Deckungen: Beton, Faserzement \u2265 50 0\" Excerpt: \"363.511 Deckungen: Schiefer \u2265 50 0\" Excerpt: \"363.522 Metallbanddeckungen: Stahlblech galvanisch verzinkt und beschichtet 45 1\" Excerpt: \"363.112 Abdichtungsbahnen: Bitumenbahnen unterhalb der D\u00e4mmung 30 1\" Excerpt: \"363.311 Schwere Schutzschicht: Extensive Begr\u00fcnung 40 1\" Excerpt: \"338.111 Jalousien: Kunststoff, Aluminium 25 1\" Excerpt: \"334.114 Standardt\u00fcren: Kunststoff 40 1\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Polystyrold\u00e4mmplatten, Polyurethand\u00e4mmplatten, Holzfaserd\u00e4mmplatten, 40 1\" Excerpt: \"Kernd\u00e4mmung: Mineralwolled\u00e4mmplatten\" Excerpt: \"Zwischen-, Auf- und Untersparrend\u00e4mmung:\""
     },
     {
       "id": "src_web_adac_rund_ums_haus_energie_spartipps_energetische_sanierung",
@@ -2710,7 +2710,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Gesamtkosten mit Fachbetrieb: 40 bis 100 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_at_insulation. Excerpt: \"Gesamtkosten mit Fachbetrieb: 40 bis 100 Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-22_ie_envelope."
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_perimeterdaemmung",
@@ -4105,7 +4105,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"Visit to disconnect: 204.00\" Excerpt: \"Where the User requests the disconnection of a site.\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_envelope. Excerpt: \"Visit to disconnect: 204.00\" Excerpt: \"Where the User requests the disconnection of a site.\" Excerpt: \"5231 461\""
     },
     {
       "id": "src_web_seai_data_and_insights_seai_statistics_conversion_factors",
@@ -4355,7 +4355,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"efficient district heating, a PE factor of 0.8kWh/kWh and a CO2 factor of 0.08kgCO2/kWh have been used\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_envelope. Excerpt: \"efficient district heating, a PE factor of 0.8kWh/kWh and a CO2 factor of 0.08kgCO2/kWh have been used\" Excerpt: \"External Wall 0.20 N/A \u20ac147.50 (houses)\" Excerpt: \"External Wall 0.27 N/A N/A \u20ac157.50 (houses)\" Excerpt: \"Roof \u2013 Pitched (room in 0.24 \u20ac173.00\" Excerpt: \"Roof \u2013 Pitched (room in 0.15 \u20ac186.00\" Excerpt: \"Roof \u2013 Insulation at ceiling 0.16 \u20ac43.45 (houses)\" Excerpt: \"Window 1.40 \u20ac429.00\" Excerpt: \"Window 0.80 \u20ac540.00\""
     },
     {
       "id": "src_web_e3g_wp_content_uploads_e3g_briefing_decisions_on_uk_hydrogen",
@@ -4395,7 +4395,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"EUR 1 = GBP 0.83743\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_envelope. Excerpt: \"EUR 1 = GBP 0.83743\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_seai_publications_low_carbon_gases_for_heat_pdf",
@@ -4456,7 +4456,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_escalation. Excerpt: \"Wholesale electricity prices rose by 11.3% in the month to October 2026 and were 101.3% higher than October 2025.\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_ie_energy_escalation, 2026-12-22_ie_envelope. Excerpt: \"Wholesale electricity prices rose by 11.3% in the month to October 2026 and were 101.3% higher than October 2025.\" Excerpt: \"rose by 4.5% in the 12 months since October 2025\""
     },
     {
       "id": "src_web_stlouisfed_data_cp0452iem086nest",
@@ -4508,6 +4508,327 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_ie_energy_escalation"
+    },
+    {
+      "id": "src_web_seai_publications_domestic_technical_standards_and_specifica",
+      "citation": "seai.ie: Domestic-Technical-Standards-and-Specifications.pdf",
+      "url": "https://www.seai.ie/publications/Domestic-Technical-Standards-and-Specifications.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"External Wall Insulation (EWI) is required to achieve a target maximum U-value 19 of 0.27 W/m2K\" Excerpt: \"0.27 W/m2K, or a lower U-value.\" Excerpt: \"Internal Wall Insulation is (IWI) required to achieve a target maximum U-value of 0.27 W/m2K\" Excerpt: \"Cold roofs insulated at rafter level are required to achieve a target maximum U-value 24 of 0.20 W/m2K\" Excerpt: \"Cold roofs insulated at rafter level are required to achieve a target maximum U-value\" Excerpt: \"at rafter level are required to achieve a target maximum U-value 24 of 0.20 W/m2K\" Excerpt: \"target maximum U-value\" Excerpt: \"a thickness of 300 mm is typically required to meet the U-value requirement\" Excerpt: \"Roof insulation at ceiling level is required to achieve a target maximum U-value\" Excerpt: \"All pipework and water storage vessels should be insulated.\" Excerpt: \"0.36 W/m2K, ground\" Excerpt: \"target maximum U-value of 0.27 W/m2K\""
+    },
+    {
+      "id": "src_web_dublincity_ga_node_12046",
+      "citation": "dublincity.ie: Cost of Works | Dublin City Council",
+      "url": "https://www.dublincity.ie/ga/node/12046",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"(incl VAT @ 13.5%)\" Excerpt: \"\u20ac22,500\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_energyefficiency_p_6047",
+      "citation": "energyefficiency.ie: How external wall insulation works and its costs | EnergyEfficieny.ie",
+      "url": "https://energyefficiency.ie/?p=6047",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"just over \u20ac23,000 for the average semi-detached house\" Excerpt: \"with a price of just over \u20ac23,000 for the average semi-detached house\""
+    },
+    {
+      "id": "src_web_cso_public_api_restful_pxstat_data_cube_api_readdataset_wpm2",
+      "citation": "ws.cso.ie: en",
+      "url": "https://ws.cso.ie/public/api.restful/PxStat.Data.Cube_API.ReadDataset/WPM28/CSV/1.0/en",
+      "publication_year": 2024,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"\"202208\",\"2022 August\",\"-\",\"Materials\",\"Base 2015=100\",\"141\"\" Excerpt: \"\"202306\",\"2023 June\",\"-\",\"Materials\",\"Base 2015=100\",\"144.8\"\""
+    },
+    {
+      "id": "src_web_cso_en_releasesandpublications_ep_p_wpi_wholesalepriceindexo_2",
+      "citation": "cso.ie: Wholesale Price Index October 2025 - Central Statistics Office",
+      "url": "https://www.cso.ie/en/releasesandpublications/ep/p-wpi/wholesalepriceindexoctober2025/",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"rose by 0.9% in the 12 months since October 2024\""
+    },
+    {
+      "id": "src_web_homebuilding_advice_external_wall_insulation_cost",
+      "citation": "homebuilding.co.uk: How much does external wall insulation cost? | Homebuilding",
+      "url": "https://www.homebuilding.co.uk/advice/external-wall-insulation-cost",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"\u00a3100 \u2013 \u00a3150\""
+    },
+    {
+      "id": "src_web_seai_grants_supports_for_contractors_beh_contractors_code_of",
+      "citation": "seai.ie: BEH-Contractors-Code-of-Practice.pdf",
+      "url": "https://www.seai.ie/grants/supports-for-contractors/BEH-Contractors-Code-of-Practice.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"coverage is allowed, provided a minimum of 85% of the total wall area\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_wko_oe_gewerbe_handwerk_bau_03_erweiterung_des_oi3_index_um",
+      "citation": "wko.at: 03-erweiterung-des-oi3-index-um-die-nutzungsdauer-von-bausto.pdf",
+      "url": "https://wko.at/oe/gewerbe-handwerk/bau/03-erweiterung-des-oi3-index-um-die-nutzungsdauer-von-bausto.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Systemen pauschal eine Lebensdauer von 40 Jahren zuschreiben\" Excerpt: \"MineralwolleGeklemmt_WDZWKONST 65 50 25\" Excerpt: \"Betondachsteine eine Nutzungsdauer von 60 Jahren\" Excerpt: \"Kunststoff 50 Kunststoff_FENSTER\" Excerpt: \"MehrscheibenVerglasung 40\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube",
+      "citation": "kbob.admin.ch: %C3%96kobilanzdaten_im_Baubereich_V9.0.xlsx",
+      "url": "https://www.kbob.admin.ch/dam/de/sd-web/GUOl1trUNEVH/%C3%96kobilanzdaten_im_Baubereich_V9.0.xlsx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Silikonharzputz\" Excerpt: \"Baukleber/Einbettm\u00f6rtel mineralisch\" Excerpt: \"Zementputz\" Excerpt: \"Kunststoffputz (Dispersionsputz)\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Dampfbremse Polyethylen (PE)\" Excerpt: \"Betonziegel\" Excerpt: \"Konstruktionsvollholz\" Excerpt: \"Glaswolle\" Excerpt: \"Steinwolle\" Excerpt: \"Zellulosefasern\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Fensterrahmen Kunststoff/PVC 7,6\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm 3\" Excerpt: \"Fensterrahmen Kunststoff/PVC\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm\" Excerpt: \"Aussent\u00fcre, Holz\" Excerpt: \"Aussent\u00fcre, Aluminium, Paneelf\u00fcllung\" Excerpt: \"Aussent\u00fcre, Holz, Glaseinsatz\""
+    },
+    {
+      "id": "src_web_seai_publications_internal_wall_insulation_guidance_on_wall",
+      "citation": "seai.ie: Internal-Wall-Insulation-Guidance-on-Wall-Coverage.pdf",
+      "url": "https://www.Seai.Ie/publications/Internal-Wall-Insulation-Guidance-on-Wall-Coverage.pdf",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"this comprises the insulation of all external (heat loss) walls of the home\""
+    },
+    {
+      "id": "src_web_selectra_energy_guides_energy_saving_insulation",
+      "citation": "selectra.ie: Insulation Cost Ireland: Attic and Wall Prices After SEAI Grants",
+      "url": "https://www.selectra.ie/energy/guides/energy-saving/insulation",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Internal wall (dry lining) \u20ac9,843 \u20ac3,500 \u20ac6,343\" Excerpt: \"Attic (laid on the attic floor) \u20ac2,101 \u20ac1,500 \u20ac601\""
+    },
+    {
+      "id": "src_web_energyefficiency_p_6114",
+      "citation": "Costs and benefits of internal wall insulation 2026 | EnergyEfficiency.ie",
+      "url": "https://energyefficiency.ie/?p=6114",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"For an average semi-detached house, internal insulation will cost approximately \u20ac9,800\""
+    },
+    {
+      "id": "src_web_less_home_improvements_insulation_roof_insulation_cost",
+      "citation": "less.co.uk: Roof Insulation Cost UK 2026 | From \u00a320 per m\u00b2 | Less",
+      "url": "https://less.co.uk/home-improvements/insulation/roof-insulation-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"with new plasterboard and skim, costs \u00a380 to \u00a3140/m\u00b2\" Excerpt: \"insulating a room in the roof at rafter level, with new plasterboard and skim, costs \u00a380 to \u00a3140/m\u00b2\" Excerpt: \"Fitting insulation or draught stripping in a home is zero-rated for VAT until 31 March 2027\" Excerpt: \"Adding insulation boards when the roof is re-covered adds about \u00a330 to \u00a360/m\u00b2\""
+    },
+    {
+      "id": "src_web_pbl_downloads_pbl_2025_tno_bepaling_isolatiekosten_woningen",
+      "citation": "pbl.nl: pbl-2025-tno-bepaling-isolatiekosten-woningen-startanalyse-2025-5865pdf",
+      "url": "https://www.pbl.nl/downloads/pbl-2025-tno-bepaling-isolatiekosten-woningen-startanalyse-2025-5865pdf",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Egw_Ind 63,54 281,11 82,71 58,10\" Excerpt: \"PIR-isolatie (d=110mm) binnenzijde hellend dak\""
+    },
+    {
+      "id": "src_web_europa_eurostat_api_dissemination_sdmx_2_1_data_prc_ppp_ind",
+      "citation": "ec.europa.eu: A.PLI_EU27_2020..IE+DE+NL+EU27_2020?format=TSV&startPeriod=2024",
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/data/prc_ppp_ind_1/A.PLI_EU27_2020..IE+DE+NL+EU27_2020?format=TSV&startPeriod=2024",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"A050201,IE 101.2 103.7\" Excerpt: \"A050201,NL 126.5 129.5\" Excerpt: \"A050201,DE 148.7 151.6\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_3",
+      "citation": "ec.europa.eu",
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_ppp_ind_1?format=JSON&geo=IE&geo=DE&geo=NL&indic_ppp=PLI_EU27_2020&lastTimePeriod=2",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"\"Residential buildings\"\" Excerpt: \"103.7\" Excerpt: \"151.6\""
+    },
+    {
+      "id": "src_web_42watt_magazin_aufsparrendaemmung",
+      "citation": "42watt.de: Aufsparrend\u00e4mmung 2026: Aufbau, Kosten & Materialien im Vergleich",
+      "url": "https://42watt.de/magazin/aufsparrendaemmung",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Eine Aufsparrend\u00e4mmung kostet 2026 zwischen 150 und 350 \u20ac pro Quadratmeter, inklusive Neueindeckung\" Excerpt: \"zwischen 150 und 350 \u20ac pro Quadratmeter, inklusive Neueindeckung\""
+    },
+    {
+      "id": "src_web_schwaebisch_hall_kosten_und_kredit_kosten_sanieren_renoviere",
+      "citation": "schwaebisch-hall.de: Kosten f\u00fcr Dachsanierung: \u00dcberblick & Rechner",
+      "url": "https://www.schwaebisch-hall.de/kosten-und-kredit/kosten-sanieren-renovieren/dachsanierung-kosten.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Aufdachd\u00e4mmung (PIR), bis 120 mm, Folie ca. 126 \u20ac / m2\" Excerpt: \"Betonsteindeckung ca. 52 \u20ac / m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bestbuilders_costs_roof_replacement_cost_uk",
+      "citation": "bestbuilders.co.uk: Roof Replacement Cost UK: New Roof \u00a39,200\u2013\u00a313,000 (3-Bed Semi)",
+      "url": "https://www.bestbuilders.co.uk/costs/roof-replacement-cost-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Concrete interlocking tile \u00a3120/m\u00b2 \u00a3100\u2013\u00a3140/m\u00b2 \u00a39,200\u2013\u00a313,000\" Excerpt: \"Pitched-roof bars include \u00a31,500 scaffolding\" Excerpt: \"Every price includes VAT at 20%\" Excerpt: \"Strip-off, breathable membrane, new battens, concrete interlocking tiles\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_cost_of_replacing_roof_felt_und",
+      "citation": "checkatrade.com: Cost of Replacing Roof Felt Under Tiles in 2026 | | Try Our Job Estimator Tool",
+      "url": "https://www.checkatrade.com/blog/cost-guides/cost-of-replacing-roof-felt-under-tiles/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Roof tiles \u00a36,210\" Excerpt: \"Labour (1 week, 2 people) \u00a32,400\" Excerpt: \"Scaffolding \u00a32,000\""
+    },
+    {
+      "id": "src_web_energyefficiency_p_6128",
+      "citation": "energyefficiency.ie: Making your home warmer and more efficient with attic insulation",
+      "url": "https://energyefficiency.ie/?p=6128",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"The median cost of getting attic insulation in a semi-detached house in 2025 was \u20ac2,100.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_floor_insulation_cost",
+      "citation": "checkatrade.com: Floor Insulation: Cost Breakdown 2026 | Try Our Job Estimator Tool",
+      "url": "https://www.checkatrade.com/blog/cost-guides/floor-insulation-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"the average cost for suspended floor insulation is \u00a3105 per m\u00b2\""
+    },
+    {
+      "id": "src_web_energysavingtrust_advice_floor_insulation",
+      "citation": "energysavingtrust.org.uk: Floor insulation information and advice - Energy Saving Trust",
+      "url": "https://energysavingtrust.org.uk/advice/floor-insulation",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"between \u00a31,400 and \u00a33,200\""
+    },
+    {
+      "id": "src_web_less_home_improvements_insulation_floor_insulation_cost",
+      "citation": "less.co.uk: Floor Insulation Cost UK 2026 | \u00a320 to \u00a360 per m\u00b2 | Less",
+      "url": "https://less.co.uk/home-improvements/insulation/floor-insulation-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"A suspended timber floor costs \u00a320 to \u00a340/m\u00b2 to insulate from below\""
+    },
+    {
+      "id": "src_web_irishtimes_special_reports_2026_04_23_windows_to_the_soul_an",
+      "citation": "irishtimes.com: Windows to the soul and doors of possibility \u2013 The Irish Times",
+      "url": "https://www.irishtimes.com/special-reports/2026/04/23/windows-to-the-soul-and-doors-of-possibility/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"Typically the costs are marginal now between double and triple glazing \u2013 a 5 per cent difference\""
+    },
+    {
+      "id": "src_web_seai_grants_home_energy_grants_individual_grants_windows_and",
+      "citation": "seai.ie: Windows and doors grant | SEAI",
+      "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/windows-and-doors",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_envelope. Excerpt: \"New windows and doors meet the required U\u2011values. ( 1.4 W/m2K, or lower\" Excerpt: \"You must be replacing existing single or double glaze windows with high-performing windows (1.4 or better)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_seandoylewindows_2026_06_18_triple_glazed_windows_cost_irela",
+      "citation": "seandoylewindows.ie: How Much Do Triple Glazed Windows Cost in Ireland",
+      "url": "https://seandoylewindows.ie/2026/06/18/triple-glazed-windows-cost-ireland/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"costing approximately \u20ac10,000\""
+    },
+    {
+      "id": "src_web_irishtimes_property_residential_2026_11_09_our_home_has_a_b3",
+      "citation": "irishtimes.com: \u2018Our home has a B3 Ber. Is it worthwhile installing triple-glazed windows?\u2019 \u2013 The Irish Times",
+      "url": "https://www.irishtimes.com/property/residential/2026/11/09/our-home-has-a-b3-ber-is-it-worthwhile-installing-triple-glazed-windows/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_envelope. Excerpt: \"the potential cost is \u20ac40,000 \u2013\u20ac50,000\""
+    },
+    {
+      "id": "src_web_less_home_improvements_double_glazing_triple_glazing_cost",
+      "citation": "less.co.uk: Triple Glazing Cost UK 2026 | Prices & Savings | Less",
+      "url": "https://less.co.uk/home-improvements/double-glazing/triple-glazing-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"sealed units usually last 20 to 25 years\" Excerpt: \"Casement (1200x1200mm) \u00a3600 to \u00a3850 \u00a3700 to \u00a31,050\" Excerpt: \"Whole house (8 to 10 windows) \u00a35,000 to \u00a38,000 \u00a35,800 to \u00a310,000\""
+    },
+    {
+      "id": "src_web_myhome_buyers_advice_hub_new_grant_for_windows_and_doors_now",
+      "citation": "news.myhome.ie: New grant for windows and doors now available - MyHome.ie",
+      "url": "https://news.myhome.ie/buyers-advice-hub/new-grant-for-windows-and-doors-now-available-37467",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"might cost approximately \u20ac18,000 in total\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_triple_glazing_cost",
+      "citation": "checkatrade.com: How Much Does Triple Glazing Cost in 2026? | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/triple-glazing-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_envelope. Excerpt: \"A triple glazed window will cost \u00a31,200 on average\""
+    },
+    {
+      "id": "src_ai_2026_12_22_ie_envelope",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of insulation, triple windows and an outside door in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.selectra.ie/energy/guides/energy-saving/insulation, https://seai.ie/publications/Homeowners-Guide-To-Attic-Rafter-Insulation, https://www.bestbuilders.co.uk/costs/roof-replacement-cost-uk.",
+      "estimate_batch": "2026-12-22_ie_envelope"
     }
   ]
 }

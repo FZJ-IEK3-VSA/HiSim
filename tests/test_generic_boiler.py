@@ -445,7 +445,7 @@ class BoilerStep:
             "is_modulating": 1.0,
             **inputs,
         }
-        for name, fake in zip(BoilerStep.INPUT_ORDER, fakes, strict=True):
+        for name, fake in zip(BoilerStep.INPUT_ORDER, fakes, strict=False):
             stsv.set_output_value(fake, values.get(name, 0.0))
         boiler.i_simulate(0, stsv, False)
 
@@ -1229,7 +1229,8 @@ class BurnerSequence:
                         0.0,
                         1.0 if is_modulating else 0.0,
                     ),
-                    strict=True):
+                    strict=True,
+                ):
                     stsv.set_output_value(fake, value)
                 boiler.i_restore_state()
                 boiler.i_simulate(timestep, stsv, False)

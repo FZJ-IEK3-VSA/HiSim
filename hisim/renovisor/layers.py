@@ -540,10 +540,18 @@ class EnvelopeLayer:
 
     def footprint_in_kg_per_m2(self) -> Optional[float]:
         """Return the footprint of one square metre of the installed layer, or ``None`` when the material's row lacks a figure."""
-        footprint, thickness_in_cm = self.material.co2_footprint_a1_a3_c3_c4_kg_m2, self.material.thickness_for_u_0_3_cm
+        return self.footprint_of(self.material, self.thickness_in_mm)
+
+    @classmethod
+    def footprint_of(cls, material: Material, thickness_in_mm: float) -> Optional[float]:
+        """Return the footprint in kg of one square metre of a material at a thickness, or ``None`` when its row lacks a figure.
+
+        Example: 120 mm of EPS, 21.2 kg/m2 at 118.3 mm, hold 21.5 kg/m2.
+        """
+        footprint, thickness_in_cm = material.co2_footprint_a1_a3_c3_c4_kg_m2, material.thickness_for_u_0_3_cm
         if footprint is None or thickness_in_cm is None:
             return None
-        return footprint * self.thickness_in_mm / (thickness_in_cm * self.MM_PER_CM)
+        return footprint * thickness_in_mm / (thickness_in_cm * cls.MM_PER_CM)
 
     def footprint_record(self) -> Optional[ParameterProvenance]:
         """Return the record of the material's CO2 footprint per square metre, or ``None`` when the request states none.
@@ -608,6 +616,60 @@ class EnvelopeLayer:
             f"{self.element.value} {self.material.asp_id} {self.thickness_in_mm} mm x {area} "
             f"({self.measure_id})"
         )
+
+
+@dataclass(frozen=True)
+class LayerCarbon:
+    """The embodied CO2 the economics book for an envelope measure: its layer's own, as result.json states it.
+
+    The cost class has a figure too, for one material and one thickness; the material's at its installed thickness is
+    booked instead, so both documents state the same.
+
+    Example: 120 mm of EPS over 140 m2 are 3,011 kg in both. A window has no layer, and three materials have no footprint
+    in the contract's table (:attr:`NO_FOOTPRINT_NOTE`); for these the cost class's figure stays.
+
+    Args:
+        mass_in_kg: The layer's embodied CO2, or ``None`` where the cost class's figure stands.
+        stated: The origin of that mass, keyed by the field of the cost facts it is booked in; empty without one.
+        note: What the layer's figure counts, or why it is the cost class's; ``None`` for a unit.
+    """
+
+    #: The field of the cost facts the mass is booked in.
+    FIELD: ClassVar[str] = "embodied_co2_override_in_kg"
+    #: Where the mass comes from.
+    COMPUTATION: ClassVar[str] = (
+        "the layer's embodied CO2, {asp_id}'s co2_footprint_a1_a3_c3_c4_kg_m2 x {thickness_in_cm:g} cm installed / its thickness_for_u_0_3_cm "
+        "x {area_in_m2:.1f} m2"
+    )
+    #: What the figure counts, said beside it in result.json and in the economics. The rest of the job is not counted yet.
+    MATERIAL_ONLY: ClassVar[str] = "the insulation material alone, without render, plasterboard or fixings"
+    #: The note on a layer with a figure of its own.
+    MATERIAL_ONLY_NOTE: ClassVar[str] = f"its embodied CO2 counts {MATERIAL_ONLY}"
+    #: The note on a layer whose material states no footprint.
+    NO_FOOTPRINT_NOTE: ClassVar[str] = (
+        "its embodied CO2 is the cost class's figure, because the contract's material table states no CO2 footprint for {asp_id}"
+    )
+
+    mass_in_kg: Optional[float]
+    stated: Mapping[str, StatedProvenance]
+    note: Optional[str] = None
+
+    @classmethod
+    def of(cls, layer: Optional[AddedLayer], area_in_m2: float) -> "LayerCarbon":
+        """Return the CO2 of one measure's layer over the area its cost covers; ``None`` as the layer is a unit replacement."""
+        if layer is None:
+            return cls(None, {})
+        footprint = EnvelopeLayer.footprint_of(layer.material, layer.thickness_in_mm)
+        if footprint is None:
+            return cls(None, {}, cls.NO_FOOTPRINT_NOTE.format(asp_id=layer.material.asp_id))
+        what = cls.COMPUTATION.format(
+            asp_id=layer.material.asp_id, thickness_in_cm=layer.thickness_in_mm / EnvelopeLayer.MM_PER_CM, area_in_m2=area_in_m2
+        )
+        return cls(footprint * area_in_m2, {cls.FIELD: RequestCostOrigins.translator_computation(what)}, cls.MATERIAL_ONLY_NOTE)
+
+    def note_beside(self, note: Optional[str]) -> Optional[str]:
+        """Return a measure's note with this one added behind it, joined by a semicolon; the note alone when there is none to add."""
+        return "; ".join(text for text in (note, self.note) if text) or None
 
 
 class EnvelopeLayers:

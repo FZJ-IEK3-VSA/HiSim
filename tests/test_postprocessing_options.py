@@ -25,7 +25,7 @@ from hisim import loadtypes as lt
 from hisim import log
 from hisim.postprocessing.reportgenerator import ReportGenerator
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.result_path_provider import ResultPathProviderSingleton, RunMode
+from hisim.result_path_provider import ResultPathProvider, RunMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from hisim.config import ConfigBase, ComponentID, DisplayConfig
@@ -306,12 +306,12 @@ def _run_converging_feedback_simulation(
         ``result_directory`` is the directory the caller is responsible for
         cleaning up.
     """
-    ResultPathProviderSingleton.reset()
-    ResultPathProviderSingleton().configure(
+    ResultPathProvider.reset_ambient()
+    ResultPathProvider.current().configure(
         run_mode=RunMode.TEST,
         test_name=f"detailed_iteration_logging_{label}_{uuid4().hex}",
     )
-    result_directory_path = ResultPathProviderSingleton().get_result_directory_name()
+    result_directory_path = ResultPathProvider.current().get_result_directory_name()
     if result_directory_path is None:
         raise ValueError("Result directory could not be determined for iteration logging test.")
     result_directory = str(result_directory_path)
@@ -359,8 +359,8 @@ def _run_converging_feedback_simulation(
     # connect → iterate). The shared PostProcessingOptionTestFramework only re-runs
     # post-processing and cannot exercise this option, which affects the simulation
     simulator.prepare_simulation_directory()
-    log.logger.reset()
-    log.logger.setup(result_directory)
+    log.current_logger().reset()
+    log.current_logger().setup(result_directory)
     simulator.prepare_calculation()
     simulator.connect_all_components()
 
@@ -455,8 +455,8 @@ def test_postprocessing_option_provide_detailed_iteration_logging() -> None:
                 # Cleanup failures should not mask test results, but neither should
                 # they crash the suite — log visibly per the fail-loudly principle.
                 warnings.warn(f"Could not remove test result directory {directory}: {exc}", stacklevel=2)
-        ResultPathProviderSingleton.reset()
-        log.logger.reset()
+        ResultPathProvider.reset_ambient()
+        log.current_logger().reset()
 
 
 def test_postprocessing_option_compute_opex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:

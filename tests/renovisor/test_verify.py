@@ -669,11 +669,11 @@ class TestTheReport:
 
     def test_the_run_logs_under_the_report_and_restores_the_logger(self, tmp_path: Path) -> None:
         """hisim.log writes to ../logs of the working directory unless set up; verify points it at DIR/logs."""
-        before = (log.logger.logging_path, log.logger.before_result_dir_created)
+        before = (log.current_logger().logging_path, log.current_logger().before_result_dir_created)
         with hisim_log_in(tmp_path / LOG_DIRECTORY):
             log.information("written by the path-verification test")
-            assert log.logger.logging_path == str(tmp_path / LOG_DIRECTORY)
-        assert (log.logger.logging_path, log.logger.before_result_dir_created) == before
+            assert log.current_logger().logging_path == str(tmp_path / LOG_DIRECTORY)
+        assert (log.current_logger().logging_path, log.current_logger().before_result_dir_created) == before
         assert "written by the path-verification test" in (
             tmp_path / LOG_DIRECTORY / "hisim_simulation.log"
         ).read_text(encoding="utf-8")

@@ -8,7 +8,7 @@ import pytest
 
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import simulate_energy_system
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
 from hisim import utils
 
@@ -29,7 +29,7 @@ def fixture_isolated_result_directory() -> Iterator[str]:
     """Provide a clean, deterministic, test-scoped result directory and tear it down afterwards.
 
     ``TestingUtils.get_result_directory`` configures the global
-    :class:`ResultPathProviderSingleton` into ``RunMode.TEST`` and returns a path under
+    :class:`ResultPathProvider` into ``RunMode.TEST`` and returns a path under
     ``<repo>/results/test/<test_name>`` (which is gitignored). The directory is removed
     before the test (so stale artefacts from a previous run cannot mask a regression) and
     again after the test -- also on failure -- so artefacts do not accumulate under
@@ -44,7 +44,7 @@ def fixture_isolated_result_directory() -> Iterator[str]:
     # The simulator consumes the explicit ``result_directory`` set on the SimulationParameters
     # directly, so the (TEST-mode) provider is not consulted during the run. Reset it so the
     # global state does not leak while the test body runs.
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
     # Remove stale results from a previous run instead of silently inheriting them.
     if Path(directory).is_dir():
         shutil.rmtree(directory)
@@ -52,7 +52,7 @@ def fixture_isolated_result_directory() -> Iterator[str]:
         yield directory
     finally:
         # Restore default global state and remove the directory even if the test failed.
-        ResultPathProviderSingleton.reset()
+        ResultPathProvider.reset_ambient()
         if Path(directory).is_dir():
             shutil.rmtree(directory)
 

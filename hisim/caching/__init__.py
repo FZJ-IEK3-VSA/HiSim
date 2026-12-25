@@ -7,7 +7,7 @@ was dropped on 2026-11-25, since an ordered ``HISIM_CACHE_DIRECTORIES`` list cov
 
 This package sits at the same layer as ``hisim/config/`` and is imported by components and by
 ``hisim/utils.py``. It therefore imports only the standard library and ``hisim.log`` -- never a component,
-the simulator, the simulation parameters or the singleton repository. A test checks this in a fresh
+the simulator or the simulation parameters. A test checks this in a fresh
 interpreter. Names resolve lazily (PEP 562), so importing a pure submodule such as ``hisim.caching.keys``
 does not load the client, locations or write guard through this initialiser.
 """

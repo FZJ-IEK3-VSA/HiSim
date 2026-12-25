@@ -340,7 +340,7 @@ class Chart:  # noqa: too-few-public-methods
         self.filepath = str(Path(self.directory_path) / self.filename)
         self.filepath2 = str(Path(self.component_output_folder_path) / self.filename)
         # Resolve the path-length checker: tests may inject a no-op to avoid the
-        # hidden ``result_path_provider`` singleton; production keeps the default.
+        # hidden result path provider; production keeps the default.
         if path_checker is None:
             path_checker = result_path_provider.check_path_length
         path_checker(path=self.filepath)

@@ -11,22 +11,20 @@ orders and compares their outputs.
 from __future__ import annotations
 
 import ast
-import importlib
 import json
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterable, Optional, Set
 
 import pytest
 
-from hisim import calculation_state
 from hisim.calculation_scope import CalculationScope
 from hisim.calculation_state import (
-    RESET_NAMES,
+    SCOPED_BY_CALCULATION_SCOPE,
+    SCOPED_BY_MECHANISMS,
     SCOPED_BY_WRITE_GUARD,
     SURVEY,
     StateKind,
     SurveyEntry,
-    reset_per_calculation_state,
 )
 from hisim.write_guard import GuardMode
 
@@ -214,26 +212,14 @@ def test_every_scanned_state_has_a_survey_row_and_no_row_is_stale() -> None:
 
 
 def test_every_per_calculation_and_leak_row_meets_its_contract() -> None:
-    """Every PER_CALCULATION row names a reset or WriteGuard scope, and every LEAK names an existing bead."""
-    survey = survey_by_name()
+    """Every PER_CALCULATION row names a scoping mechanism, and every LEAK names an existing bead."""
     bead_ids = {json.loads(line)["id"] for line in BEADS_FILE.read_text(encoding="utf-8").splitlines() if line.strip()}
     for entry in SURVEY:
         if entry.kind is StateKind.PER_CALCULATION:
-            assert entry.reset_name in (*RESET_NAMES, SCOPED_BY_WRITE_GUARD)
+            assert entry.reset_name in SCOPED_BY_MECHANISMS
+            assert entry.reset_name in (SCOPED_BY_CALCULATION_SCOPE, SCOPED_BY_WRITE_GUARD)
         elif entry.kind is StateKind.LEAK:
             assert entry.tracked in bead_ids, f"LEAK row {entry.name!r} points to unknown bead {entry.tracked!r}"
-    assert all(survey[name].reset_name == name for name in RESET_NAMES), "a reset name does not own its state"
-
-
-def test_every_reset_is_registered_by_its_owner_module() -> None:
-    """Removing one module's registration leaves a per-calculation item set by the previous calculation."""
-    for owner in (
-        "hisim.log",
-        "hisim.result_path_provider",
-    ):
-        importlib.import_module(owner)
-
-    assert calculation_state.registered_resets() == RESET_NAMES
 
 
 def test_the_scan_catches_caches_in_if_blocks_and_warning_filters() -> None:
@@ -263,38 +249,38 @@ def test_the_scan_catches_caches_in_if_blocks_and_warning_filters() -> None:
     )
 
 
-def test_calculation_scope_resets_every_registered_state_and_preserves_pre_scope_logger(tmp_path: Path) -> None:
-    """Opening a top-level scope resets the registered legacy singletons and scopes warn-once keys naturally."""
+def test_calculation_scope_isolates_scoped_state_and_preserves_pre_scope_logger(tmp_path: Path) -> None:
+    """Opening a top-level scope binds fresh logger, provider and write-guard instances naturally."""
     from hisim import log  # pylint: disable=import-outside-toplevel
-    from hisim.result_path_provider import ResultPathProviderSingleton  # pylint: disable=import-outside-toplevel
+    from hisim.result_path_provider import ResultPathProvider  # pylint: disable=import-outside-toplevel
     from hisim.write_guard import WriteGuard  # pylint: disable=import-outside-toplevel
 
-    log.logger.reset()
-    log.logger.logging_level = 4
-    log.logger.log_buffer = "pre-scope line\n"
+    log.current_logger().reset()
+    log.current_logger().logging_level = 4
+    log.current_logger().log_buffer = "pre-scope line\n"
     try:
         with CalculationScope.open("unit-test-1", run_directory=tmp_path / "run1", mode=GuardMode.ENFORCE):
-            assert log.logger.logging_level == 4
-            assert log.logger.log_buffer == "pre-scope line\n"
-            result_dir = ResultPathProviderSingleton().get_result_directory_name()
+            first_logger = log.current_logger()
+            first_provider = ResultPathProvider.current()
+            assert first_logger.logging_level == 4
+            assert first_logger.log_buffer == "pre-scope line\n"
+            first_logger.setup(str(tmp_path / "run1"))
+            result_dir = first_provider.get_result_directory_name()
             assert result_dir is not None and Path(result_dir) == tmp_path / "run1"
             assert WriteGuard.warn_once_in_calculation(("unit-test", "key"), "first calculation warning") is True
             assert WriteGuard.warn_once_in_calculation(("unit-test", "key"), "duplicate in same calculation") is False
 
-        # A second calculation scope gets a brand-new WriteGuard instance, so the same warning key fires again
-        # naturally via object lifetime with no global set or reset hook.
+        # A second calculation scope gets brand-new Logger, ResultPathProvider and WriteGuard instances,
+        # so state resets naturally via object lifetime with no manual reset registry.
         with CalculationScope.open("unit-test-2", run_directory=tmp_path / "run2", mode=GuardMode.ENFORCE):
+            assert log.current_logger() is not first_logger
+            assert log.current_logger().before_result_dir_created is True
+            assert log.current_logger().log_buffer == ""
+            assert ResultPathProvider.current() is not first_provider
             assert WriteGuard.warn_once_in_calculation(("unit-test", "key"), "second calculation warning") is True
-
-        # If a previous run left logger already set up (before_result_dir_created=False), reset_per_calculation_state clears it.
-        log.logger.before_result_dir_created = False
-        log.logger.log_buffer = "stale buffer"
-        reset_per_calculation_state()
-        assert log.logger.before_result_dir_created
-        assert log.logger.log_buffer == ""
     finally:
-        ResultPathProviderSingleton.reset()
-        log.logger.reset()
+        ResultPathProvider.reset_ambient()
+        log.current_logger().reset()
 
 
 def test_window_irradiance_cache_key_depends_on_every_input() -> None:

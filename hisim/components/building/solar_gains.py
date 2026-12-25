@@ -29,7 +29,7 @@ component base class, the simulator or a repository (:class:`hisim.caching.keys.
 checks it and ``tests/test_building_solar_gains_producer.py`` asserts the closure as an exact set).
 ``hisim.components.building.window`` is in the closure on purpose: the window optics *are* the
 calculation, so an edit to them must move the key. Its own closure is one further module,
-``hisim.log``, which nothing edits.
+``hisim.log``, so an edit to the logger makes the gains be computed anew once.
 
 **Computed up front.** The component looks the whole series up, or produces and files it, before the
 first timestep it needs a value for. The cache it replaces was filled in ``i_simulate`` and written

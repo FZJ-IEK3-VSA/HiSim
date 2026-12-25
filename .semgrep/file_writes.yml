@@ -15,7 +15,7 @@ rules:
     severity: ERROR
     message: >-
       Direct file-system write. During a calculation HiSim may write only into the run's result
-      directory (ResultPathProviderSingleton / SimulationParameters.result_directory) or into the
+      directory (ResultPathProvider / SimulationParameters.result_directory) or into the
       cache directories (SimulationParameters.cache_locations()); hisim.write_guard refuses anything
       else at runtime. Write through one of the sanctioned writer modules listed under
       `paths.exclude` in .semgrep/file_writes.yml, or -- when this module is itself a result writer or
@@ -106,7 +106,7 @@ rules:
     severity: ERROR
     message: >-
       Direct file-system write. During a calculation HiSim may write only into the run's result
-      directory (ResultPathProviderSingleton / SimulationParameters.result_directory) or into the
+      directory (ResultPathProvider / SimulationParameters.result_directory) or into the
       cache directories (SimulationParameters.cache_locations()); hisim.write_guard refuses anything
       else at runtime. Write through one of the sanctioned writer modules listed under
       `paths.exclude` in .semgrep/file_writes.yml, or -- when this module is itself a result writer or

@@ -6,7 +6,7 @@ tier, curated-dataset retrieval and the client that orchestrates them; none of t
 nothing in this module talks to the network or reads any configuration. It is a package rather than a
 single helper function because the rest of that spec will grow around it, and because the spec puts
 the whole of it at the same layer as ``hisim/config/`` -- it may import the standard library and
-nothing else, so a component, the simulator and the singleton repository are all off limits and the
+nothing else, so a component and the simulator are off limits and the
 module stays importable without starting HiSim.
 
 The spec calls out the atomic write as the one piece worth shipping ahead of the rest, because it

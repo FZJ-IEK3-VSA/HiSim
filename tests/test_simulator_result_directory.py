@@ -15,7 +15,7 @@ import os
 
 import pytest
 
-from hisim.result_path_provider import ResultPathProviderSingleton, RunMode
+from hisim.result_path_provider import ResultPathProvider, RunMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from hisim.setup_rules.kinds import SetupKind
@@ -32,9 +32,9 @@ def fixture_clean_path_provider():
     Autouse rather than requested per test: every test in this file needs it, and none of them has
     anything to say to it.
     """
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
     yield
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
 
 
 def _simulator(directory: str, module_filename: str) -> Simulator:
@@ -82,10 +82,10 @@ class TestResultDirectorySelection:
 
     def test_a_deliberately_configured_directory_is_still_honoured(self, tmp_path):
         """The other direction: a test, the HPC harness or RenoVisor choosing the path still wins."""
-        ResultPathProviderSingleton().configure(
+        ResultPathProvider.current().configure(
             run_mode=RunMode.TEST, test_name="chosen_by_the_caller", base_path=str(tmp_path)
         )
-        chosen = ResultPathProviderSingleton().get_result_directory_name()
+        chosen = ResultPathProvider.current().get_result_directory_name()
 
         simulator = _simulator(str(tmp_path), "household_gas_building_sizer")
         simulator.prepare_simulation_directory()

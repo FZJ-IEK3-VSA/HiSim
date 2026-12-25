@@ -114,7 +114,7 @@ class ChartSingleDay(Chart, ChartFontsAndSize):
         neither touch ``self`` nor the filesystem, so it can be unit-tested with a
         plain :class:`pandas.Series` and no ``Chart`` construction (whose parent
         ``Chart.__init__`` would otherwise wire up directory paths and the
-        ``result_path_provider`` singleton).
+        result path provider).
 
         The rows of ``data_with_units`` are the timesteps of the run, the first one at
         ``window_start``, which is midnight; day ``d`` of the run is therefore the rows from

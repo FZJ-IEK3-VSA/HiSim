@@ -28,7 +28,7 @@ from hisim.loadtypes import LoadTypes, OutputAggregation, Units
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing import system_chart
 from hisim.postprocessing.system_chart import SystemChart
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import FigureFormat
 from hisim.write_guard import GuardMode
 
@@ -559,7 +559,7 @@ def test_the_chart_is_rendered_into_the_result_directory_without_a_stray_write(t
     to its final path itself.
     """
     run = tmp_path / "run"
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
     try:
         with CalculationScope.open("chart", run_directory=run, mode=GuardMode.ENFORCE) as guard:
             entry = _chart_writing_into(run).make_graphviz_chart(
@@ -567,7 +567,7 @@ def test_the_chart_is_rendered_into_the_result_directory_without_a_stray_write(t
             )
             assert not guard.stray_writes
     finally:
-        ResultPathProviderSingleton.reset()
+        ResultPathProvider.reset_ambient()
     assert entry is not None
     assert (run / "chart.png").read_bytes().startswith(b"\x89PNG")
     assert sorted(path.name for path in run.iterdir()) == ["chart.png"]

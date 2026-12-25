@@ -213,8 +213,8 @@ each array generates exactly what it generates alone and that everything downstr
 
 ## What a flat house file states and what it leaves out
 
-A flat file such as `basic_household.energy_system.yaml` names every component of the house itself. It is edited by hand.
-It leaves out what a preset already says:
+A flat file such as `automatic_default_connections.energy_system.yaml` names every component of the house itself. It is
+edited by hand. It leaves out what a preset already says:
 
 ```yaml
   PVSystem:
@@ -235,11 +235,11 @@ power is refused, because a string inverter is the generic one. For microinverte
 `installation_location: OUTDOORS`, or their loss is booked in the technical room.
 
 A preset may have a rule of its own. The minimal power of the pellet boiler is a twelfth of its maximum, while the class
-default is zero. Leave the line out to keep the preset's rule; a line `AUTO` would put the class rule in its place.
+rule is a fifth. Leave the line out to keep the preset's rule; a line `AUTO` would put the class rule in its place.
 
 Every run writes the numbers it used beside its results, in `realized.energy_system.yaml`: every field with its value, the
-rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints the same
-without a run.
+rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints
+without a run which component provides each fact and which ones read it, but no field values and no rules.
 
 A Python setup of your own can be written out as such a file with
 `hisim energy-system record my_setup.py simulation_parameters/one_day_15min_export.simulation.yaml`.

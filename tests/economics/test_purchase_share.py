@@ -17,6 +17,7 @@ from hisim.economics.serialization import facts_from_json, facts_to_json
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, device_facts, inventory_register, write_database
@@ -89,6 +90,20 @@ class TestThePlan:
         paid = Facade.paid(Facade.result(str(tmp_path), stages))
 
         assert paid[CostCategory.INVESTMENT] == {5: pytest.approx(15000.0 * 1.02 ** 5)}
+
+    def test_upkeep_the_finish_takes_over_ends_with_the_year_before_it(self, tmp_path) -> None:
+        """The insulation costs 200 EUR of upkeep a year until the cladding of year 5 is on it, whose request states none."""
+        stages = [Facade.stage(0), Facade.stage(0, Facade.INSULATION), Facade.stage(5, Facade.INSULATION, Facade.CLADDING)]
+        for index, rate in ((1, 0.01), (2, 0.0)):
+            insulation, *others = stages[index].inputs.cost_facts
+            facts = replace(insulation.facts, maintenance_rate_override=UncertainValue.exact(rate))
+            stages[index] = replace(stages[index], inputs=replace(stages[index].inputs, cost_facts=[replace(insulation, facts=facts), *others]))
+
+        entries = Facade.result(str(tmp_path), stages).plan.timeline.entries
+
+        upkeep = {entry.year for entry in entries if entry.subject == Facade.INSULATION and entry.category is CostCategory.MAINTENANCE}
+        bought = [entry.year for entry in entries if entry.subject == Facade.INSULATION and entry.category is CostCategory.INVESTMENT]
+        assert upkeep == {1, 2, 3, 4, 5} and bought == [0]
 
     @pytest.mark.parametrize("first", [Facade.INSULATION, Facade.CLADDING])
     def test_two_stages_of_one_year_are_one_job(self, tmp_path, first: str) -> None:

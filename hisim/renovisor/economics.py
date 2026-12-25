@@ -878,7 +878,7 @@ class EconomicContextBuilder:
         only_facts, only_assets = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist).build(result)
         register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets])
         facts = self._envelope_cost_facts(result)
-        only_facts = CoveredFinish.beside_insulation(only_facts, facts, self._request.country.value, UnknownAge.database(), result.subject_notes)
+        facts, only_facts = CoveredFinish.done_together(facts, only_facts, self._request.country.value, UnknownAge.database(), result.subject_notes)
         kept_elements, living_area = self._kept_element_facts(result), self._living_area(result)
         purchased_sizes, attributes = self._purchased_sizes(), self._technical_attributes(facts)
         result.context = EconomicContext(

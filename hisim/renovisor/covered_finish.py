@@ -15,6 +15,9 @@ HiSim's own. A price the request states for the finish is paid at the share they
 The insulation's own price comes from the envelope cost overlay, whose roof prices hold the old tiles laid again. The cost
 class it is booked under, ROOF_INSULATION_OVER_JOISTS, gives it the service life and the maintenance, not the price.
 
+The yearly upkeep of the element is the finish's too, a new one's or that of the one the house keeps: the insulation above
+the rafters books slipped tiles, lead and gutters only where no covering does (`CoveredFinish.without_upkeep_of_the_finish`).
+
 Only the first purchase is cheaper (`ComponentCostFacts.purchase_share`): the finish is renewed at its whole price, and
 its embodied CO2 is its whole own, since the insulation's is that of its material alone (`layers.LayerCarbon`), with no
 render or tile in it; only for the few materials without a footprint the insulation keeps the figure of its cost class,
@@ -35,9 +38,11 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.provenance import ParameterOrigin
+from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.cost_origins import RequestCostOrigins
+from hisim.renovisor.economics_only_costs import CostPart
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,8 @@ class CoveredFinish:
     )
     #: The note beside insulation nobody has a price for.
     UNPRICED_INSULATION_NOTE: ClassVar[str] = "{insulation} has no price, so nothing else pays for {what} and this finish keeps its whole price"
+    #: The note of insulation whose upkeep the finish on it books.
+    UPKEEP_NOTE: ClassVar[str] = "no yearly upkeep of its own, since that of the finish on it, {finish}, is booked"
     #: The note of a finish of a kind the cost database has no price for.
     NO_COMPARISON_NOTE: ClassVar[str] = (
         "the price of {insulation} holds {what}, but HiSim has no price of its own for this finish to compare it with, so it keeps its "
@@ -119,6 +126,28 @@ class CoveredFinish:
         return max(0.0, extra) / bought
 
     @classmethod
+    def done_together(
+        cls, insulation: Sequence[SubjectCostFacts], finishes: Sequence[SubjectCostFacts], country: str, database: CostDatabase, notes: Dict[str, str]
+    ) -> Tuple[List[SubjectCostFacts], List[SubjectCostFacts]]:
+        """Return a package's insulation and its finishes, both without what the other one pays for already.
+
+        The finish pays the yearly upkeep (:meth:`without_upkeep_of_the_finish`), the insulation the work they share
+        (:meth:`beside_insulation`).
+
+        Args:
+            insulation: The subjects of the envelope measures, priced.
+            finishes: The subjects of the measures priced without a simulated effect.
+            country: The country code.
+            database: The cost database.
+            notes: Subject -> its note; both methods add their sentences.
+
+        Returns:
+            The subjects of *insulation* and those of *finishes*, each in their order.
+        """
+        layers = cls.without_upkeep_of_the_finish(insulation, finishes, country, database, notes)
+        return layers, cls.beside_insulation(finishes, layers, country, database, notes)
+
+    @classmethod
     def beside_insulation(
         cls, finishes: Sequence[SubjectCostFacts], insulation: Sequence[SubjectCostFacts], country: str, database: CostDatabase, notes: Dict[str, str]
     ) -> List[SubjectCostFacts]:
@@ -146,6 +175,47 @@ class CoveredFinish:
                 continue
             facts, note = cls._priced(item, included, layer, country, database)
             result.append(SubjectCostFacts(subject=item.subject, facts=facts))
+            notes[item.subject] = "; ".join(text for text in (notes.get(item.subject), note) if text)
+        return result
+
+    @classmethod
+    def without_upkeep_of_the_finish(
+        cls, insulation: Sequence[SubjectCostFacts], finishes: Sequence[SubjectCostFacts], country: str, database: CostDatabase, notes: Dict[str, str]
+    ) -> List[SubjectCostFacts]:
+        """Return the insulation subjects without yearly upkeep where the finish on them, new or kept, books its own.
+
+        Example: insulation above the rafters of 93 m2 in the Netherlands books 91 EUR a year for tiles, lead and gutters,
+        and a new covering 47 EUR for the same work; with both, the 47 remain. The covering a house keeps is booked as well,
+        whether its roof is insulated or not, so there the insulation adds nothing either. Every renewal is booked as before.
+
+        Args:
+            insulation: The subjects of the envelope measures; those without a finish on them pass through.
+            finishes: The subjects of the measures priced without a simulated effect, and the parts the house keeps.
+            country: The country code.
+            database: The cost database, whose row of the finish holds the upkeep that remains.
+            notes: Subject -> its note; the insulation's gets a sentence on the upkeep left out.
+
+        Returns:
+            The subjects of *insulation*, in their order.
+        """
+        with_upkeep = {item.subject for item in finishes if not item.facts.is_unpriced() and database.has_device_entry(item.facts.asset_class, country)}
+        finish_on = {
+            included.insulation_measure_id: subject
+            for finish, included in cls.INCLUDED.items() for subject in (finish, f"{CostPart.EXISTING_PREFIX}{finish}") if subject in with_upkeep
+        }
+        year = UnknownAge.price_basis_year(country)
+        result: List[SubjectCostFacts] = []
+        for item in insulation:
+            finish = finish_on.get(item.subject)
+            if (
+                finish is None or item.facts.is_unpriced()
+                or database.get_device_entry(item.facts.asset_class, year, country).maintenance_rate_per_year.maximum == 0.0
+            ):
+                result.append(item)
+                continue
+            note = cls.UPKEEP_NOTE.format(finish=finish)
+            origins = {**item.facts.stated_provenance, "maintenance_rate_override": RequestCostOrigins.translator_computation(note)}
+            result.append(replace(item, facts=replace(item.facts, maintenance_rate_override=UncertainValue.exact(0.0), stated_provenance=origins)))
             notes[item.subject] = "; ".join(text for text in (notes.get(item.subject), note) if text)
         return result
 

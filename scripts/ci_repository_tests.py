@@ -24,7 +24,7 @@ class RepositoryTestError(Exception):
 
 
 class RepositoryTests:
-    """Reads from the BUILD files under ``tests/`` which test files carry the tag ``repo_lint``."""
+    """Reads from the BUILD files of the repository which test files carry the tag ``repo_lint``."""
 
     #: The tag that keeps a test file out of the Pants runs.
     TAG: ClassVar[str] = "repo_lint"
@@ -86,7 +86,7 @@ class RepositoryTests:
         """Return the tagged test files of a repository as sorted paths relative to it.
 
         Args:
-            root: The root of the repository, whose BUILD files under ``tests/`` are read.
+            root: The root of the repository. Every file called ``BUILD`` or ``BUILD.<something>`` is read, as Pants does.
 
         Returns:
             The paths, ``["tests/renovisor/test_contract.py", "tests/test_file_size.py", ...]``.
@@ -94,9 +94,10 @@ class RepositoryTests:
         Raises:
             RepositoryTestError: If there is none. pytest without a file name would run the whole suite.
         """
-        files = [file.relative_to(root).as_posix() for build_file in root.glob("tests/**/BUILD") for file in cls.of_build_file(build_file)]
+        build_files = [path for pattern in ("BUILD", "BUILD.*") for path in root.rglob(pattern) if path.is_file()]
+        files = [file.relative_to(root).as_posix() for build_file in build_files for file in cls.of_build_file(build_file)]
         if not files:
-            raise RepositoryTestError(f"no BUILD file under {root / 'tests'} gives a test file the tag {cls.TAG}")
+            raise RepositoryTestError(f"no BUILD file under {root} gives a test file the tag {cls.TAG}")
         return sorted(files)
 
 

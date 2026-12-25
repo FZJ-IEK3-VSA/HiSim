@@ -76,6 +76,7 @@ class LibraryChecker:
             ParameterType.INT: 1,
             ParameterType.BOOL: True,
             ParameterType.STRING: "text",
+            ParameterType.RECORDS: [{}],
         }
     )
 

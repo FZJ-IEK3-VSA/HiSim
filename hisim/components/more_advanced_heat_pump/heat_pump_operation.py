@@ -69,6 +69,9 @@ class HeatPumpStepConditions:
     #: Start-of-step and end-of-step DHW tank temperatures, in °C, when wired (for coarse-step trajectory COP).
     hot_water_tank_start_temperature_in_celsius: Optional[float] = None
     hot_water_tank_end_temperature_in_celsius: Optional[float] = None
+    #: The buffer temperature passive cooling aims at, in °C: the space-heating controller's cooling target, or None
+    #: when the cooling-target channel is disconnected (passive cooling then falls back to the space-heating set point).
+    cooling_target_temperature_in_celsius: Optional[float] = None
 
     def validate_air_source_temperatures(self, is_air_source: bool) -> "HeatPumpStepConditions":
         """Ensure an air-source machine's source, ambient and defrost temperatures all read the same hourly air.

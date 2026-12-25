@@ -219,6 +219,9 @@ class HeatPumpSpaceHeatingControllerState(NamedTuple):
     #: The heating curve's condensation floor as this pass read it, in °C, which the controller forwards to the heat
     #: pump (``CoolingSupplyTemperatureFloorInCelsius``); 0 before the first pass has read it.
     cooling_supply_temperature_floor_in_celsius: float
+    #: The buffer temperature at which control mode 2 ends cooling, in °C, forwarded to the heat pump
+    #: (``CoolingTargetTemperatureInCelsius``); 0 before the first pass has read it.
+    cooling_target_temperature_in_celsius: float
 
 
 class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
@@ -272,8 +275,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     that ends the buffer at or above its cooling target, the switch-off temperature of the cooling state raised to the
     condensation floor the heating curve publishes (``CondensationFloorTemperatureInCelsius``, 19 °C). At and below
     the part-load threshold the charge runs whole steps, which a fine step integrates without passing the floor. The
-    controller never starts or continues cooling a buffer at or below that floor, and forwards the floor it reads as an
-    L1 signal (``CoolingSupplyTemperatureFloorInCelsius``) for the heat pump's cooling outlet.
+    controller never starts or continues cooling a buffer at or below that floor, and forwards the floor
+    (``CoolingSupplyTemperatureFloorInCelsius``) and the cooling target (``CoolingTargetTemperatureInCelsius``) as L1
+    signals for the heat pump's cooling outlet and passive brine cooling.
 
     PV mode: the energy manager raises the set temperatures on a PV surplus and sends an electrical power target
     (``ElectricalPowerTargetFromEnergyManagerInWatt``, 0 outside PV mode). While the target is above 0 and the raised
@@ -352,6 +356,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: The condensation floor the controller read from the heating curve, in °C: an L1 signal for the heat pump's
     #: dew-point guard.
     CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
+    #: The buffer temperature at which control mode 2 ends cooling, in °C: an L1 signal for passive brine cooling.
+    CoolingTargetTemperatureInCelsius = "CoolingTargetTemperatureInCelsius"
 
     #: The share of the band's upper offset that the space-heating target lies above the supply temperature,
     #: dimensionless. Owner decision of 2026-10-19 (hisim-hydronics-fxix.27): half the upper offset, so a charge
@@ -563,6 +569,10 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
                 "signal for the heat pump's cooling outlet, forwarded from the heating curve."
             ),
         )
+        self.cooling_target_temperature_channel: ComponentOutput = self.add_output(
+            self.component_name, self.CoolingTargetTemperatureInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS,
+            output_description="Buffer temperature where mode 2 ends cooling (max(set - lower offset, floor)), in °C.",
+        )
 
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_weather())
@@ -748,6 +758,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             compressor_starts_in_step=0,
             cycle_starts_accumulated=0.0,
             cooling_supply_temperature_floor_in_celsius=0.0,
+            cooling_target_temperature_in_celsius=0.0,
         )
 
     def i_prepare_simulation(self) -> None:
@@ -865,12 +876,12 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         requested_part_load_ratio = self.space_heating_part_load.next_requested_raising_ratio(
             stsv, device_runs=mode == HeatPumpSpaceHeatingMode.HEATING, target_temperature_in_celsius=band.charge_end_in_celsius
         )
+        cooling_target_in_celsius = self.cooling_target_temperature_in_celsius(
+            cooling_set_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
+            lower_temperature_offset_in_kelvin=self.lower_temperature_offset_for_state_conditions_in_celsius,
+            condensation_floor_in_celsius=condensation_floor_in_celsius,
+        )
         if mode == HeatPumpSpaceHeatingMode.COOLING:
-            cooling_target_in_celsius = self.cooling_target_temperature_in_celsius(
-                cooling_set_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-                lower_temperature_offset_in_kelvin=self.lower_temperature_offset_for_state_conditions_in_celsius,
-                condensation_floor_in_celsius=condensation_floor_in_celsius,
-            )
             requested_part_load_ratio = self.space_heating_part_load.next_requested_lowering_ratio(
                 stsv, device_runs=True, floor_temperature_in_celsius=cooling_target_in_celsius
             )
@@ -902,6 +913,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             compressor_starts_in_step=starts.whole_starts,
             cycle_starts_accumulated=starts.remainder,
             cooling_supply_temperature_floor_in_celsius=condensation_floor_in_celsius,
+            cooling_target_temperature_in_celsius=cooling_target_in_celsius,
         )
 
     def mode_after_decision(
@@ -1154,6 +1166,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         stsv.set_output_value(self.own_need_channel, state.own_need_electrical_power_in_watt)
         stsv.set_output_value(self.compressor_starts_channel, state.compressor_starts_in_step)
         stsv.set_output_value(self.cooling_supply_temperature_floor_channel, state.cooling_supply_temperature_floor_in_celsius)
+        stsv.set_output_value(self.cooling_target_temperature_channel, state.cooling_target_temperature_in_celsius)
 
     def publish_forced(self, *, stsv: SingleTimeStepValues, state: HeatPumpSpaceHeatingControllerState) -> None:
         """Write the outputs of a forced pass: those of ``state``, except the requested ratio above the threshold.

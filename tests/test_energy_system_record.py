@@ -974,3 +974,35 @@ def test_recorded_class_path_stops_at_hisim_components_boundary(monkeypatch: pyt
 
     monkeypatch.setattr(hisim, "Building", Building, raising=False)
     assert recorded_class_path(Building) == "hisim.components.building.Building"
+
+
+@pytest.mark.base
+def test_realized_audit_emits_clean_sentence_beside_law_for_every_sized_field(chain: List[Path]) -> None:
+    """Every ``sized_fields`` entry in ``realized.audit.yaml`` carries a readable ``sentence`` beside ``law``.
+
+    Failure mode caught: ``sentence`` omitted from the serialized audit YAML, or leaking raw
+    ``Size.*`` / ``Self(...)`` spellings into the frontend-facing audit.
+    """
+    audit = yaml.safe_load((chain[0] / AuditWriter.AUDIT_FILENAME).read_text(encoding="utf-8"))
+    sized_entries = [
+        (component_name, entry)
+        for component_name, component in audit["components"].items()
+        for entry in component["sized_fields"]
+    ]
+    assert sized_entries, "expected sized fields in the realized audit of the minimal mockup"
+    for component_name, entry in sized_entries:
+        keys = list(entry)
+        assert "sentence" in entry, f"{component_name}.{entry['field']} missing sentence key"
+        assert keys.index("sentence") == keys.index("law") + 1
+        sentence = entry["sentence"]
+        assert isinstance(sentence, str) and sentence.strip()
+        assert "Size." not in sentence and "Self(" not in sentence and "<lambda>" not in sentence
+    building_fields = {
+        entry["field"]: entry for entry in audit["components"]["building"]["sized_fields"]
+    }
+    assert building_fields["heating_reference_temperature_in_celsius"]["law"] == (
+        "Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS"
+    )
+    assert building_fields["heating_reference_temperature_in_celsius"]["sentence"] == (
+        "outside design temperature (°C)"
+    )

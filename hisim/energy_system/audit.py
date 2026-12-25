@@ -236,6 +236,7 @@ class AuditBuilder:
             SizedField(
                 field=entry.field,
                 law=entry.law,
+                sentence=entry.sentence,
                 kind=SizableFieldKind.CONSTANT.value if not entry.inputs else SizableFieldKind.LAW.value,
                 inputs=tuple(
                     (source, ConfigBlockWriter.plain(value, name, entry.field))

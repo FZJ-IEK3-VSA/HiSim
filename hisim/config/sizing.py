@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Iterable, List,
 from dataclasses_json import config as dataclasses_json_config
 
 from hisim import log
+from hisim.config.law_formatter import SizingLawFormatter
 from hisim.config.laws import ConfigSizingError, NothingToSizeError, OwnFieldsView, SizingLaw, normalize_law
 from hisim.config.presets import replace_config
 
@@ -113,6 +114,7 @@ class SizingRecordEntry:
     facts_read: Tuple[str, ...]
     value: Any
     inputs: Tuple[Tuple[str, Any], ...] = ()
+    sentence: str = ""
 
 
 def is_auto(value: Any) -> bool:
@@ -733,7 +735,9 @@ def _resolution_entry(
             pair for fact in facts for pair in _fact_inputs(fact, ctx, fact_sources)
         ) + tuple(
             (f"self.{name}", own.value_of(name)) for name in law.fields_read()
-        ))
+        ),
+        sentence=SizingLawFormatter.format(law),
+    )
 
 
 def resolve_config(

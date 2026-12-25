@@ -81,17 +81,19 @@ class SizedField:
     kind: str
     inputs: Tuple[Tuple[str, Any], ...]
     value: Any
+    sentence: str = ""
 
     def to_document(self) -> Dict[str, Any]:
         """Renders the sized field as the mapping the audit file carries.
 
         Returns:
-            The field, its law, its kind, its inputs as ``[source, value]`` pairs and the
-            value the law produced.
+            The field, its law, its readable sentence, its kind, its inputs as
+            ``[source, value]`` pairs and the value the law produced.
         """
         return {
             "field": self.field,
             "law": self.law,
+            "sentence": self.sentence,
             "kind": self.kind,
             "inputs": [[source, value] for source, value in self.inputs],
             "value": self.value,

@@ -204,7 +204,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         lambda ctx, own: MoreAdvancedHeatPumpHPLibConfig.compressor_control_of_group(own.value_of("group_id")),
         reads=(),
         fields=("group_id",),
-        description='INVERTER for group 1 (air/water) in Self("group_id"), ON_OFF for every other group',
+        description="INVERTER for group 1 (air/water) in group_id, ON_OFF for every other group",
     )
 
     #: Sizing law of the minimum thermal output: :meth:`minimum_thermal_output_power_in_watt_of` of the siblings.
@@ -218,7 +218,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         reads=(),
         fields=("set_thermal_output_power_in_watt", "compressor_control"),
         description=(
-            'Self("set_thermal_output_power_in_watt") times 0.25 for an INVERTER Self("compressor_control"), '
+            "set_thermal_output_power_in_watt times 0.25 for an INVERTER compressor_control, "
             "times 1.0 for an ON_OFF one"
         ),
     )
@@ -230,7 +230,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         ),
         reads=(),
         fields=("set_thermal_output_power_in_watt",),
-        description='Self("set_thermal_output_power_in_watt") / (4180 J/(kg K) * 5 K), the flow of the rated power at the rated lift',
+        description="set_thermal_output_power_in_watt / (4180 J/(kg K) * 5 K), the flow of the rated power at the rated lift",
     )
 
     component_id: ComponentID

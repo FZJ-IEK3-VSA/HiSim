@@ -24,12 +24,17 @@ from hisim.config import (
     ComponentID,
     ConfigBase,
     ConfigSizingError,
+    Many,
     Min,
     NothingToSizeError,
+    Self,
     Sizable,
     Size,
     SizingContext,
     SizingError,
+    SizingLaw,
+    SizingLawFormatter,
+    Sum,
     law,
     sized_field,
     sizing,
@@ -605,3 +610,78 @@ def test_a_string_typed_sizable_field_left_out_of_a_dict_is_still_auto():
     assert spelled.upstream_identity is AUTO
     assert concrete.upstream_identity == "Aachen/DWD_TRY/aachen_center"
     assert sizing.auto_fields(absent) == ("upstream_identity",)
+
+
+@pytest.mark.base
+def test_sizing_law_formatter_renders_every_ast_node_without_leaking_tokens() -> None:
+    """Every AST operator renders deterministically into clean developer English, and unknown nodes fail fast."""
+    assert SizingLawFormatter.format(Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS) == (
+        "outside design temperature (°C)"
+    )
+    assert SizingLawFormatter.format(Self("maximal_thermal_power_in_watt")) == "maximal_thermal_power_in_watt"
+    assert SizingLawFormatter.format(1.1 * Size.HEATING_LOAD_IN_WATT) == "1.1 * building heating load (W)"
+    assert SizingLawFormatter.format(Size.NUMBER_OF_APARTMENTS.at_least(1) * 250.0) == (
+        "250 * (number of apartments, at least 1)"
+    )
+    assert SizingLawFormatter.format(Self("set_thermal_output_power_in_watt").at_most(9000.0)) == (
+        "set_thermal_output_power_in_watt, at most 9000"
+    )
+    assert SizingLawFormatter.format(Size.HEATING_LOAD_IN_WATT.at_least(1000.0).at_most(5000.0)) == (
+        "building heating load (W), at least 1000, at most 5000"
+    )
+    assert SizingLawFormatter.format(Size.HEATING_LOAD_IN_WATT.rounded(1)) == (
+        "building heating load (W), rounded to 1 decimal"
+    )
+    assert SizingLawFormatter.format(Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)) == (
+        "design water mass flow rate (kg/s), rounded to 2 decimals"
+    )
+    assert SizingLawFormatter.format(Sum(Many(Size.PV_PEAK_POWER_IN_WATT))) == (
+        "sum of PV peak power (W) across providers"
+    )
+    assert SizingLawFormatter.format(Many(Size.PV_PEAK_POWER_IN_WATT)) == "every PV peak power (W)"
+    battery_law = (
+        Min(
+            2.0 * (1 / 365 * Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR),
+            1.5 * (0.001 * Sum(Many(Size.PV_PEAK_POWER_IN_WATT))),
+        )
+        .at_least(10.0)
+        .rounded_to(0.5)
+    )
+    assert SizingLawFormatter.format(battery_law) == (
+        "min(2 * (0.00273973 * annual household electricity consumption (kWh/yr)), "
+        "1.5 * (0.001 * (sum of PV peak power (W) across providers))), at least 10, rounded to nearest 0.5"
+    )
+    assert SizingLawFormatter.format(law(0.0)) == "constant 0"
+    assert SizingLawFormatter.format(law(HeatDistributionSystemType.FLOORHEATING)) == "constant FLOORHEATING"
+    assert SizingLawFormatter.format(law(True)) == "constant True"
+    assert SizingLawFormatter.format(law(None)) == "constant None"
+    assert SizingLawFormatter.format(law("fixed")) == "constant 'fixed'"
+    fn_law = law(
+        lambda ctx: ctx.heating_load_in_watt,
+        reads=(Size.HEATING_LOAD_IN_WATT,),
+        description="copies the building heating load",
+    )
+    assert SizingLawFormatter.format(fn_law) == "copies the building heating load"
+
+    class _UnknownLaw(SizingLaw):
+        """Synthetic law subclass unknown to SizingLawFormatter."""
+
+        def evaluate(self, ctx, own=None):
+            return 0.0
+
+        def describe(self) -> str:
+            return "unknown"
+
+    with pytest.raises(TypeError, match="_UnknownLaw"):
+        SizingLawFormatter.format(_UnknownLaw())
+
+
+@pytest.mark.base
+def test_resolve_populates_readable_sentence_in_sizing_record() -> None:
+    """``resolve`` stores the formatted sentence beside ``law`` in every ``SizingRecordEntry``."""
+    resolved = _fixture_config().resolve(SizingContext(heating_load_in_watt=10_000.0))
+    entries = {entry.field: entry for entry in resolved.sizing_record}
+    assert entries["power_in_watt"].law == "1.1 * Size.HEATING_LOAD_IN_WATT"
+    assert entries["power_in_watt"].sentence == "1.1 * building heating load (W)"
+    assert entries["floor_value_in_watt"].law == "0.0"
+    assert entries["floor_value_in_watt"].sentence == "constant 0"

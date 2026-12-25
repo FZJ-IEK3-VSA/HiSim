@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from hisim.components import advanced_battery_bslib
-from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
+from hisim.components.controller_l2_energy_management_system import EMSConfig, L2GenericEnergyManagementSystem
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.executor import run_energy_system
@@ -106,13 +106,16 @@ class OffWeek:
 
 @pytest.mark.base
 def test_the_off_variant_is_the_battery_variant_with_only_the_switch_changed() -> None:
-    """Catches an off-mode parameter that also rewires the house or drops the battery."""
+    """Catches an off-mode parameter that also rewires the house or drops the battery, and an energy manager that is off by default."""
     resolver = AssemblyResolver.default()
     on_model, _ = expand_imports(
         parse_energy_system(OffWeek.ROOT / "energy_systems" / OffWeek.COMPOSED), resolver=resolver
     )
     off_model, _ = expand_imports(parse_energy_system(OffWeek.with_incentives_off()), resolver=resolver)
 
+    # The expansion leaves out a value the file does not state, so the preset's stands.
+    preset = EMSConfig.preset_optimize_own_consumption(OffWeek.EMS_COMPONENT.split("-")[1])
+    assert on_model.components[OffWeek.EMS_COMPONENT].config.get("incentive_signals_are_on", preset.incentive_signals_are_on) is True
     assert set(off_model.components) == set(on_model.components)
     for name, entry in on_model.components.items():
         if name == OffWeek.EMS_COMPONENT:

@@ -103,7 +103,7 @@ jobs:
           # extendedbase: about 900 s of tests, as three jobs of two workers each. 6.9 GB peak (~5.5 GB above
           # idle) for one process; four could pass 16 GB, two cannot. The split puts
           # test_dhw_chain_time_resolution.py's four files without a heat pump (60 to 95 s each, an xdist_group
-          # per file) and test_p3_parity.py (~120 s) where they fit.
+          # per file) where they fit.
           - name: extendedbase-1
             marker: "extendedbase"
             group: "1/3"

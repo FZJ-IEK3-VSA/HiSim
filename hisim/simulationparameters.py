@@ -835,8 +835,7 @@ class SimulationParameters:
         Every other week- and day-sized parameter set of this class starts on the first of January,
         which measures a cooling device, a solar-thermal collector or an air conditioner at its annual
         minimum, and a component that does nothing for the whole run proves nothing about itself. This
-        week exercises the summer side; the golden gate's ``july_week`` pairs and the parity rig's July
-        window run it.
+        week exercises the summer side; the golden gate's ``july_week`` pairs run it.
 
         Every profile reads July (``roadmap/midyear_start_epic.md``): the weather looks the run's start
         up in its series (``hisim/window_offset.py``), and with it the PV system, the building's solar

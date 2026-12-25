@@ -40,7 +40,6 @@ class Workflows:
         r"\bpants\b.* test .*-- -m ": "--lpg-counts-out",
         r"scripts/golden_check\.py": "--lpg-source PYLPG_SERVICE",
         r"scripts/golden_update\.py (?!--manifest-only)": "--lpg-source PYLPG_SERVICE",
-        r"scripts/p3_parity_check\.py (?!--summarize)": "--lpg-source PYLPG_SERVICE",
         r"scripts/record_all_setups\.py --check": '"lpg_source: PYLPG_SERVICE" >> simulation_parameters/one_day_15min_export.simulation.yaml',
     }
 
@@ -115,7 +114,7 @@ def test_the_key_is_given_only_to_the_steps_that_simulate() -> None:
 
 def test_every_step_that_simulates_names_the_service_and_has_the_key() -> None:
     """Catches a job, a new one for example, whose households would be computed on the runner."""
-    assert len(Workflows.simulating_jobs()) == 9, "a job that simulates was added or lost: check it by the rules of the action"
+    assert len(Workflows.simulating_jobs()) == 8, "a job that simulates was added or lost: check it by the rules of the action"
     for name, job_name in Workflows.simulating_jobs():
         for step in Workflows.all()[name]["jobs"][job_name]["steps"]:
             for needed in Workflows.simulates(step):

@@ -514,8 +514,7 @@ class RecordingSession:
         step does reach, but the two angles it points at the sun with are not.
         Closing that would mean simulating, which the recorder deliberately
         does not do: it verifies that the file describes a system that can start, not that the
-        system produces the same numbers, and the second question is the parity rig's and needs
-        two runs to answer.
+        system produces the same numbers, which takes two runs to answer.
 
         Args:
             written: Length of the rendered file, quoted in the message so that a failure says

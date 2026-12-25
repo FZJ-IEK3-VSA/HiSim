@@ -385,7 +385,7 @@ class TestValuesThatDecideNothing:
 
     @pytest.mark.parametrize("house", ["surface_heating", None])
     def test_a_planned_warm_air_heating_does_not_decide_the_emitters(self, house: Optional[str]) -> None:
-        """HiSim has no model of warm-air heating, so the house's floor heating stays, or the default where the house states nothing.
+        """Warm-air heating has no model, so the house's floor heating stays, or the default where the house states nothing.
 
         Catches a rule that calls the floor heating written into the file a translation of the planned warm air.
         """

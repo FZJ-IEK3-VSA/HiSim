@@ -68,11 +68,12 @@ class LoopStatisticsEntry(TypedDict):
 
 
 class LoopStatisticsEntryWithLimit(LoopStatisticsEntry, total=False):
-    """A loop statistics entry with the three keys an emitter's design supply limit adds."""
+    """A loop statistics entry with optional emitter design-limit keys and cooling-step breakdown."""
 
     design_supply_limit_in_celsius: float
     design_limit_source: str
     hours_above_design_supply: float
+    cooling: Dict[str, Any]
 
 
 class EnergyBalanceReport:
@@ -322,24 +323,29 @@ class EnergyBalanceReport:
             mass_flow = loop.mass_flow_in_kg_per_second
             supply = loop.supply_temperature_in_celsius
             returned = loop.return_temperature_in_celsius
+            heating_flow = LoopStatistics.heating_mass_flow(
+                mass_flow_in_kg_per_second=mass_flow,
+                supply_temperature_in_celsius=supply,
+                return_temperature_in_celsius=returned,
+            )
             entry: LoopStatisticsEntryWithLimit = {
                 "supplier": loop.supplier,
                 "receiver": loop.receiver,
                 "carrier": loop.carrier,
                 "columns": loop.columns.as_dict(),
-                "steps_with_flow": LoopStatistics.steps_with_flow(mass_flow),
-                "hours_with_flow": LoopStatistics.hours_with_flow(mass_flow, self.seconds_per_timestep),
+                "steps_with_flow": LoopStatistics.steps_with_flow(heating_flow),
+                "hours_with_flow": LoopStatistics.hours_with_flow(heating_flow, self.seconds_per_timestep),
                 "supply_mean_flow_weighted_in_celsius": LoopStatistics.supply_mean_flow_weighted_in_celsius(
-                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
                 ),
                 "return_mean_flow_weighted_in_celsius": LoopStatistics.return_mean_flow_weighted_in_celsius(
-                    return_temperature_in_celsius=returned, mass_flow_in_kg_per_second=mass_flow
+                    return_temperature_in_celsius=returned, mass_flow_in_kg_per_second=heating_flow
                 ),
                 "supply_p99_flow_weighted_in_celsius": LoopStatistics.supply_p99_flow_weighted_in_celsius(
-                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
                 ),
                 "supply_mean_time_average_in_celsius": LoopStatistics.supply_mean_time_average_in_celsius(
-                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
                 ),
             }
             limit = loop.design_supply_temperature_in_celsius
@@ -350,10 +356,18 @@ class EnergyBalanceReport:
                 entry["design_limit_source"] = source
                 entry["hours_above_design_supply"] = LoopStatistics.hours_above_design_supply(
                     supply_temperature_in_celsius=supply,
-                    mass_flow_in_kg_per_second=mass_flow,
+                    mass_flow_in_kg_per_second=heating_flow,
                     design_supply_limit_in_celsius=limit,
                     seconds_per_timestep=self.seconds_per_timestep,
                 )
+            cooling = LoopStatistics.cooling_summary(
+                mass_flow_in_kg_per_second=mass_flow,
+                supply_temperature_in_celsius=supply,
+                return_temperature_in_celsius=returned,
+                seconds_per_timestep=self.seconds_per_timestep,
+            )
+            if cooling is not None:
+                entry["cooling"] = cooling
             entries[loop.columns.label] = entry
         return entries
 

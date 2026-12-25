@@ -117,3 +117,84 @@ def test_hours_above_design_supply_count_only_flowing_steps_strictly_above_the_l
         design_supply_limit_in_celsius=35.0,
         seconds_per_timestep=seconds_per_timestep,
     ) == pytest.approx(hours)
+
+
+def test_heating_and_cooling_steps_are_separated_without_blending() -> None:
+    """A reversible loop with 35 °C heating water and 18 °C cooling water reports each regime cleanly."""
+    mass_flow = np.array([0.2, 0.3, 0.0, 0.25, 0.25], dtype=float)
+    supply = np.array([35.0, 40.0, 22.0, 18.0, 16.0], dtype=float)
+    returned = np.array([30.0, 34.0, 22.0, 22.0, 21.0], dtype=float)
+
+    heating_flow = LoopStatistics.heating_mass_flow(
+        mass_flow_in_kg_per_second=mass_flow,
+        supply_temperature_in_celsius=supply,
+        return_temperature_in_celsius=returned,
+    )
+    assert heating_flow.tolist() == pytest.approx([0.2, 0.3, 0.0, 0.0, 0.0])
+    assert LoopStatistics.steps_with_flow(heating_flow) == 2
+    assert LoopStatistics.supply_mean_flow_weighted_in_celsius(
+        supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
+    ) == pytest.approx((0.2 * 35.0 + 0.3 * 40.0) / 0.5)
+    assert LoopStatistics.return_mean_flow_weighted_in_celsius(
+        return_temperature_in_celsius=returned, mass_flow_in_kg_per_second=heating_flow
+    ) == pytest.approx((0.2 * 30.0 + 0.3 * 34.0) / 0.5)
+
+    cooling = LoopStatistics.cooling_summary(
+        mass_flow_in_kg_per_second=mass_flow,
+        supply_temperature_in_celsius=supply,
+        return_temperature_in_celsius=returned,
+        seconds_per_timestep=900.0,
+    )
+    assert cooling is not None
+    assert cooling["steps_with_flow"] == 2
+    assert cooling["hours_with_flow"] == pytest.approx(0.5)
+    assert cooling["supply_mean_flow_weighted_in_celsius"] == pytest.approx(17.0)
+    assert cooling["return_mean_flow_weighted_in_celsius"] == pytest.approx(21.5)
+    assert cooling["supply_p01_flow_weighted_in_celsius"] == pytest.approx(16.0)
+
+
+def test_heating_only_loop_has_no_cooling_summary_even_with_tiny_noise() -> None:
+    """A heating-only loop (including sub-microkelvin noise) returns cooling_summary=None."""
+    mass_flow = np.array([0.2, 0.2, 0.0], dtype=float)
+    supply = np.array([35.0, 20.0 - 1e-8, 15.0], dtype=float)
+    returned = np.array([30.0, 20.0, 20.0], dtype=float)
+    assert (
+        LoopStatistics.cooling_summary(
+            mass_flow_in_kg_per_second=mass_flow,
+            supply_temperature_in_celsius=supply,
+            return_temperature_in_celsius=returned,
+            seconds_per_timestep=900.0,
+        )
+        is None
+    )
+    heating_flow = LoopStatistics.heating_mass_flow(
+        mass_flow_in_kg_per_second=mass_flow,
+        supply_temperature_in_celsius=supply,
+        return_temperature_in_celsius=returned,
+    )
+    assert LoopStatistics.steps_with_flow(heating_flow) == 2
+
+
+def test_cooling_only_loop_reports_empty_heating_and_populated_cooling() -> None:
+    """A loop with only cooling steps reports 0 heating steps and full cooling statistics."""
+    mass_flow = np.array([0.4, 0.4], dtype=float)
+    supply = np.array([16.0, 18.0], dtype=float)
+    returned = np.array([21.0, 23.0], dtype=float)
+    heating_flow = LoopStatistics.heating_mass_flow(
+        mass_flow_in_kg_per_second=mass_flow,
+        supply_temperature_in_celsius=supply,
+        return_temperature_in_celsius=returned,
+    )
+    assert LoopStatistics.steps_with_flow(heating_flow) == 0
+    assert LoopStatistics.supply_mean_flow_weighted_in_celsius(
+        supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
+    ) is None
+    cooling = LoopStatistics.cooling_summary(
+        mass_flow_in_kg_per_second=mass_flow,
+        supply_temperature_in_celsius=supply,
+        return_temperature_in_celsius=returned,
+        seconds_per_timestep=900.0,
+    )
+    assert cooling is not None
+    assert cooling["steps_with_flow"] == 2
+    assert cooling["supply_mean_flow_weighted_in_celsius"] == pytest.approx(17.0)

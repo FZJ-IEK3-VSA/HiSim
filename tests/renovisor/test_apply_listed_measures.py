@@ -85,8 +85,8 @@ class TestListedMeasureWritesAndResolution:
         assert changed or already, f"{measure_id} wrote nothing anywhere"
         assert changed <= TOUCHED[measure_id], f"{measure_id} wrote {sorted(changed - TOUCHED[measure_id])}"
 
-    def test_a_listed_solar_thermal_system_records_no_targets(self) -> None:
-        """An oil boiler has no recorded collector wiring, so the measure is listed and acts on nothing."""
+    def test_a_listed_solar_thermal_system_records_no_targets(self, collector_not_built_beside_oil: str) -> None:
+        """The measure is on the list, so it acts on nothing."""
         house = anchor_house()
         house["heating"]["type_of_system"] = "conventional_oil_heating"
         before = copy.deepcopy(house)
@@ -98,7 +98,7 @@ class TestListedMeasureWritesAndResolution:
 
         line = applied.measures[0]
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert line.note == "No recorded solar-thermal wiring for this generator; the collector is left out."
+        assert line.note == collector_not_built_beside_oil
         assert line.targets == []
         assert line.options
         assert all(option.status is ReportStatus.NOT_IMPLEMENTED_YET for option in line.options)
@@ -109,6 +109,7 @@ class TestListedMeasureWritesAndResolution:
         assert not applied.removed_paths
         assert not applied.occurrences
 
+    @pytest.mark.usefixtures("collector_not_built_beside_oil")
     def test_a_listed_measure_resets_every_option_line_it_defaulted(self) -> None:
         """An unset option defaulted before the measure-level entry must not stay defaulted beside it."""
         house = anchor_house()
@@ -125,6 +126,7 @@ class TestListedMeasureWritesAndResolution:
         assert line.options[0].status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.options[0].note == line.note
 
+    @pytest.mark.usefixtures("collector_not_built_beside_oil")
     def test_a_listed_measure_preserves_option_specific_unmapped_notes(self) -> None:
         """An option already matched in context.unmapped keeps its specific note instead of the measure note."""
         house = anchor_house()
@@ -168,6 +170,7 @@ class TestListedMeasureWritesAndResolution:
         assert by_name["faces.installation_year"].note == "No HiSim parameter for the age of a new collector."
         assert by_name["faces.installation_year"].note != line.note
 
+    @pytest.mark.usefixtures("collector_not_built_beside_oil")
     def test_a_listed_measure_discards_its_house_writes_beside_an_acted_on_measure(self) -> None:
         """The loop keeps a listed measure's writes out of a mixed package while keeping the acted-on change."""
         house = anchor_house()

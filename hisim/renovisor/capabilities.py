@@ -721,15 +721,6 @@ class ProbeSet:
     #: and reports differently from its unconditional status gets a ``conditions`` entry whose terms
     #: are the pair's other leaves (:class:`Conditions`).
     PAIRS: ClassVar[Dict[str, Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]]] = {
-        "pair:solar_thermal_on_oil": (
-            {"already_performed_measures.heating_system.type_of_system": "conventional_oil_heating",
-             "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}},
-            None,
-        ),
-        "pair:solar_thermal_measure_on_oil": (
-            {"already_performed_measures.heating_system.type_of_system": "conventional_oil_heating"},
-            [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}],
-        ),
         # A building's collector that states its supplies beside a planned collector (hisim-planned-collector-beside-stated-supplies-c566).
         "pair:solar_thermal_measure_beside_a_building_collector": (
             {"already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}},

@@ -145,4 +145,7 @@ the translator's own build rather than a user's request.
 #: ``energy_systems/``. No simulated value changes. ``base_file`` of the mapping report and of ``result.json`` names the site
 #: template (``hydronic_buffer.site.yaml``), the line of the heat generator names the imported assembly as its target, and the
 #: command-line option ``--base-files`` is gone.
-TRANSLATOR_VERSION: str = "7.2.0"
+#: ``7.3.0`` a solar thermal collector is simulated beside every heat generator, no longer only beside a gas boiler and an
+#: air-source heat pump. The energy manager also shifts the heat pump of a house with a collector into the photovoltaic
+#: surplus, as it does without one, so such a house buys less electricity.
+TRANSLATOR_VERSION: str = "7.3.0"

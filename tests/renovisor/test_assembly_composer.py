@@ -19,6 +19,7 @@ from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints, Site
 from hisim.renovisor.vocabulary import HeatGenerator
 from hisim.renovisor.whitelist import TranslatorError
 from tests.renovisor.composed_houses import ComposedHouses
+from tests.renovisor.test_translate import baseline, translate
 
 
 def expanded(model: EnergySystemFile) -> Dict[str, Any]:
@@ -79,7 +80,24 @@ def test_a_generator_without_a_blueprint_is_refused_by_name(monkeypatch: pytest.
 
 
 @pytest.mark.base
-def test_a_solar_collector_beside_a_generator_without_its_connection_is_refused_by_name() -> None:
-    """Catches a collector that is left out in silence."""
-    with pytest.raises(TranslatorError, match="district_heating.* no solar thermal wiring"):
-        AssemblyComposer.compose(HeatGenerator.DISTRICT_HEATING, with_solar_thermal=True)
+@pytest.mark.parametrize("generator", HeatGenerator.heat_pumps(), ids=lambda generator: generator.value)
+@pytest.mark.parametrize("with_solar_thermal", [False, True])
+def test_the_energy_manager_shifts_every_heat_pump(generator: HeatGenerator, with_solar_thermal: bool) -> None:
+    """Catches a heat pump that stops using the photovoltaic surplus because the house has a solar collector."""
+    components = expanded(AssemblyComposer.compose(generator, with_solar_thermal))["components"]
+    for controller in ("heating-ControllerSH", "heating-ControllerDHW"):
+        assert "control-EMS" in components[controller]["inputs"], controller
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("generator", HeatGenerator, ids=lambda generator: generator.value)
+def test_a_collector_is_simulated_beside_every_generator(generator: HeatGenerator) -> None:
+    """Catches a house whose solar collector is left out because of its heating, as an oil house's was."""
+    document = baseline({"already_performed_measures.heating_system": {"type_of_system": generator.value}})
+    if generator is HeatGenerator.ELECTRIC_HEATING:
+        document["home_inventory"]["already_performed_measures"]["heat_distribution_system"] = {}
+    document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}]
+    translated = translate(document)
+    assert "solar" in translated.model.imports
+    [line] = translated.report.to_json()["measures"]
+    assert line["status"] != "not_implemented_yet" and line["targets"]

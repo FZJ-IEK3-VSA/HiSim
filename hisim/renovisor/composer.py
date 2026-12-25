@@ -62,8 +62,6 @@ class GeneratorBlueprint:
         fuel_supply: The import of its fuel; ``None`` for electricity, which every house has.
         ems_ports: The ports of the assembly through which the energy manager shifts the generator into the
             photovoltaic surplus; empty for a generator it does not shift.
-        ems_beside_solar_thermal: Whether the energy manager also shifts the generator in a house with a solar collector.
-        supports_solar_thermal: Whether a solar collector can be added beside the generator.
     """
 
     heating_assembly: str
@@ -71,18 +69,13 @@ class GeneratorBlueprint:
     site_shape: SiteShape = SiteShape.HYDRONIC_BUFFER
     fuel_supply: Optional[FuelSupply] = None
     ems_ports: Tuple[str, ...] = ()
-    ems_beside_solar_thermal: bool = True
-    supports_solar_thermal: bool = False
 
 
 class GeneratorBlueprints:
     """The blueprint of every heat generator a request can name."""
 
-    #: The gas grid's import, also used for liquefied gas, whose carrier the translator writes.
-    GAS_SUPPLY: ClassVar[FuelSupply] = FuelSupply("gas", "supply/gas_connection")
-
-    GAS: ClassVar[GeneratorBlueprint] = GeneratorBlueprint("heating/gas_condensing_boiler", fuel_supply=GAS_SUPPLY, supports_solar_thermal=True)
-    LIQUEFIED_GAS: ClassVar[GeneratorBlueprint] = GeneratorBlueprint("heating/gas_condensing_boiler", fuel_supply=GAS_SUPPLY)
+    #: The gas grid and liquefied gas; the translator writes the carrier of the second.
+    GAS: ClassVar[GeneratorBlueprint] = GeneratorBlueprint("heating/gas_condensing_boiler", fuel_supply=FuelSupply("gas", "supply/gas_connection"))
     OIL: ClassVar[GeneratorBlueprint] = GeneratorBlueprint("heating/oil_boiler", fuel_supply=FuelSupply("oil", "supply/oil_tank"))
     PELLETS: ClassVar[GeneratorBlueprint] = GeneratorBlueprint("heating/pellet_boiler", fuel_supply=FuelSupply("pellets", "supply/pellet_store"))
     WOOD_CHIPS: ClassVar[GeneratorBlueprint] = GeneratorBlueprint(
@@ -91,15 +84,8 @@ class GeneratorBlueprints:
     HYDROGEN: ClassVar[GeneratorBlueprint] = GeneratorBlueprint(
         "heating/hydrogen_boiler", fuel_supply=FuelSupply("hydrogen", "supply/hydrogen_connection")
     )
-    AIR_HEAT_PUMP: ClassVar[GeneratorBlueprint] = GeneratorBlueprint(
-        "heating/air_source_heat_pump",
-        generator_component="heating-HeatPump",
-        ems_ports=("ems_modifier", "ems_modifier_dhw"),
-        ems_beside_solar_thermal=False,
-        supports_solar_thermal=True,
-    )
-    #: Ground-source and hybrid heat pumps, simulated with the assembly of the air-source one.
-    OTHER_HEAT_PUMP: ClassVar[GeneratorBlueprint] = GeneratorBlueprint(
+    #: Every heat pump; the ground-source and the hybrid ones are simulated with the assembly of the air-source one.
+    HEAT_PUMP: ClassVar[GeneratorBlueprint] = GeneratorBlueprint(
         "heating/air_source_heat_pump", generator_component="heating-HeatPump", ems_ports=("ems_modifier", "ems_modifier_dhw")
     )
     ELECTRIC: ClassVar[GeneratorBlueprint] = GeneratorBlueprint(
@@ -117,8 +103,8 @@ class GeneratorBlueprints:
         {
             HeatGenerator.CONDENSING_GAS_HEATING: GAS,
             HeatGenerator.CONVENTIONAL_GAS_HEATING: GAS,
-            HeatGenerator.CONVENTIONAL_LPG_HEATING: LIQUEFIED_GAS,
-            HeatGenerator.CONDENSING_LPG_HEATING: LIQUEFIED_GAS,
+            HeatGenerator.CONVENTIONAL_LPG_HEATING: GAS,
+            HeatGenerator.CONDENSING_LPG_HEATING: GAS,
             HeatGenerator.CONVENTIONAL_OIL_HEATING: OIL,
             HeatGenerator.CONDENSING_OIL_HEATING: OIL,
             HeatGenerator.HVO_HEATING: OIL,
@@ -126,9 +112,9 @@ class GeneratorBlueprints:
             HeatGenerator.BIOMASS_HEATING: PELLETS,
             HeatGenerator.WOODCHIP_HEATING: WOOD_CHIPS,
             HeatGenerator.HYDROGEN_HEATING: HYDROGEN,
-            HeatGenerator.AIR_SOURCE_HEAT_PUMP: AIR_HEAT_PUMP,
-            HeatGenerator.GROUND_SOURCE_HEAT_PUMP: OTHER_HEAT_PUMP,
-            HeatGenerator.HYBRID_HEAT_PUMP: OTHER_HEAT_PUMP,
+            HeatGenerator.AIR_SOURCE_HEAT_PUMP: HEAT_PUMP,
+            HeatGenerator.GROUND_SOURCE_HEAT_PUMP: HEAT_PUMP,
+            HeatGenerator.HYBRID_HEAT_PUMP: HEAT_PUMP,
             HeatGenerator.ELECTRIC_HEATING: ELECTRIC,
             HeatGenerator.DISTRICT_HEATING: DISTRICT_HEAT,
         }
@@ -178,11 +164,9 @@ class AssemblyComposer:
             The file's model. Each call returns one of its own, so a caller may change nested values.
 
         Raises:
-            TranslatorError: When the generator has no blueprint, or none for a house with a solar collector.
+            TranslatorError: When the generator has no blueprint.
         """
         blueprint = GeneratorBlueprints.of(generator)
-        if with_solar_thermal and not blueprint.supports_solar_thermal:
-            raise TranslatorError(SemanticChecks.missing_row_message(generator, "no solar thermal wiring"))
         site = load_base_model(cls.SITES_DIRECTORY / blueprint.site_shape.file_name)
         imports = cls._imports(blueprint, with_solar_thermal)
         order = {name: place for place, name in enumerate(cls._evaluation_order(blueprint, with_solar_thermal), start=1)}
@@ -196,14 +180,11 @@ class AssemblyComposer:
     @classmethod
     def _imports(cls, blueprint: GeneratorBlueprint, with_solar_thermal: bool) -> Dict[str, ImportEntry]:
         """Return the imports of one house by name, without their place in the evaluation order."""
-        shifted = blueprint.ems_beside_solar_thermal or not with_solar_thermal
         entries = [
             ImportEntry(
                 name="heating",
                 assembly=blueprint.heating_assembly,
-                verbs=BindingVerbs(optional_bind={port: cls.ENERGY_MANAGER_IMPORT for port in blueprint.ems_ports})
-                if shifted
-                else BindingVerbs(none=blueprint.ems_ports),
+                verbs=BindingVerbs(optional_bind={port: cls.ENERGY_MANAGER_IMPORT for port in blueprint.ems_ports}),
             ),
             ImportEntry(name="dhw", assembly="dhw/indirect_cylinder", verbs=BindingVerbs(bind={"circuit": "heating.dhw"})),
             ImportEntry(name="pv", assembly="pv/array", instances={"pv_system": InstanceEntry(name="pv_system")}),
@@ -224,12 +205,13 @@ class AssemblyComposer:
         It is the order of the files ``energy_systems/household_*_building_sizer.composed.energy_system.yaml``: the heat
         distribution comes after the hot water, but before it in a house with a solar collector.
         """
+        solar = ["solar"] if with_solar_thermal else []
         order = ["Building", "RoomThermostat", "Household", "Weather", "pv"]
         if blueprint.site_shape is SiteShape.DIRECT_ELECTRIC:
-            order += ["HeatingCurveController", "heating", "dhw"]
+            order += ["HeatingCurveController", "heating", *solar, "dhw"]
         else:
             order += ["HeatDistributionController", "HeatingCurveController", "heating"]
-            order += ["HeatDistributionSystem", "solar", "dhw"] if with_solar_thermal else ["dhw", "HeatDistributionSystem"]
+            order += ["HeatDistributionSystem", *solar, "dhw"] if with_solar_thermal else ["dhw", "HeatDistributionSystem"]
         if blueprint.fuel_supply is not None:
             order.append(blueprint.fuel_supply.import_key)
         return order + ["grid", "battery", cls.ENERGY_MANAGER_IMPORT]

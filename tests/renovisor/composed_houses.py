@@ -32,7 +32,7 @@ class ComposedHouses:
 
     @staticmethod
     def every_house() -> Tuple[Tuple[HeatGenerator, bool], ...]:
-        """Return one generator per blueprint, without and, where it can have one, with a solar collector.
+        """Return one generator per blueprint, without and with a solar collector.
 
         Example: a condensing and a conventional gas boiler start from the same house, so one of the two is listed.
         """
@@ -41,6 +41,6 @@ class ComposedHouses:
             one_of_each.setdefault(blueprint, generator)
         return tuple(
             (generator, with_solar_thermal)
-            for blueprint, generator in one_of_each.items()
-            for with_solar_thermal in ((False, True) if blueprint.supports_solar_thermal else (False,))
+            for generator in one_of_each.values()
+            for with_solar_thermal in (False, True)
         )

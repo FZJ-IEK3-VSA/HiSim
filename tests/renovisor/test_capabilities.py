@@ -718,7 +718,6 @@ class TestTheDocument:
         fields = {entry["path"]: entry for entry in document.body["fields"]}
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
         heat_pump = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["air_source_heat_pump"]}]
-        oil = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["conventional_oil_heating"]}]
         electric = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_heating"]}]
 
         # The design flow temperature is listed for every generator, each for its own reason (owner decisions
@@ -742,10 +741,10 @@ class TestTheDocument:
         assert all("no water circuit" in item["note"] for item in flow["conditions"][4:])
         assert not any("boilers" in item["note"] for item in flow["conditions"])
         solar = measures["solar_thermal_system"]
-        assert [(item["when"], item["status"]) for item in solar["conditions"]] == [(oil, "not_implemented_yet")]
+        assert "conditions" not in solar, "a collector is simulated beside every heat generator"
         supplies = next(option for option in solar["options"] if option["name"] == "supplies")
         dhw_only = next(value for value in supplies["values"] if value["value"] == "dhw_only")
-        assert [(item["when"], item["status"]) for item in dhw_only["conditions"]] == [(oil, "not_implemented_yet")]
+        assert "conditions" not in dhw_only
         assert "conditions" not in supplies
         # A hot-water heat pump beside a heat pump is the space-heating one, on the building and in a plan.
         hot_water = {item["value"]: item for item in fields["home_inventory.already_performed_measures.hot_water_system.type_of_system"]["values"]}
@@ -832,7 +831,7 @@ class TestTheDocument:
                     ]
                     assert any(name.startswith("pair:") for name in holding), condition
                     found.append(condition)
-        # The collector on oil (the measure and its value), the hot-water heat pump beside a heat pump
+        # The hot-water heat pump beside a heat pump
         # (the field's value and the option's value) and the three wet emitters beside electric heating,
         # plus the flow temperature on each of the three heat pumps, on district heating and on direct
         # electric heating, each listed for another reason than on a boiler (owner decisions 2026-12-05
@@ -856,7 +855,7 @@ class TestTheDocument:
         # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater,
         # and the building's collector supplies (dhw_only and dhw_and_space_heating) approximated beside a
         # planned collector that states either supplies value (hisim-planned-collector-beside-stated-supplies-c566).
-        assert len(found) == 16 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 213
+        assert len(found) == 14 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 211
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -2136,5 +2135,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 213
+        assert len(cases) == 211
         assert not failures

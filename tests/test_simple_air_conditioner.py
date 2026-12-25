@@ -1,5 +1,7 @@
 """Tests for the simple air conditioner component and its hysteresis controller."""
 
+from typing import Any
+
 import pandas as pd
 import pytest
 
@@ -13,6 +15,7 @@ from hisim.components.simple_air_conditioner import (
     SimpleAirConditionerController,
     SimpleAirConditionerControllerConfig,
 )
+from hisim.economics.adapter import FactsExtractors
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID
@@ -327,7 +330,7 @@ def test_component_rating_point_matches_the_daikin_datasheet_eer() -> None:
         {"rated_energy_efficiency_ratio": 5.2, "evaporator_approach_in_kelvin": 0.5, "condenser_approach_in_kelvin": 0.5},  # a lift of 9 K, below the minimum
     ],
 )
-def test_the_stated_rated_eer_is_reached_at_the_rating_point(fields: dict[str, float]) -> None:
+def test_the_stated_rated_eer_is_reached_at_the_rating_point(fields: dict[str, Any]) -> None:
     """Catches a rated EER that has no effect, or one that other heat exchangers move away from the stated value."""
     config = SimpleAirConditionerConfig(component_id=ComponentID(name="SimpleAirConditioner"), **fields)
     energy_efficiency_ratio = SimpleAirConditioner.energy_efficiency_ratio(
@@ -456,7 +459,7 @@ def test_component_eer_refuses_invalid_parameters(invalid_argument: dict[str, fl
         {"minimal_refrigerant_lift_in_kelvin": float("inf")},
     ],
 )
-def test_component_config_refuses_invalid_fields(invalid_field: dict[str, float]) -> None:
+def test_component_config_refuses_invalid_fields(invalid_field: dict[str, Any]) -> None:
     """The config refuses a field that would make its cooling power or its EER undefined, NaN and infinity included."""
     with pytest.raises(ValueError):
         SimpleAirConditionerConfig(component_id=ComponentID(name="SimpleAirConditioner"), **invalid_field)
@@ -788,3 +791,23 @@ def test_component_clamps_modulation_above_one() -> None:
     # Thermal power should be -2000.0 (nominal), not -3000.0
     assert stsv.values[idx["thermal_power"]] == pytest.approx(-2000.0, rel=1e-6, abs=1e-3)
     assert stsv.values[idx["running_state"]] == 1
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "kind, asset_class",
+    [
+        (None, lt.ComponentType.AIR_CONDITIONER_SPLIT), (lt.AirConditionerType.SPLIT, lt.ComponentType.AIR_CONDITIONER_SPLIT),
+        (lt.AirConditionerType.MULTI_SPLIT, lt.ComponentType.AIR_CONDITIONER_MULTI_SPLIT), (lt.AirConditionerType.VRF, lt.ComponentType.AIR_CONDITIONER_VRF),
+    ],
+)
+def test_the_lifecycle_costs_are_those_of_the_kind_of_unit(kind: lt.AirConditionerType, asset_class: lt.ComponentType) -> None:
+    """The configuration names the kind, a split unit when nobody sets it, and the size is the cooling power in kW."""
+    config = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
+    config.nominal_cooling_power_w = 7100.0
+    if kind is not None:
+        config.air_conditioner_type = kind
+
+    facts = FactsExtractors.BY_CLASS_NAME["SimpleAirConditioner"](config)
+
+    assert facts is not None and (facts.asset_class, facts.size, facts.size_unit) == (asset_class, 7.1, lt.Units.KILOWATT)

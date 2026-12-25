@@ -44,7 +44,7 @@ from hisim.postprocessing.kpi_computation.kpi_structure import (
 )
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
-from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
+from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
 from hisim import utils
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
@@ -159,6 +159,8 @@ class SimpleAirConditionerConfig(ConfigBase):
     minimal_refrigerant_lift_in_kelvin: float = field(
         default=DEFAULT_MINIMAL_REFRIGERANT_LIFT_IN_KELVIN, metadata={"unit": Units.KELVIN}
     )
+    #: The kind of unit. Only the lifecycle cost engine reads it; the cooling law is the same for every kind.
+    air_conditioner_type: AirConditionerType = AirConditionerType.SPLIT
 
     @property
     def eta_carnot(self) -> float:

@@ -5935,6 +5935,13 @@
                   },
                   "minimal_refrigerant_lift_in_kelvin": {
                     "type": "number"
+                  },
+                  "air_conditioner_type": {
+                    "enum": [
+                      "SPLIT",
+                      "MULTI_SPLIT",
+                      "VRF"
+                    ]
                   }
                 }
               },

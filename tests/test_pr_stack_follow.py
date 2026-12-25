@@ -393,6 +393,23 @@ def test_the_reasons_are_printed_once_until_they_change(stack: Stack, capsys: py
     assert json.loads(capsys.readouterr().out)["ci"]["held"] == {CiRule.SUCCEEDED: [1], "no review": [2, 3]}
 
 
+def test_only_reports_on_the_stack_are_named(stack: Stack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Catches a finished report that ``follow`` does not print, and one on a pull request that is no part of the stack."""
+    asked: List[int] = []
+
+    def new_reports(pull_requests: Sequence[Any]) -> List[Dict[str, Any]]:
+        """Remember what was asked about, and say that the report on the last one is there."""
+        asked.extend(item.number for item in pull_requests)
+        return [{"pr": asked[-1], "next": "check the findings on the code"}]
+
+    follower = stack.follower()
+    follower._followed = {1, 2}  # pylint: disable=protected-access
+    monkeypatch.setattr(follower.report_watch, "new_reports", new_reports)
+    follower.name_new_reports()
+    assert sorted(asked) == [1, 2]
+    assert json.loads(capsys.readouterr().out) == {"needs_a_person": asked[-1], "because": "the review panel's report is there: check the findings on the code"}
+
+
 def test_merges_are_followed_without_the_right_to_see_the_runners(
     stack: Stack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -8,7 +8,7 @@ applied. Nothing is rebased, so the pull requests above keep their base and thei
 Before the push it runs the test files both sides changed. While it waits for the next merge, it goes up the whole stack when
 runners have nothing to do: it merges each pull request into the one above it and runs the CI there
 (:mod:`scripts.pr_stack.ci_start`). After the merge the next one then holds the same files as before, so it needs no other CI
-run.
+run. It also names each pull request of the stack whose report from the review panel is there and waits for verdicts.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from scripts.pr_stack.checkout import Checkout, RealConflict, Update
 from scripts.pr_stack.checks import PullRequestSnapshot, ci_result_counts
 from scripts.pr_stack.ci_start import CiClient, CiRule, CiStarter
+from scripts.pr_stack.findings import ReportWatch, ReviewFolder
 from scripts.pr_stack.next_up import ReadyRule, next_pull_requests
 
 
@@ -60,6 +61,8 @@ class Follower:
     SECONDS_BETWEEN_LABELS = 30.0
     #: So often it looks whether the CI has room for another pull request; idle runners should not wait long.
     SECONDS_BETWEEN_CI_STARTS = 60.0
+    #: So often it looks for finished reports of the review panel. A round of the panel takes an hour or two.
+    SECONDS_BETWEEN_REPORTS = 300.0
 
     def __init__(self, client: FollowClient, checkout: Checkout, dry_run: bool, runs_tests: bool = True, maximal_branches: int = CiRule.MAXIMAL_BRANCHES) -> None:
         """Hold the access to GitHub and to git, whether to report only, whether to test a merge, and the limit of the CI."""
@@ -69,6 +72,7 @@ class Follower:
         self.runs_tests = runs_tests
         self.ci_starter = CiStarter(client, checkout, maximal_branches, dry_run)
         self.starts_ci = True
+        self.report_watch = ReportWatch(ReviewFolder(ReviewFolder.DEFAULT))
         #: The pull requests passed over at the last look, by reason; printed when they change.
         self._held: Dict[str, List[int]] = {}
         #: What a person has to settle, as reason and pull request; each is printed once, until a look finds it settled.
@@ -225,7 +229,7 @@ class Follower:
         self._followed = set(numbers)
         failures = 0
         pause = seconds_between_looks
-        labels_are_due = ci_start_is_due = time.monotonic()
+        labels_are_due = ci_start_is_due = reports_are_due = time.monotonic()
         while left:
             try:
                 state = self.client.fetch_pr(left[0]).state
@@ -250,6 +254,9 @@ class Follower:
                     if time.monotonic() >= ci_start_is_due:
                         self.start_next_ci()
                         ci_start_is_due = time.monotonic() + self.SECONDS_BETWEEN_CI_STARTS
+                    if time.monotonic() >= reports_are_due:
+                        self.name_new_reports()
+                        reports_are_due = time.monotonic() + self.SECONDS_BETWEEN_REPORTS
                 failures = 0
             except RuntimeError as failure:
                 failures += 1
@@ -259,6 +266,12 @@ class Follower:
             if left:
                 time.sleep(seconds_between_looks)
         return 0
+
+    def name_new_reports(self) -> None:
+        """Print each pull request of the stack once when the review panel's report on it waits for verdicts."""
+        in_the_stack = [item for item in self.client.open_pull_requests() if item.number in self._followed]
+        for state in self.report_watch.new_reports(in_the_stack):
+            print(json.dumps({"needs_a_person": state["pr"], "because": f"the review panel's report is there: {state['next']}"}), flush=True)
 
     def renew_labels(self) -> None:
         """Keep the label ``ready to merge`` true and print what can be merged, but only when a label changed."""

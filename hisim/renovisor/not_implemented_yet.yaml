@@ -650,6 +650,11 @@
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 
+# hydraulic_balancing, low_energy_lighting, other_electricity_generation: priced and not simulated.
+- measure: other_electricity_generation.installation_year
+  note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
+  tracked: hisim-9mma
+
 # dehumidifier, air_conditioners: priced and not simulated.
 - path: home_inventory.already_performed_measures.dehumidifier.type_of_system
   note: Not simulated and not priced; a planned dehumidifier is priced as an addition.
@@ -740,21 +745,9 @@
   note: No infiltration parameter on Building, so a removed chimney changes nothing the simulation models.
   tracked: [hisim-route-e-new-measures-0a81, hisim-component-physics-4g9.6]
 
-- measure: hydraulic_balancing
-  note: Not modelled; every emitter is simulated as balanced.
-  tracked: hisim-route-e-new-measures-0a81
-
-- measure: low_energy_lighting
-  note: The precomputed occupancy profile has a fixed lighting load.
-  tracked: [hisim-route-e-new-measures-0a81, hisim-renovisor-translator-epc.6]
-
 - measure: consumer_unit
   note: A consumer unit draws no energy the simulation models.
   deliberate: A fuse board carries no energy flow; its cost, if any, is the frontend's to price.
-
-- measure: other_electricity_generation
-  note: No wind turbine or hydro generator in the recorded base files.
-  tracked: hisim-route-e-new-measures-0a81
 
 - measure: wooden_beam_end_survey
   note: An assessment informs the plan and changes nothing the simulation models.

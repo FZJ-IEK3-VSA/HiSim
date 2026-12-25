@@ -29,10 +29,7 @@ pytestmark = pytest.mark.base
 MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "optimize_behaviour_for_self_consumption_of_pv",
     "chimney_removal",
-    "hydraulic_balancing",
-    "low_energy_lighting",
     "consumer_unit",
-    "other_electricity_generation",
     "wooden_beam_end_survey",
 }
 

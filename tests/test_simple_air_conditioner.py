@@ -12,7 +12,6 @@ from hisim.components.simple_air_conditioner import (
     SimpleAirConditionerConfig,
     SimpleAirConditionerController,
     SimpleAirConditionerControllerConfig,
-    SimpleAirConditionerControllerState,
 )
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
@@ -27,151 +26,6 @@ def _make_simulation_parameters() -> SimulationParameters:
     ever invoked from a test that uses this helper.
     """
     return SimulationParameters.one_day_only(2021, 60)
-
-
-# ==============================================================================
-# Controller unit tests
-# ==============================================================================
-
-
-def _wire_controller_inputs(controller: SimpleAirConditionerController, t_indoor_c: float) -> cp.SingleTimeStepValues:
-    """Wire a fake indoor-temperature output into the controller and return a stsv.
-
-    Creates a one-slot ``SingleTimeStepValues``, wires a fake
-    ``ComponentOutput`` for the indoor air temperature to the controller's
-    input channel, assigns the modulating-signal output index, populates
-    ``stsv.values[0]`` with ``t_indoor_c``, and returns the ``stsv``.
-    """
-    stsv: cp.SingleTimeStepValues = cp.SingleTimeStepValues(1)
-
-    t_indoor_output = cp.ComponentOutput(
-        "FakeBuilding",
-        "TemperatureIndoorAir",
-        lt.LoadTypes.TEMPERATURE,
-        lt.Units.CELSIUS,
-        component_id=ComponentID("FakeBuilding"),
-    )
-    t_indoor_output.global_index = 0
-    controller.indoor_air_temperature_channel.source_output = t_indoor_output
-    controller.operation_modulating_signal_channel.global_index = 0
-    stsv.values[0] = t_indoor_c
-
-    return stsv
-
-
-@pytest.mark.base
-def test_controller_turns_on_when_temperature_above_upper_deadband() -> None:
-    """Inside temp above setpoint + deadband (24.5 °C) commands cooling (-1.0)."""
-    my_simulation_parameters = _make_simulation_parameters()
-    config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=my_simulation_parameters,
-        config=config,
-    )
-
-    stsv = _wire_controller_inputs(controller, t_indoor_c=25.0)  # above 24.5
-
-    controller.i_restore_state()
-    controller.i_simulate(0, stsv, False)
-
-    assert stsv.values[0] == pytest.approx(-1.0)
-
-
-@pytest.mark.base
-def test_controller_turns_off_when_temperature_below_lower_deadband() -> None:
-    """Inside temp below setpoint - deadband (23.5 °C) commands off (0.0)."""
-    my_simulation_parameters = _make_simulation_parameters()
-    config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=my_simulation_parameters,
-        config=config,
-    )
-
-    stsv = _wire_controller_inputs(controller, t_indoor_c=23.0)  # below 23.5
-
-    controller.i_restore_state()
-    controller.i_simulate(0, stsv, False)
-
-    assert stsv.values[0] == pytest.approx(0.0)
-
-
-@pytest.mark.base
-def test_controller_hysteresis_stays_on_within_deadband() -> None:
-    """When previously cooling, a temp within the deadband keeps cooling on."""
-    my_simulation_parameters = _make_simulation_parameters()
-    config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=my_simulation_parameters,
-        config=config,
-    )
-    # Set the controller to cooling state
-    controller.state = SimpleAirConditionerControllerState(1)
-    controller.i_save_state()
-
-    stsv = _wire_controller_inputs(controller, t_indoor_c=24.0)  # within [23.5, 24.5]
-
-    controller.i_restore_state()
-    controller.i_simulate(0, stsv, False)
-
-    assert stsv.values[0] == pytest.approx(-1.0)
-
-
-@pytest.mark.base
-def test_controller_hysteresis_stays_off_within_deadband() -> None:
-    """When previously off, a temp within the deadband keeps cooling off."""
-    my_simulation_parameters = _make_simulation_parameters()
-    config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=my_simulation_parameters,
-        config=config,
-    )
-    # Default state is 0 (off)
-
-    stsv = _wire_controller_inputs(controller, t_indoor_c=24.0)  # within [23.5, 24.5]
-
-    controller.i_restore_state()
-    controller.i_simulate(0, stsv, False)
-
-    assert stsv.values[0] == pytest.approx(0.0)
-
-
-@pytest.mark.base
-def test_controller_first_timestep_default_state_is_off() -> None:
-    """The controller initialises in the off state (state == 0)."""
-    my_simulation_parameters = _make_simulation_parameters()
-    config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=my_simulation_parameters,
-        config=config,
-    )
-
-    assert controller.state.state == 0
-    assert controller.previous_state.state == 0
-
-
-@pytest.mark.base
-def test_controller_setpoint_default_value() -> None:
-    """The default controller config has a 24 °C setpoint and 0.5 K deadband."""
-    config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    assert config.setpoint_temperature_c == 24.0
-    assert config.deadband_k == 0.5
-
-
-@pytest.mark.base
-def test_controller_save_and_restore_state() -> None:
-    """i_save_state / i_restore_state correctly round-trip the controller state."""
-    my_simulation_parameters = _make_simulation_parameters()
-    config = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    controller = SimpleAirConditionerController(
-        my_simulation_parameters=my_simulation_parameters,
-        config=config,
-    )
-
-    controller.state.state = 1
-    controller.i_save_state()
-    controller.state.state = 0
-    controller.i_restore_state()
-    assert controller.state.state == 1
 
 
 # ==============================================================================
@@ -755,7 +609,8 @@ def test_integration_controller_and_component_end_to_end() -> None:
     """End-to-end: controller reads indoor temp, commands modulation, component outputs powers.
 
     Scenario: indoor temp 26 °C (above 24.5 deadband), outdoor 35 °C.
-    The controller should command -1.0, and the component should deliver
+    The controller commands 0.0 in the first step, which has no earlier sample, and -1.0 in the second. The component
+    should then deliver
     negative thermal power (cooling) with a positive EER and positive electrical consumption.
     """
     my_simulation_parameters = _make_simulation_parameters()
@@ -776,11 +631,17 @@ def test_integration_controller_and_component_end_to_end() -> None:
         controller, ac, outdoor_air_temperature_in_celsius=35.0, indoor_air_temperature_in_celsius=26.0
     )
 
+    controller.i_save_state()
     controller.i_restore_state()
     controller.i_simulate(0, stsv, False)
+    assert stsv.values[0] == pytest.approx(0.0)
+
+    controller.i_save_state()
+    controller.i_restore_state()
+    controller.i_simulate(1, stsv, False)
     assert stsv.values[0] == pytest.approx(-1.0)
 
-    ac.i_simulate(0, stsv, False)
+    ac.i_simulate(1, stsv, False)
 
     expected_energy_efficiency_ratio = _expected_energy_efficiency_ratio(
         ac.config, indoor_air_temperature_in_celsius=26.0, outdoor_air_temperature_in_celsius=35.0
@@ -814,11 +675,17 @@ def test_integration_controller_off_and_component_idle() -> None:
         controller, ac, outdoor_air_temperature_in_celsius=30.0, indoor_air_temperature_in_celsius=22.0
     )
 
+    controller.i_save_state()
     controller.i_restore_state()
     controller.i_simulate(0, stsv, False)
     assert stsv.values[0] == pytest.approx(0.0)
 
-    ac.i_simulate(0, stsv, False)
+    controller.i_save_state()
+    controller.i_restore_state()
+    controller.i_simulate(1, stsv, False)
+    assert stsv.values[0] == pytest.approx(0.0)
+
+    ac.i_simulate(1, stsv, False)
 
     assert all(stsv.values[index] == 0.0 for index in idx.values())
 

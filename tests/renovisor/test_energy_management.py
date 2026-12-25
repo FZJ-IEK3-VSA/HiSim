@@ -233,6 +233,8 @@ class TestTheCosts:
         report = translate(Houses.planned(Houses.house(self.HEAT_PUMP), control)).report.to_json()
         assert (Houses.MANAGER not in report["costless_subjects"]) is is_bought_by_the_measure
         assert (EnergyManagement.MEASURE in report["costless_subjects"]) is not is_bought_by_the_measure
+        # The heating control itself is paid for, although a component of the house is its energy manager.
+        assert report["subjects"][EnergyManagement.CONTROLS_MEASURE] == EnergyManagement.CONTROLS_MEASURE
 
     def test_an_energy_management_system_the_building_has_is_the_energy_manager(self) -> None:
         """The measure buys nothing in a house whose heating control already is an energy management system."""

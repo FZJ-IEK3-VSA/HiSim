@@ -60,7 +60,7 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import AddedLayer, GeneratorRatings, MeasureRegistry
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement
-from hisim.renovisor.cooling import AirConditioning
+from hisim.renovisor.air_conditioner_costs import AirConditionerCosts
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
@@ -75,6 +75,7 @@ from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
+from hisim.renovisor.simulated_purchases import PurchasePlace, PurchasePlaces, SimulatedPurchases
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 
@@ -207,7 +208,7 @@ class MeasureSubjects:
     ``note`` says.
 
     Anything else a stage acts on without a subject fails the translation
-    (:meth:`assert_every_measure_has_subject`): the next measure that needs one fails a test, not
+    (:meth:`PurchasePlaces.assert_every_measure_is_priced_once`): the next measure that needs one fails a test, not
     a reader.
     """
 
@@ -223,14 +224,6 @@ class MeasureSubjects:
         ),
     }
 
-    #: What the translation refuses with when a measure it acts on has no subject.
-    MISSING_MESSAGE: ClassVar[str] = (
-        "the package acts on {measures}, but no cost subject stands for {them}: economics_result.json "
-        "would have no by_subject row for {them}, so the plan's cost would silently leave {them} out. "
-        "A measure that buys nothing must be declared in MeasureSubjects.COSTLESS (hisim/renovisor/economics.py) with the "
-        "note its row carries, any other one needs a cost subject, such as a row of EconomicsOnlyCosts.COSTS"
-    )
-
     @classmethod
     def acted_on(cls, applied: Any) -> List[str]:
         """The ids of the measures the package acts on, in package order."""
@@ -242,9 +235,12 @@ class MeasureSubjects:
 
         Args:
             applied: The applied package.
-            result: The result being assembled; its ``subjects``, ``costless_subjects`` and
-                ``subject_notes`` are extended.
+            result: The result being assembled; its ``subjects``, ``costless_subjects``,
+                ``subject_notes`` and ``purchase_places`` are extended.
         """
+        for measure_id in cls.acted_on(applied):
+            if measure_id in cls.COSTLESS:
+                result.purchase_places.add(measure_id, PurchasePlace.NOTHING_BOUGHT)
         cls.declare(
             cls.acted_on(applied),
             result.subjects,
@@ -279,25 +275,6 @@ class MeasureSubjects:
             if measure_id not in costless:
                 costless.append(measure_id)
             notes.setdefault(measure_id, cls.COSTLESS[measure_id])
-
-    @classmethod
-    def assert_every_measure_has_subject(cls, applied: Any, result: "EconomicContextResult") -> None:
-        """Refuse a translation in which a measure it acts on stands for no cost subject.
-
-        Called by the translator once the context is built, with every twin in hand; a unit test
-        that builds the context without the twins is not asked.
-
-        Args:
-            applied: The applied package.
-            result: The built context and its maps.
-
-        Raises:
-            TranslatorError: Naming every measure without a subject.
-        """
-        named = set(result.subjects.values())
-        missing = [measure_id for measure_id in cls.acted_on(applied) if measure_id not in named]
-        if missing:
-            raise TranslatorError(cls.MISSING_MESSAGE.format(measures=", ".join(missing), them="it" if len(missing) == 1 else "them"))
 
 
 class ReplacedSubjects:
@@ -574,6 +551,8 @@ class EconomicContextResult:
             for it (:meth:`EconomicContextBuilder.stated_leaves`) is replaced by an
             ``approximated`` line with the sentence, which says where the value landed and when
             it would matter.
+        purchase_places: Measure -> where its purchase is priced, which must be one place
+            (:class:`PurchasePlaces`). It is not published.
     """
 
     context: EconomicContext
@@ -585,9 +564,11 @@ class EconomicContextResult:
     defaults: List[Tuple[str, Any, str]] = field(default_factory=list)
     approximations: List[Tuple[str, Any, str]] = field(default_factory=list)
     unread: List[Tuple[str, Any, str]] = field(default_factory=list)
+    purchase_places: PurchasePlaces = field(default_factory=PurchasePlaces)
 
     def declare_nothing_bought(self, measure_id: str, note: str) -> None:
         """Give a measure that buys nothing a subject of its own without money, whose row carries the note."""
+        self.purchase_places.add(measure_id, PurchasePlace.NOTHING_BOUGHT)
         self.subjects[measure_id] = measure_id
         self.costless_subjects.append(measure_id)
         self.subject_notes[measure_id] = note
@@ -869,6 +850,15 @@ class EconomicContextBuilder:
         # The Building the run builds: its design heat load sizes the existing generator and its
         # element areas size the envelope subjects -- the one rule the result payload uses too.
         self._envelope = SimulatedEnvelope(self._building, heating_reference_temperature_in_celsius)
+        self._simulated = SimulatedPurchases.of_house(
+            self._measure_ids, self._plan_twin, self._names, self._generator_component, self._arrays.subjects(), applied.house,
+            self._controls(with_plan=True),
+        )
+        performed = request.document[InventoryPaths.ROOT].get("already_performed_measures") or {}
+        self._simulated_before = SimulatedPurchases.of_house(
+            {measure_id for measure_id, stated in performed.items() if isinstance(stated, Mapping)}, self._baseline_twin,
+            self._names, None, (), self._raw_original, self._controls(with_plan=False),
+        )
 
     # ------------------------------------------------------------------ the whole context
 
@@ -880,10 +870,15 @@ class EconomicContextBuilder:
         """
         result = EconomicContextResult(context=EconomicContext())
         existing_heating = self._generator_asset(result)
-        cooling = AirConditioning.capacities(self._baseline_twin, self._plan_twin)
-        only_costs = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist, cooling=cooling)
+        only_costs = EconomicsOnlyCosts(
+            self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist,
+            simulated=self._simulated, simulated_before=self._simulated_before,
+        )
         only_facts, only_assets = only_costs.build(result)
-        register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets])
+        planned_cooling = next((measure for measure in self._applied.occurrences if measure.id == AirConditionerCosts.MEASURE), None)
+        cooling = AirConditionerCosts(self._request, self._names.cooling, self._simulated_before, self._simulated, planned_cooling)
+        cooling_assets = cooling.record(only_costs, result)
+        register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets, *cooling_assets])
         facts = self._envelope_cost_facts(result)
         facts, only_facts = CoveredFinish.done_together(facts, only_facts, self._request.country.value, UnknownAge.database(), result.subject_notes)
         kept_elements, living_area = self._kept_element_facts(result), self._living_area(result)
@@ -895,8 +890,7 @@ class EconomicContextBuilder:
             technical_attributes_by_subject=attributes,
             technical_attribute_origins=RequestCostOrigins.technical_attributes(self._request.document, attributes),
             costless_subjects=self._costless_parts(result),
-            purchased_as=AirConditioning.purchased_as(self._applied.house, only_facts),
-            subject_cost_overrides=self._arrays.overrides(),
+            subject_cost_overrides={**self._arrays.overrides(), **cooling.overrides()},
             purchased_sizes_by_subject=purchased_sizes,
             living_area_in_m2=living_area,
             heated_floor_area_in_m2=self._floor_area(),
@@ -1694,6 +1688,7 @@ class EconomicContextBuilder:
             raise TranslatorError(self.ELEMENT_AREA_MESSAGE.format(measure_id=measure_id, element=element.value))
         price = self._measure_price(measure_id, None if layer is None else PricedLayer(layer.material.asp_id, layer.thickness_in_mm))
         result.subjects[measure_id] = measure_id
+        result.purchase_places.add(measure_id, PurchasePlace.ENVELOPE)
         # The area's origin, and for a priced measure the origin of its price.
         stated: Dict[str, StatedProvenance] = {"size": self._area_statement(element)}
         basement: Optional[BasementInsulationArea] = None
@@ -1894,26 +1889,18 @@ class EconomicContextBuilder:
         with nothing, which the result document reads as a subject of the house as it was. A generator
         priced as another kind carries the note that says so (:meth:`GeneratorAssets.stand_in_note`).
         """
-        for device in DeviceAssets.ALL:
-            if device.measure_id in self._measure_ids:
-                result.subjects[device.component] = device.measure_id
-        result.subjects.update(self._arrays.subjects())
+        renamed = result.context.subject_cost_overrides
+        for component, measure_id in self._simulated.measure_of_component.items():
+            subject = renamed[component].subject if component in renamed else None
+            result.subjects[subject or component] = measure_id
+            result.purchase_places.add(measure_id, PurchasePlace.COMPONENT)
+        result.subjects.update(self._simulated.measure_of_part)
         result.unread.extend(self._arrays.unread_block())
         if self._generator_component:
             result.subject_notes.update(GeneratorAssets.stand_in_note(self._generator_component, self._house.heating.type_of_system, self._request.country.value))
-            if self.HEATING_MEASURE_ID in self._measure_ids:
-                result.subjects[self._generator_component] = self.HEATING_MEASURE_ID
-        if self._plan_twin is None:
-            return
-        controls = self._controls(with_plan=True)
-        for equipment in TwinEquipment.ALL:
-            owner = TwinEquipment.owner_of(equipment, self._applied.house, controls)
-            measure_id = equipment.measure_id if owner is None else owner.measure_id
-            installed = self._plan_twin.cost_facts(equipment.component_class) if measure_id in self._measure_ids else None
-            if installed is not None and measure_id is not None:
-                result.subjects[installed[0]] = measure_id
-        if EnergyManagement.MEASURE in self._measure_ids and EnergyManagement.MEASURE not in result.subjects.values():
-            result.declare_nothing_bought(EnergyManagement.MEASURE, EnergyManagement.nothing_bought_note(self._applied.house, controls))
+        if self._plan_twin is not None and EnergyManagement.MEASURE in self._measure_ids and EnergyManagement.MEASURE not in result.subjects.values():
+            note = EnergyManagement.nothing_bought_note(self._applied.house, self._controls(with_plan=True))
+            result.declare_nothing_bought(EnergyManagement.MEASURE, note)
 
     #: Percent in a whole, for turning a battery's state of health into a share.
     PERCENT: ClassVar[float] = 100.0

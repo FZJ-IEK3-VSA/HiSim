@@ -1,40 +1,30 @@
 """The air conditioner an ``air_conditioners`` occurrence describes: whether HiSim simulates it, how large and how efficient it is.
 
-The costs, the simulation and the check of the request all read the occurrence through :class:`CoolingUnit`, so that the
-unit that is priced is the unit that is simulated.
+The simulation and the check of the request read the occurrence through :class:`CoolingUnit`. The costs of a simulated unit
+are read from its component, never from the occurrence.
 """
 
 import math
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig
+from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request_bounds import BoundsTable, as_float, is_number
-
-
-class CoolingCapacities(NamedTuple):
-    """The capacities, in kW, the air conditioners of a calculation are simulated with; None where none is simulated.
-
-    Attributes:
-        before_in_kilowatt: The unit of the house before the package.
-        after_in_kilowatt: The unit of the house after the package.
-    """
-
-    before_in_kilowatt: Optional[float] = None
-    after_in_kilowatt: Optional[float] = None
 
 
 @dataclass(frozen=True)
 class CoolingUnit:
     """A unit that cools the rooms with a refrigerant, in the terms of the ``cooling/simple_air_conditioner`` assembly.
 
-    Example: a unit rated 3500 W with an efficiency of 3.2 at 35 °C is
-    ``CoolingUnit(nominal_cooling_power_in_watt=3500.0, rated_energy_efficiency_ratio=3.2)``.
+    Example: a split unit rated 3500 W with an efficiency of 3.2 at 35 °C is ``CoolingUnit(nominal_cooling_power_in_watt=3500.0,
+    rated_energy_efficiency_ratio=3.2, air_conditioner_type=AirConditionerType.SPLIT)``.
 
     Args:
         nominal_cooling_power_in_watt: The cooling capacity.
         rated_energy_efficiency_ratio: Cooling over electrical power at 35 °C outdoors.
+        air_conditioner_type: The kind of unit, which decides its price (:meth:`type_of`).
         design_load_in_watt: The cooling the house needs, from which the unit is sized because the occurrence states no
             cooling point; None for a unit of a stated size.
     """
@@ -54,7 +44,7 @@ class CoolingUnit:
     #: The type that cools by evaporating water, which HiSim has no model for.
     EVAPORATIVE: ClassVar[str] = "evaporative_cooling"
     #: The type of an occurrence that states none.
-    DEFAULT_TYPE: ClassVar[str] = "split"
+    DEFAULT_TYPE: ClassVar[AirConditionerType] = AirConditionerType.SPLIT
 
     #: The rated efficiencies the assembly accepts. Above the upper one the unit would beat the Carnot process.
     MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 1.0
@@ -69,6 +59,7 @@ class CoolingUnit:
 
     nominal_cooling_power_in_watt: float
     rated_energy_efficiency_ratio: float
+    air_conditioner_type: AirConditionerType
     design_load_in_watt: Optional[float] = None
 
     @classmethod
@@ -81,6 +72,21 @@ class CoolingUnit:
             options: The occurrence's own options, or None when there is no unit.
         """
         return options is not None and options.get(cls.TYPE) != cls.EVAPORATIVE
+
+    @classmethod
+    def type_of(cls, options: Mapping[str, Any]) -> AirConditionerType:
+        """Return the kind of a simulated unit: the one its occurrence states, or a split unit when it states none.
+
+        No other place fills a type that is not stated. Example: ``{"type_of_system": "multi_split"}`` is ``MULTI_SPLIT``.
+
+        Args:
+            options: The occurrence's options.
+
+        Raises:
+            KeyError: If the occurrence states a type that is not simulated, e.g. an evaporative cooler.
+        """
+        stated = options.get(cls.TYPE)
+        return cls.DEFAULT_TYPE if stated is None else AirConditionerType[str(stated).upper()]
 
     @classmethod
     def is_sized_for_the_house(cls, options: Optional[Mapping[str, Any]]) -> bool:
@@ -100,10 +106,10 @@ class CoolingUnit:
         point = cls.nominal_point(options)
         if point is None:
             raise ValueError(f"The air conditioner {dict(options)} states no {cls.COOLING_POINTS}, so its size comes from the house.")
-        return cls(float(point[cls.CAPACITY]), cls.rated_efficiency(point))
+        return cls(float(point[cls.CAPACITY]), cls.rated_efficiency(point), cls.type_of(options))
 
     @classmethod
-    def for_load(cls, design_load_in_watt: float) -> "CoolingUnit":
+    def for_load(cls, design_load_in_watt: float, air_conditioner_type: AirConditionerType) -> "CoolingUnit":
         """Return the unit for a house that needs a cooling power: the smallest size that covers it, with HiSim's default efficiency.
 
         Example: 2366 W takes a unit of 2500 W and 0 W one of 2000 W. Above the largest size the load is rounded up to a
@@ -111,12 +117,13 @@ class CoolingUnit:
 
         Args:
             design_load_in_watt: The cooling the house needs.
+            air_conditioner_type: The kind of unit.
         """
         step_in_watt = cls.STEP_ABOVE_THE_SIZES_IN_WATT
         above_in_watt = math.ceil(design_load_in_watt / step_in_watt) * step_in_watt
         power_in_watt = next((size for size in cls.SIZES_IN_WATT if size >= design_load_in_watt), min(above_in_watt, cls.LARGEST_SIMULATED_IN_WATT))
         default = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
-        return cls(power_in_watt, default.rated_energy_efficiency_ratio, design_load_in_watt)
+        return cls(power_in_watt, default.rated_energy_efficiency_ratio, air_conditioner_type, design_load_in_watt)
 
     @classmethod
     def stated_capacity_in_watt(cls, options: Mapping[str, Any]) -> Optional[float]:

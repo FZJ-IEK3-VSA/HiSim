@@ -23,7 +23,7 @@ class FakeGitHub:
         self.files, self.events, self.pull_request = files, events, pull_request
         #: The branch of every pull request, newest commit first: name, number of parents, files. The panel saw ``seen``.
         self.commits: List[Tuple[str, int, List[Dict[str, Any]]]] = []
-        self.seen = ""
+        self.seen, self.result = "", "61 findings, 24 led to a change"
         self.marked: List[str] = []
         self.labelled: List[str] = []
         self.unlabelled: List[str] = []
@@ -47,7 +47,7 @@ class FakeGitHub:
             self.marked.append(" ".join(cmd[4:]))
         elif path.endswith("/status"):
             context = "review panel" if path.split("/")[-2] == self.seen else "another check"
-            out = json.dumps({"statuses": [{"context": context}]})
+            out = json.dumps({"statuses": [{"context": context, "description": self.result}]})
         elif "/commits/" in path:
             names = [name for name, _, _ in self.commits]
             at = next(index for index, name in enumerate(names) if name.startswith(path.split("/")[-1]))
@@ -194,6 +194,18 @@ def test_small_fixes_merges_and_a_rebase_need_no_other_round(lines: int, seen: s
     assert not github.label()["labelled"] and not github.labelled and not github.unlabelled
 
 
+@pytest.mark.parametrize(
+    ("result", "is_asked"),
+    [("#7: 61 findings", True), ("#6: 61 findings", False), ("#70: 61 findings", False), ("61 findings", True)],
+    ids=["its own", "of the one below", "of one whose number begins alike", "from before the numbers"],
+)
+def test_the_round_of_the_one_below_is_not_its_own(result: str, is_asked: bool) -> None:
+    """After a rebase its own mark is gone, and the search along the branch reaches the pull request below."""
+    github = _after_a_round(lines=114)
+    github.result = result
+    assert bool(github.label()["labelled"]) is is_asked
+
+
 def test_the_reason_for_another_round_reaches_the_command_next() -> None:
     """Catches ``ready to merge`` on a pull request between the change and the hourly run of the rule."""
     github = _after_a_round(lines=114)
@@ -208,11 +220,12 @@ def test_the_version_the_panel_saw_is_marked_by_its_full_name() -> None:
     github = _after_a_round(lines=1)
     github.commits = [("c1" + "0" * 38, 0, [])]
 
-    github.client.record_round("c1", "30 findings, 11 led to a change")
+    github.client.record_round(7, "c1", "30 findings, 11 led to a change")
 
     assert len(github.marked) == 1
     marked = github.marked[0]
-    assert f"statuses/c1{'0' * 38} " in marked and "context=review panel" in marked and "30 findings, 11 led to a change" in marked
+    assert f"statuses/c1{'0' * 38} " in marked and "context=review panel" in marked
+    assert "description=#7: 30 findings, 11 led to a change" in marked and "state=success" in marked
 
 
 def test_a_dry_run_changes_nothing() -> None:

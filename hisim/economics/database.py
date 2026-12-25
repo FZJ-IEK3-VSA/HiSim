@@ -37,6 +37,7 @@ from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, Pro
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, RowEvidence, SourceEntry, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, LoadTypes
+from hisim.physics_constants import PhysicsConfig
 
 #: The row types and the source registry live in `catalog_entries` / `sources`; they stay importable from here so
 #: the data layer keeps one public import surface.
@@ -530,11 +531,10 @@ class CostDatabase:
     def energy_content_of(self, entry: EnergyPriceEntry) -> Optional[EnergyContent]:
         """Return the energy content of one native billing unit of a fuel-quoted row, or None if it is already per kWh.
 
-        Heating values come from `components.configuration.PhysicsConfig`, on the calorific basis HiSim reports the
+        Heating values come from `hisim.physics_constants.PhysicsConfig`, on the calorific basis HiSim reports the
         fuel on (`CalorificBasis.reported_for`, the net calorific value for oil, pellets and wood chips), the one the
         boilers and meters report their kWh on, so a bill matches the physics that produced its kWh. Diesel per liter uses
-        `DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER`. The import happens at call time so that `hisim.economics` stays
-        importable without `hisim.components`.
+        `DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER`.
 
         Args:
             entry: The price row as shipped; its `quantity_unit` says how it is quoted.
@@ -560,9 +560,6 @@ class CostDatabase:
                 kwh_per_quantity_unit=self.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER,
                 source_label="HiSim generic_car diesel heating value",
             )
-        # Deferred import: `hisim.economics` must stay importable without `hisim.components`.
-        from hisim.components.configuration import PhysicsConfig  # pylint: disable=import-outside-toplevel
-
         convertible_carriers = (EnergyCarrier.HEATING_OIL, EnergyCarrier.PELLETS, EnergyCarrier.WOOD_CHIPS)
         if entry.carrier not in convertible_carriers:
             raise CostDataError(

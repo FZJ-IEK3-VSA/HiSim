@@ -158,7 +158,6 @@ imports:
 - {importer: "hisim.economics.adapter", imported: "hisim.config", name: "concrete", count: 1, bead: "hisim-seam-economics-input-5d07"}
 - {importer: "hisim.economics.adapter", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.economics.bridge", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiSource", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.economics.database", imported: "hisim.components.configuration", name: "PhysicsConfig", count: 1, bead: "hisim-seam-physics-constants-46ab"}
 - {importer: "hisim.economics.evaluator", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiSource", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.economics.exports", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.economics.exports", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
@@ -168,7 +167,6 @@ imports:
 - {importer: "hisim.economics.serialization", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiSource", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.economics.serialization", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.economics.staged_document", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiSource", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.energy_port", imported: "hisim.components.configuration", name: "PhysicsConfig", count: 1, bead: "hisim-seam-physics-constants-46ab"}
 - {importer: "hisim.energy_system.assemblies.testing.checks", imported: "hisim.components.building.building", name: "Building", count: 1, bead: "hisim-seam-stray-imports-9f48"}
 - {importer: "hisim.energy_system.assemblies.testing.checks", imported: "hisim.postprocessing.kpi_computation.tolerances", name: "REL_TOL", count: 1, bead: "hisim-seam-stray-imports-9f48"}
 - {importer: "hisim.energy_system.assemblies.testing.isolation", imported: "hisim.postprocessing.kpi_computation.kpi_address", name: "KpiFinder", count: 1, bead: "hisim-seam-stray-imports-9f48"}

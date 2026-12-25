@@ -19,7 +19,6 @@ from typing import ClassVar
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.configuration import PhysicsConfig
 from hisim.economics import catalog_entries, database as database_module, sources
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
@@ -29,6 +28,7 @@ from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
+from hisim.physics_constants import PhysicsConfig
 
 pytestmark = pytest.mark.base
 

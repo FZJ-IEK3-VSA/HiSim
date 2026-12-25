@@ -814,7 +814,7 @@ def run_energy_system(
     The whole lifecycle in one call, and the entry point every caller that just wants a run
     reaches for: the two files in, a finished simulation and its result directory out. What the
     run computes and how much it plots afterwards is governed entirely by the post-processing
-    options of the parameters file, exactly as it is for a Python setup.
+    options of the parameters file.
 
     Args:
         energy_system_path: Path of the ``*.energy_system.yaml`` file.

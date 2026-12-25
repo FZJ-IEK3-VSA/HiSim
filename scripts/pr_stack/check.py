@@ -2,8 +2,8 @@
 
 It runs the static checks of the CI on what the branch changes, and the rules no CI job knows: the form of the commit
 messages and of the pull request's text, the order of the beads, no entry in the release history. It also generates again
-what the repository holds as a generated file, the translation map and the recorded energy systems, because a change that
-leaves one behind fails a CI job only after minutes, and once per pull request above it.
+the translation map, a generated file of the repository, because a change that leaves it behind fails a CI job only after
+minutes, and once per pull request above it.
 
 Of the tests it runs only the few that judge the whole repository (:attr:`Checks.REPOSITORY_TESTS`) and one per assembly
 (:attr:`Checks.ASSEMBLY_TESTS`); the others are the CI's.

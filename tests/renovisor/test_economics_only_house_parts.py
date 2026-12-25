@@ -231,7 +231,7 @@ class TestTheTranslation:
 
     @pytest.mark.parametrize("planned", [False, True])
     def test_only_the_year_of_an_existing_foundation_insulation_is_used(self, planned: bool) -> None:
-        """The costs renew it by its year whether a new one replaces it or not; its layer is neither simulated nor priced by."""
+        """The costs renew it by its year whether a new one replaces it or not; its layer is neither simulated nor priced by, and only its CO2 reads it."""
         package = [{"id": "external_foundation_insulation"}] if planned else []
         report = self.report(request_with(*package, stage_zero={"external_foundation_insulation": self.FOUNDATION}), Whitelist.load())
         inventory = "home_inventory.already_performed_measures.external_foundation_insulation"
@@ -242,13 +242,14 @@ class TestTheTranslation:
             f"{inventory}.thickness_in_mm": "not_implemented_yet", f"{inventory}.declared_thermal_conductivity_in_w_per_m_k": "not_implemented_yet",
         }
 
-    def test_the_layer_of_a_planned_foundation_insulation_is_accepted_and_not_read(self) -> None:
-        """A plan stating its material stopped with a TranslatorError, since nothing reads it and the list did not name it."""
+    def test_the_layer_of_a_planned_foundation_insulation_stays_listed_and_says_what_reads_it(self) -> None:
+        """Neither the simulation nor the price reads material and thickness; the notes of the two, and only theirs, name the embodied CO2."""
         report = self.report(request_with({"id": "external_foundation_insulation", "options": self.FOUNDATION}), Whitelist.load())
         [measure] = [row for row in report["measures"] if row["id"] == "external_foundation_insulation"]
 
         assert measure["status"] == "approximated"
         assert {option["name"]: option["status"] for option in measure["options"]} == dict.fromkeys(self.FOUNDATION, "not_implemented_yet")
+        assert {option["name"] for option in measure["options"] if "Only the embodied CO2 reads it" in option["note"]} == {"material", "thickness_in_mm"}
 
     def test_the_mapping_report_names_the_kept_roof_and_the_inventory_options_it_was_read_from(self) -> None:
         """A builder that asked another list than the translation did would keep no roof, or refuse the unread options."""

@@ -433,6 +433,9 @@ list because every value shows what went into it (D21). Note that it is a differ
 from `/<e>/co2/embodied_in_kg` of `economics_result.json`, which counts every component
 bought. For an insulation layer that has a price both use the same figure; every other component's factor,
 and that of the few insulation materials without a footprint, comes from the cost database.
+Foundation insulation (`external_foundation_insulation`) is priced and not simulated, so the KPI leaves
+it out; `economics_result.json` counts it with its material's figure when the request states its material
+and its thickness, else with the cost database's.
 
 ### 4.4 One table per document, two ledgers behind `result.json`
 

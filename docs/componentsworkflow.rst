@@ -8,7 +8,7 @@ Understanding components is an essential part of `ETHOS.HiSim`. For the basic si
 * create an Component object to be implemented within the `setup function`
 * connect Component objects among themselves.
 
-The snippets showed here are found in the system_setup file `basic_household.py`.
+The snippets below show the principle. The houses that come with HiSim are described in YAML files, see :ref:`tutorial`.
 
 Create a Component Object
 --------------------------------------

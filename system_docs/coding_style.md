@@ -103,7 +103,7 @@ violations are fixed bead by bead, never in one big rewrite.
    worth testing (§1).
    A 468-line `i_simulate` can neither be unit-tested nor reviewed. CI: `scripts/check_file_size.py` counts code
    lines with `tokenize` and `ast` (no blank lines, comments or docstrings; any other string counts) over tracked
-   files under `hisim/`, `tests/` and `scripts/` (not `system_setups/` or `obsolete/`), with today's offenders and
+   files under `hisim/`, `tests/` and `scripts/` (not `examples/` or `obsolete/`), with today's offenders and
    their counts in `.github/file_size_allowlist.txt`; a new file over 750, a grown file, a stale entry and an
    entry higher than the file's count fail. When the check fails, split the file; never raise an allowlist number.
    Pylint's argument and branch checks will follow in hisim-repo-cleanup-o6a.12.
@@ -333,7 +333,7 @@ Before pushing, read each new docstring once as a newcomer would.
 ## 8. Types, formatting and checks
 
 - **Type hints** on every function argument and return value. The code passes the three CI mypy runs
-  (`hisim`, `system_setups`, `tests`).
+  (`hisim`, `examples`, `tests`).
 - **Formatting**: black, line length 170 (`pyproject.toml`; pylint uses the same in `.pylintrc`).
 - **Before pushing**, on the changed files: flake8, pylint with `pylintrc-critical-only` (the CI gate), the three
   mypy runs and `semgrep --config .semgrep/ --error hisim/`.

@@ -4,7 +4,7 @@
 Run after a mechanical call-site or import-rewriting sweep, before reading its diff::
 
     git diff -z --relative --name-only --diff-filter=ACMR -- '*.py' | xargs -r -0 python scripts/check_syntax.py
-    python scripts/check_syntax.py system_setups hisim
+    python scripts/check_syntax.py examples hisim
     python scripts/check_syntax.py                  # the repository's active Python trees
 
 A file with a syntax error or missing path is reported by path and line while the remaining files are still checked,
@@ -24,7 +24,7 @@ from typing import List, Optional, Sequence, Tuple
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 #: Active Python source trees and top-level scripts checked when no path is named on the command line.
-DEFAULT_PATHS = ("hisim", "system_setups", "tests", "scripts", "tools", "setup.py", "docs/conf.py")
+DEFAULT_PATHS = ("hisim", "examples", "tests", "scripts", "tools", "setup.py", "docs/conf.py")
 
 #: Directory names never descended into during a recursive check.
 SKIPPED_DIRECTORIES = frozenset(

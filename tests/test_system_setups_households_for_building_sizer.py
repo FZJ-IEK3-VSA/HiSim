@@ -22,6 +22,7 @@ import math
 import re
 import os
 import shutil
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -32,7 +33,10 @@ from hisim import log
 from hisim import utils
 from hisim.calculation_scope import CalculationScope
 from hisim.caching import CacheSettings
+from hisim.components import lpg_household as lpg_connector
 from hisim.energy_system.executor import build_energy_system, simulate_energy_system
+from hisim.lpg.sources import LocalPylpgSource
+from hisim.lpg.store import LpgProfileStore
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from tests.functions_for_testing import LocalLpgStandIn
@@ -318,7 +322,9 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
 
 
 @pytest.mark.base
-def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(tmp_path: Path) -> None:
+def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that a setup handed a module-config path that does not exist refuses the run.
 
     This is the headline behaviour of the fail-loud reader seen from where it matters: a run
@@ -327,19 +333,33 @@ def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(tmp_pa
     plausible result for a configuration that had never been read. The refusal happens on the
     first statement of the setup, before any component is built, so no simulation runs here.
 
-    ``household_gas_solar_thermal.py`` exercises ``read_in_configs`` directly, and the per-reason
-    messages are covered in ``tests/building_sizer_utils/test_modular_household_config.py``.
+    A minimal synthetic setup exercises ``read_in_configs`` through ``initialize_from_python``
+    directly, and the per-reason messages are covered in
+    ``tests/building_sizer_utils/test_modular_household_config.py``.
     """
     missing_config_path = tmp_path / "typo_in_the_path.json"
     assert not missing_config_path.exists()
 
-    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / "household_gas_solar_thermal.py"
-    with pytest.raises(ValueError) as refusal:
-        hisim_main.initialize_from_python(
-            str(setup_path),
-            my_simulation_parameters=SimulationParameters.one_day_only(2021, 60 * 15),
-            my_module_config=str(missing_config_path),
-        )
+    module_name = "synthetic_module_config_setup"
+    setup_path = tmp_path / f"{module_name}.py"
+    setup_path.write_text(
+        '"""Synthetic setup reading my_module_config."""\n'
+        "from hisim.building_sizer_utils.interface_configs.modular_household_config import read_in_configs\n"
+        "def setup_function(my_sim, my_simulation_parameters=None):\n"
+        "    del my_simulation_parameters\n"
+        "    read_in_configs(my_sim.my_module_config)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    try:
+        with pytest.raises(ValueError) as refusal:
+            hisim_main.initialize_from_python(
+                str(setup_path),
+                my_simulation_parameters=SimulationParameters.one_day_only(2021, 60 * 15),
+                my_module_config=str(missing_config_path),
+            )
+    finally:
+        sys.modules.pop(module_name, None)
     message = str(refusal.value)
     assert str(missing_config_path) in message
     assert "Could not open" in message
@@ -347,12 +367,12 @@ def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(tmp_pa
 
 @pytest.mark.base
 def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() -> None:
-    """Catch a setup, component or twin naming a cluster cache path or a second cache variable again.
+    """Catch a component or energy-system file naming a cluster cache path or a second cache variable again.
 
     Building-sizer setups used to probe two absolute paths of one cluster and redirect the
     run's caches there when the paths existed. Such a path makes a recording and a cold cache behave
     differently on that machine, and the two private variables the original bead proposed would split
-    the cache directories again. The setups and composed files must name no cache path and read no
+    the cache directories again. The energy-system files must name no cache path and read no
     environment variable of their own: ``SimulationParameters.cache_locations()`` resolves the run's
     directories alone.
     """
@@ -360,7 +380,7 @@ def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() 
     forbidden = re.compile(r"benchtop|hisim_inputs_cache_dir", re.IGNORECASE)
     excluded_dir = root / "hisim" / "inputs"
     hits = []
-    for tree in ("system_setups", "hisim", "energy_systems"):
+    for tree in ("examples", "hisim", "energy_systems"):
         tree_root = root / tree
         if not tree_root.is_dir():
             continue
@@ -379,20 +399,15 @@ def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() 
                     hits.append(f"{candidate.relative_to(root)}:{line_number}:{line}")
     assert not hits, "cluster cache paths or private cache variables found:\n" + "\n".join(hits)
 
-    setups = sorted(path for path in (root / "system_setups").glob("*.py") if path.name != "__init__.py")
-    assert setups
-    for setup in setups:
-        source = setup.read_text(encoding="utf-8")
-        assert "cache_dir_path" not in source, setup.name
-        assert "cache_directories" not in source, setup.name
-        assert not any(reader in source for reader in ("os.environ", "getenv")), setup.name
+    energy_system_files = sorted((root / "energy_systems").glob("*.energy_system.yaml"))
+    assert energy_system_files
+    for energy_system_file in energy_system_files:
+        source = energy_system_file.read_text(encoding="utf-8")
+        assert "cache_dir_path" not in source, energy_system_file.name
+        assert "cache_directories" not in source, energy_system_file.name
 
     composed_files = sorted((root / "energy_systems").glob("*_building_sizer.composed.energy_system.yaml"))
     assert composed_files
-    for composed in composed_files:
-        source = composed.read_text(encoding="utf-8")
-        assert "cache_dir_path" not in source, composed.name
-        assert "cache_directories" not in source, composed.name
 
 
 @pytest.mark.base
@@ -400,10 +415,6 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Fast check that occupancy cache entries resolve inside ``HISIM_CACHE_DIRECTORIES`` without a cluster override."""
-    from hisim.components import lpg_household as lpg_connector
-    from hisim.lpg.sources import LocalPylpgSource
-    from hisim.lpg.store import LpgProfileStore
-
     cache_directory = tmp_path / "cache"
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)

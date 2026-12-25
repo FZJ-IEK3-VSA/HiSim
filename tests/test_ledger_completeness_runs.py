@@ -1,6 +1,6 @@
 """The completeness test of the cost provenance spec, step 3, on the reference setups that simulate first (§4.5).
 
-The German and the Irish economic example (`system_setups/economic_example/`) and the RenoVisor mockup's baseline and
+The German and the Irish economic example (`examples/economics/`) and the RenoVisor mockup's baseline and
 package, each over one day, the two RenoVisor jobs then priced as a staged plan. Every evaluation the runs make, the
 scenario cube's included, is watched by `DatabaseReadTracker`: (a) every entry cites a record, (b) every record is
 rated or states its origin, (c) every cost database value read has its record. The in-memory reference setups are
@@ -33,13 +33,13 @@ from tests.economics.ledger_completeness import DatabaseReadTracker, LedgerCompl
 pytestmark = pytest.mark.system_setups
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-SETUPS = REPOSITORY / "system_setups"
+EXAMPLES = REPOSITORY / "examples" / "economics"
 ENERGY_SYSTEMS = REPOSITORY / "energy_systems"
 
 
 def _example(name: str) -> ModuleType:
     """Import one economic example script as a module, without running its `main`."""
-    spec = importlib.util.spec_from_file_location(name, SETUPS / "economic_example" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, EXAMPLES / f"{name}.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

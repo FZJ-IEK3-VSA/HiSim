@@ -1,6 +1,7 @@
-""" Tests for the basic household system setup with simulation params and without. """
+"""Tests for running a Python system setup with explicit simulation parameters and without."""
 from pathlib import Path
 import shutil
+import textwrap
 
 import pytest
 
@@ -11,13 +12,71 @@ from hisim import utils
 from tests.testing_utils import TestingUtils
 
 
-BASIC_HOUSEHOLD_PATH: str = str(Path(__file__).resolve().parent.parent / "system_setups" / "basic_household.py")
+@pytest.fixture(name="synthetic_setup_path", scope="module")
+def fixture_synthetic_setup_path(tmp_path_factory: pytest.TempPathFactory) -> str:
+    """Write a minimal Python setup that falls back to ``full_year_with_only_plots`` when no parameters are given."""
+    setup_file = tmp_path_factory.mktemp("simu_params_setup") / "synthetic_setup_for_simu_params.py"
+    setup_file.write_text(
+        textwrap.dedent(
+            '''\
+            """Synthetic household setup. Tests running with and without SimulationParameters."""
+            from typing import Optional
+
+            from hisim.components import random_numbers, sumbuilder
+            from hisim.config import ComponentID
+            from hisim.setup_rules.kinds import SetupKind
+            from hisim.simulator import SimulationParameters, Simulator
+
+
+            def setup_function(
+                my_sim: Simulator,
+                my_simulation_parameters: Optional[SimulationParameters] = None,
+            ) -> None:
+                """Build a minimal demo system, falling back to default parameters when none are passed."""
+                my_sim.declare_setup_kind(SetupKind.DEMO)
+                if my_simulation_parameters is None:
+                    my_simulation_parameters = SimulationParameters.full_year_with_only_plots(
+                        year=2021, seconds_per_timestep=60
+                    )
+                my_sim.set_simulation_parameters(my_simulation_parameters)
+                first = random_numbers.RandomNumbers(
+                    config=random_numbers.RandomNumbersConfig(
+                        component_id=ComponentID(name="RandomNumbers1"),
+                        minimum=10.0,
+                        maximum=20.0,
+                        seed=1,
+                    ),
+                    my_simulation_parameters=my_simulation_parameters,
+                )
+                second = random_numbers.RandomNumbers(
+                    config=random_numbers.RandomNumbersConfig(
+                        component_id=ComponentID(name="RandomNumbers2"),
+                        minimum=100.0,
+                        maximum=200.0,
+                        seed=2,
+                    ),
+                    my_simulation_parameters=my_simulation_parameters,
+                )
+                total = sumbuilder.SumBuilderForTwoInputs(
+                    config=sumbuilder.SumBuilderConfig.preset_standard("Sum"),
+                    my_simulation_parameters=my_simulation_parameters,
+                )
+                total.connect_input(total.SumInput1, first.component_name, first.RandomOutput)
+                total.connect_input(total.SumInput2, second.component_name, second.RandomOutput)
+                my_sim.add_component(first)
+                my_sim.add_component(second)
+                my_sim.add_component(total)
+            '''
+        ),
+        encoding="utf-8",
+    )
+    return str(setup_file)
 
 
 @pytest.mark.extendedbase
 @utils.measure_execution_time
-def test_basic_household_with_simu_params() -> None:
-    """Run the basic household setup for a single day with explicit SimulationParameters.
+def test_basic_household_with_simu_params(synthetic_setup_path: str) -> None:
+    """Run a setup for a single day with explicit SimulationParameters.
 
     Verifies that HiSim creates the result directory and writes the expected
     artifacts (finished.flag, component_connections.json, hisim_simulation.log)
@@ -26,8 +85,8 @@ def test_basic_household_with_simu_params() -> None:
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 60)
     simulation_parameters.result_directory = TestingUtils.get_result_directory()
     shutil.rmtree(simulation_parameters.result_directory, ignore_errors=True)
-    # hisim_main.main runs the simulation for its side effects and returns None.
-    hisim_main.main(BASIC_HOUSEHOLD_PATH, simulation_parameters)
+    # hisim_main.main runs the simulation for its side effects and returns the result directory.
+    hisim_main.main(synthetic_setup_path, simulation_parameters)
     result_directory = Path(simulation_parameters.result_directory)
     # The simulation should have (re)created its result directory.
     assert result_directory.is_dir()
@@ -44,8 +103,10 @@ def test_basic_household_with_simu_params() -> None:
 
 @pytest.mark.extendedbase
 @utils.measure_execution_time
-def test_basic_household_without_simu_params(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run the basic household setup without explicit SimulationParameters.
+def test_basic_household_without_simu_params(
+    synthetic_setup_path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run a setup without explicit SimulationParameters.
 
     Invokes HiSim with ``simulation_parameters=None`` so the default factory
     path is exercised. ``SimulationParameters.full_year_with_only_plots`` is
@@ -55,6 +116,7 @@ def test_basic_household_without_simu_params(monkeypatch: pytest.MonkeyPatch) ->
     written.
 
     Args:
+        synthetic_setup_path: Path to the minimal synthetic Python setup module.
         monkeypatch: Pytest fixture used to patch the default
             SimulationParameters factory onto a short one-day run.
     """
@@ -84,8 +146,8 @@ def test_basic_household_without_simu_params(monkeypatch: pytest.MonkeyPatch) ->
     # factory above runs before this one is admitted.
     shutil.rmtree(TestingUtils.get_result_directory(), ignore_errors=True)
     simulation_parameters = None
-    # hisim_main.main runs the simulation for its side effects and returns None.
-    hisim_main.main(BASIC_HOUSEHOLD_PATH, simulation_parameters)
+    # hisim_main.main runs the simulation for its side effects and returns the result directory.
+    hisim_main.main(synthetic_setup_path, simulation_parameters)
     assert captured_result_directory, "Patched SimulationParameters factory was never called."
     result_directory = Path(captured_result_directory[-1])
     # The simulation should have (re)created its result directory.

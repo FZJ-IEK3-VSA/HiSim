@@ -74,8 +74,8 @@ def test_an_energy_system_file_selects_the_new_mode() -> None:
 
 @pytest.mark.base
 def test_the_new_mode_accepts_both_simulation_parameter_spellings() -> None:
-    """Catches the JSON parameter files the existing setups ship being locked out of the new mode."""
-    json_parameters = Path(__file__).resolve().parents[1] / "system_setups" / "2021_minutely_plots.simulation.json"
+    """Catches the JSON parameter files the repository ships being locked out of the declarative mode."""
+    json_parameters = Shipped.DIRECTORY / "parameters" / "2021_minutely_plots.simulation.json"
 
     config = validate_args(parsed(str(Shipped.HOUSEHOLD), str(json_parameters)))
 
@@ -84,13 +84,13 @@ def test_the_new_mode_accepts_both_simulation_parameter_spellings() -> None:
 
 
 @pytest.mark.base
-def test_the_python_mode_still_claims_what_it_claimed() -> None:
+def test_the_python_mode_still_claims_what_it_claimed(tmp_path: Path) -> None:
     """Catches the energy-system dispatch stealing an argument from the Python mode.
 
     A ``.py`` first argument is still a Python setup, whatever the second argument happens to be.
     """
-    root = Path(__file__).resolve().parents[1]
-    setup = root / "system_setups" / "basic_household.py"
+    setup = tmp_path / "synthetic_setup.py"
+    setup.write_text("", encoding="utf-8")
 
     python_mode = validate_args(parsed(str(setup)))
 
@@ -104,8 +104,7 @@ def test_a_json_first_argument_belongs_to_no_mode() -> None:
     The v1 ``*.scenario.json`` path is gone, so a parameters file handed over as the *first*
     argument — the mistake the old mode made plausible — has to be reported rather than parsed.
     """
-    root = Path(__file__).resolve().parents[1]
-    parameters = root / "system_setups" / "2021_minutely_plots.simulation.json"
+    parameters = Shipped.DIRECTORY / "parameters" / "2021_minutely_plots.simulation.json"
 
     with pytest.raises(ValueError, match="First argument must be"):
         validate_args(parsed(str(parameters), str(Shipped.HOUSEHOLD)))
@@ -175,4 +174,4 @@ def test_the_directory_explains_itself() -> None:
     readme = (Shipped.DIRECTORY / "README.md").read_text(encoding="utf-8")
 
     assert "hisim energy-system run" in readme
-    assert "system_setups/" in readme
+    assert "simulation_parameters/" in readme

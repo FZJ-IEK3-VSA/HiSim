@@ -1,11 +1,10 @@
-"""Tests of the declaration of a setup's kind: every setup declares one, and nothing runs, records or reads without it.
+"""Tests of the declaration of a setup's kind: every energy-system file declares one, and nothing runs, records or reads without it.
 
-A Python setup declares its kind in the first line of its setup function, an energy-system file in its top-level
-key ``setup_kind``. The reader refuses a file without it, the simulator a run, the recorder a setup and the
-post-processing a result, each before anything else happens. There is no default kind.
+An energy-system file declares its kind in its top-level key ``setup_kind``. The reader refuses a file without it,
+the simulator a run, the recorder a setup and the post-processing a result, each before anything else happens.
+There is no default kind.
 """
 
-import ast
 from pathlib import Path
 from typing import ClassVar, List
 
@@ -30,37 +29,16 @@ pytestmark = pytest.mark.base
 
 
 class Repository:
-    """Where the setups and the energy-system files of the repository are."""
+    """Where the energy-system files of the repository are."""
 
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[2]
 
     @classmethod
-    def setups(cls) -> List[Path]:
-        """Return every Python setup of ``system_setups/``."""
-        return sorted(path for path in (cls.ROOT / "system_setups").glob("*.py") if path.name != "__init__.py")
-
-    @classmethod
     def energy_system_files(cls) -> List[Path]:
-        """Return every energy-system file: the twins, grouped and composed files, and the fixtures."""
+        """Return every energy-system file: the flat and composed setups, and the fixtures."""
         return sorted((cls.ROOT / "energy_systems").glob("*.energy_system.yaml")) + sorted(
             (cls.ROOT / "tests" / "energy_systems").glob("*.energy_system.yaml")
         )
-
-
-@pytest.mark.parametrize("setup", Repository.setups(), ids=lambda path: path.stem)
-def test_every_python_setup_declares_its_kind_in_the_first_line_of_its_setup_function(setup: Path) -> None:
-    """Catches a setup that would be refused before its first step, or one that declares its kind after building."""
-    function = next(
-        node for node in ast.parse(setup.read_text(encoding="utf-8")).body if isinstance(node, ast.FunctionDef) and node.name == "setup_function"
-    )
-    statements = function.body[1:] if isinstance(function.body[0], ast.Expr) and isinstance(function.body[0].value, ast.Constant) else function.body
-    first = statements[0]
-
-    assert isinstance(first, ast.Expr) and isinstance(first.value, ast.Call), setup.name
-    call = first.value
-    assert isinstance(call.func, ast.Attribute) and call.func.attr == "declare_setup_kind", setup.name
-    assert ast.unparse(call.func.value) == function.args.args[0].arg, setup.name
-    assert ast.unparse(call.args[0]).removeprefix("SetupKind.") in SetupKind.__members__, setup.name
 
 
 @pytest.mark.parametrize("path", Repository.energy_system_files(), ids=lambda path: path.name)

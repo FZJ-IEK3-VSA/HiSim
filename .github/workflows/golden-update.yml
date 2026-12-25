@@ -21,9 +21,7 @@
 # 46 January-week pairs (23 at 60 s, 23 at 900 s), 23 July-week pairs, 46 October-week pairs (23 at
 # 60 s, 23 at 900 s) and 46 full-year pairs (23 at 60 s, 23 at 900 s). A pair without a golden yet, such as a new setup's or a new parameter set's,
 # gets one: golden_update.py writes the fresh leaves when it finds no file to merge onto. The entries
-# are the Python setups, the twelve composed houses for the building sizer and the energy-system file
-# gas_boiler_household. The recorded YAML twin of a Python setup has no goldens of its own; the gate
-# holds it to the setup's.
+# are the twelve composed houses for the building sizer and eleven flat energy-system files.
 #
 # ONE JOB PER 60 S FULL-YEAR PAIR, THE REST IN SHARDS (golden_matrix.py --shards 4
 # --one-pair-per-job year; owner decision 2026-10-15, as golden-year.yml has had since #1005). The

@@ -14,7 +14,7 @@ for a full year and evaluates the FULL lifecycle cost perspective bundle (roadma
 
 Run it manually from the repository root:
 
-    python system_setups/economic_example/economic_example_heatpump.py
+    python examples/economics/economic_example_heatpump.py
 
 The script prints the run's result directory at the end, as `RESULT_DIRECTORY`; open `lifecycle_report.html` (all perspectives, actor split, subsidy cards, scenario
 tornado) and `cost_summary.md`. Everything is re-priceable offline:

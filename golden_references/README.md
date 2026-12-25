@@ -61,8 +61,8 @@ hash, list of golden files). The checker does **not** read it.
 [`../scripts/golden_config.json`](../scripts/golden_config.json) is the single,
 hand-maintained source of truth for **which** setups and parameter sets are in the
 gate. Edit it to add or remove a setup; everything downstream (runner, check,
-update, CI matrix) follows. An entry's `path` names a Python setup (`system_setups/<file>.py`)
-or an energy-system file (`energy_systems/<file>.energy_system.yaml`, such as `gas_boiler_household`, or a composed
+update, CI matrix) follows. An entry's `path` names
+an energy-system file (`energy_systems/<file>.energy_system.yaml`, such as `gas_boiler_household`, or a composed
 house, `<file>.composed.energy_system.yaml`), which runs the way `hisim energy-system run` runs it. Every parameter
 set must enable the cost stages plus the
 KPIs — `["COMPUTE_OPEX", "COMPUTE_CAPEX", "COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"]`, so
@@ -133,13 +133,12 @@ unit change, missing or unusable golden, or run failure. Missing and unusable go
 Every mode compares with the same goldens, which are blessed from the `python` runs; none ever
 compares with an earlier run of its own.
 
-- **`python`** runs what the entry names: *the reference*. That is a `.py` setup or an energy-system file.
-  A divergence here is a change of the simulation itself. The twelve houses for the building sizer are composed
+- **`python`** runs what the entry names: *the reference*. Every entry is an energy-system file today. A divergence here is a change of the simulation itself. The twelve houses for the building sizer are composed
   files (the site plus imports of `energy_systems/assemblies/`). A run of one names its KPIs after the members of
   its imports (`heating-HeatPump`), and its goldens have plain names (`MoreAdvancedHeatPumpHPLib`); the entry of the
   house in `hisim/energy_system/assemblies/twins.py` maps the one to the other (`rename_address`), and a member the
   map does not name fails the run.
-- **`yaml`** runs the setup's recorded twin, `energy_systems/<stem>.energy_system.yaml`, through
+- **`yaml`** is for a Python setup and has nothing to run today. It runs the setup's recorded twin, `energy_systems/<stem>.energy_system.yaml`, through
   the declarative executor: *the recorded twin reproduces the reference*. The energy manager's
   `Priority for <port>` KPIs quote an aggregator port, which the two paths name differently
   (C-P3.2), so this mode excludes that family from both sides (`PORT_NAMED_KPIS`, printed per pair).
@@ -153,10 +152,9 @@ In CI this runs as two tiers (see `.github/workflows/`):
 - **`golden-check.yml`** — the pairs of the January week (`one_week_60s`, `one_week_900s`), the July week
   (`july_week_60s`) and the October week (`october_week_60s`, `october_week_900s`), on simulation-relevant
   PRs to `main` (and stacked `bot/**` PRs labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), each pair's own
-  run and, for a Python setup, its recorded YAML twin side by side
-  (`golden_check.py --mode all`, one report per mode), in four shards per week
+  run (`golden_check.py --mode all`, one report per mode), in four shards per week
   (`scripts/golden_matrix.py --horizon week july_week october_week --shards 4 --with-yaml --with-composed`) that run four simulations at
-  once each. A diverging YAML twin or composed file fails it. The shards are
+  once each. The shards are
   balanced by each pair's measured duration, `"seconds"` in `scripts/golden_config.json`;
   `report.json` records a fresh `duration_s` per pair when they need refreshing. The 900 s weights
   are not CI measurements yet: each was measured on a workstation and scaled by its setup's ratio of
@@ -172,9 +170,7 @@ In CI this runs as two tiers (see `.github/workflows/`):
   "Packed parameter sets" below. Every setup of the config runs the full year (owner
   decision 2026-10-11), because the first week of January never runs a solar collector's pump;
   only a setup that cannot finish a year yet carries `"horizons": ["week"]`, named with its bead
-  in `CANNOT_RUN_A_FULL_YEAR` of `tests/test_golden_matrix.py` (today none). The energy-system file
-  `gas_boiler_household`, which has no Python setup, runs the full year too, as its own entry (see
-  Configuration).
+  in `CANNOT_RUN_A_FULL_YEAR` of `tests/test_golden_matrix.py` (today none).
 
 A missing golden is never a silent pass. `golden_check.py` looks for the golden of every pair it was
 given before it runs any, and when one is absent it runs nothing, lists the pair as `[MISSING

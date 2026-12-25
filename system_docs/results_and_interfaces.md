@@ -55,10 +55,8 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
      value (float noise in every golden) and drops KPIs the runs no longer produce.
    - A pull request stacked on a re-blessed parent is blessed again on its own branch when its own change moves
      results.
-4. **A changed setup or configuration is re-recorded.** When a Python setup or a component's configuration
-   changes, run `python scripts/record_all_setups.py` and commit the re-recorded twins under `energy_systems/`;
-   `energy-system-freshness.yml` fails a simulation-relevant pull request against `main` selected by
-   `scripts/ci_changes.py` whose twins are stale.
+4. **A changed configuration is changed in the houses too.** When a field of a component is renamed or removed, edit the
+   files under `energy_systems/` that state it; a file with an unknown field is refused.
 5. **The other side is told** when the change moves what RenoVisor shows (§5).
 
 ## 3. The tolerance policy

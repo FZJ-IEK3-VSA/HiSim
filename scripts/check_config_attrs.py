@@ -37,7 +37,7 @@ Gate: BLOCKING in CI (see ``.github/workflows/quality.yml``).
 
 Examples
 --------
-    python scripts/check_config_attrs.py                    # hisim, system_setups, tests
+    python scripts/check_config_attrs.py                    # hisim, examples, tests
     python scripts/check_config_attrs.py --root . hisim
 """
 from __future__ import annotations
@@ -74,7 +74,7 @@ TYPING_WRAPPERS = {"Optional", "List", "Sequence", "Iterable", "Union"}
 
 SKIP_DIRS = {".git", ".mypy_cache", "__pycache__", "build", "dist", "node_modules", ".venv", ".claude"}
 
-DEFAULT_PATHS = ("hisim", "system_setups", "tests")
+DEFAULT_PATHS = ("hisim", "examples", "tests")
 
 
 @dataclass

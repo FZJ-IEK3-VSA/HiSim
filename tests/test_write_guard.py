@@ -5,8 +5,8 @@ refuses a write outside the calculation's result and cache directories, naming t
 that wrote it; it allows writes below those directories, device files and read-only databases; it is
 off outside a calculation; two calculations get two result directories even when they start in the
 same second; one calculation gets one; and matplotlib's configuration lands in the cache (or the
-result directory) on a machine with an empty home. The end-to-end test runs a one-day system setup through
-``hisim_main.main`` with the guard enforcing, twice in one process, deleting the first run's result
+result directory) on a machine with an empty home. The end-to-end test runs a one-day energy system through
+``run_energy_system`` with the guard enforcing, twice in one process, deleting the first run's result
 directory before the second starts -- the contract a backend relies on.
 """
 
@@ -24,11 +24,12 @@ from typing import Iterator
 
 import pytest
 
-from hisim import hisim_main, log
+from hisim import log
 from hisim import result_path_provider
 from hisim.caching import CacheClient, CacheSettings, CacheSettingsError
 from hisim.caching.checkout import CheckoutCache
 from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import run_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProviderSingleton
 from hisim.simulationparameters import SimulationParameters
@@ -244,19 +245,36 @@ def test_the_logger_writes_nothing_before_it_knows_the_result_directory(tmp_path
 
 
 @pytest.mark.system_setups
-def test_a_run_writes_only_into_its_result_and_cache_directories(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A one-day setup run twice with the guard enforcing; the first directory is deleted in between.
+def test_a_run_writes_only_into_its_result_and_cache_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A one-day energy system run twice with the guard enforcing; the first directory is deleted in between.
 
     Enforcing means any write outside the run's result directory and the cache directories raises
-    inside ``hisim_main.main``; the second run starting after the first one's directory is gone shows
+    inside ``run_energy_system``; the second run starting after the first one's directory is gone shows
     that nothing a run needs lives there.
     """
     monkeypatch.setenv(WriteGuard.MODE_VARIABLE, GuardMode.ENFORCE.value)
-    setup = str(REPO_ROOT / "system_setups" / "simple_system_setup_one.py")
+    setup = REPO_ROOT / "energy_systems" / "simple_system_setup_one.energy_system.yaml"
+    parameters_file = tmp_path / "one_day_kpis_csv.simulation.yaml"
+    parameters_file.write_text(
+        textwrap.dedent(
+            f"""\
+            start_date: "2021-01-01T00:00:00"
+            end_date: "2021-01-02T00:00:00"
+            seconds_per_timestep: 900
+            country: "DE"
+            logging_level: 3
+            post_processing_options:
+              - {PostProcessingOptions.COMPUTE_KPIS.name}
+              - {PostProcessingOptions.EXPORT_TO_CSV.name}
+            """
+        ),
+        encoding="utf-8",
+    )
     for _ in range(2):
-        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
-        parameters.post_processing_options = [PostProcessingOptions.COMPUTE_KPIS, PostProcessingOptions.EXPORT_TO_CSV]
-        directory = hisim_main.main(setup, parameters)
+        built = run_energy_system(setup, parameters_file)
+        directory = built.simulator.get_simulation_parameters().result_directory
         assert os.path.isfile(os.path.join(directory, "finished.flag"))
         # Deleted whole: the next run must not need anything in it. (Its name may come round again
         # when the next run starts within the same second -- it is free by then.)

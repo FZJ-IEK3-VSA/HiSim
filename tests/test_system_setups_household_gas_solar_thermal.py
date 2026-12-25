@@ -1,4 +1,4 @@
-"""Test for the household_gas_solar_thermal system setup.
+"""Test for the household_gas_solar_thermal energy system.
 
 This module contains a single integration test that loads the setup, runs it for one day with the
 KPI and cost post-processing switched on, and checks that its electricity balance adds up.
@@ -7,11 +7,17 @@ KPI and cost post-processing switched on, and checks that its electricity balanc
 import json
 from pathlib import Path
 import pytest
-from hisim import hisim_main
+from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.simulationparameters import SimulationParameters
 from hisim import utils
+
+
+ENERGY_SYSTEM_YAML: Path = (
+    Path(__file__).resolve().parents[1] / "energy_systems" / "household_gas_solar_thermal.energy_system.yaml"
+)
 
 
 class ElectricityBalance:
@@ -44,24 +50,25 @@ class ElectricityBalance:
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
-def test_household_gas_solar_thermal() -> None:
+def test_household_gas_solar_thermal(tmp_path: Path) -> None:
     """Run the setup for one day and check the electricity balance is possible.
 
     There was no test for this setup at all, and it had been failing in post-processing for long
     enough to be parked as an unexplained KPI-layer bug. It is not one: the wiring counted the
     occupancy twice, and the KPI layer was the only thing that noticed.
     """
-    path = Path("../system_setups/household_gas_solar_thermal.py")
-
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    sim_params.result_directory = str(tmp_path / "results")
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
         PostProcessingOptions.COMPUTE_CAPEX,
         PostProcessingOptions.COMPUTE_OPEX,
     ]
-    result_directory = hisim_main.main(str(path), sim_params)
+    with CalculationScope.open(label=str(ENERGY_SYSTEM_YAML), run_directory=sim_params.result_directory):
+        built = simulate_energy_system(ENERGY_SYSTEM_YAML, sim_params)
 
+    result_directory = built.simulator.get_simulation_parameters().result_directory
     result_path = Path(result_directory)
     assert (result_path / "finished.flag").is_file(), f"the run did not finish: {result_directory}"
     kpi_path = result_path / "all_kpis.json"

@@ -11,8 +11,8 @@ README and `roadmap/cost_spec.md`). Two scripts:
 ## Run them
 
 ```bash
-python system_setups/economic_example/economic_example_heatpump.py
-python system_setups/economic_example/economic_example_ireland_gas_to_heatpump.py
+python examples/economics/economic_example_heatpump.py
+python examples/economics/economic_example_ireland_gas_to_heatpump.py
 ```
 
 ~1 minute per simulation with cached inputs (the Ireland example runs two). Each script prints the

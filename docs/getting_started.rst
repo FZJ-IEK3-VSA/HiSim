@@ -20,45 +20,44 @@ Clone the repository and install the package in editable mode::
 Run a Simple Simulation
 -----------------------
 
-HiSim ships with bundled system setup examples in the
-:file:`system_setups/` directory at the repository root.
-The simplest example is :file:`simple_system_setup_one.py`, which sums two
-series of random numbers.
+HiSim ships with example houses in the :file:`energy_systems/` directory at
+the repository root. The simplest one is
+:file:`simple_system_setup_one.energy_system.yaml`, which sums two series of
+random numbers. From the repository root, run::
 
-From the :file:`system_setups/` directory, run::
+    hisim energy-system run energy_systems/simple_system_setup_one.energy_system.yaml \
+        energy_systems/parameters/2021_15minutely_plots.simulation.json
 
-    cd system_setups
-    python ../hisim/hisim_main.py simple_system_setup_one.py
+This writes line, carpet and monthly plots of a whole year into a new
+directory under :file:`energy_systems/results/`.
 
-This produces a carpet plot in :file:`system_setups/results/`.
-
-A second toy example, :file:`simple_system_setup_two.py`, demonstrates
-chaining components through a transformer before summing.
+A second toy example, :file:`simple_system_setup_two.energy_system.yaml`,
+chains components through a transformer before summing.
 
 Run a Real Household Example
 ----------------------------
 
-The :file:`basic_household.py` setup models a complete household with
+:file:`basic_household.energy_system.yaml` describes a complete household with
 occupancy load profiles, weather, a photovoltaic system, a building, and
 a heat pump. Run it the same way::
 
-    cd system_setups
-    python ../hisim/hisim_main.py basic_household
+    hisim energy-system run energy_systems/basic_household.energy_system.yaml \
+        simulation_parameters/one_day_15min_export.simulation.yaml
 
-Run a Simulation from an Energy-System File
--------------------------------------------
+Choose the Period and the Results
+---------------------------------
 
-The declarative input separates the *energy system* (components and
+The input separates the *energy system* (components and
 connections, in :file:`energy_systems/*.energy_system.yaml`) from the
 *simulation parameters* (time range and post-processing). Either spelling of
-the parameters file is read, the YAML files beside the energy systems and the
-JSON files in :file:`system_setups/`. For example, to run the basic household
-with 15-minute timesteps and plotting enabled::
+the parameters file is read, the YAML files in :file:`simulation_parameters/`
+and the JSON files in :file:`energy_systems/parameters/`. For example, to run
+the basic household with 15-minute timesteps and plotting enabled::
 
-    cd system_setups
-    python ../hisim/hisim_main.py ../energy_systems/basic_household.energy_system.yaml 2021_15minutely_plots.simulation.json
+    hisim energy-system run energy_systems/basic_household.energy_system.yaml \
+        energy_systems/parameters/2021_15minutely_plots.simulation.json
 
-The pre-defined simulation parameter files in :file:`system_setups/`
+The pre-defined JSON simulation parameter files in :file:`energy_systems/parameters/`
 include:
 
 * :file:`2021_15minutely_plots.simulation.json` — 15-minute resolution with plots
@@ -69,8 +68,9 @@ include:
 View the Results
 ----------------
 
-After a simulation completes, results are written to a :file:`results/`
-directory next to the setup file (e.g. :file:`system_setups/results/`).
+After a simulation completes, results are written to :file:`energy_systems/results/`,
+in a new directory per run (for example
+:file:`basic_household.energy_system_20210101_120000/`).
 Depending on the post-processing options, this directory contains:
 
 * Carpet plots and single-day line charts (PNG)

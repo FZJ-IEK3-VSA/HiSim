@@ -75,8 +75,8 @@ from tests.idealized_heater_rig import controller_between, heat_into
 # PATH needed to build simulator, resolved from this file so the test is cwd-independent.
 PATH: Path = (
     Path(__file__).resolve().parents[1]
-    / "system_setups"
-    / "household_for_test_economics_bridge.py"
+    / "energy_systems"
+    / "household_for_test_economics_bridge.energy_system.yaml"
 )
 
 

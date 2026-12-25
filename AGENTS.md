@@ -2,7 +2,7 @@
 
 ## What HiSim is
 
-ETHOS.HiSim (Household Infrastructure and Building Simulator) is a Python package for time-step simulation of household energy systems — it models electricity consumption, heating demand, PV generation, heat pumps, batteries, EVs, hydrogen systems, and more. A simulation is a set of components wired together, iterated over every time step until each step's outputs converge, followed by post-processing (KPIs, plots, CSV/JSON/PDF reports). The top-level layout is: `hisim/` (the package — simulator core, the `Component` model, `components/`, `postprocessing/`, input data under `hisim/inputs/`); `system_setups/` (one `setup_function(sim, sim_params)` per `.py` file — the imperative input — plus the shared `.simulation.json` parameter files); `energy_systems/` (the declarative input: `*.energy_system.yaml`, one recorded twin per setup, plus `*.simulation.yaml`); `tests/` (pytest suite, organized by marker); and `hisim/hisim_main.py` (the CLI entrypoint that runs either).
+ETHOS.HiSim (Household Infrastructure and Building Simulator) is a Python package for time-step simulation of household energy systems — it models electricity consumption, heating demand, PV generation, heat pumps, batteries, EVs, hydrogen systems, and more. A simulation is a set of components wired together, iterated over every time step until each step's outputs converge, followed by post-processing (KPIs, plots, CSV/JSON/PDF reports). The top-level layout is: `hisim/` (the package — simulator core, the `Component` model, `components/`, `postprocessing/`, input data under `hisim/inputs/`); `energy_systems/` (the houses and test rigs, one `*.energy_system.yaml` each); `simulation_parameters/` (period, time step and results of a run, `*.simulation.yaml`; JSON files of the same kind in `energy_systems/parameters/`); `examples/economics/` (two worked cost calculations in Python); `tests/` (pytest suite, organized by marker); and `hisim/hisim_main.py` (the CLI entrypoint).
 
 Where each document belongs -- the root, the binding guidelines in `system_docs/`, the specs and plans in `roadmap/` -- is `system_docs/documentation_map.md`.
 
@@ -84,7 +84,7 @@ and what a test must prove.
 - `base` — unit-scale tests that must pass in any case: no full simulation of a system setup, a few seconds at most. **Run these.**
 - `extendedbase`, `extendedbase2` — the full-simulation tests; CI splits each over several jobs (`tests/ci_split.py`), `extendedbase2` serially for memory. Slow. Avoid.
 - `buildingtest` — systematic sweep of the building component. Slow. Avoid.
-- `system_setups` — runs full system setups end to end. Slow. Avoid.
+- `system_setups` — runs the demonstration houses end to end. Slow. Avoid.
 - `mpc` — model-predictive-control system tests. Slow. Avoid.
 - `local_lpg` — the one test that computes a household with the local LoadProfileGenerator (two minutes, 5 GB of disk). Never give
   the marker to a second test: the others take their households from the inputs cache or the pylpg service (`system_docs/testing.md`, "LoadProfileGenerator households").
@@ -103,7 +103,7 @@ pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not s
 
 ## Do NOT touch
 
-- **Large reference result files** — anything under `system_setups/results/` and any committed reference CSVs used for regression comparison. Don't regenerate, reformat, or "clean up" these; tests compare against them.
+- **Large reference result files** — any committed reference CSVs used for regression comparison. Don't regenerate, reformat, or "clean up" these; tests compare against them.
 - **Bulk input data** under `hisim/inputs/` (weather `NSRDB_15min`/`dwd_*`, `photovoltaic/data_processed`, housing tabula CSVs, load profiles). These are reference datasets, not editable source.
 - **The LPG connector config** (`hisim/components/lpg_household.py` and its config) — it drives the LoadProfileGenerator, and its fields key the cached profiles.
 - **`obsolete/`** — frozen text. Never edit it and never import from it, not even to fix a call to a symbol that has been deleted.
@@ -111,13 +111,7 @@ pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not s
 
 ## Run a single simulation quickly (for reproduction)
 
-From the `system_setups/` directory, run a legacy Python setup directly through the documented entrypoint:
-```bash
-cd system_setups
-python ../hisim/hisim_main.py simple_system_setup_one.py
-```
-
-Or the declarative equivalent (energy system + simulation-parameters pair):
+From the root of the repository, with an energy system and a simulation-parameters file:
 ```bash
 python hisim/hisim_main.py energy_systems/simple_system_setup_one.energy_system.yaml \
     simulation_parameters/one_day_15min_export.simulation.yaml

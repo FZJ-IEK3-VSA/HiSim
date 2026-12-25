@@ -46,7 +46,7 @@ except ImportError:  # pragma: no cover - only when run as a plain script
 # The owner's hard limit for one Python file, in lines of code (system_docs/coding_style.md, code rule 1).
 MAX_CODE_LINES = 750
 
-# The directories scanned, relative to the repository root. system_setups/ and obsolete/ are deliberately out.
+# The directories scanned, relative to the repository root. examples/ and obsolete/ are deliberately out.
 SCANNED_DIRECTORIES: Tuple[str, ...] = ("hisim", "tests", "scripts")
 
 # The allowlist of files over the limit. The .txt suffix is historical; its content is the YAML baseline of LAYOUT.

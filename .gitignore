@@ -145,15 +145,9 @@ dmypy.json
 /.hisim-cache/
 # leftover caches of HiSim versions that still wrote under the inputs; never commit them
 hisim/inputs/cache
-system_setups/mypath
-system_setups/results
 energy_systems/results
-system_setups/district_system_setup/results
-system_setups/scenario_comparison/
-system_setups/results_for_scenario_comparison/
 hisim/postprocessing/scenario_evaluation/*.json
 
-system_setups/component_connections.json
 results/Results
 hisim/results
 
@@ -171,16 +165,7 @@ tests/test/
 components_information.xlsx
 hisim/components_information.xlsx
 tests/components_information.xlsx
-system_setups/ac_test
-system_setups/ac_results
-system_setups/ac_results_5
 tests/finished.flag
-system_setups/finished.flag
-system_setups/ac_results_5b
-system_setups/network_t1.png
-system_setups/*jpg
-system_setups/*.png
-system_setups/component_connections.json
 hisim/inputs/cfg.json
 cfg.json
 tests/cfg.json
@@ -191,10 +176,6 @@ flake8_calls.txt
 prospector_calls.txt
 prospector_mass_call.cmd
 flake8_mass_call.cmd
-system_setups/profile.json
-system_setups/mypath/Reports/FlexibilityEvents.HH1.json
-system_setups/mypath/Results/Carstate.Car 2, 22kW Charging Power, avg. Speed 30 km h.HH1.json
-system_setups/mypath/Results/DrivingDistance.Car 2, 22kW Charging Power, avg. Speed 30 km h.HH1.json
 
 #personal file (JG)
 covert_building_sizer_to_tar_gz.py
@@ -203,8 +184,6 @@ counter_test.csv
 hisim/inputs/extract_relevant_climate_data.py
 
 # cluster slurm outputs
-system_setups/*.out
-system_setups/district_system_setup/results
 
 # history extension
 .history/

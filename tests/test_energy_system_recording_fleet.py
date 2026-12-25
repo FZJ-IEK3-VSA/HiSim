@@ -62,10 +62,7 @@ class Fleet:
     #: The repository root, from which every other path here is derived.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: Where the Python setups live.
-    SETUPS: ClassVar[Path] = ROOT / "system_setups"
-
-    #: Where the committed twins live.
+    #: Where the committed energy-system files live.
     ENERGY_SYSTEMS: ClassVar[Path] = ROOT / "energy_systems"
 
     #: Where the shared simulation-parameters files live.
@@ -74,9 +71,82 @@ class Fleet:
     #: The shipped one-day file every recording is started from.
     ONE_DAY: ClassVar[Path] = SIMULATION_PARAMETERS / "one_day_15min_export.simulation.yaml"
 
-    #: The cheapest setup in the repository: three toy components, no weather and no load
-    #: profile, which is what makes recording it twice affordable in a test.
-    CHEAPEST_SETUP: ClassVar[str] = "simple_system_setup_one"
+    #: Stem of the minimal synthetic setup used for reproducibility and CLI tests.
+    SIMPLE_STEM: ClassVar[str] = "simple_synthetic_setup"
+
+    #: Stems of the synthetic fleet created for driver and freshness-check tests.
+    SYNTHETIC_STEMS: ClassVar[Tuple[str, ...]] = ("alpha_setup", "beta_setup", "gamma_setup", "delta_setup")
+
+    #: Minimal valid Python setup source: three toy components, no weather and no load profile.
+    SIMPLE_SETUP_SOURCE: ClassVar[str] = (
+        '"""Minimal synthetic setup for fleet recording tests."""\n'
+        "from hisim.components.random_numbers import RandomNumbers, RandomNumbersConfig\n"
+        "from hisim.components.sumbuilder import SumBuilderConfig, SumBuilderForTwoInputs\n"
+        "from hisim.config import ComponentID\n"
+        "from hisim.setup_rules.kinds import SetupKind\n\n"
+        "def setup_function(my_sim, my_simulation_parameters=None):\n"
+        "    my_sim.declare_setup_kind(SetupKind.DEMO)\n"
+        "    my_sim.set_simulation_parameters(my_simulation_parameters)\n"
+        "    first = RandomNumbers(\n"
+        "        config=RandomNumbersConfig(ComponentID(name='Random1'), minimum=10.0, maximum=20.0, seed=1),\n"
+        "        my_simulation_parameters=my_simulation_parameters,\n"
+        "    )\n"
+        "    second = RandomNumbers(\n"
+        "        config=RandomNumbersConfig(ComponentID(name='Random2'), minimum=100.0, maximum=200.0, seed=2),\n"
+        "        my_simulation_parameters=my_simulation_parameters,\n"
+        "    )\n"
+        "    adder = SumBuilderForTwoInputs(\n"
+        "        config=SumBuilderConfig.preset_standard('Sum'),\n"
+        "        my_simulation_parameters=my_simulation_parameters,\n"
+        "    )\n"
+        "    adder.connect_input(adder.SumInput1, first.component_name, first.RandomOutput)\n"
+        "    adder.connect_input(adder.SumInput2, second.component_name, second.RandomOutput)\n"
+        "    for component in (first, second, adder):\n"
+        "        my_sim.add_component(component)\n"
+    )
+
+    @classmethod
+    def write_simple_setup(cls, directory: Path) -> Path:
+        """Writes a minimal executable synthetic setup module into ``directory``.
+
+        Args:
+            directory: Target directory (created if missing).
+
+        Returns:
+            Path to the written setup module.
+        """
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{cls.SIMPLE_STEM}.py"
+        path.write_text(cls.SIMPLE_SETUP_SOURCE, encoding="utf-8")
+        return path
+
+    @classmethod
+    def make_synthetic_fleet(
+        cls, tmp_path: Path, stems: Sequence[str] = SYNTHETIC_STEMS
+    ) -> Tuple[Path, Path]:
+        """Creates synthetic setup modules and matching committed twin files under ``tmp_path``.
+
+        Includes an ``__init__.py`` in the setups directory so discovery tests verify it is ignored.
+
+        Args:
+            tmp_path: The test's temporary directory.
+            stems: Setup stems to populate.
+
+        Returns:
+            ``(setups_dir, energy_systems_dir)``.
+        """
+        setups_dir = tmp_path / "system_setups"
+        twins_dir = tmp_path / "energy_systems"
+        setups_dir.mkdir(parents=True, exist_ok=True)
+        twins_dir.mkdir(parents=True, exist_ok=True)
+        (setups_dir / Paths.NOT_A_SETUP).write_text("", encoding="utf-8")
+        for stem in stems:
+            (setups_dir / f"{stem}.py").write_text(cls.SIMPLE_SETUP_SOURCE, encoding="utf-8")
+            (twins_dir / f"{stem}{Paths.RECORDED_SUFFIX}").write_text(
+                f"# synthetic twin for {stem}\nschema_version: 3\nname: {stem}\n",
+                encoding="utf-8",
+            )
+        return setups_dir, twins_dir
 
     @classmethod
     def shipped(cls) -> SimulationParameters:
@@ -289,7 +359,7 @@ def test_the_command_line_writes_into_energy_systems_by_default() -> None:
     A recorder defaulting to the working directory would scatter twins wherever the contributor
     happened to stand, and the freshness job would never see them.
     """
-    setup = Fleet.SETUPS / f"{Fleet.CHEAPEST_SETUP}.py"
+    setup = Fleet.ROOT / "system_setups" / f"{Fleet.SIMPLE_STEM}.py"
     parsed = build_parser().parse_args(
         ["energy-system", "record", str(setup), str(Fleet.ONE_DAY)]
     )
@@ -300,31 +370,39 @@ def test_the_command_line_writes_into_energy_systems_by_default() -> None:
 
 
 @pytest.mark.base
-def test_the_driver_records_every_setup_and_has_no_skip_list(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_driver_records_every_setup_and_has_no_skip_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """T-14, first half: catches a driver that quietly leaves a setup out.
 
     R5.4 is the rule this protects: the set of setups covered is the set of setups that exist, so a
     new one is covered the day it is added and the only way to leave one out is to delete it.
     """
+    setups_dir, twins_dir = Fleet.make_synthetic_fleet(tmp_path)
+    monkeypatch.setattr(Paths, "SETUPS", setups_dir)
+    monkeypatch.setattr(Paths, "ENERGY_SYSTEMS", twins_dir)
     stub = StubRecorder()
     monkeypatch.setattr(Recorder, "record", stub.record)
 
     assert main([]) == 0
-    twins = sorted(path.stem for path in Fleet.SETUPS.glob("*.py") if path.name != "__init__.py")
+    twins = sorted(Fleet.SYNTHETIC_STEMS)
     assert sorted(stub.asked) == twins
     assert [path.stem for path in SetupDiscovery.all_setups()] == twins
 
 
 @pytest.mark.base
 def test_the_driver_keeps_going_and_fails_naming_every_setup_it_could_not_record(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """T-14, second half: catches a driver that stops at the first failure or hides it.
 
     One broken setup must not mask the next, and the run must not pass: an unrecordable setup is a
     defect, so every one of them is named and the exit code says so.
     """
-    refused = ["basic_household", "dynamic_components"]
+    setups_dir, twins_dir = Fleet.make_synthetic_fleet(tmp_path)
+    monkeypatch.setattr(Paths, "SETUPS", setups_dir)
+    monkeypatch.setattr(Paths, "ENERGY_SYSTEMS", twins_dir)
+    refused = ["alpha_setup", "beta_setup"]
     stub = StubRecorder(failing=refused)
     monkeypatch.setattr(Recorder, "record", stub.record)
 
@@ -368,7 +446,7 @@ def test_recording_the_same_setup_twice_is_byte_identical(tmp_path: Path) -> Non
     job report every setup as changed. The two recordings go into directories at the same depth
     because the schema comment a recorded file opens with is written relative to the file.
     """
-    setup = Fleet.SETUPS / f"{Fleet.CHEAPEST_SETUP}.py"
+    setup = Fleet.write_simple_setup(tmp_path / "setups")
     first_dir = tmp_path / "first"
     second_dir = tmp_path / "second"
 
@@ -463,7 +541,7 @@ def test_a_recording_child_picks_its_own_profile_directory(monkeypatch: pytest.M
     monkeypatch.setenv(ChildRecorder.LPG_INDEX_VARIABLE, "1")
 
     Recorder.record(
-        setup=Fleet.SETUPS / f"{Fleet.CHEAPEST_SETUP}.py",
+        setup=tmp_path / f"{Fleet.SIMPLE_STEM}.py",
         parameters=Fleet.ONE_DAY,
         out_dir=tmp_path,
         python=sys.executable,
@@ -492,7 +570,7 @@ def test_a_recording_child_records_the_code_its_parent_is_running(
     monkeypatch.setenv(ChildRecorder.PATH_VARIABLE, os.pathsep.join(["/somewhere/else", ChildRecorder.package_root()]))
 
     Recorder.record(
-        setup=Fleet.SETUPS / f"{Fleet.CHEAPEST_SETUP}.py",
+        setup=tmp_path / f"{Fleet.SIMPLE_STEM}.py",
         parameters=Fleet.ONE_DAY,
         out_dir=tmp_path,
         python=sys.executable,
@@ -525,6 +603,7 @@ class CopyingStubRecorder:
         self.failing = set(failing)
         self.altered = set(altered)
         self.silent = set(silent)
+        self.asked: List[str] = []
 
     def record(self, setup: Path, parameters: Path, out_dir: Path, python: str) -> SetupOutcome:
         """Pretends to record one setup by copying (or perturbing) its committed twin.
@@ -540,10 +619,11 @@ class CopyingStubRecorder:
         """
         del parameters, python
         stem = Recording(setup).stem
+        self.asked.append(stem)
         if stem in self.failing:
             return SetupOutcome(stem=stem, ok=False, message="stub refusal", log="EF-R5")
         if stem not in self.silent:
-            committed = Fleet.ENERGY_SYSTEMS / f"{stem}{Paths.RECORDED_SUFFIX}"
+            committed = Paths.ENERGY_SYSTEMS / f"{stem}{Paths.RECORDED_SUFFIX}"
             content = committed.read_text(encoding="utf-8")
             if stem in self.altered:
                 content += "# moved\n"
@@ -552,7 +632,9 @@ class CopyingStubRecorder:
 
 
 @pytest.mark.base
-def test_the_freshness_compare_classifies_every_kind_of_drift(tmp_path: Path) -> None:
+def test_the_freshness_compare_classifies_every_kind_of_drift(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Catches a freshness comparison that lets one kind of drift through as clean.
 
     The gate is only as strong as this classification: a changed twin, a setup with no committed
@@ -561,13 +643,17 @@ def test_the_freshness_compare_classifies_every_kind_of_drift(tmp_path: Path) ->
     bucket on purpose — it is already a failure of the run — and the vanished one must never be
     skipped the way it once was.
     """
-    committed_stem = Fleet.CHEAPEST_SETUP
-    (tmp_path / f"{committed_stem}{Paths.RECORDED_SUFFIX}").write_text(
-        (Fleet.ENERGY_SYSTEMS / f"{committed_stem}{Paths.RECORDED_SUFFIX}").read_text(encoding="utf-8")
+    _, twins_dir = Fleet.make_synthetic_fleet(tmp_path, stems=(Fleet.SIMPLE_STEM,))
+    monkeypatch.setattr(Paths, "ENERGY_SYSTEMS", twins_dir)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    committed_stem = Fleet.SIMPLE_STEM
+    (scratch / f"{committed_stem}{Paths.RECORDED_SUFFIX}").write_text(
+        (twins_dir / f"{committed_stem}{Paths.RECORDED_SUFFIX}").read_text(encoding="utf-8")
         + "# moved\n",
         encoding="utf-8",
     )
-    (tmp_path / f"not_a_committed_setup{Paths.RECORDED_SUFFIX}").write_text("anything", encoding="utf-8")
+    (scratch / f"not_a_committed_setup{Paths.RECORDED_SUFFIX}").write_text("anything", encoding="utf-8")
     outcomes = [
         SetupOutcome(stem=committed_stem, ok=True),
         SetupOutcome(stem="not_a_committed_setup", ok=True),
@@ -575,7 +661,7 @@ def test_the_freshness_compare_classifies_every_kind_of_drift(tmp_path: Path) ->
         SetupOutcome(stem="broken_setup", ok=False, message="stub refusal"),
     ]
 
-    report = FreshnessCheck.compare(outcomes, tmp_path)
+    report = FreshnessCheck.compare(outcomes, scratch)
 
     assert [stem for stem, _ in report.changed] == [committed_stem]
     assert report.missing == ["not_a_committed_setup"]
@@ -586,7 +672,7 @@ def test_the_freshness_compare_classifies_every_kind_of_drift(tmp_path: Path) ->
 
 @pytest.mark.base
 def test_a_check_run_with_a_failed_recording_prints_no_all_clear(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """Catches the all-clear line contradicting the failure listing above it.
 
@@ -595,26 +681,32 @@ def test_a_check_run_with_a_failed_recording_prints_no_all_clear(
     setup that never recorded misleads exactly the contributor the output exists for. The exit
     code was always right — this pins the words to it.
     """
-    stub = CopyingStubRecorder(failing=["basic_household"])
+    setups_dir, twins_dir = Fleet.make_synthetic_fleet(tmp_path)
+    monkeypatch.setattr(Paths, "SETUPS", setups_dir)
+    monkeypatch.setattr(Paths, "ENERGY_SYSTEMS", twins_dir)
+    stub = CopyingStubRecorder(failing=["alpha_setup"])
     monkeypatch.setattr(Recorder, "record", stub.record)
 
     exit_code = main(["--check"])
     printed = capsys.readouterr().out
 
     assert exit_code == 1
-    assert "basic_household: stub refusal" in printed
+    assert "alpha_setup: stub refusal" in printed
     assert "Every committed twin is exactly what recording produces." not in printed
 
 
 @pytest.mark.base
 def test_a_clean_check_run_passes_and_says_so(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """Catches the --check path itself: exit code zero and the all-clear, only when both are earned.
 
     This is the code the CI gate runs verbatim, and until now nothing drove it: a compare that
     always answered clean, or an exit code ignoring the report, would have shipped unnoticed.
     """
+    setups_dir, twins_dir = Fleet.make_synthetic_fleet(tmp_path)
+    monkeypatch.setattr(Paths, "SETUPS", setups_dir)
+    monkeypatch.setattr(Paths, "ENERGY_SYSTEMS", twins_dir)
     stub = CopyingStubRecorder()
     monkeypatch.setattr(Recorder, "record", stub.record)
 
@@ -622,6 +714,7 @@ def test_a_clean_check_run_passes_and_says_so(
     printed = capsys.readouterr().out
 
     assert exit_code == 0
+    assert sorted(stub.asked) == sorted(Fleet.SYNTHETIC_STEMS)
     assert "Every committed twin is exactly what recording produces." in printed
 
 
@@ -646,19 +739,24 @@ def test_two_parallel_writers_of_the_same_new_parameters_converge_on_one_file(tm
 
 
 @pytest.mark.base
-def test_a_parallel_fleet_run_reports_outcomes_in_the_setups_order(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_parallel_fleet_run_reports_outcomes_in_the_setups_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Catches a parallel run whose summary order depends on scheduling.
 
     Verdict lines print as children finish, but the outcome list feeds the summary and the
     comparison, and both have to read the same on every run: the list keeps the setups' own
     order however the pool interleaved them.
     """
+    setups_dir, twins_dir = Fleet.make_synthetic_fleet(tmp_path)
+    monkeypatch.setattr(Paths, "SETUPS", setups_dir)
     stub = StubRecorder()
     monkeypatch.setattr(Recorder, "record", stub.record)
     setups = SetupDiscovery.all_setups()
 
-    outcomes = Recorder.record_all(setups, Fleet.ONE_DAY, Fleet.ENERGY_SYSTEMS, sys.executable, jobs=4)
+    outcomes = Recorder.record_all(setups, Fleet.ONE_DAY, twins_dir, sys.executable, jobs=4)
 
+    assert len(setups) == len(Fleet.SYNTHETIC_STEMS)
     assert [outcome.stem for outcome in outcomes] == [
         recording.stem for recording in SetupDiscovery.recordings(setups)
     ]

@@ -2,38 +2,34 @@
 
 Executing a Building Simulation
 -------------------------------
-In ``ETHOS.HiSim`` we are calling a specific building configuration a ``system setup``. A system setup encompasses the building itself, all the technical infrastructure and other parameters, such as geographic location, weather, residents, energy prices and many more. You can find the predefined system setups in the directory ``HiSim/system_setups``. 
+In ``ETHOS.HiSim`` a simulated house is described in an energy-system file, ``*.energy_system.yaml``. It names the building,
+the technical equipment and everything else the simulation needs, such as the weather and the residents. The files that come
+with HiSim are in the directory ``energy_systems``. A second file, ``*.simulation.yaml`` in ``simulation_parameters``, names
+the period, the time step and the results to write.
 
 
-Run Simple System Setups
-------------------------
-We provide some simplified examples to show the general principles of the simulation. 
-You can run the simple system setups in the directory ``HiSim/system_setups`` with the following command:
+Run Simple Examples
+-------------------
+Two small examples show how a simulation works. Run them from the root of the repository:
 
-``python ../hisim/hisim_main.py simple_system_setup_one.py``
+.. code-block:: bash
 
-or
+    hisim energy-system run energy_systems/simple_system_setup_one.energy_system.yaml energy_systems/parameters/2021_15minutely_plots.simulation.json
+    hisim energy-system run energy_systems/simple_system_setup_two.energy_system.yaml energy_systems/parameters/2021_15minutely_plots.simulation.json
 
-
-``python ../hisim/hisim_main.py simple_system_setup_two.py``
-
-
-This command executes ``hisim_main.py`` on the setup function ``setup_function`` implemented in the files ``simple_system_setup_one.py``
-and ``simple_system_setup_two.py`` that are stored in ``HiSim/system_setups``.
-The results can be visualized under directory `results` created under the same directory where the script with the setup
-function is located.
+The plots of a whole year are written into a new directory under ``energy_systems/results``.
 
 
-Run Basic Household System Setup
---------------------------------
-The directory ``HiSim/system_setups`` also contains a basic household configuration in the script ``basic_household.py``.
-It can be executed with the following command:
+Run the Basic Household
+-----------------------
+``basic_household.energy_system.yaml`` describes a complete household:
+
+.. code-block:: bash
+
+    hisim energy-system run energy_systems/basic_household.energy_system.yaml simulation_parameters/one_day_15min_export.simulation.yaml
 
 
-``python ../hisim/hisim_main.py basic_household``
-
-
-The system is set up with the following elements:
+The household has the following elements:
 
 * Occupancy (Residents' Demands)
 * Weather
@@ -41,4 +37,4 @@ The system is set up with the following elements:
 * Building
 * Heat Pump
 
-Hence, photovoltaic modules and the heat pump are responsible to cover the electricity the thermal energy demands as best as possible. As the name of the setup function says, the components are explicitly connected to each other, binding inputs correspondingly to its output sequentially. This is difference then automatically connecting inputs and outputs based its similarity. For a better understanding of explicit connection, proceed to session ``IO Connecting Functions``.
+Hence, photovoltaic modules and the heat pump are responsible to cover the electricity the thermal energy demands as best as possible. Under ``inputs`` each component names the components it reads. A bare name such as ``- Weather`` connects every input the component takes from the weather.

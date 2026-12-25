@@ -8,7 +8,8 @@ from typing import Iterator
 import pandas as pd
 import pytest
 
-from hisim import hisim_main
+from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProviderSingleton
 from hisim.simulationparameters import SimulationParameters
@@ -19,8 +20,8 @@ from tests.testing_utils import TestingUtils
 
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
-ELECTROLYZER_SETUP_PATH: str = str(
-    REPO_ROOT / "system_setups" / "electrolyzer_with_renewables.py"
+ELECTROLYZER_SETUP_PATH: Path = (
+    REPO_ROOT / "energy_systems" / "electrolyzer_with_renewables.energy_system.yaml"
 )
 #: The runtime names the setup gives its two costed devices, which are also how they are written
 #: into the "Component" column of both cost tables.
@@ -88,15 +89,13 @@ def fixture_isolated_result_directory() -> Iterator[str]:
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_electrolyzer_with_renewables(isolated_result_directory: str) -> None:
-    """Test the electrolyzer with renewables system setup for a single day, costs and KPIs included.
+    """Test the electrolyzer with renewables energy system for a single day, costs and KPIs included.
 
-    Runs the system setup defined in ``system_setups/electrolyzer_with_renewables.py``
+    Runs the energy system defined in ``energy_systems/electrolyzer_with_renewables.energy_system.yaml``
     using one-day simulation parameters (year=2021, 60 seconds per timestep) and verifies
     that the simulation not only completes without raising but actually produces its output
-    artefacts in the results directory. ``hisim_main.main`` returns ``None`` on success, so
-    without explicit assertions a silent no-op would still pass; pinning the result
-    directory, the ``finished.flag`` completion marker and the simulation log turns this
-    into a real smoke test of the full run.
+    artefacts in the results directory. Pinning the result directory, the ``finished.flag``
+    completion marker and the simulation log turns this into a real smoke test of the full run.
 
     The parameters come from :class:`tests.functions_for_testing.SetupTestParameters`, which
     switches on COMPUTE_OPEX, COMPUTE_CAPEX and the two KPI options. That matters here
@@ -110,8 +109,6 @@ def test_electrolyzer_with_renewables(isolated_result_directory: str) -> None:
     this setup has no Building component: the sizer writer used to die on the missing
     "Conditioned floor area" KPI, and now skips the building object with a log line instead.
     """
-    path = ELECTROLYZER_SETUP_PATH
-
     sim_params = SetupTestParameters.one_day_with_kpis(year=2021, seconds_per_timestep=60)
     sim_params.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER)
     # Route results into the isolated, test-scoped directory provided by the fixture so
@@ -119,9 +116,11 @@ def test_electrolyzer_with_renewables(isolated_result_directory: str) -> None:
     # cleans up after itself.
     sim_params.result_directory = isolated_result_directory
 
-    # main() returns None once the simulation and post-processing have completed; a
-    # failure would have raised before reaching this point.
-    hisim_main.main(path, sim_params)
+    with CalculationScope.open(
+        label=str(ELECTROLYZER_SETUP_PATH),
+        run_directory=isolated_result_directory,
+    ):
+        simulate_energy_system(ELECTROLYZER_SETUP_PATH, sim_params)
 
     # The simulator creates the result directory while preparing the run and writes a
     # ``finished.flag`` file at the very end of a successful run (after post-processing),
@@ -203,7 +202,12 @@ class TestJulyDay:
         sim_params.post_processing_options.append(PostProcessingOptions.EXPORT_TO_CSV)
         sim_params.result_directory = isolated_result_directory
 
-        results_dir = Path(hisim_main.main(ELECTROLYZER_SETUP_PATH, sim_params))
+        with CalculationScope.open(
+            label=str(ELECTROLYZER_SETUP_PATH),
+            run_directory=isolated_result_directory,
+        ):
+            built = simulate_energy_system(ELECTROLYZER_SETUP_PATH, sim_params)
+        results_dir = Path(built.simulator.get_simulation_parameters().result_directory)
 
         assert (results_dir / "finished.flag").is_file(), f"finished.flag missing in {results_dir}"
         exported = list(results_dir.rglob("CSV_generated_power.csv"))

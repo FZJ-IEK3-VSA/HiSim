@@ -21,10 +21,10 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Dict, List, Optional, Sequence, Set
+from xml.etree import ElementTree
 
 
 class IncompleteListError(Exception):

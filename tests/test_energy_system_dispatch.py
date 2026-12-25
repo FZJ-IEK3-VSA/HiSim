@@ -131,8 +131,6 @@ components:
       lifetime_in_years: null
       maintenance_costs_in_euro_per_year: null
       subsidy_as_percentage_of_investment_costs: null
-      predictive_control: false
-      prediction_horizon: null
     inputs:
       - weather
   battery:

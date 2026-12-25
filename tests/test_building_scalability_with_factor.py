@@ -37,8 +37,6 @@ def test_building_scalability() -> None:
         year=2021, seconds_per_timestep=seconds_per_timestep
     )
 
-    repo = component.SimRepository()
-
     # # in case ou want to check on all TABULA buildings -> run test over all building_codes
     # d_f = pd.read_csv(
     #     utils.HISIMPATH["housing"],
@@ -77,13 +75,13 @@ def test_building_scalability() -> None:
     my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
-    fft.prepare_alone(my_occupancy, repo)
+    fft.prepare_alone(my_occupancy)
 
     # Set Weather
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_simulation_parameters
     )
-    fft.prepare_together(repo, my_weather, my_residence)
+    fft.prepare_together(my_weather, my_residence)
 
     number_of_outputs = fft.get_number_of_outputs(
         [my_occupancy, my_weather, my_residence]
@@ -150,15 +148,19 @@ def test_building_scalability() -> None:
             config=my_residence_config,
             my_simulation_parameters=my_simulation_parameters,
         )
-        fft.prepare_together(repo, my_weather, my_residence)
+        fft.prepare_together(my_weather, my_residence)
         my_residence.i_simulate(0, stsv, False)
 
-        opaque_surfaces_with_scaling = [my_residence.my_building_information.facade_area_in_m2,
-                                       my_residence.my_building_information.roof_area_in_m2,
-                                       my_residence.my_building_information.floor_area_in_m2]
+        opaque_surfaces_with_scaling = [
+            my_residence.my_building_information.facade_area_in_m2,
+            my_residence.my_building_information.roof_area_in_m2,
+            my_residence.my_building_information.floor_area_in_m2,
+        ]
 
-        window_and_door_surfaces_with_scaling = [my_residence.my_building_information.window_area_in_m2,
-                                                my_residence.my_building_information.door_area_in_m2,]
+        window_and_door_surfaces_with_scaling = [
+            my_residence.my_building_information.window_area_in_m2,
+            my_residence.my_building_information.door_area_in_m2,
+        ]
 
         # scaled_window_area = window_area / total_wall_area * scaled_total_wall_area
         # = window_area / (4 * sqrt(conditioned_floor_area) * room_height) * 4 * sqrt(scaled_conditioned_floor_area) * room_height

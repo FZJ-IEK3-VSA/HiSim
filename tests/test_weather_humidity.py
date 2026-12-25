@@ -21,7 +21,6 @@ import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
-from hisim import sim_repository
 from hisim.caching import CacheSettings
 from hisim.component import SingleTimeStepValues
 from hisim.components import weather
@@ -173,7 +172,7 @@ def prepared_weather(
     """
     parameters.cache_dir_path = str(cache_directory)
     component: weather.Weather = weather.Weather(my_simulation_parameters=parameters, config=config)
-    fft.prepare_alone(component, sim_repository.SimRepository())
+    fft.prepare_alone(component)
     for global_index, output in enumerate(component.get_outputs()):
         output.global_index = global_index
     return component

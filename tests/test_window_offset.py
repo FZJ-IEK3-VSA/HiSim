@@ -26,7 +26,6 @@ from typing import Any, Callable, Dict, List
 import pandas as pd
 import pytest
 
-from hisim import sim_repository
 from hisim.caching import CacheSettings
 from hisim.component import SingleTimeStepValues
 from hisim.components import weather
@@ -253,7 +252,6 @@ def test_a_full_leap_year_of_weather_is_refused_when_the_weather_prepares(tmp_pa
     component = weather.Weather(
         my_simulation_parameters=parameters, config=weather.WeatherConfig.preset_aachen("Weather")
     )
-    component.set_sim_repo(sim_repository.SimRepository())
     fft.prepare_components(component)
 
     with pytest.raises(WindowOffsetError, match="2020 is a leap year"):
@@ -599,7 +597,7 @@ def prepared_july_weather(cache_directory: pathlib.Path) -> weather.Weather:
     component: weather.Weather = weather.Weather(
         my_simulation_parameters=parameters, config=weather.WeatherConfig.preset_aachen("Weather")
     )
-    fft.prepare_alone(component, sim_repository.SimRepository())
+    fft.prepare_alone(component)
     return component
 
 

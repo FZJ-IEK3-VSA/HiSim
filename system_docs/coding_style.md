@@ -9,7 +9,7 @@ change, by people and by agents alike. Reviews check it. The rules on what a com
 - **Business logic goes into pure functions.** A calculation with logic of its own -- a physical law, a control
   rule, a cost formula -- lives in a function whose result depends only on its arguments: a `@staticmethod` on the
   class it belongs to, or a function in a library module such as `hisim/hydronics.py`. It reads no `self` state,
-  no `stsv`, no file and no `SimRepository`, and it changes nothing. A component's `i_simulate` gathers its inputs
+  no `stsv`, no file and no shared mutable store, and it changes nothing. A component's `i_simulate` gathers its inputs
   and state, calls these functions and publishes their results.
 
   ```python
@@ -184,7 +184,7 @@ the class docstring ("Strategy for the heating curve: ..."), so readers and auto
 | Anti-pattern | What it looks like | Example in HiSim (2026-10-10) |
 |---|---|---|
 | **God class** | One class or module does many jobs | `more_advanced_heat_pump_hplib.py`, 3419 lines: physics, two controllers, the hplib cache and the SCOP calibration; a 607-line `__init__` (split into the package `more_advanced_heat_pump/` on 2026-11-08; the component class is still one) |
-| **Singleton, global state** | State reachable from everywhere | `SingletonMeta`, `ResultPathProviderSingleton`; the `SimRepository` used as a channel between components |
+| **Singleton, global state** | State reachable from everywhere | `SingletonMeta`, `ResultPathProviderSingleton`; shared global stores used as side channels between components |
 | **Type switch** | `if`/`elif`/`isinstance` over types or Enum values, repeated in several modules | `PositionHotWaterStorageInSystemSetup`, three Enums that must agree, compared in 7 places |
 | **Shotgun surgery** | One change forces edits in many places | A new generator means editing the storage tank, the energy manager and the meter, whose default connections name it by class |
 | **Feature envy** | Code that computes with another class's data | The occupancy component's KPI recomputes the tank's hot-water heat with the tank's constants |
@@ -225,8 +225,8 @@ A controller is a state machine, and it is written so that every state and every
 - **A set of strings is an `Enum`** (usually `class X(str, Enum)`), never a group of string constants or bare
   literals compared across the code.
 - **No mutable module state**: no module-level caches, registries, counters or flags. State that must be shared
-  lives in an object that is passed along; simulation-wide data such as prices may live in the `SimRepository`,
-  which never replaces the wiring between components.
+  lives in an object that is passed along; precomputed fixed input series live in `PreparedSeriesStore`
+  (`hisim/preparation/`), which never replaces the wiring between components.
 
 Example:
 

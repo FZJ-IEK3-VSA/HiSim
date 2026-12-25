@@ -58,7 +58,7 @@ def test_shared_package_imports_no_other_component_module() -> None:
         "import sys; import hisim.components.shared; "
         "loaded = sorted(m for m in sys.modules if "
         "(m.startswith('hisim.components.') and m != 'hisim.components.shared') "
-        "or m == 'hisim.sim_repository'); "
+        "); "
         "print(' '.join(loaded))"
     )
     loaded = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout.split()

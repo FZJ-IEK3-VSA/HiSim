@@ -15,7 +15,6 @@ import pandas as pd
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.component_wrapper import ComponentWrapper
 from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
-from hisim import sim_repository
 import hisim.component as cp
 import hisim.dynamic_component as dcp
 from hisim import log
@@ -134,7 +133,6 @@ class Simulator:
         my_simulation_parameters: Optional[SimulationParameters],
         setup_function: str = "setup_function",
         force_log_connections: bool = False,
-        simulation_repository: Optional[sim_repository.SimRepository] = None,
         prepared_series: Optional[PreparedSeriesStore] = None,
     ) -> None:
         """Initializes the simulator with module path, parameters, and setup config.
@@ -146,10 +144,6 @@ class Simulator:
                 duration, etc. May be None if set later via set_simulation_parameter.
             setup_function: Name of the setup function to call within the module.
             force_log_connections: If True, forces logging of component connections.
-            simulation_repository: The run's repository, which every added component shares
-                (:meth:`add_component`). A caller that sizes the system before it builds the simulator creates it first
-                and hands it in, so the run has one repository from its sizing on; ``None`` creates a new one, which is
-                what a Python setup needs, since its simulator exists before the setup sizes anything.
             prepared_series: The calculation's prepared series, which every added component shares
                 (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
                 ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
@@ -199,10 +193,6 @@ class Simulator:
         #: or a plant. ``None`` until the setup declares it, and a run that never declares it is refused before its
         #: first step: the kind selects the setup rules the system waives, and no default stands in for it.
         self.setup_kind: Optional[SetupKind] = None
-        self.simulation_repository: sim_repository.SimRepository = (
-            simulation_repository if simulation_repository is not None else sim_repository.SimRepository()
-        )
-        #: The calculation's prepared series, dropped with the simulator.
         self.prepared_series: PreparedSeriesStore = prepared_series if prepared_series is not None else PreparedSeriesStore()
         self.results_data_frame: pd.DataFrame
         self.iteration_logging_path: str = ""
@@ -353,8 +343,7 @@ class Simulator:
         # ensure result directory exists before any connect_input calls log to it
         if not self._simulation_parameters.result_directory:
             self.prepare_simulation_directory()
-        # set the repository and the prepared series
-        component.set_sim_repo(self.simulation_repository)
+        # hand over the calculation's prepared series
         component.set_prepared_series(self.prepared_series)
 
         # set the wrapper
@@ -837,7 +826,6 @@ class Simulator:
         del all_result_lines
         del postprocessing_datatransfer
         del my_post_processor
-        self.simulation_repository.clear()
         log.information("Finished postprocessing")
         with open(flagfile, "a", encoding="utf-8") as filestream:
             filestream.write("finished")

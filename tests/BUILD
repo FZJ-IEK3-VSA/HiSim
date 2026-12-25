@@ -227,7 +227,6 @@ python_tests(
         "test_room_thermostat.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_runner.py": {"dependencies": [".github/workflows:files", "energy_systems/parameters:files", "energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_sankey_figure_renderer.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_sim_repository.py": {"dependencies": ["hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_simple_air_conditioner.py": {"dependencies": ["simulation_parameters:files"]},
         "test_simple_air_conditioner_household_building_sizer.py": {"dependencies": ["energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_simple_heat_source.py": {"dependencies": ["simulation_parameters:files"]},

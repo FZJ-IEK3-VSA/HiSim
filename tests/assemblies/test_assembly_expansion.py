@@ -237,9 +237,8 @@ def test_a_member_configured_by_a_named_constructor_always_writes_its_fed_fields
 
     A named constructor computes its configuration from its arguments, so the expansion has no origin to
     compare with before the build; it writes every fed field that carries a value. Here
-    ``predictive_control: false`` equals both the field default and what ``for_location`` gives, and is
-    written all the same. Comparing with the field default instead would drop a value the constructor
-    may set otherwise.
+    ``location: Aachen`` equals what ``for_location`` gives, and is written all the same. Comparing with
+    the constructor's output or a field default instead would drop a value the constructor may set otherwise.
     """
     library = Library(tmp_path)
     library.add(
@@ -250,19 +249,19 @@ def test_a_member_configured_by_a_named_constructor_always_writes_its_fed_fields
         name: test/built_weather
         description: A weather configured by its named constructor.
         parameters:
-          predictive:
-            {type: bool, default: false, description: Whether the weather offers predictions.}
+          place:
+            {type: string, default: Aachen, description: Station label.}
         components:
           Weather:
             class: hisim.components.weather.Weather
             constructor:
               for_location: {location: AACHEN, data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0}
-            config: {predictive_control: {$param: predictive}}
+            config: {location: {$param: place}}
         tests: {bounds: [], monotone: []}
         """,
     )
     flat, _record = expand_text(site(imports="weather: {assembly: test/built_weather}"), library.resolver())
-    assert flat.components["weather-Weather"].config == {"predictive_control": False}
+    assert flat.components["weather-Weather"].config == {"location": "Aachen"}
 
 
 @pytest.mark.assemblies

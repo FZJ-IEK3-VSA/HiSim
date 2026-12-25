@@ -325,8 +325,8 @@ class ComponentName(PhysicsComponent):
         The ``Simulator`` calls this once on every component, before the first timestep,
         and this is where a real component does the work that is done once rather than
         every step: open a data file and read the profile it drives, precompute a table
-        the timesteps only look up, or read a fact another component wrote into the
-        simulation repository (``self.simulation_repository``) while the system was built.
+        the timesteps only look up, or look up its own precomputed series from
+        ``self.prepared_series``.
 
         A component with nothing to prepare still has to define the method. The base
         class, :meth:`hisim.component.Component.i_prepare_simulation`, raises

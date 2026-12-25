@@ -43,13 +43,13 @@ from hisim.lpg.result_files import LpgResultReader
 from hisim.lpg.run_series import HouseholdRunSeries
 from hisim.lpg.store import LpgProfileStore
 from hisim.energy_system.document import RawDocument
+from hisim.caching import CacheSettings
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import EnergySystemReader, load_energy_system, parse_energy_system
 from hisim.energy_system.sizing_bridge import resolve_sizing
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import FailedRequest, PreparedKind
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
-from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 
 FACT = "household_electricity_consumption_in_kwh_per_year"
@@ -394,8 +394,6 @@ def _generated(
     Returns:
         LpgHouseholdConfig: the configuration.
     """
-    from hisim.caching import CacheSettings
-
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
     return LpgHouseholdConfig.for_household(
         name, household=household, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
@@ -415,7 +413,6 @@ def _registered(config: LpgHouseholdConfig, store: PreparedSeriesStore) -> LpgHo
     occupancy: LpgHousehold = LpgHousehold(
         my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60), config=config
     )
-    occupancy.set_sim_repo(SimRepository())
     occupancy.set_prepared_series(store)
     return occupancy
 

@@ -23,8 +23,7 @@ Note on the package layout:
       sizing fact ``heating_reference_temperature_in_celsius``.
     - ``preparation.py`` -- the weather's step of the preparation phase: it looks the series up in the
       cache or has it computed, and holds the finished :class:`WeatherYearSeries`.
-    - ``weather.py`` -- the :class:`Weather` component: outputs, the run's window of the prepared series
-      and the 24 h forecast in the repository.
+    - ``weather.py`` -- the :class:`Weather` component: outputs and the run's window of the prepared series.
 
 Note on the lazy facade:
     The names below resolve on first access (PEP 562), so that importing

@@ -14,7 +14,6 @@ components:
       source_path: ${inputs}/weather/NSRDB/Seville/Seville
       data_source: NSRDB
       heating_reference_temperature_in_celsius: 5.7
-      predictive_control: false
   RoomThermostat:
     class: hisim.components.room_thermostat.RoomThermostat
     preset: reference_band
@@ -47,8 +46,6 @@ components:
       lifetime_in_years: 25.0
       maintenance_costs_in_euro_per_year: 21.432399999999998
       subsidy_as_percentage_of_investment_costs: 0.0
-      predictive_control: false
-      prediction_horizon: null
       power_in_watt: 4000.0
       installation_location: HEATED_ZONE
     inputs:

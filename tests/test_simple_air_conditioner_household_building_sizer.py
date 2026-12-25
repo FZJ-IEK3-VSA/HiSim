@@ -77,7 +77,6 @@ def test_building_simulates_without_occupancy_connections() -> None:
     error.
     """
     my_simulation_parameters = SimulationParameters.one_day_only(2021, 60)
-    repo = cp.SimRepository()
 
     # Weather
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
@@ -99,7 +98,7 @@ def test_building_simulates_without_occupancy_connections() -> None:
     my_building = building.Building(
         config=my_building_config, my_simulation_parameters=my_simulation_parameters
     )
-    prepare_together(repo, my_weather, my_building)
+    prepare_together(my_weather, my_building)
 
     # Connect weather channels (mandatory inputs) — but deliberately leave
     # occupancy_heat_gain_channel and device_heat_gain_channel unconnected.

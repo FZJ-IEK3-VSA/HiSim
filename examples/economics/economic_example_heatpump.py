@@ -222,12 +222,8 @@ def attach_tariff_provider(my_sim, params: SimulationParameters) -> TariffProvid
     **What consumes what, honestly stated.** Its `ElectricityFromGridInWatt` input is connected to
     the meter's grid draw, which is what makes the two capacity-charge outputs
     (`BillingPeriodPeakSoFar`, `CapacityChargeMarginal`) real rather than constant zero. Its two
-    price outputs are *published*, not consumed: no component in this setup takes a price input, and
-    since the component sweep retired `controller_mpc` and `generic_price_signal` to `obsolete/`
-    (decision D-16, 2026-09-10) no component in the library does either — this provider is now the
-    library's only price source. It also published a 24 h forecast to the process-global
-    `SingletonSimRepository`; that publication was deleted with the rest of the repository's dead
-    keys on 2026-09-12, having outlived its only reader. The prices are therefore in the results
+    price outputs are *published*, not consumed: no component in this setup and none in the
+    library takes a price input. The prices are therefore in the results
     frame for a reader and for any controller wired to them, and the README says so.
 
     Args:

@@ -9,7 +9,6 @@ import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.caching import CacheSettings
 from hisim.caching.keys import CanonicalJson
 from hisim.components.building import Building, BuildingConfig, BuildingInformation, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
@@ -20,11 +19,9 @@ from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.plan import PreparationPlan, PreparationPlanError
 from hisim.preparation.step import PreparationReadsSizedFieldError, PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
-from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
-from tests.test_building_one_day_snapshot import OneDaySnapshot
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -252,33 +249,6 @@ def test_a_building_that_was_not_prepared_is_refused() -> None:
 
     with pytest.raises(SeriesNotPreparedError, match="Building has no prepared BUILDING_SOLAR_GAIN_SERIES"):
         building.i_prepare_simulation()
-
-
-class ClosedRepository(SimRepository):
-    """A simulation repository that refuses every read."""
-
-    def get_entry(self, key: Any) -> Any:
-        """Refuse."""
-        raise AssertionError(f"the building read {key} from the simulation repository")
-
-    def entry_exists(self, key: Any) -> bool:
-        """Refuse."""
-        raise AssertionError(f"the building asked the simulation repository for {key}")
-
-
-def test_the_building_reads_nothing_from_the_simulation_repository(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """Catches a read left behind when the weather stops publishing its series."""
-    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path))
-    hand_over = OneDaySnapshot.hand_over_the_synthetic_day
-
-    def with_a_closed_repository(building: Building) -> None:
-        """Hand the day over, then close the repository."""
-        hand_over(building)
-        building.set_sim_repo(ClosedRepository())
-
-    monkeypatch.setattr(OneDaySnapshot, "hand_over_the_synthetic_day", with_a_closed_repository)
-
-    assert max(OneDaySnapshot.run(OneDaySnapshot.DEFAULT_VARIANT_NAME).output_vectors[Building.SolarGainThroughWindows]) != 0.0
 
 
 def test_two_calculations_in_one_process_never_see_each_others_gains(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

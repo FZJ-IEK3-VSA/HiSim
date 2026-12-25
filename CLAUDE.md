@@ -119,9 +119,6 @@ Every device is a `Component` subclass, through the one kind base class it inher
 ### Dynamic components (`hisim/dynamic_component.py`)
 `DynamicComponent` extends `Component` to support a variable number of inputs/outputs resolved at runtime by matching `LoadTypes`, `Units`, and tags (`ComponentType` / `InandOutputType` from `loadtypes.py`).
 
-### SimRepository (`hisim/sim_repository.py`)
-A shared dictionary injected into every component. It is for small values that exist before the time loop; a value that changes per step goes through a port, a whole series through a preparation step (`system_docs/component_design_principles.md`, principle 9).
-
 ### LPG service layer (`hisim/lpg/`)
 What HiSim does with the LoadProfileGenerator that is not a component: the job description of one household
 (`calcspec.py`, `LpgCalcSpec`), the sources of result files (`sources.py`: the shipped profile and the local pylpg;

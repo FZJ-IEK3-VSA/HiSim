@@ -10,7 +10,7 @@ be served from a cache written before it (``roadmap/cache_service_spec.md`` §3)
 before sizing (:mod:`hisim.components.generic_pv_system.preparation`).
 
 What is left here is the component around that series: its inputs and outputs, the peak power it scales the
-ratios with, the cost and KPI declarations and the predictive forecast.
+ratios with, and the cost and KPI declarations.
 """
 
 # Generic/Built-in
@@ -519,9 +519,7 @@ class PVSystem(cp.PhysicsComponent):
         losses are already in the DC and the AC ratio. The weather
         input channels declared in ``__init__`` are therefore not read here;
         they remain wired to document and enforce the dependency on the weather
-        component. When predictive control is active, the rolling forecast over
-        the prediction horizon is additionally published to the dynamic
-        simulation repository for the controller to consume.
+        component.
         """
         # item() gives a Python float, with which the arithmetic below is faster than with a numpy scalar.
         ac_power_in_watt = self.power_ratio_series.ac_power_ratio.item(timestep) * self.peak_power_in_watt
@@ -542,19 +540,6 @@ class PVSystem(cp.PhysicsComponent):
             self.electricity_energy_output_channel,
             ac_power_in_watt * self.my_simulation_parameters.seconds_per_timestep / 3600,
         )
-
-        if self.pvconfig.predictive_control and self.pvconfig.prediction_horizon is not None:
-            last_forecast_timestep = int(
-                timestep + self.pvconfig.prediction_horizon / self.my_simulation_parameters.seconds_per_timestep
-            )
-            # The slice ends with the series, so near the end of the run the forecast gets shorter.
-            forecast_ratios = self.power_ratio_series.ac_power_ratio[timestep:last_forecast_timestep]
-            pvforecast = [ratio * self.peak_power_in_watt for ratio in forecast_ratios.tolist()]
-            self.simulation_repository.set_dynamic_entry(
-                component_type=lt.ComponentType.PV,
-                source_weight=self.pvconfig.source_weight,
-                entry=pvforecast,
-            )
 
     @staticmethod
     def released_heat_in_watt(

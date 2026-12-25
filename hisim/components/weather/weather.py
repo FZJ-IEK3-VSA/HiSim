@@ -6,9 +6,8 @@ processing itself in :mod:`hisim.components.weather.calculation` -- a static pro
 carries a fingerprint of its own source, so a change to the way the series is computed can no longer be
 served from a cache written before it (the #628 cache finding, and ``roadmap/cache_service_spec.md`` §3).
 The preparation phase runs it before sizing (:mod:`hisim.components.weather.preparation`), and the component
-looks the finished series up. What is left here is the component around that series: its outputs and the 24 h
-temperature forecast. The PV system and the Building take their part of the series in the preparation phase too, not
-from this component.
+looks the finished series up. What is left here is the component around that series: its outputs. The PV
+system and the Building take their part of the series in the preparation phase too, not from this component.
 """
 
 from typing import Any, ClassVar, FrozenSet, List, Optional
@@ -82,7 +81,6 @@ class Weather(DataSourceComponent):
     WindSpeed: str = "WindSpeed"
     Pressure: str = "Pressure"
     RelativeHumidity: str = "RelativeHumidity"
-    Weather_Temperature_Forecast_24h: str = "Weather_Temperature_Forecast_24h"
     DailyAverageOutsideTemperatures: str = "DailyAverageOutsideTemperatures"
     PreviousThreeDaysAverageOutsideTemperature: str = "PreviousThreeDaysAverageOutsideTemperature"
 
@@ -288,15 +286,6 @@ class Weather(DataSourceComponent):
             series.previous_three_days_average_temperature_outside_in_celsius[row],
         )
         stsv.set_output_value(self.relative_humidity_output, series.relative_humidity_in_percent[row])
-
-        # set the temperature forecast: the next 24 h of the source's year, which near the end of the
-        # window reaches past it, as it always has, and stops at the end of the year
-        if self.weather_config.predictive_control:
-            timesteps_24h = 24 * 3600 / self.my_simulation_parameters.seconds_per_timestep
-            last_forecast_row = int(row + timesteps_24h)
-            last_forecast_row = min(last_forecast_row, len(series.temperature_outside_in_celsius))
-            temperatureforecast = series.temperature_outside_in_celsius[row:last_forecast_row]
-            self.simulation_repository.set_entry(self.Weather_Temperature_Forecast_24h, temperatureforecast)
         self.last_timestep_with_update = timestep
 
     def i_prepare_simulation(self) -> None:

@@ -15,7 +15,7 @@ the run hands over first, before it prepares anything (stage ``BUILD``, both mod
 simulator's components with their inputs connected, before the first step (stage ``BUILD``, both modes).
 ``RunResults`` is the result table and the outputs after the run, with the energy balance read from them when a rule
 first asks for it (stage ``AFTER_RUN``). A rule reads its subject and nothing else: no component module, no
-``SimRepository``. The types of the energy-system format, of the simulator and of the energy balance are imported for
+simulator globals. The types of the energy-system format, of the simulator and of the energy balance are imported for
 type checking only, so importing the rules package imports none of them.
 """
 

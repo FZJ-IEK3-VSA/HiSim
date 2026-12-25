@@ -24,7 +24,7 @@ import pvlib
 import pytest
 import timezonefinder
 
-from hisim import sim_repository, utils
+from hisim import utils
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig, calculation
 from hisim.components.weather.calculation import WeatherSeriesInputs, WeatherSourceFiles
@@ -131,7 +131,7 @@ class OneRun:
         found at one place only, and that place is the time.
         """
         household = LpgHousehold(my_simulation_parameters=parameters, config=LpgHouseholdConfig.preset_couple_both_at_work("Household"))
-        fft.prepare_alone(household, sim_repository.SimRepository())
+        fft.prepare_alone(household)
         first_step = (day - datetime.date(2019, 1, 1)).days * cls.STEPS_PER_DAY
         drawn = np.asarray(household.water_consumption)[first_step: first_step + cls.STEPS_PER_DAY]
         profile = pd.read_csv(
@@ -204,7 +204,7 @@ def test_at_one_timestep_it_is_the_same_time_for_the_weather_and_the_household(
     config = Cases.all()[case]
     parameters = OneRun.parameters(tmp_path)
     weather = Weather(my_simulation_parameters=parameters, config=config)
-    fft.prepare_alone(weather, sim_repository.SimRepository())
+    fft.prepare_alone(weather)
     window = slice(weather.window_offset_in_timesteps, weather.window_offset_in_timesteps + parameters.timesteps)
     place = calculation.get_coordinates(config.source_path, config.data_source)
     latitude, longitude = float(place["latitude"]), float(place["longitude"])

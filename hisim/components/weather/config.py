@@ -457,8 +457,6 @@ class WeatherConfig(ConfigBase):
     #: series to the next -- so it is stated and never computed: no table lookup, no law, and
     #: no default, which is why a weather nobody gave a design temperature cannot be built.
     heating_reference_temperature_in_celsius: float
-    #: Whether the component publishes its 24 h forecast for predictive controllers to read.
-    predictive_control: bool = False
 
     @staticmethod
     def design_temperature_facts(config: "WeatherConfig", ctx: Any) -> Dict[str, Any]:

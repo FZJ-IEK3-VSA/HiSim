@@ -9,8 +9,7 @@ reports, ...) are addressed through the typed :class:`ArtifactCategory` enum so 
 hand-join path strings.
 
 The thread-safe :class:`SingletonMeta` metaclass that makes the provider a singleton lives here
-too, for want of another user: it came from ``hisim.sim_repository_singleton`` when that module
-was deleted on 2026-09-12.
+too; the provider is its only user.
 """
 
 import sys
@@ -100,9 +99,7 @@ class SingletonMeta(type):
 
     Its one user is :class:`ResultPathProviderSingleton` below, which is a legitimate
     singleton: a run has exactly one result directory, and every writer has to agree on
-    it. The metaclass lived in ``hisim.sim_repository_singleton`` until that module -- the
-    process-global component repository -- was retired on 2026-09-12, and it moved here
-    with its last user rather than becoming a module of its own.
+    it.
     """
 
     _instances: Dict[Any, Any] = {}

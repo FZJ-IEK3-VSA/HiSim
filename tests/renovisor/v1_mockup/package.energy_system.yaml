@@ -51,7 +51,6 @@ components:
         location: IE
         heating_reference_temperature_in_celsius: -3.0
     config:
-      predictive_control: false
   PVSystem:
     class: hisim.components.generic_pv_system.PVSystem
     preset: rooftop

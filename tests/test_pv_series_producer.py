@@ -366,8 +366,6 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
         "source_weight",
         "location",
         "time",
-        "predictive_control",
-        "prediction_horizon",
         "component_id",
         "device_co2_footprint_in_kg",
         "investment_costs_in_euro",

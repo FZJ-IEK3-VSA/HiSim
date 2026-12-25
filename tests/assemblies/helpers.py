@@ -69,7 +69,7 @@ class Real:
     WEATHER: ClassVar[str] = (
         "Weather: {class: hisim.components.weather.Weather, config: {location: Aachen, source_path: "
         "'${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center', "
-        "data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0, predictive_control: false}}"
+        "data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0}}"
     )
     OCCUPANCY: ClassVar[str] = (
         "Household: {class: hisim.components.lpg_household.LpgHousehold, "

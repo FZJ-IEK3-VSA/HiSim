@@ -410,4 +410,3 @@ def test_the_components_share_the_prepared_series_the_executor_created(tmp_path:
     components = [wrapped.my_component for wrapped in built.simulator.wrapped_components]
     assert components, "the mockup has components"
     assert all(component.prepared_series is executor.prepared_series for component in components)
-    assert all(component.simulation_repository is built.simulator.simulation_repository for component in components)

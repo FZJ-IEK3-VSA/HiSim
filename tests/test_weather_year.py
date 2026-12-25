@@ -19,7 +19,6 @@ import pandas as pd
 import pytest
 
 from hisim import log
-from hisim import sim_repository
 from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSourceFiles
@@ -303,7 +302,6 @@ def prepared_weather(
     parameters.cache_dir_path = str(tmp_path)
     config = weather.WeatherConfig.for_location("Weather", location, -10.0)
     component = weather.Weather(my_simulation_parameters=parameters, config=config)
-    component.set_sim_repo(sim_repository.SimRepository())
     monkeypatch.setattr(WeatherSourceFiles, "content_hash", classmethod(lambda *_args: f"{parameters.timesteps} rows of zeros"))
     entry = fft.weather_cache_entry(config, parameters)
     labels = pd.date_range(

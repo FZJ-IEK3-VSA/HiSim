@@ -8,7 +8,7 @@ import pvlib
 import pytest
 from oemof.thermal.solar_thermal_collector import calc_eta_c_flate_plate, flat_plate_precalc
 from hisim import hydronics
-from hisim import sim_repository, component, log, simulator as sim
+from hisim import component, log, simulator as sim
 from hisim.components import (
     generic_boiler,
     generic_district_heating,
@@ -39,7 +39,6 @@ def test_solar_thermal_system() -> None:
     # Inputs
     seconds_per_timestep = 60
 
-    repo = sim_repository.SimRepository()
     mysim: sim.SimulationParameters = sim.SimulationParameters.full_year(
         year=2021, seconds_per_timestep=seconds_per_timestep
     )
@@ -47,7 +46,7 @@ def test_solar_thermal_system() -> None:
     # Configure weather
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=mysim)
-    fft.prepare_alone(my_weather, repo)
+    fft.prepare_alone(my_weather)
 
     # Configure solar thermal
     my_sts_config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
@@ -65,7 +64,6 @@ def test_solar_thermal_system() -> None:
     # the controller's part-load ratio reads the same fake, 1: the pump runs the whole step
     my_sts.part_load_command.requested_ratio_channel.source_output = state_controller
 
-    my_sts.set_sim_repo(repo)
     my_sts.i_prepare_simulation()
 
     # Outputs
@@ -204,7 +202,6 @@ def test_the_timestep_reads_the_resolved_area() -> None:
     by the same weather at the same instant, must give thermal power in the ratio of their areas.
     """
     seconds_per_timestep = 60
-    repo = sim_repository.SimRepository()
     mysim: sim.SimulationParameters = sim.SimulationParameters.full_year(
         year=2021, seconds_per_timestep=seconds_per_timestep
     )
@@ -213,7 +210,7 @@ def test_the_timestep_reads_the_resolved_area() -> None:
         config=weather.WeatherConfig.preset_aachen("Weather"),
         my_simulation_parameters=mysim,
     )
-    fft.prepare_alone(my_weather, repo)
+    fft.prepare_alone(my_weather)
 
     unresolved = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
 
@@ -241,7 +238,6 @@ def test_the_timestep_reads_the_resolved_area() -> None:
         collector.control_signal_channel.source_output = state_controller
         # the controller's part-load ratio reads the same fake, 1: the pump runs the whole step
         collector.part_load_command.requested_ratio_channel.source_output = state_controller
-        collector.set_sim_repo(repo)
         collector.i_prepare_simulation()
         collector.t_out_channel.source_output = my_weather.air_temperature_output
         collector.dhi_channel.source_output = my_weather.dhi_output
@@ -370,15 +366,13 @@ def test_the_timestep_output_equals_the_series_path() -> None:
     one after the other within the same timestep -- the way convergence iterations call it -- so
     the per-timestep reuse of the plane-of-array irradiance is exercised against a changing storage.
     """
-    repo = sim_repository.SimRepository()
     mysim = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=3600)
     my_weather = weather.Weather(config=weather.WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=mysim)
-    fft.prepare_alone(my_weather, repo)
+    fft.prepare_alone(my_weather)
 
     config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
     config.area_m2 = 4
     my_sts = solar_thermal_system.SolarThermalSystem(config=config, my_simulation_parameters=mysim)
-    my_sts.set_sim_repo(repo)
     my_sts.i_prepare_simulation()
 
     fake_outputs = [
@@ -451,14 +445,12 @@ def test_the_collector_pumps_its_heat_over_the_target_lift_and_its_sensor_reads_
     With the pump off the circuit moves no water and its supply is its return.
     """
 
-    repo = sim_repository.SimRepository()
     mysim = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=3600)
     my_weather = weather.Weather(config=weather.WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=mysim)
-    fft.prepare_alone(my_weather, repo)
+    fft.prepare_alone(my_weather)
     config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
     config.area_m2 = 4
     my_sts = solar_thermal_system.SolarThermalSystem(config=config, my_simulation_parameters=mysim)
-    my_sts.set_sim_repo(repo)
     my_sts.i_prepare_simulation()
     fakes = [
         component.ComponentOutput("Fake", name, LoadTypes.ANY, Units.ANY, component_id=ComponentID("Fake" + name))

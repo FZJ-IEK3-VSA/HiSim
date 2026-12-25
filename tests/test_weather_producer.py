@@ -21,7 +21,6 @@ from typing import Any, Dict, Optional
 
 import pytest
 
-from hisim import sim_repository
 from hisim.caching import CacheKey, ImportClosure, ProducerLayering
 from hisim.components import weather
 from hisim.components.weather import calculation
@@ -402,5 +401,5 @@ def _prepared_weather(
         config=weather.WeatherConfig.preset_aachen("Weather"),
         my_simulation_parameters=parameters,
     )
-    fft.prepare_alone(component, sim_repository.SimRepository())
+    fft.prepare_alone(component)
     return component

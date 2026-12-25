@@ -445,7 +445,6 @@ class ProducerLayering:
         "hisim.component",
         "hisim.dynamic_component",
         "hisim.simulator",
-        "hisim.sim_repository",
         "hisim.postprocessing",
     )
 

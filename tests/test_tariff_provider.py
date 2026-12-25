@@ -12,10 +12,7 @@ published price series against the bill for exactly that energy. The expected va
 never a stored constant — it is recomputed from the same load and the same contract on the
 billing side, which is what makes the test an agreement check rather than a second copy of the
 formula. The three supply kinds are covered separately because each selects its price
-differently (constant / weekday-hour band mask / spot series x `spot_factor`). A fourth test used
-to pin the component's 24 h `SingletonSimRepository` forecast against the same published output;
-the forecast itself was deleted once the MPC controller that read it moved to `obsolete/`, and the
-test went with it -- it asserted nothing about the provider's own outputs.
+differently (constant / weekday-hour band mask / spot series x `spot_factor`).
 
 **Error class.** A failure here is the §8.1 consistency problem returning: the simulation
 optimized against one price and the lifecycle cost engine billed another. That is a *coupling*

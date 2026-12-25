@@ -31,13 +31,13 @@ per m2. **Not in the file:** a heat pump or such glass bought before 2027 and in
    outer wall beside a cavity fill should double and does not, because the package's asset classes cannot say which it is.
 4. **Glass**: the regulation asks for the glass's U-value, at most 0.7 with new frames and 1.2 for HR++. HiSim knows the
    whole window's. The file takes at most 1.0 for the first and 1.6 for the second. **This is a judgement.**
-5. **Thickness**: the regulation asks for an R-value of the new layer, 3.5 m2K/W and 1.1 in a cavity. The file refuses only
-   an element whose U-value shows that the layer cannot reach it. An old wall can pass with a thinner layer: 120 mm of
-   ordinary EPS has about 3.3 and gets no grant in reality.
+5. **Thickness**: the regulation asks for an R-value of the new layer, 3.5 m2K/W and 1.1 in a cavity. The file checks the
+   layer's thickness over its thermal conductivity: 120 mm of ordinary EPS (0.0355 W/(m K)) has 3.38 and gets nothing, 130
+   mm has 3.66. The regulation counts the value the manufacturer declares; a request can state that conductivity.
 
 ## What a legal review has to settle
 
-- Whether the mapping of glass, thickness and heat pump size above is acceptable.
+- Whether the mapping of glass and heat pump size above is acceptable.
 - Whether insulating basement walls or the foundation counts as facade insulation. The file pays nothing for it.
 - Ground-source and water-source heat pumps get 4,200 EUR up to 10 kW. The file pays every heat pump as an air-source one.
 - The energy label (A++ at least) and the refrigerant of a heat pump. The file does not check them.

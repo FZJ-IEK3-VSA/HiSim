@@ -74,6 +74,7 @@ from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
+from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice
 from hisim.renovisor.layers import BasementInsulationArea, SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
@@ -720,7 +721,7 @@ class EconomicContextBuilder:
     #: The technical attribute the build-up position of an envelope subject is published under.
     #: Two different grants can share one asset class and be told apart only by it — Ireland pays
     #: a cavity-fill grant and a dry-lining grant, both of which are ``WALL_INTERNAL_INSULATION``.
-    PLACEMENT_ATTRIBUTE: ClassVar[str] = "placement"
+    PLACEMENT_ATTRIBUTE: ClassVar[str] = LayerAttributes.PLACEMENT
 
     #: The technical attribute the peak power of the photovoltaic array is published under. It is
     #: published as information for condition authors — a scheme that conditions on array size
@@ -1775,11 +1776,12 @@ class EconomicContextBuilder:
     ) -> Dict[str, Dict[str, Any]]:
         """What the subsidy conditions may ask about a subject beyond its asset class and size.
 
-        Three attributes, and only what the run actually realizes is published. The achieved
+        Four attributes, and only what the run actually realizes is published. The achieved
         U-value of an envelope subject comes from the ``Building`` config the translator wrote,
         which is the value the simulation runs with; the build-up position comes from the applied
         layer, and is what tells two grants on one asset class apart (a cavity fill and a dry
-        lining are both ``WALL_INTERNAL_INSULATION``); the array's peak power comes from the
+        lining are both ``WALL_INTERNAL_INSULATION``), and so does the layer's thermal resistance, its
+        thickness over its conductivity; the array's peak power comes from the
         renovated house when the request pins it. A subject whose element has no U-value in the
         config gets no U-value attribute rather than a guessed one, and an installation stated
         without face records publishes no peak power, so a grant that steps with array size comes out
@@ -1798,17 +1800,13 @@ class EconomicContextBuilder:
         # the schemes yet (hisim-planned-heat-pump-scop-to-subsidies-5b91). A scheme keyed on SCOP
         # therefore stays *undetermined*.
         attributes: Dict[str, Dict[str, Any]] = {}
-        placements = {
-            layer.measure_id: layer.placement
-            for layer in self._applied.layers
-            if layer.measure_id in self._measure_ids
-        }
+        layers = {layer.measure_id: layer for layer in self._applied.layers if layer.measure_id in self._measure_ids}
         for subject_facts in facts:
             subject = subject_facts.subject
             entry: Dict[str, Any] = {}
-            placement = placements.get(subject)
-            if placement is not None:
-                entry[self.PLACEMENT_ATTRIBUTE] = placement
+            layer = layers.get(subject)
+            if layer is not None:
+                entry.update(LayerAttributes.of(layer.placement, layer.thickness_in_mm, layer.material.thermal_conductivity_w_mk))
             element = self._element_of_subject(subject)
             if element is not None:
                 value = self._building.get(f"{element.value}{self.U_VALUE_SUFFIX}")

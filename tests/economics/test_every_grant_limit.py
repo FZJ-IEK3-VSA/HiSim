@@ -74,3 +74,23 @@ def test_every_irish_grant_asks_for_seais_u_value() -> None:
 
     assert limits == {scheme_id: GrantLimits.expected(scheme_id, table) for scheme_id in limits}
     assert len(limits) == 33
+
+
+def test_every_dutch_grant_asks_for_the_isdes_value() -> None:
+    """Article 4.5.2 of the regulation: the new layer's own R-value for insulation, the U-value for glass and doors."""
+    layer, u_value = [(GrantLimits.RESISTANCE, ">=", 3.5)], GrantLimits.U_VALUE
+    table = {
+        "NL_ISDE_ROOF": layer,
+        "NL_ISDE_ATTIC_FLOOR": layer,
+        "NL_ISDE_FACADE": layer,
+        "NL_ISDE_FLOOR": layer,
+        "NL_ISDE_CAVITY_WALL": [(GrantLimits.RESISTANCE, ">=", 1.1)],
+        "NL_ISDE_GLASS_NEW_FRAMES": [(u_value, "<=", 1.0)],
+        "NL_ISDE_GLASS_HR": [(u_value, ">", 1.0), (u_value, "<=", 1.6)],
+        "NL_ISDE_DOOR_1_0": [(u_value, "<=", 1.0)],
+        "NL_ISDE_DOOR_1_5": [(u_value, ">", 1.0), (u_value, "<=", 1.5)],
+    }
+    limits = GrantLimits.of("NL")
+
+    assert limits == {scheme_id: GrantLimits.expected(scheme_id, table) for scheme_id in limits}
+    assert len(limits) == 36

@@ -16,6 +16,7 @@ from hisim.economics.subsidies import SubsidyContext
 from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics import EconomicContextBuilder
+from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -141,7 +142,12 @@ class TestRequestCostOrigins:
 
     def test_the_computations_name_every_attribute_the_builder_publishes(self):
         """The table covers exactly the builder's attribute names."""
-        published = {EconomicContextBuilder.U_VALUE_ATTRIBUTE, EconomicContextBuilder.PLACEMENT_ATTRIBUTE, EconomicContextBuilder.PEAK_POWER_ATTRIBUTE}
+        published = {
+            EconomicContextBuilder.U_VALUE_ATTRIBUTE,
+            LayerAttributes.RESISTANCE,
+            EconomicContextBuilder.PLACEMENT_ATTRIBUTE,
+            EconomicContextBuilder.PEAK_POWER_ATTRIBUTE,
+        }
         assert set(RequestCostOrigins.TECHNICAL_ATTRIBUTE_COMPUTATIONS) == published
 
     def test_the_applicants_stated_keys_and_the_building_facts_are_request_answers(self):

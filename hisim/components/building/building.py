@@ -1023,13 +1023,13 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_delivered_channel)
-        heat_of_air_conditioner = self.heat_of_air_conditioner(stsv)
+        net_heat_of_air_conditioner_in_watt = self.net_heat_of_air_conditioner_in_watt(stsv)
         # read before the heat of the CHP is added, which would hide a small cooling
         if thermal_power_delivered_in_watt < 0.0 and self.buildingconfig.enable_opening_windows and not self.buildingconfig.heating_device_also_cools:
             raise ValueError(f"The heating device of {self.component_name!r} cools in timestep {timestep} beside opening windows: set heating_device_also_cools to true.")
         if self.thermal_power_chp_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_chp_channel)
-        thermal_power_delivered_in_watt += heat_of_air_conditioner.net_in_watt
+        thermal_power_delivered_in_watt += net_heat_of_air_conditioner_in_watt
 
         previous_thermal_mass_temperature_in_celsius = self.state.thermal_mass_temperature_in_celsius
         indoor_air_temperature_at_start_of_step_in_celsius = self.state.indoor_air_temperature_in_celsius
@@ -1061,6 +1061,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         # calc temperatures and heat flow rates with crank nicolson method from ISO 13790, here with shut windows
         step_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin)
+        air_temperature_with_shut_windows_in_celsius = step_result[2]
+        air_temperature_with_open_windows_in_celsius: Optional[float] = None  # None in a step without airing
         window_open_share_of_step = 0.0
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
@@ -1082,12 +1084,11 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
         if windows_are_open:
-            fully_open_result = solve_step(
-                base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin
-            )
+            fully_open_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin)
+            air_temperature_with_open_windows_in_celsius = fully_open_result[2]
             window_open_share_of_step = self.window_open_share_of_step(
-                air_temperature_with_shut_windows_in_celsius=step_result[2],
-                air_temperature_with_open_windows_in_celsius=fully_open_result[2],
+                air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
+                air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
                 window_closing_temperature_in_celsius=aired_temperature_in_celsius,
                 outside_temperature_in_celsius=temperature_outside_in_celsius,
             )
@@ -1095,8 +1096,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
                 step_result = fully_open_result
             elif window_open_share_of_step > 0.0:
                 step_result = solve_step(
-                    base_ventilation_conductance_in_watt_per_kelvin
-                    + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
+                    base_ventilation_conductance_in_watt_per_kelvin + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
                 )
         airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
         # The occupants leave the windows open for the next step while the room needs them to stay at the aired temperature.
@@ -1255,10 +1255,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
         )
         self.publish_what_the_air_does_without_air_conditioner(
-            stsv,
-            indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
-            heat_of_air_conditioner=heat_of_air_conditioner,
-            ventilation_conductance_in_watt_per_kelvin=base_ventilation_conductance_in_watt_per_kelvin + airing_conductance_of_step_in_watt_per_kelvin,
+            stsv, net_heat_in_watt=net_heat_of_air_conditioner_in_watt,
+            air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
+            air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
+            aired_temperature_in_celsius=aired_temperature_in_celsius, outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
 
     # =================================================================================================================================

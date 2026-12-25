@@ -1,6 +1,6 @@
 # Spec: the stack of pull requests is run by a mirror of GitHub, one deciding function and small jobs
 
-Status: draft, nothing is built; the work starts once the present stack is merged. Owner: Noah Pflugradt.
+Status: decided (owner, 2026-12-25) except for section 8, nothing is built. Owner: Noah Pflugradt.
 Epic: hisim-ci-speed-60sv. Builds on: `scripts/pr_stack/`, whose rules stay as they are.
 
 ## 1. Problem
@@ -31,8 +31,21 @@ Faults that really happened, each repaired one at a time:
 
 ## 2. Decisions
 
-None yet. The owner proposed a mirror database with triggered jobs, an explicit state machine, rigorous tests and a view of
-the performance over the last 30 days (2026-12-25). The design below works that out; section 8 lists what is to be decided.
+**D1 — The script gets a mirror of GitHub, an explicit state machine and a view of its performance over the last 30 days** (owner,
+2026-12-25). Consequence: section 4.
+
+**D2 — The work starts when the merging of the present stack reaches the pull request of this spec** (owner, 2026-12-25). It is the
+last one of the stack. Until then the rules are still used and repaired daily, and two programs that push to the same branches would get
+in each other's way.
+
+**D3 — It runs on the owner's computer in a tmux terminal, with a REST API for agents and a web page for the owner** (owner,
+2026-12-25). Consequence: section 4.8. It no longer ends with the session of an agent.
+
+**D4 — The tests stay as small as the program** (owner, 2026-12-25). There is not much complexity so far. No new package, no random
+histories and no simulated GitHub until a fault gives a reason for them. Consequence: section 6.
+
+**D5 — A change of text alone does not start hours of CI, a change of code always starts the CI it concerns** (owner, 2026-12-25).
+The rule that does this for every kind of file is in section 4.6 and is a proposal.
 
 ## 3. Terms
 
@@ -102,10 +115,23 @@ Every 30 seconds, and at once after a job of its own. An event from GitHub may o
 Events get lost: GitHub ran the hourly workflow `panel-labels` 3 times in the 17 hours up to 2026-12-25 17:00 UTC, and it starts no
 workflow for a pull request with a conflict.
 
-### 4.6 CI results belong to the content
+### 4.6 When a CI result still counts
 
-A passed run is noted for the content it tested. When a pull request moves to `main` after a squash merge and holds the same files, the
-result is already there. The empty commits and merge commits marked to skip the CI are then no longer needed to keep results. The
+One rule for every file: **a workflow runs again when a file has changed, since its last passed run, that the workflow can read.**
+Which files those are is written down already, in `scripts/ci_changes.py`, by which every pull request skips workflows today. The
+program asks the same list and keeps none of its own. An unknown file counts as read by everything. Examples:
+
+| Changed since the last passed run | What runs again |
+|---|---|
+| `roadmap/*.md`, `README.md`, a todo | nothing |
+| `system_docs/*.md` | only the tests, because some of them read these texts |
+| a test file | the tests and the checks of the code, no golden runs |
+| anything under `hisim/`, a price file | everything it concerns |
+
+Inside a workflow Pants does the same for each single test: a test runs again only if a file it reads has changed.
+
+So the same files give the same result, also after a squash merge, when the next pull request moves to `main`. A workflow that was
+skipped counts as "not needed for these files" and never as passed. The commits marked to skip the CI are then no longer needed. The
 status `CI of this content` still shows the result on GitHub.
 
 ### 4.7 How fast it was over the last 30 days
@@ -130,34 +156,40 @@ before that can be fetched from GitHub, but one request per run is needed and th
 them empty. So only runs longer than a minute are fetched, spread over some nights. Single records are kept for 90 days, and one line
 per day for good.
 
+### 4.8 The REST API and the web page
+
+`python -m scripts.pr_stack serve` starts the program with both, in a tmux session named `stack`. They read the mirror and never ask
+GitHub, so looking at them often costs nothing. Python's own `http.server` is enough for this.
+
+| Address | Answer |
+|---|---|
+| `GET /` | the web page: the stack in merge order with the three states, what runs now, what needs a person, the performance |
+| `GET /api/stack` | every pull request with its states and since when it has them |
+| `GET /api/next` | what can be merged now |
+| `GET /api/problems?after=<number>&wait=<seconds>` | what needs a person; waits until there is something new, so an agent is woken |
+| `GET /api/performance?days=30` | the numbers of section 4.7 |
+| `POST /api/pause`, `/api/continue`, `/api/look` | stop starting jobs, go on, look now |
+
+Nothing here can merge into `main`. The address is reachable from this computer only; another computer gets there through an ssh tunnel.
+A `POST` needs a header of its own, so that a foreign web page open in the browser cannot send one.
+
 ## 5. What changes and what does not
 
 - Results of HiSim, public interfaces, goldens: nothing.
 - The rules in `system_docs/pull_request_reviews.md` stay, and so does that only the owner merges into `main`.
 - The commands keep their names. New are `status`, which prints the three states of every pull request and since when it has
-  them, and `performance`.
+  them, `performance`, and `serve`, which replaces `follow --wait`.
 
 ## 6. Verification
 
-1. **Tables without gaps.** Every state is reachable, every state but the last ones has a way out, and mypy refuses a branch over an
-   `Enum` that forgets a member.
-2. **All small cases.** Two neighbouring pull requests have 120 × 120 = 14,400 combinations of states. The deciding function runs on
-   every one, and each answer is held against the promises below.
-3. **Every fault of section 1** as a test of its own: the facts that led to it and the right list of actions.
-4. **Random histories.** A simulated GitHub with a small stack receives thousands of random events in random order: pushes, merges,
-   labels taken off by hand, cancelled runs, refused requests, lost answers, a stop in the middle of a job. A failing history is
-   cut down to the shortest one that still fails.
-5. **Real histories.** The mirror keeps its changes for 90 days. The old and the new program get the same history, and every
-   difference between their actions is explained before the change-over.
+- The three functions that work out a state, each with a table of facts and the expected state. mypy refuses a branch over an `Enum`
+  that forgets a member.
+- The deciding function with one test for every fault of section 1: the facts that led to it and the right list of actions.
+- One test per job that it does nothing when its branch has moved, and one per address of the API.
+- For two days the new program runs beside the old one and only prints what it would do. Every difference is explained before the
+  change-over.
 
-The promises that hold in every test:
-
-- Nothing is ever pushed to `main`, and no branch is overwritten.
-- `ready to merge` stands only on a pull request that is `REVIEWED`, `CURRENT` and `PASSED`.
-- The CI is never asked for twice for one content, except once after a cancelled run.
-- No more CI runs are started than the limit allows.
-- After all actions are carried out and nothing else happens, the next list is empty.
-- When events stop and every CI passes, every reviewed pull request ends as `CURRENT` and `PASSED`: nothing hangs for ever.
+A fault that gets through becomes a test. If the same kind of fault comes back, that is the reason for random histories (D4).
 
 ## 7. Measured results
 
@@ -165,19 +197,8 @@ None yet.
 
 ## 8. Open questions
 
-All in bead hisim-ci-speed-60sv.17.
-
-- **Q1. Does it start after the present stack, or now?** Recommendation: after it. The rules are being used and repaired daily, and a
-  second program that pushes to the same branches would get in the way.
-- **Q2. Where does it run?** Today it lives in the session of an agent and ends with it. (a) As a service on the same computer, which
-  goes on without a session. (b) On one of the CI servers, which also works while that computer is off, but needs a login to GitHub
-  there. Recommendation: (a) first; nothing in the design depends on the place.
-- **Q3. Which tool makes the random histories?** The package `hypothesis` does it and shortens a failing history by itself; it would
-  be a new package for tests only. The alternative is about a hundred lines of our own without the shortening. Recommendation:
-  `hypothesis`.
-- **Q4. What does "the same content" mean for the CI?** The path filters of the workflows look at the changes against the base, not
-  only at the files. Recommendation: a result counts for the content and the workflow, and a workflow that was skipped by its filter
-  never counts as passed for another base.
+- **Q1. Is section 4.6 the rule the owner wants?** (D5) Recommendation: yes, because it adds no list and no exception. Bead
+  hisim-ci-speed-60sv.17 (`owner-decision`).
 
 ## 9. Beads
 
@@ -185,4 +206,4 @@ Epic hisim-ci-speed-60sv.
 
 | Bead | Content | PR |
 |---|---|---|
-| hisim-ci-speed-60sv.17 (P2) | The rebuild in four pull requests: the mirror with `status`; `performance`; states and deciding function, running beside the old program without acting; the jobs and the change-over | – |
+| hisim-ci-speed-60sv.17 (P2) | The rebuild in four pull requests: the mirror with `status`; states and deciding function, running beside the old program without acting; the jobs and the change-over; `serve` with the API, the web page and `performance` | – |

@@ -644,13 +644,15 @@ class ParameterBuilder:
         trunk: the source stacks them largest first from its frame's top, and the connectors nest without crossing only
         when the largest enters farthest from the trunk (the household's two heat flows into the building). The inputs
         from the node's own children go in the order of the children (``lateral_input_rank``).
-        A cross-link at the head goes below every other output there: the library draws the lowest one longest, so the
-        connector starts free instead of enclosed (a CHP's electricity beside its heat).
+        A cross-link at the head of a node that hangs below its parent goes below every other output there, away from
+        the parent's row, so the connector starts free instead of enclosed (the electricity of a CHP under the hydrogen
+        meter, beside its heat). At a node above the row, a hot-water tank, it stays on top.
         """
         by_id = {f.flow_id: f for f in node.flows}
         seconds = Orientation.parallel_seconds(graph)
         antiparallel = Orientation.antiparallel_seconds(graph)
         tree_links = {edge.link_id for tree in graph.trees for edge in tree.edges}
+        hangs_below = any(params.flow_id == connect and params.orientation == 1 for params in flows)
 
         def key(params: FlowParams) -> Tuple[int, int, float, str]:
             flow = by_id[params.flow_id]
@@ -661,7 +663,7 @@ class ParameterBuilder:
                 # nearest the trunk at both ends (eastmost bottom input on the upstream node, westmost bottom
                 # output on the downstream node) so it never crosses forward links on the far side.
                 return 0, 1, 0.0, params.flow_id
-            leaves_head = flow.kind is FlowKind.LINK and not flow.is_input and params.orientation == 0 and flow.link_id not in tree_links
+            leaves_head = hangs_below and flow.kind is FlowKind.LINK and not flow.is_input and params.orientation == 0 and flow.link_id not in tree_links
             if leaves_head or flow.kind is FlowKind.LINK and flow.link_id in seconds:
                 # A second parallel link sits farthest from the trunk at both ends: it leaves its source beyond the
                 # source's other bands on that side and enters its target from the side its connector comes from.

@@ -271,6 +271,39 @@ class SankeySystems:
         return SankeySystems.inputs(kinds, edges)
 
     @staticmethod
+    def boiler_house_with_waste_heat() -> SankeyInputs:
+        """Return a January week of a gas boiler house whose hot-water tank and PV inverter warm the rooms.
+
+        Both waste heats are thin bands beside a wide row, and each leaves a node with another output at its head.
+        """
+        kinds = {
+            **{name: "boundary" for name in ("supply", "sun", "grid", "taps", "outdoors")},
+            **{name: "meter" for name in ("GM", "M")},
+            **{name: "component" for name in ("Boiler", "Buffer", "Tank", "PV", "House", "Building")},
+            **{f"{name} · L": "loss" for name in ("Boiler", "PV", "House", "Building")},
+        }
+        edges: List[Edge] = [
+            ("supply", "GM", 1356.0, "natural_gas", "meter_boundary", "GM.in"),
+            ("GM", "Boiler", 1277.0, "natural_gas", "metered", "Boiler.fuel"),
+            ("GM", "Boiler", 79.0, "natural_gas", "metered", "Boiler.fuel DHW"),
+            ("Boiler", "Buffer", 1134.0, "space_heating_heat", "transfer", "Buffer.in"),
+            ("Boiler", "Tank", 70.0, "domestic_hot_water_heat", "transfer", "Tank.in"),
+            ("Boiler", "Boiler · L", 152.0, "natural_gas", "loss", "Boiler.L"),
+            ("Buffer", "Building", 1134.0, "space_heating_heat", "transfer", "Building.heat"),
+            ("Tank", "taps", 65.0, "domestic_hot_water_heat", "boundary", "Tank.taps"),
+            ("Tank", "Building", 5.0, "room_heat", "transfer", "Building.from tank"),
+            ("sun", "PV", 16.0, "solar", "boundary", "PV.in"),
+            ("PV", "M", 14.0, "electricity", "metered", "PV.out"),
+            ("PV", "Building", 2.0, "room_heat", "transfer", "Building.from PV"),
+            ("grid", "M", 45.0, "electricity", "meter_boundary", "M.in"),
+            ("M", "House", 59.0, "electricity", "metered", "House.in"),
+            ("House", "Building", 54.0, "room_heat", "transfer", "Building.appliances"),
+            ("House", "House · L", 5.0, "electricity", "loss", "House.L"),
+            ("Building", "Building · L", 1195.0, "room_heat", "loss", "Building.L"),
+        ]
+        return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
     def two_chps_and_two_batteries() -> SankeyInputs:
         """Return a January week without a building: two CHPs, a PV system and two batteries at one electricity meter.
 

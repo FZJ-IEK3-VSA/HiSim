@@ -236,9 +236,12 @@ class Orientation:
 
         A generator sends space heating along the chain (head) and other heat north; a building's sun comes from the
         north and its space heating into its tail, its losses go head, north, south by rank; a battery's largest
-        loss goes east, the others to its head.
+        loss goes east, the others to its head. A PV system's inverter heat to the rooms goes south: at the head it
+        would be enclosed between the PV system and the meter in front of it.
         """
         carrier = lt.EnergyBalanceCarrier
+        if role is Role.PV and not flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.ROOM_HEAT.value:
+            return "S"
         if role is Role.GENERATOR and not flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
             return "head"
         if role is Role.BUILDING:

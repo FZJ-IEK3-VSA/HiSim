@@ -57,6 +57,7 @@ SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.boiler_fed_twice,
     SankeySystems.storage_without_discharge,
     SankeySystems.no_building,
+    SankeySystems.boiler_house_with_waste_heat,
     SankeySystems.two_chps_and_two_batteries,
     SankeySystems.several_generators,
     SankeySystems.solar_collector_with_pump,
@@ -291,6 +292,7 @@ def test_further_sources_of_a_meter_hang_above_it(house: DrawnGraph) -> None:
     assert Orientation.tail_source(graph, "Meter") == "PV south"
     assert Orientation.tail_source(graph, "Household") is None
     assert Orientation.tail_source(house, "Meter") == "PV"
+    assert not Orientation.has_anchor(house, "PV")
     sides = {f.other_end: Orientation.meter_rule(graph, f) for f in graph.node("Meter").flows if f.is_input and f.kind is FlowKind.LINK}
     assert (sides["PV south"], sides["PV"], sides["PV west"]) == ("tail", "N", "N")
 
@@ -616,6 +618,7 @@ def test_further_consumer_of_a_fuel_meter(chp_layout: Layout) -> None:
 def test_a_source_feeds_a_meter_from_above_when_another_node_holds_the_tail(chp_layout: Layout, house: DrawnGraph) -> None:
     """The PV system sits above a meter that hangs from a CHP, and in front of a meter that hangs from nothing."""
     graph = chp_layout.graph
+    assert Orientation.tail_source(graph, "M") is None
     out = next(f for f in graph.node("PV").flows if f.label == "PV.out")
     assert Orientation.has_anchor(graph, "M") and Orientation.enters_from_above(graph, out)
     grid = next(f for f in graph.node("M").flows if f.label == "M.in")
@@ -648,6 +651,21 @@ def test_reach_beside(chp_layout: Layout) -> None:
     assert ParameterBuilder.reach_beside(chp, "CHP1|CHP1.heat", scale, CONSTANTS) == 0.0
     assert ParameterBuilder.reach_beside(parameters.diagram("HM"), "HM|CHP2.fuel", scale, CONSTANTS) == 0.0
     assert parameters.diagram("M").flow("M|CHP1.out").pathlength >= expected
+
+
+def test_waste_heat_to_the_rooms_takes_the_short_way() -> None:
+    """A tank above the row keeps its heat to the rooms above its taps, a PV system sends its own out below.
+
+    Catches the tank's band led around the whole figure and the PV system's band enclosed in front of the meter.
+    """
+    layout = PlacementSearch.run(SankeySystems.boiler_house_with_waste_heat())
+    assert layout.drawing is not None and not layout.faults
+    tank, routes = layout.drawing.drawn["Tank"], layout.drawing.routes
+    route = next(routes[c.link_id] for c in layout.parameters.connectors if c.label == "Building.from tank")
+    assert min(x for x, _ in route.points) > tank.centre[0]
+    pv = layout.graph.node("PV")
+    sides = Orientation.sides(layout.graph, pv, layout.parameters.diagram("PV").connect)
+    assert sides["PV|Building.from PV"] is Side.RIGHT and sides["PV|PV.out"] is Side.HEAD
 
 
 def test_two_batteries_lie_inside_each_other(chp_layout: Layout) -> None:

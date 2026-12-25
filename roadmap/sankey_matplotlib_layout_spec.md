@@ -561,9 +561,12 @@ Context rules, applied after the table:
 13. **Batteries at one meter lie inside each other.** The one charged more hangs nearest the trunk and shallower, and
    its discharge enters nearest the trunk, whatever its size (`ParameterBuilder.lateral_input_rank`): an exception to
    the value order of rule 4, by which the discharges would cross when the inner battery gives back more.
-14. **A connector that leaves at a head goes below the other outputs of that head**, its exit to the south free: an
-   exception to the order "links before terminal flows" below. Example: a CHP's electricity to a meter further along
-   the row leaves below its unlinked heat.
+14. **A connector that leaves at the head of a node below its parent goes below the other outputs of that head**, away
+   from the parent's row: an exception to the order "links before terminal flows" below. Example: the electricity of a
+   CHP that hangs below the hydrogen meter leaves below its unlinked heat. A node above the row (a hot-water tank)
+   keeps the connector on top; below, its heat to the building would run around the whole figure.
+15. **A PV system's inverter heat to the rooms leaves to the south**, not at the head: there it would be enclosed between
+   the PV system and the meter in front of it and find no route (`Orientation.context_rule`).
 
 **Sides into orientations and list order.** A side becomes the library's orientation through the frame: for a
 sub-diagram with axis `a`, a flow on the tail or head has orientation 0; a flow on the page side `up(a)` has

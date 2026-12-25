@@ -251,8 +251,7 @@ cost subject are named by the face, e.g. `pv-azimuth_180_tilt_30-PVSystem`, so a
 stage of a plan. A record naming no face (an installation known only by its kWp) is the array `pv_system`, due south at
 the tilt of the roof's shape, `defaulted`.
 
-A plan's records are the installation after the measure. Each is compared with the building's record on the same face,
-as the contract's note on `faces` says:
+A plan's records are the installation after the measure. Each is compared with the building's record on the same face:
 
 | The plan's record | What happens | Name of the array | What is paid |
 |---|---|---|---|
@@ -261,6 +260,15 @@ as the contract's note on `faces` says:
 | any other difference | the modules of the face are exchanged | `azimuth_180_tilt_30_renewed` | the whole new power |
 | on a face without modules | a new array | `azimuth_90_tilt_30` | its power |
 | none on a face with modules | the array is taken down | | nothing; the report says so |
+
+`condition` and `remaining_performance_in_percent` are not compared: they say how the modules are doing, not which ones
+they are. A plan that states only one of them differently keeps the array and pays nothing. The other rules are the
+contract's note on `faces`.
+
+Every stage of a plan is compared with the building, not with the stage before it. So two plans are priced too low:
+modules bought in one stage and exchanged for others on the same face in a later one cost only what their power adds,
+and an array of the building that one stage takes down and a later one states again costs nothing (bead
+hisim-pv-stage-against-stage-7c1e).
 
 The measure's `cost` block, in euro per kWp, prices every array that is bought; without one the cost database does. A
 reader's quote is for the whole measure, whatever number of arrays it buys. An extension by less than 200 W, about half
@@ -273,13 +281,14 @@ power is stated), nor has a face's `shading_losses_in_percent` (bead hisim-8ik8)
 building is one array sized by HiSim's roof-area law, `approximated`.
 
 **The face checks.** A record names a face by `azimuth_in_degree` and `tilt_in_degree` together; HiSim refuses what
-makes that lookup fail or a collector's area unknowable (`request.FaceRecords`), on the building's records and a
-plan's alike: two roof faces facing one way, a record naming a face the roof does not list
-(`inventory.contradiction`), half a face (`measure.option.missing` at the missing field), and for a collector a
-share of a face whose area is 0 or a share naming no face. The other contract refusals on faces -- shares on one
-face above 100 %, two records on one face, the implied module or collector efficiency, a power above the
-faces' cap, the decimals -- are the backend's contract validation's (calculation-request.md §6 step 3 lists each
-with its reason).
+makes that lookup fail, loses an array or leaves a collector's area unknowable (`request.FaceRecords`), on the building's
+records and a plan's alike: two roof faces facing one way, a record naming a face the roof does not list, two
+photovoltaic records on one face or two that name no face (`inventory.contradiction`), half a face
+(`measure.option.missing` at the missing field), an array's azimuth or tilt between 0 and 0.0001 degrees, which its name
+cannot hold (`range.exceeded`), and for a collector a share of a face whose area is 0 or a share naming no face. The
+other contract refusals on faces -- shares on one face above 100 %, two collector records on one face, the implied module
+or collector efficiency, a power above the faces' cap, the decimals -- are the backend's contract validation's
+(calculation-request.md §6 step 3 lists each with its reason).
 
 **Nobody lives there.** `residents_count: 0`, which the contract admits since `a2dc2f4`, is `range.exceeded`:
 HiSim simulates an occupied dwelling (bound 1-12, which the capability document publishes as the field's minimum
@@ -417,7 +426,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   `maximal_flow_temperature_in_celsius`, with `cannot_reach_design_day_supply`. Both are read from the
   realized record. The flag is true where the design day needs more than that limit, which is where the
   backup rod has to add lift, up to its rated power. A house that needs between 60 and 75 °C is not flagged:
-  the model's compressor heats it alone. A real unit with a refrigerant other than propane may stop at
+  the model's compressor heats it alone. Between about 70 and 75 °C the supply then stays a few kelvin below the
+  curve, since a charge ends 2 K below the limit so that the heat pump switches off; (b) counts those hours. A real unit with a refrigerant other than propane may stop at
   about 60 °C, which the flag does not show. Beside them it holds
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat

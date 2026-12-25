@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.pv_arrays import ArrayWork, PvInstallation
+from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 
 
 def is_number(value: Any) -> bool:
@@ -411,6 +411,60 @@ def photovoltaic_sum_violations(
             )
         )
     return violations
+
+
+def photovoltaic_repeated_faces(records: Sequence[Any], path: str) -> List[Tuple[str, str]]:
+    """Refuse a second photovoltaic record on a roof face, and a second one that names no face.
+
+    A face is one array, so the second record would take the place of the first and its modules would be lost. Example:
+    south with 2,000 W and south with 3,000 W is refused; the house states south with 5,000 W. A record that names half
+    a face or one that is no number is refused elsewhere and skipped here.
+
+    Args:
+        records: The face records of the building or of the plan.
+        path: Their request path.
+
+    Returns:
+        One ``(request path of the later record, message)`` per repeated face; the message names the earlier record.
+    """
+    violations: List[Tuple[str, str]] = []
+    first: Dict[Optional[Tuple[float, float]], int] = {}
+    for index, record in enumerate(records):
+        if not isinstance(record, Mapping):
+            continue
+        azimuth, tilt = (record.get(name) for name in PvInstallation.ORIENTATION)
+        if azimuth is None and tilt is None:
+            face = None
+        elif is_number(azimuth) and is_number(tilt):
+            face = (as_float(cast(float, azimuth)), as_float(cast(float, tilt)))
+        else:
+            continue
+        if face not in first:
+            first[face] = index
+            continue
+        named = "two records name no face" if face is None else f"two records name the face azimuth {face[0]:g}°, tilt {face[1]:g}°"
+        violations.append((f"{path}[{index}]", f"{named}, and one record states all modules of a face (beside {path}[{first[face]}])"))
+    return violations
+
+
+def photovoltaic_unnameable_angles(records: Sequence[Any], path: str) -> List[Tuple[str, str]]:
+    """Refuse an azimuth or a tilt too close to 0 to be written in the name of the array, such as 0.00001 degrees.
+
+    Args:
+        records: The face records of the building or of the plan.
+        path: Their request path.
+
+    Returns:
+        One ``(request path of the angle, message)`` per angle.
+    """
+    smallest = PvArray.SMALLEST_NAMED_ANGLE_IN_DEGREE
+    return [
+        (f"{path}[{index}].{name}", f"an array is named by the angles of its face, which are 0 or at least {smallest:g} degrees, got {record[name]!r}")
+        for index, record in enumerate(records)
+        if isinstance(record, Mapping)
+        for name in PvInstallation.ORIENTATION
+        if is_number(record.get(name)) and 0 < record[name] < smallest
+    ]
 
 
 def photovoltaic_extension_violations(occurrence: Any, planned_records: Any, path: str) -> List[Tuple[str, str]]:

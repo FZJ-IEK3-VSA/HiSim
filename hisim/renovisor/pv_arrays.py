@@ -57,6 +57,9 @@ class PvArray:
         ArrayWork.KEPT: "", ArrayWork.NEW: "", ArrayWork.EXTENSION: "_extension", ArrayWork.REPLACEMENT: "_renewed",
     }
 
+    #: The smallest angle above 0 a name can hold: Python writes a smaller one as 1e-05, and a name takes no minus sign.
+    SMALLEST_NAMED_ANGLE_IN_DEGREE: ClassVar[float] = 0.0001
+
     #: The component of one array in the expanded energy system.
     COMPONENT: ClassVar[str] = "pv-{name}-PVSystem"
 
@@ -98,7 +101,8 @@ class PvInstallation:
     Two records are the same array when they name the same face; neither their order nor their power plays a part. The
     comparison follows the contract's note on ``faces``:
 
-    - A record equal to the building's keeps the array.
+    - A record equal to the building's keeps the array. The condition of the modules and their remaining performance are
+      not compared: they say how the modules are, not which ones they are.
     - One that differs only by a larger share of the face and a higher power keeps it and buys the difference.
     - Any other difference replaces the modules of the face.
     - A record on a face without modules is a new array.
@@ -121,8 +125,12 @@ class PvInstallation:
     POWER: ClassVar[str] = "power_in_watt"
     SHARE: ClassVar[str] = "used_area_in_percent"
     YEAR: ClassVar[str] = "installation_year"
+    #: The fields that name the roof face, stated together or not at all.
+    ORIENTATION: ClassVar[Tuple[str, str]] = ("azimuth_in_degree", "tilt_in_degree")
+    #: The fields that say how the modules are doing. An array assessed again is still the same array.
+    ASSESSMENT: ClassVar[Tuple[str, ...]] = ("condition", "remaining_performance_in_percent")
     #: The fields of a record this module calculates with.
-    NUMBERS: ClassVar[Tuple[str, ...]] = ("azimuth_in_degree", "tilt_in_degree", SHARE, POWER)
+    NUMBERS: ClassVar[Tuple[str, ...]] = (*ORIENTATION, SHARE, POWER)
 
     #: How a note says what happens to an array.
     FATES: ClassVar[Mapping[ArrayWork, str]] = {
@@ -179,7 +187,7 @@ class PvInstallation:
     @classmethod
     def _compared(cls, old: PvArray, old_record: Mapping[str, Any], planned: Mapping[str, Any], where: str) -> List[PvArray]:
         """Return the arrays of a face the building and the plan both name."""
-        before, now = cls._stated(old_record), cls._stated(planned)
+        before, now = cls._compared_fields(old_record), cls._compared_fields(planned)
         if cls.SHARE not in before:
             now.pop(cls.SHARE, None)
         if old.power_in_watt is not None and before == now:
@@ -213,10 +221,10 @@ class PvInstallation:
         azimuth, tilt = record.get("azimuth_in_degree"), record.get("tilt_in_degree")
         return None if azimuth is None or tilt is None else (float(azimuth), float(tilt))
 
-    @staticmethod
-    def _stated(record: Mapping[str, Any]) -> Dict[str, Any]:
-        """Return the fields a record states; a null states nothing."""
-        return {name: value for name, value in record.items() if value is not None}
+    @classmethod
+    def _compared_fields(cls, record: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return the fields that decide whether two records describe the same modules; a null states nothing."""
+        return {name: value for name, value in record.items() if value is not None and name not in cls.ASSESSMENT}
 
     @staticmethod
     def _ordered(arrays: Sequence[PvArray]) -> Tuple[PvArray, ...]:

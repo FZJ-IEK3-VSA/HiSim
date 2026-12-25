@@ -1,5 +1,4 @@
 """ Makes an overview of all the components and collects important information for each module. """
-import importlib
 import importlib.machinery
 import importlib.util
 import inspect

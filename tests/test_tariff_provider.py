@@ -142,7 +142,7 @@ def simulated_prices(provider: TariffProvider) -> list:
     with the bill, so this helper is the "simulation side" of every agreement assertion.
     """
     return [
-        provider._purchase_price(step)
+        provider._purchase_price(step)  # the published output, under test
         for step in range(provider.my_simulation_parameters.timesteps)
     ]
 

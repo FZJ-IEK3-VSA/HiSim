@@ -8,13 +8,28 @@ target-version = "py312"
 extend-exclude = ["obsolete", "roadmap", "*.ipynb"]
 
 [tool.ruff.lint]
+# Ruff counts the layout rules below (E1, E2, E3, E502, W391) as previews. They are switched on one by one,
+# so a new ruff version cannot add a preview rule by itself.
+preview = true
+explicit-preview-rules = true
 select = [
-    # Replaces prospector's pyflakes, pycodestyle, and pydocstyle (pep257)
+    # Replaces prospector's pyflakes, pycodestyle, pydocstyle (pep257) and pep8-naming; .prospector.yml holds what is left
     "F",      # pyflakes
     "E",      # pycodestyle errors
     "W",      # pycodestyle warnings
     "I",      # isort
     "D",      # pydocstyle (Google convention)
+    # Rules of pydocstyle that ruff leaves out of the Google convention unless they are named
+    "D204", "D215", "D400", "D404", "D408", "D409",
+    # Layout of the code (pycodestyle): blank lines, spaces around operators, indentation
+    "E111", "E112", "E113", "E114", "E115", "E116", "E117", "E201", "E202",
+    "E204", "E211", "E221", "E222", "E223", "E224", "E225", "E226",
+    "E227", "E228", "E231", "E241", "E242", "E251", "E252", "E261",
+    "E262", "E265", "E266", "E271", "E272", "E273", "E274", "E275",
+    "E301", "E302", "E303", "E304", "E305", "E306", "E502", "W391",
+    # Names (pep8-naming), the rules that prospector knew
+    "N801", "N802", "N803", "N804", "N805", "N806", "N807",
+    "N811", "N812", "N813", "N814", "N815", "N816", "N817",
     # Replaces pylint rules implemented natively in Ruff
     "PL",     # pylint (PLC, PLE, PLR, PLW)
     "RET505", # no-else-return
@@ -72,7 +87,7 @@ ignore = [
     "B008",    # function-call-in-default-argument
     "PIE790",  # unnecessary-placeholder (pass / ...)
     "PLC0415", # import-outside-toplevel
-    "PLR0911", # too-many-return-statements (disabled in pylintrc-critical-only)
+    "PLR0911", # too-many-return-statements (checked by pylint, whose comments name the reason of each exception)
     "PLR0912", # too-many-branches
     "PLR0913", # too-many-arguments
     "PLR0915", # too-many-statements

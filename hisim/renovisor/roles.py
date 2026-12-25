@@ -132,8 +132,8 @@ class WriteRole(str, Enum):
     SOLAR_AZIMUTH = "solar.azimuth"
     SOLAR_TILT = "solar.tilt"
 
-    COOLING_POWER = "cooling.nominal_cooling_power_in_watt"
-    COOLING_RATED_EFFICIENCY = "cooling.rated_energy_efficiency_ratio"
+    COOLING_POINTS = "cooling.cooling_points"
+    COOLING_MINIMUM_POWER_SHARE = "cooling.minimum_power_share"
     COOLING_TYPE = "cooling.air_conditioner_type"
 
     @classmethod
@@ -209,7 +209,7 @@ class SystemNames:
     pv: str = "pv-pv_system-PVSystem"
     battery: str = "battery-battery-Battery"
     solar_thermal: str = "solar-Collector"
-    cooling: str = "cooling-SimpleAirConditioner"
+    cooling: str = "cooling-AirConditioner"
     gas_meter: str = "gas-GasMeter"
 
     def with_generator(self, generator: str) -> "SystemNames":
@@ -362,8 +362,8 @@ class ComposedRoleTable:
             WriteRole.SOLAR_AREA: ImportParamTarget("solar", "area_in_m2"),
             WriteRole.SOLAR_AZIMUTH: ImportParamTarget("solar", "azimuth_in_degree"),
             WriteRole.SOLAR_TILT: ImportParamTarget("solar", "tilt_in_degree"),
-            WriteRole.COOLING_POWER: ImportParamTarget("cooling", "nominal_cooling_power_in_watt"),
-            WriteRole.COOLING_RATED_EFFICIENCY: ImportParamTarget("cooling", "rated_energy_efficiency_ratio"),
+            WriteRole.COOLING_POINTS: ImportParamTarget("cooling", "cooling_points"),
+            WriteRole.COOLING_MINIMUM_POWER_SHARE: ImportParamTarget("cooling", "minimum_power_share"),
             WriteRole.COOLING_TYPE: ImportParamTarget("cooling", "air_conditioner_type"),
         }
     )
@@ -415,8 +415,8 @@ class ComposedRoleTable:
             WriteRole.SOLAR_AREA: FieldTarget(names.solar_thermal, "area_m2"),
             WriteRole.SOLAR_AZIMUTH: FieldTarget(names.solar_thermal, "azimuth"),
             WriteRole.SOLAR_TILT: FieldTarget(names.solar_thermal, "tilt"),
-            WriteRole.COOLING_POWER: FieldTarget(names.cooling, "nominal_cooling_power_w"),
-            WriteRole.COOLING_RATED_EFFICIENCY: FieldTarget(names.cooling, "rated_energy_efficiency_ratio"),
+            WriteRole.COOLING_POINTS: FieldTarget(names.cooling, "cooling_points"),
+            WriteRole.COOLING_MINIMUM_POWER_SHARE: FieldTarget(names.cooling, "minimum_power_share"),
             WriteRole.COOLING_TYPE: FieldTarget(names.cooling, "air_conditioner_type"),
         }
 

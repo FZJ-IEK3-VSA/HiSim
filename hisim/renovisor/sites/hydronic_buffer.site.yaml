@@ -27,7 +27,7 @@ components:
       - Household
       - HeatingCurveController
     ports:
-      cooling: {partner: SimpleAirConditioner, optional: true}   # the heat an air conditioner takes out of the rooms
+      cooling: {partner: AirConditioner, optional: true}   # the heat an air conditioner takes out of the rooms
     observes: [{flow: HEAT_TO_BUILDING}]                 # heat devices release into the heated zone, by EnergyPort
     optional-bind: {cooling: cooling}                    # left out of a house without an air conditioner, like the port
   RoomThermostat:

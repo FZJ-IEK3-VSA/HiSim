@@ -1,11 +1,11 @@
 """The ``air_conditioners`` measure: the house model it changes, and the assembly the translator writes for it.
 
-A unit with a refrigerant is simulated with the assembly ``cooling/simple_air_conditioner`` and priced as the component it is
+A unit with a refrigerant is simulated with the assembly ``cooling/air_conditioner`` and priced as the component it is
 there. An evaporative cooler is priced from the request and not simulated. :class:`~hisim.renovisor.cooling_unit.CoolingUnit`
 decides which it is.
 """
 
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.apply_types import HousePaths
@@ -30,16 +30,24 @@ class AirConditioning:
         EnergyEffect.NOT_SIMULATED, (CoolingUnit.TYPE, CoolingUnit.COOLING_POINTS), None
     )
     #: The parameters a simulated unit writes.
-    ROLES: ClassVar[Tuple[WriteRole, ...]] = (WriteRole.COOLING_TYPE, WriteRole.COOLING_POWER, WriteRole.COOLING_RATED_EFFICIENCY)
+    ROLES: ClassVar[Tuple[WriteRole, ...]] = (WriteRole.COOLING_TYPE, WriteRole.COOLING_POINTS, WriteRole.COOLING_MINIMUM_POWER_SHARE)
 
     #: The note of a unit with several indoor units.
-    SEVERAL_ROOMS_NOTE: ClassVar[str] = "simulated as one unit that cools the whole house; the price is that of the stated type"
+    SEVERAL_ROOMS_NOTE: ClassVar[str] = (
+        "simulated as one unit that cools the whole house; the price is that of the stated type. The request states no smallest power, "
+        "so it is that of one common outdoor unit of the same size, or of 7.1 kW where the stated unit is larger"
+    )
     #: The note of an occurrence that states no type.
     DEFAULT_TYPE_NOTE: ClassVar[str] = "no type stated, so a split unit"
-    #: The note of an occurrence with more than one cooling point.
-    SEVERAL_POINTS_NOTE: ClassVar[str] = (
-        "HiSim reads the point nearest 35 °C ({power:g} W); at other temperatures the unit keeps this capacity and its "
-        "efficiency follows the Carnot process"
+    #: The note of an occurrence with points at part load.
+    PART_LOAD_NOTE: ClassVar[str] = (
+        "at {temperatures} °C the unit is rated at part load, since it cools less there than at its size of {power:g} W; it is simulated with "
+        "this size there and the stated efficiency"
+    )
+    #: The note of an occurrence with an efficiency the simulated unit cannot have.
+    LOWERED_EFFICIENCY_NOTE: ClassVar[str] = (
+        "the efficiency at {temperatures} °C is above what a unit with a refrigerant reaches at full power, so it is lowered to that "
+        "limit; data sheets state such values for part load"
     )
     #: The note of an occurrence without a cooling point, and what it adds when no usual size is large enough.
     SIZED_NOTE: ClassVar[str] = (
@@ -106,10 +114,25 @@ class AirConditioning:
         lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.USED, None)
         if CoolingUnit.is_sized_for_the_house(options):
             lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.DEFAULTED, None)
-        elif len(options[CoolingUnit.COOLING_POINTS]) > 1:
-            power = CoolingUnit.stated_capacity_in_watt(options)
-            lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.APPROXIMATED, cls.SEVERAL_POINTS_NOTE.format(power=power))
+        elif notes := cls.notes_of_changed_points(options):
+            lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.APPROXIMATED, "; ".join(notes))
         return lines
+
+    @classmethod
+    def notes_of_changed_points(cls, options: Mapping[str, Any]) -> List[str]:
+        """Return a note for each way in which the simulated cooling points differ from the stated ones; empty when they are equal.
+
+        Args:
+            options: The options of a unit that states a cooling point.
+        """
+        return [
+            note.format(temperatures=", ".join(f"{temperature:g}" for temperature in temperatures), power=CoolingUnit.stated_capacity_in_watt(options))
+            for note, temperatures in (
+                (cls.PART_LOAD_NOTE, CoolingUnit.temperatures_at_part_load(options)),
+                (cls.LOWERED_EFFICIENCY_NOTE, CoolingUnit.temperatures_above_the_greatest_efficiency(options)),
+            )
+            if temperatures
+        ]
 
     @classmethod
     def sized_note(cls, unit: CoolingUnit, house: str) -> str:
@@ -126,7 +149,7 @@ class AirConditioning:
         elif power_in_watt > CoolingUnit.SIZES_IN_WATT[-1]:
             above = cls.ABOVE_THE_SIZES_NOTE.format(step=CoolingUnit.STEP_ABOVE_THE_SIZES_IN_WATT, largest=CoolingUnit.SIZES_IN_WATT[-1])
         return cls.SIZED_NOTE.format(
-            house=house, load=load_in_watt, power=power_in_watt, efficiency=unit.rated_energy_efficiency_ratio, above=above,
+            house=house, load=load_in_watt, power=power_in_watt, efficiency=unit.cooling_points[0][CoolingUnit.EFFICIENCY], above=above,
         )
 
     @classmethod
@@ -163,7 +186,7 @@ class AirConditioning:
         lines = {CoolingUnit.TYPE: (ReportStatus.APPROXIMATED, cls.NOT_SIMULATED_NOTE)} if unit is None else cls.option_lines(options)
         for name, (status, note) in lines.items():
             leaf = InventoryPaths.occurrence_option(cls.MEASURE, name)
-            role = WriteRole.COOLING_TYPE if name == CoolingUnit.TYPE else WriteRole.COOLING_POWER
+            role = WriteRole.COOLING_TYPE if name == CoolingUnit.TYPE else WriteRole.COOLING_POINTS
             target = EconomicsOnly.TARGET if unit is None else ComposedRoleTable.composed_report_target(role)
             if unit is not None and name == CoolingUnit.COOLING_POINTS and note_of_the_size is not None:
                 state.report.defaulted(leaf, unit.nominal_cooling_power_in_watt, note_of_the_size, target=target)
@@ -202,7 +225,7 @@ class AirConditioning:
 
     @classmethod
     def _write(cls, state: Any, unit: CoolingUnit) -> None:
-        """Write the unit's type, power and efficiency."""
+        """Write the unit's type, its cooling points and its smallest power."""
         source = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.COOLING_POINTS)
         type_source = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.TYPE)
         origin = WriteOrigin.REQUEST_DEFAULT if unit.design_load_in_watt is not None else WriteOrigin.REQUEST_CONVERTED
@@ -216,14 +239,20 @@ class AirConditioning:
             WriteRole.COOLING_TYPE, unit.air_conditioner_type.name, source=type_source, note="the kind of unit, which decides its price",
             provenance=ProvenanceSpec(type_origin, type_sources, "The stated type_of_system, or a split unit when none is stated."),
         )
-        for role, value, note, rule in (
-            (
-                WriteRole.COOLING_POWER, unit.nominal_cooling_power_in_watt, "the unit's cooling capacity",
-                "The capacity of the cooling point nearest 35 °C, or without a cooling point the unit size that covers the house's cooling load.",
+        state.writer.write(
+            WriteRole.COOLING_POINTS, [dict(point) for point in unit.cooling_points], source=source,
+            note="the unit's cooling capacity and efficiency at each outdoor temperature",
+            provenance=ProvenanceSpec(
+                origin, sources,
+                "The stated cooling points by rising temperature, below 35 °C with at least the unit's size and nowhere more efficient than a "
+                "loss-free refrigerant cycle, or without a cooling point the unit size that covers the house's cooling load, with HiSim's default efficiency at 35 °C.",
             ),
-            (
-                WriteRole.COOLING_RATED_EFFICIENCY, unit.rated_energy_efficiency_ratio, "the unit's efficiency at 35 °C",
-                "The efficiency of the same point, converted to 35 °C with the Carnot process, or HiSim's default without a cooling point.",
+        )
+        state.writer.write(
+            WriteRole.COOLING_MINIMUM_POWER_SHARE, unit.minimum_power_share, source=source,
+            note="the smallest share of its power the unit runs at",
+            provenance=ProvenanceSpec(
+                WriteOrigin.TRANSLATOR_CHOICE, {**sources, **type_sources},
+                "The request states none, so it is that of a common split unit of the nearest size, of 7.1 kW for every larger one.",
             ),
-        ):
-            state.writer.write(role, value, source=source, note=note, provenance=ProvenanceSpec(origin, sources, rule))
+        )

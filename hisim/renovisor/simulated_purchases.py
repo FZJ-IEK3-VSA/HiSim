@@ -83,7 +83,7 @@ class SimulatedPurchases:
     """The marks of one house: the component that stands for the purchase of each measure, and what it is bought as.
 
     A mark means "this component is what is bought", not "this measure changes the simulation". Example: a split unit is
-    marked with the component ``cooling-SimpleAirConditioner``. An evaporative cooler has no component, and the insulation of
+    marked with the component ``cooling-AirConditioner``. An evaporative cooler has no component, and the insulation of
     the hot-water tank only changes a loss of the tank, so neither is marked.
 
     Args:

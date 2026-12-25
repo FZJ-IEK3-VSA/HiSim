@@ -165,4 +165,9 @@ the translator's own build rather than a user's request.
 #: house before it. The simulation and the price use the same size.
 #: ``7.8.0`` the occupants also open the windows in the heating season when it is too warm inside and cooler outside. In a
 #: house with an air conditioner they keep them shut outside the heating season only.
-TRANSLATOR_VERSION: str = "7.8.0"
+#: ``7.9.0`` an air conditioner is simulated with every stated cooling point, no longer only the one nearest 35 °C, and with a
+#: minimum power, a ramp and minimum run and idle times. In the energy-system file it is the component
+#: ``cooling-AirConditioner`` of the assembly ``cooling/air_conditioner``, whose parameters are ``cooling_points`` and
+#: ``minimum_power_share`` instead of ``nominal_cooling_power_in_watt`` and ``rated_energy_efficiency_ratio``. The size of a
+#: unit, its price, the cost subjects and the refused requests are unchanged.
+TRANSLATOR_VERSION: str = "7.9.0"

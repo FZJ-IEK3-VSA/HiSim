@@ -8810,6 +8810,16 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch. The two estimates disagree on at least one value of every class here; the project owner decided those. The first estimate was made after the second, by a fresh agent that saw neither. Pages seen only as search results, never opened: https://www.boards.ie/discussion/2057778138/rewiring-costs, https://www.boards.ie/discussion/comment/123711851, https://carlowelectricalservices.pages.dev/blog/house-rewire-cost-ireland/, https://www.timberwise.co.uk/our-services/damp-and-timber-reports/, https://expert-zoom.com/gb/news/wood-rot-woodworm-timber-home-repair-uk-2026, https://www.mybuilder.com/damp-proofing/price-guides/dry-rot-treatment-cost.",
       "estimate_batch": "2026-12-21_ie_consumer_unit_and_beam_survey"
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_rates_what_are_vat_rates_standard_rate_va",
+      "citation": "revenue.ie: Standard rate of VAT",
+      "url": "https://www.revenue.ie/en/vat/vat-rates/what-are-vat-rates/standard-rate-vat.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened after the estimates, to support the VAT rate of the Irish assessments, which the project owner kept on 2026-12-22; it did not inform an estimate. Excerpt: \"Value-Added Tax (VAT) at the standard rate applies to most goods and services.\" Excerpt: \"Some examples of goods and services subject to the standard rate are:\" Excerpt: \"consultancy services\""
     }
   ]
 }

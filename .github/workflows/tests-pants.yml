@@ -1,12 +1,15 @@
 # Shadow Pants test workflow (runs inside the rootless Podman `hisim-local` runners).
 #
 # Notes:
-# - No nested `container:` block: each self-hosted `hisim-local` runner already runs inside
+# - The Pants jobs have no nested `container:` block: each self-hosted `hisim-local` runner already runs inside
 #   its own rootless, non-privileged Podman container (with `/usr/local/bin/pants`, `graphviz`,
-#   shared `/var/cache/hisim-pants`, and gRPC-only egress to `bazel-remote`).
-# - Pushes to `main` run all targets (`::`) to keep `bazel-remote` warm for every PR.
-# - Pull requests run only targets transitively affected since `origin/main` and hit
-#   `bazel-remote` for unchanged targets.
+#   shared `/var/cache/hisim-pants`, and gRPC-only egress to `bazel-remote`). It holds no Python environment of HiSim, so
+#   the job `repository tests`, which runs plain pytest, uses the test image.
+# - Pushes to `main` run it, pull requests targeting main too, and stacked ones once labeled 'run-ci', like the other
+#   workflows. Every run asks for all targets (`::`). What a change cannot affect comes from `bazel-remote`.
+# - The closing job `all tests ran` fails when a test of the repository was not run or skipped itself. It needs the reports
+#   of all targets, which Pants writes for cached results too.
+# - Tests that read the repository itself carry the tag `repo_lint` and run with plain pytest in the job `repository tests`.
 # - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-year-in-pants.yml.
 # - Pants keeps the environment of a test beside its cached result, so the key of the pylpg service lies readable in
 #   `bazel-remote`. That is accepted: the key only allows asking for household profiles.
@@ -18,11 +21,12 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
   workflow_dispatch:
     inputs:
       scope:
-        description: "Test scope: 'changed' (affected since origin/main) or 'all' (warm entire cache)"
+        description: "Not read any more: every run asks for all tests. Kept because scripts/pr_stack sends it."
         type: choice
         default: changed
         options:
@@ -31,15 +35,27 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
-  group: tests-pants-${{ github.ref }}
+  group: tests-pants-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # What does not run here: the nightly tier, the one test that computes a household on the runner, and the private
+  # verification data. One expression for the Pants jobs, the repository tests and the list of all tests they must cover.
+  MARKER_EXPR: "not nightly and not local_lpg and not verification"
 
 jobs:
   tailor-check:
     name: pants tailor --check
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
     runs-on: [self-hosted, hisim-local]
     timeout-minutes: 5
     continue-on-error: true
@@ -51,7 +67,13 @@ jobs:
 
   pants-test:
     name: pants test (${{ matrix.shard }}/16)
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
     runs-on: [self-hosted, hisim-local]
     timeout-minutes: 30
     strategy:
@@ -60,8 +82,6 @@ jobs:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
       - name: Check Pants & remote cache env
         run: |
@@ -87,14 +107,17 @@ jobs:
           LPG_COUNTS="$GITHUB_WORKSPACE/results/lpg_newly_computed"
           mkdir -p /var/cache/hisim-pants/hisim-cache-v2
           export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-v2
-          MARKER_EXPR="not nightly and not local_lpg and not verification"
           SHARD="${{ matrix.shard }}/16"
-          if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; }; then
-            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year test --shard="$SHARD" :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
-          else
-            git fetch origin main || true
-            pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
-          fi
+          pants --no-pantsd --stats-log --tag=-excluded_from_pr --tag=-repo_lint --tag=-golden_year test --shard="$SHARD" --report --report-dir=dist/test-reports :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+
+      # What the closing job all-tests-ran compares with the list of all tests.
+      - name: Upload the reports of the tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pants-test-reports-${{ matrix.shard }}
+          path: dist/test-reports/
+          if-no-files-found: ignore
 
       # What the closing job lpg-profile-cap adds up.
       - name: Upload which LoadProfileGenerator households were computed for this job
@@ -104,11 +127,104 @@ jobs:
           mode: upload-counts
           scope: tests-pants-${{ matrix.shard }}
 
+  # The test files with the tag repo_lint read the repository itself, some of them its .git directory, which the sandbox of
+  # Pants does not hold. They run here with plain pytest; the BUILD files say which ones they are.
+  repository-tests:
+    name: repository tests
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Wall time, CPU time and peak memory for this job; see the action.
+      - name: Start the resource monitor
+        uses: ./.github/actions/resource-monitor
+        with:
+          mode: start
+      - name: Mark workspace as safe for git
+        # The container runs as another user than the one that owns the checked-out workspace.
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install HiSim package
+        run: uv pip install --system -e .
+      # Two of the files simulate houses. Their weather series and household profiles come from the shared cache.
+      - name: Restore the HiSim inputs cache
+        uses: ./.github/actions/hisim-cache
+        with:
+          mode: restore
+      - name: Check that this job can ask the pylpg service
+        id: lpg
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
+      - name: List all tests and run those that read the repository
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+          LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
+        run: |
+          mkdir -p dist/test-reports
+          # The full-year golden runs have a workflow of their own.
+          pytest --collect-only -q --disable-warnings -m "$MARKER_EXPR and not golden_year" > dist/test-reports/collected-tests.txt
+          tail -n 1 dist/test-reports/collected-tests.txt
+          # An assignment of its own, so that a failing script ends the step instead of leaving pytest without file names.
+          files="$(python scripts/ci_repository_tests.py)"
+          echo "$files"
+          pytest -m "$MARKER_EXPR" -n 4 --dist loadfile --durations=10 --junitxml=dist/test-reports/repository-tests.xml \
+            $LPG_PYTEST_ARGS --lpg-counts-out results/lpg_newly_computed $files
+      - name: Upload the list and the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pants-test-reports-repository-tests
+          path: dist/test-reports/
+          if-no-files-found: ignore
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: tests-pants-repository-tests
+      - name: Report the resource usage
+        if: always()
+        uses: ./.github/actions/resource-monitor
+        with:
+          mode: report
+
+  # Fails when a test of the repository ran in no job or skipped itself without a stated reason; see the script. A failed job
+  # is red itself and may leave a report out, so nothing is compared then.
+  all-tests-ran:
+    name: all tests ran
+    needs: [pants-test, repository-tests]
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: pants-test-reports-*
+          path: test-reports
+      - name: Compare what ran with the list of all tests
+        run: python3 scripts/ci_all_tests_ran.py --collected test-reports/pants-test-reports-repository-tests/collected-tests.txt --reports test-reports
+
   # One cap for the whole workflow run: fails when the pylpg service had to compute more than
   # 5 households anew for all jobs together, or when a household was computed on a runner.
   lpg-profile-cap:
     name: lpg-profile-cap
-    needs: [pants-test]
+    needs: [pants-test, repository-tests]
     if: always() && needs.pants-test.result != 'skipped'
     runs-on: [self-hosted, hisim-local]
     steps:

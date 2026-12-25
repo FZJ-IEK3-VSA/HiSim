@@ -23,7 +23,15 @@ import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt, log
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
-from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange
+from hisim.energy_port import (
+    EnergyPort,
+    FluidLoop,
+    FluidLoopChannel,
+    FluidLoopError,
+    LoopQuantity,
+    MeteredExchange,
+    StatisticTag,
+)
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
@@ -60,6 +68,7 @@ class ComponentOutput:
         may_be_non_finite: bool = False,
         aggregation: Optional[lt.OutputAggregation] = None,
         fluid_loop: Optional[FluidLoopChannel] = None,
+        statistic: Optional[StatisticTag] = None,
     ):
         """Defines a component output.
 
@@ -116,6 +125,8 @@ class ComponentOutput:
             EnergyPort.validate_unit(unit, energy_port.carrier)
         if fluid_loop is not None:
             fluid_loop.check_fits(object_name, field_name, unit, is_input=False, energy_port=energy_port)
+        if statistic is not None:
+            statistic.check_fits(object_name, field_name, unit)
         self.full_name: str = object_name + " # " + field_name
         self.component_name: str = object_name
         self.field_name: str = field_name
@@ -127,6 +138,8 @@ class ComponentOutput:
         self.energy_port: Optional[EnergyPort] = energy_port
         #: The fluid loop this output is a leg of, and which quantity, or None.
         self.fluid_loop: Optional[FluidLoopChannel] = fluid_loop
+        #: The balance-report statistic role and rating/capacity metadata of this output, or None.
+        self.statistic: Optional[StatisticTag] = statistic
         self.output_description: Optional[str] = output_description
         self.source_component_class: Optional[str] = source_component_class
         self.component_id: cfg.ComponentID = component_id
@@ -644,6 +657,7 @@ class Component:
         may_be_non_finite: bool = False,
         aggregation: Optional[lt.OutputAggregation] = None,
         fluid_loop: Optional[FluidLoopChannel] = None,
+        statistic: Optional[StatisticTag] = None,
     ) -> ComponentOutput:
         """Adds an output definition; ``energy_port`` declares its role in the energy balance.
 
@@ -677,6 +691,7 @@ class Component:
             may_be_non_finite=may_be_non_finite,
             aggregation=aggregation,
             fluid_loop=fluid_loop,
+            statistic=statistic,
         )
         if fluid_loop is not None:
             self.refuse_a_repeated_fluid_loop_tag(fluid_loop, field_name)

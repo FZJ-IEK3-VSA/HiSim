@@ -19,8 +19,8 @@ from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWa
 from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, concrete, preset, sized_field
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, HeatingMode, LoadTypes, OutputAggregation, Units
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
+from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, HeatingMode, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump
@@ -359,12 +359,11 @@ class DistrictHeating(PhysicsComponent):
             output_description="Water output temperature for space heating.",
             fluid_loop=self.space_heating_loop.temperature_out,
         )
+        dh_rated_w = float(concrete(self.config.connected_load_in_w))
+        dh_stat = StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=dh_rated_w) if dh_rated_w > 0.0 else None
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalOutputShPower,
-            load_type=LoadTypes.HEATING,
-            unit=Units.WATT,
-            output_description="Thermal power output for space heating",
+            self.component_name, self.ThermalOutputShPower, LoadTypes.HEATING, Units.WATT,
+            output_description="Thermal power output for space heating", statistic=dh_stat,
         )
         self.thermal_output_energy_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -393,11 +392,8 @@ class DistrictHeating(PhysicsComponent):
             fluid_loop=self.hot_water_loop.temperature_out if with_hot_water else None,
         )
         self.thermal_output_power_dhw_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalOutputDhwPower,
-            load_type=LoadTypes.WARM_WATER,
-            unit=Units.WATT,
-            output_description="Thermal power output for domestic hot water.",
+            self.component_name, self.ThermalOutputDhwPower, LoadTypes.WARM_WATER, Units.WATT,
+            output_description="Thermal power output for domestic hot water.", statistic=dh_stat,
         )
         self.district_heat_drawn_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,

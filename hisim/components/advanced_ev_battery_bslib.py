@@ -13,8 +13,8 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort
-from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
+from hisim.energy_port import EnergyPort, StatisticTag
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, StatisticRole, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -201,6 +201,7 @@ class CarBattery(PhysicsComponent):
             unit=Units.ANY,
             postprocessing_flag=[InandOutputType.STORAGE_CONTENT],
             output_description="State of charge of the battery.",
+            statistic=StatisticTag(StatisticRole.STATE_OF_CHARGE, capacity_in_kilowatt_hour=float(self.e_bat_custom)),
         )
         self.state_of_charge_at_start_of_step_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,

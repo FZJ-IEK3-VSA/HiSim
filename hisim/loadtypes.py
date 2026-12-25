@@ -445,6 +445,26 @@ class EnergyBalanceCarrier(str, enum.Enum):
 
 
 @enum.unique
+class StatisticRole(str, enum.Enum):
+    """What device or storage state an output represents for ``balance_report.json`` statistics (schema 7).
+
+    Components tag an output with :class:`hisim.energy_port.StatisticTag` in :meth:`hisim.component.Component.add_output`
+    so post-processing and the Sankey figure derive runtime, full-load hours, peaks, battery cycles, storage
+    temperature ranges, comfort bounds and occupancy without knowing any component class name (D7, D8 of
+    ``roadmap/sankey_matplotlib_layout_spec.md`` §5.2).
+    """
+
+    THERMAL_OUTPUT_POWER = "thermal_output_power"
+    ELECTRIC_OUTPUT_POWER = "electric_output_power"
+    START_COUNTER = "start_counter"
+    STORAGE_TEMPERATURE = "storage_temperature"
+    STATE_OF_CHARGE = "state_of_charge"
+    INDOOR_AIR_TEMPERATURE = "indoor_air_temperature"
+    OUTDOOR_AIR_TEMPERATURE = "outdoor_air_temperature"
+    OCCUPANTS = "occupants"
+
+
+@enum.unique
 class InstallationLocation(str, enum.Enum):
 
     """Where a device stands: inside the building's heated zone, in an unheated space under its roof, or outdoors.

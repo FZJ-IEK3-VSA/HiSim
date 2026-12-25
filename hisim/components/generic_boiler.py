@@ -36,7 +36,7 @@ from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-i
 from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import HeatingMode
 from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
@@ -1164,12 +1164,11 @@ class GenericBoiler(PhysicsComponent):
             output_description=f"here a description for {self.EnergyDemandSh} will follow.",
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, fuel_carrier),
         )
+        rated_boiler_w = float(concrete(self.config.maximal_thermal_power_in_watt))
+        boiler_stat = StatisticTag(lt.StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=rated_boiler_w) if math.isfinite(rated_boiler_w) and rated_boiler_w > 0.0 else None
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalPowerGenerationSh,
-            load_type=lt.LoadTypes.HEATING,
-            unit=lt.Units.WATT,
-            output_description=f"here a description for {self.ThermalPowerGenerationSh} will follow.",
+            self.component_name, self.ThermalPowerGenerationSh, lt.LoadTypes.HEATING, lt.Units.WATT,
+            output_description=f"here a description for {self.ThermalPowerGenerationSh} will follow.", statistic=boiler_stat,
         )
         self.thermal_output_energy_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -1221,11 +1220,8 @@ class GenericBoiler(PhysicsComponent):
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, fuel_carrier),
         )
         self.thermal_output_power_dhw_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalOutputPowerDhw,
-            load_type=lt.LoadTypes.WARM_WATER,
-            unit=lt.Units.WATT,
-            output_description="Thermal power output",
+            self.component_name, self.ThermalOutputPowerDhw, lt.LoadTypes.WARM_WATER, lt.Units.WATT,
+            output_description="Thermal power output", statistic=boiler_stat,
         )
         self.thermal_output_energy_dhw_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,

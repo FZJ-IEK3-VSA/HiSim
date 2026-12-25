@@ -15,8 +15,8 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
-from hisim.energy_port import EnergyPort
-from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, Units
+from hisim.energy_port import EnergyPort, StatisticTag
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -339,6 +339,10 @@ class Battery(PhysicsComponent):
             unit=Units.ANY,
             postprocessing_flag=[InandOutputType.STORAGE_CONTENT],
             output_description=f"here a description for {self.StateOfCharge} will follow.",
+            statistic=StatisticTag(
+                StatisticRole.STATE_OF_CHARGE,
+                capacity_in_kilowatt_hour=float(self.custom_battery_capacity_generic_in_kilowatt_hour),
+            ),
         )
         self.charging_power_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,

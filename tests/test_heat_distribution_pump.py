@@ -133,7 +133,8 @@ def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
         step = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=valve_opening)
     assert step.outputs[HeatDistribution.WaterMassFlowHDS] == 0.0
     assert step.outputs[HeatDistribution.ThermalPowerDelivered] == 0.0
-    assert step.outputs[HeatDistribution.WaterTemperatureOutput] == 35.0
+    expected_out = 35.0 if position is PositionHotWaterStorageInSystemSetup.PARALLEL else 21.0
+    assert step.outputs[HeatDistribution.WaterTemperatureOutput] == expected_out
     assert step.outputs[HeatDistribution.WaterTemperatureInlet] == 35.0
 
 
@@ -372,9 +373,7 @@ def test_the_distribution_loop_is_tagged_whole_in_every_position_and_pumps_where
         LoopQuantity.TEMPERATURE_OUT: HeatDistribution.WaterTemperatureOutput,
         LoopQuantity.FLOW_OUT: HeatDistribution.WaterMassFlowHDS,
     }
-    assert hds.port_sets_in_the_energy_balance() == (
-        (port_set,) if position is PositionHotWaterStorageInSystemSetup.PARALLEL else ()
-    )
+    assert hds.port_sets_in_the_energy_balance() == (port_set,)
     config.pumps_the_distribution_loop = not pumps
     with pytest.raises(ValueError, match=f"pumps_the_distribution_loop is {str(not pumps).lower()}, but at position {position.value}"):
         HeatDistribution(config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900))

@@ -1093,3 +1093,18 @@ and reach 0.0 degree-hours instead of 16.9, 21.2 and 21.2.
 **Amended (owner, 2026-10-17):** the buffer runs the start-of-step node of this section only above
 `part_load_above_seconds` (600 s); at or below it, it is an iterated `MixedNode`. The two-mode buffer, its shared
 port interface and its implementation plan are in `roadmap/two_mode_buffer_spec.md`.
+
+**Amended (2026-12-25, `hisim-pnw7` & `hisim-boiler-circuit-flow-gap-g2mx`):** chains without a space-heating buffer
+(`gas_boiler_household`, `household_district_heating_building_sizer`) integrate `HeatDistribution`'s pipe water
+(`C = M_pipe * c`, ~0.89 MJ/K for 121.2 m²) analytically in `hisim/subcomponents/pipe_water_node.py` (`PipeWaterNode`),
+solving `C dT/dt = m c (T_in - T) - Q_del` via `MixedNode.relaxation_mean_factor(a)` and publishing `T_mean` as the
+generator return (`WaterTemperatureOutput`), `T0` as the invariant controller sensor
+(`WaterTemperatureAtStartOfStepInCelsius`), and `C (T_end - T0)` as `ThermalEnergyIncreaseInPipeWater`
+(`EnergyRole.STORED_CHANGE`, `SPACE_HEATING_HEAT`). The one-step output lag is removed and `HeatDistribution` declares
+its energy ports in every position. Firing is flow-gated (owner decision A4): `HeatDistributionController`'s PI room
+thermostat valve sets the flow (`m = opening * m_design`), while `DistrictHeating` and a bufferless `GenericBoiler`
+(`pumps_space_heating_loop: false`) heat that flow toward the heating curve's supply set point whenever `m > 0` and
+book `m c (T_sup - T_mean)` with `0 W` at `m == 0`. Because the exponential integrator is unconditionally bounded and
+exact at any `a = m c dt / C`, both bufferless twins close per step to `<= 1.7e-12 Wh` at 60 / 900 / 3600 s with
+delivered heat at 900 s and 3600 s within `+0.03 %` of 60 s (`T_air_min >= 19.84 °C`), without needing a separate
+>600 s part-load ratio layer on the bufferless pipe-water node.

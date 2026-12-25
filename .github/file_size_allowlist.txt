@@ -6,9 +6,9 @@
 files:
 - {file: "hisim/components/building/building.py", count: 1434, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/controller_l2_energy_management_system.py", count: 1156, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/generic_boiler.py", count: 2016, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/generic_district_heating.py", count: 842, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/heat_distribution_system.py", count: 1207, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/generic_boiler.py", count: 1998, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/generic_district_heating.py", count: 835, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/heat_distribution_system.py", count: 1187, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2714, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/simple_water_storage.py", count: 2050, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/solar_thermal_system.py", count: 898, bead: "hisim-repo-cleanup-o6a"}

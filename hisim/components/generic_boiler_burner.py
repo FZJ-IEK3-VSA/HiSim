@@ -384,6 +384,87 @@ class BurnerModulation(Subcomponent):
         """Return the heat the burner turns a burner power into, in W: the power times its combustion efficiency."""
         return burner_power_in_watt * self.efficiency_at(burner_power_in_watt, return_temperature_in_celsius)
 
+    def fuel_power_for_heat_in_watt(
+        self,
+        *,
+        heat_power_in_watt: float,
+        return_temperature_in_celsius: float,
+        is_modulating: bool,
+    ) -> float:
+        """Return the fuel power, in W, needed to deliver ``heat_power_in_watt`` on ``return_temperature_in_celsius``.
+
+        A modulating burner modulates continuously inside ``[P_min, P_max]`` (solving ``P * eta(P, T_ret) == Q``) and
+        cycles at ``P_min`` below its minimal heat; an on/off burner cycles at ``P_max``.
+        """
+        if heat_power_in_watt <= 0.0:
+            return 0.0
+        if not is_modulating:
+            return heat_power_in_watt / self.efficiency_at(self.maximal_power_in_watt, return_temperature_in_celsius)
+        min_heat = self.heat_power_in_watt(self.minimal_power_in_watt, return_temperature_in_celsius)
+        if heat_power_in_watt <= min_heat:
+            return heat_power_in_watt / self.efficiency_at(self.minimal_power_in_watt, return_temperature_in_celsius)
+        max_heat = self.heat_power_in_watt(self.maximal_power_in_watt, return_temperature_in_celsius)
+        if heat_power_in_watt >= max_heat:
+            return self.maximal_power_in_watt
+        fuel_power = min(
+            self.maximal_power_in_watt,
+            max(
+                self.minimal_power_in_watt,
+                heat_power_in_watt / self.efficiency_at(self.maximal_power_in_watt, return_temperature_in_celsius),
+            ),
+        )
+        for _ in range(6):
+            fuel_power = min(
+                self.maximal_power_in_watt,
+                max(
+                    self.minimal_power_in_watt,
+                    heat_power_in_watt / self.efficiency_at(fuel_power, return_temperature_in_celsius),
+                ),
+            )
+        return fuel_power
+
+    def fired_on_distribution_flow_to_setpoint(
+        self,
+        *,
+        mass_flow_in_kg_per_second: float,
+        return_temperature_in_celsius: float,
+        supply_limit_in_celsius: float,
+        is_modulating: bool,
+    ) -> "BoilerFiring":
+        """Return the bufferless space-heating firing that heats ``mass_flow_in_kg_per_second`` up to ``supply_limit_in_celsius``.
+
+        Flow-gated: with no flow (``<= 0``) or return already at/above the supply limit, the burner does not fire and
+        the supply equals the return. Otherwise the burner heats the flow up to ``supply_limit_in_celsius`` within its
+        maximal thermal power and burns :meth:`fuel_power_for_heat_in_watt`.
+        """
+        if mass_flow_in_kg_per_second <= 0.0:
+            return BoilerFiring(
+                fuel_power_in_watt=0.0,
+                stream=hydronics.FluidStream(
+                    mass_flow_kg_per_s=mass_flow_in_kg_per_second, t_supply_c=return_temperature_in_celsius, power_w=0.0
+                ),
+            )
+        max_heat = self.heat_power_in_watt(self.maximal_power_in_watt, return_temperature_in_celsius)
+        unthrottled_supply = return_temperature_in_celsius + max_heat / (
+            hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * mass_flow_in_kg_per_second
+        )
+        supply_c = hydronics.throttled_supply_temperature_c(
+            unthrottled_supply_c=unthrottled_supply,
+            return_c=return_temperature_in_celsius,
+            supply_limit_c=supply_limit_in_celsius,
+        )
+        stream = hydronics.FluidStream.carrying(
+            mass_flow_kg_per_s=mass_flow_in_kg_per_second,
+            t_supply_c=supply_c,
+            t_return_c=return_temperature_in_celsius,
+        )
+        fuel_power = self.fuel_power_for_heat_in_watt(
+            heat_power_in_watt=stream.power_w,
+            return_temperature_in_celsius=return_temperature_in_celsius,
+            is_modulating=is_modulating,
+        )
+        return BoilerFiring(fuel_power_in_watt=fuel_power, stream=stream)
+
 
 class BoilerFiring(NamedTuple):
     """What one firing circuit of a boiler burns, and the flow, supply and heat its circuit publishes, in one step.

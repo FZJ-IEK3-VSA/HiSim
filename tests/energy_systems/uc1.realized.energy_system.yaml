@@ -180,7 +180,7 @@ components:
     inputs:
       - heating_curve
       - input: WaterTemperatureInputFromWaterStorage
-        from: hds.WaterTemperatureOutput
+        from: hds.WaterTemperatureAtStartOfStepInCelsius
     sizing_sources:
       minimal_thermal_power_in_watt: boiler.minimal_thermal_power_in_watt # unique provider, written for re-execution
       maximal_thermal_power_in_watt: boiler.maximal_thermal_power_in_watt # unique provider, written for re-execution

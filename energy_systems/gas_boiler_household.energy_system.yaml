@@ -71,7 +71,7 @@ components:
     inputs:
       - heating_curve
       - input: WaterTemperatureInputFromWaterStorage
-        from: hds.WaterTemperatureOutput
+        from: hds.WaterTemperatureAtStartOfStepInCelsius
   gas_meter:
     class: hisim.components.gas_meter.GasMeter
     preset: standard

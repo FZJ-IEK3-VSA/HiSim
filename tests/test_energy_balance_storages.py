@@ -241,25 +241,34 @@ def test_the_connected_diagram_runs_from_the_generators_through_the_storages(twi
 
 @pytest.mark.extendedbase2
 @pytest.mark.parametrize("setup", Expected.WITHOUT_BUFFER)
-def test_without_a_buffer_the_distribution_system_is_undeclared_and_the_tank_closes(
+def test_without_a_buffer_the_distribution_system_declares_its_pipe_water_node_and_closes(
     setup: str, tmp_path: Path
 ) -> None:
-    """The district-heating and the boiler house run; their distribution system is drawn as undeclared.
+    """The district-heating and the boiler house close every component and link without any undeclared node.
 
-    Without a buffer the distribution system publishes the previous step's heat (hisim-pnw7), and in
-    ``gas_boiler_household`` the boiler books a flow of its own on the loop the distribution system pumps
-    (hisim-boiler-circuit-flow-gap-g2mx), so its balance would not close; it declares no ports until they land. The
-    generator's space-heating circuit ends at it as an undeclared node, and a tank, where there is one, closes. Its
-    distribution loop still declares the floor heating's design supply, so the loop's statistics state the limit.
+    Without a buffer ``HeatDistribution`` models its pipe water with :class:`hisim.subcomponents.pipe_water_node.PipeWaterNode`
+    and declares its fluid loop, emitter delivery and pipe-water ``stored_change`` port (hisim-pnw7,
+    hisim-boiler-circuit-flow-gap-g2mx). Every component and link closes per step, no component is undeclared, and the
+    distribution loop still declares the floor heating's design supply.
     """
     results = run_household(tmp_path, setup)
     report = report_of(results)
     distribution = "hds" if setup == "gas_boiler_household" else "HeatDistributionSystem"
-    assert distribution in {item["component"] for item in report["undeclared"]}
+    assert not report["undeclared"]
     assert not report["loop_faults"]
+    assert report["verdict"] == "closes"
+    hds_entry = balance_entry(results, distribution)
+    closes_in_every_step(hds_entry)
+    assert port_roles(hds_entry) == {
+        f"loop {distribution}.WaterMassFlowHDS": ("consumption", "space_heating_heat"),
+        "HeatDeliveredInWatt": ("production", "space_heating_heat"),
+        "HeatDrawnForCoolingInWatt": ("consumption", "cooling"),
+        "ThermalEnergyIncreaseInPipeWater": ("stored_change", "space_heating_heat"),
+    }
     generator = "boiler" if setup == "gas_boiler_household" else "heating-Generator"
     links = overall_links(results)
-    assert ("space_heating_heat", generator, f"undeclared: {distribution}") in links
+    assert ("space_heating_heat", generator, distribution) in links
+    assert ("space_heating_heat", distribution, "building" if setup == "gas_boiler_household" else "Building") in links
     entry = report["statistics"]["loops"][f"loop {distribution}.WaterMassFlowHDS"]
     assert (entry["supplier"], entry["receiver"]) == (generator, distribution)
     assert entry["design_supply_limit_in_celsius"] == 35.0

@@ -73,7 +73,7 @@ def test_the_page_is_written_once_for_the_same_merge(tmp_path: Path, monkeypatch
 
 @pytest.mark.parametrize("its_ci_succeeded", [True, False])
 def test_the_ci_starts_on_the_page_written_anew(tmp_path: Path, its_ci_succeeded: bool) -> None:
-    """GitHub calls it a conflict, but it wakes nobody, and the CI sees the page before anybody merges it."""
+    """What GitHub calls a conflict wakes nobody, and the CI sees the page before anybody merges it."""
     stack = PageStack(tmp_path)
     ready_to_test(stack, 1, 2)
     stack.pull_requests[2]["mergeable"] = "CONFLICTING"

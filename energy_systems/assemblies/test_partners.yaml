@@ -53,7 +53,7 @@ partners:
       inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}, {$port: cooling}]
       ports:
         heating: {partner: [HeatDistribution, ElectricHeating], optional: true}   # ThermalPowerDelivered
-        cooling: {partner: SimpleAirConditioner, optional: true}                  # HeatRemovedByCoolingInWatt, ThermalPowerDelivered
+        cooling: {partner: SimpleAirConditioner, optional: true}                  # HeatRemovedByAirConditionerInWatt
       observes: [{flow: HEAT_TO_BUILDING}]                                       # HeatToHeatedZoneInWatt
   RoomThermostat:
     # The room thermostat: the house's room band, 20 °C heating and 25 °C cooling, which the building and the heating

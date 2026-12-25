@@ -187,7 +187,7 @@ class TestTheTable:
         for part in EconomicsOnlyCosts.COSTS[measure_id].parts:
             if part.size in (SizeBasis.ELEMENT_AREA, SizeBasis.STATED_AREA, SizeBasis.ROOF_COVERING_AREA, SizeBasis.PERIMETER_AREA):
                 assert part.element is not None
-            if part.size in (SizeBasis.STATED_AREA, SizeBasis.CAPACITY, SizeBasis.CARS_CHARGED_AT_HOME):
+            if part.size in (SizeBasis.STATED_AREA, SizeBasis.CAPACITY, SizeBasis.COOLING_CAPACITY, SizeBasis.CARS_CHARGED_AT_HOME):
                 assert part.option is not None
 
     def test_a_measure_that_buys_nothing_says_why(self) -> None:
@@ -402,6 +402,13 @@ class TestTheSizeBases:
         assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (1.0, Units.ANY)
         assert "states no cooling_rating_points" in result.subject_notes["air_conditioners"]
         assert facts["air_conditioners"].price_is_unknown
+
+    def test_an_evaporative_cooler_is_priced_by_the_capacity_it_states(self) -> None:
+        """It is not simulated, but its cooling point says how large it is."""
+        points = [{"outdoor_temperature_in_celsius": 35, "efficiency": 12.0, "capacity_in_watt": 4000}]
+        facts = facts_of({"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling", "cooling_rating_points": points}})
+
+        assert (facts.asset_class, facts.size, facts.size_unit) == (ComponentType.EVAPORATIVE_COOLER, 4.0, Units.KILOWATT)
 
     def test_one_unit_is_one_unit(self) -> None:
         """A consumer unit is one unit, priced per unit."""

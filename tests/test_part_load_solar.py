@@ -64,6 +64,14 @@ def test_above_the_threshold_the_controller_applies_the_rule_towards_its_maximum
 
 
 @pytest.mark.base
+def test_above_the_threshold_the_solar_controller_anchors_on_end_temperature_without_collector() -> None:
+    """With a simultaneous draw lowering ``T_wo`` below ``T_start``, the secant anchors on ``T_wo``."""
+    values = SolarControllerRig.values(start_c=75.0, end_c=82.0, end_without_collector_c=70.0)
+    expected = (80.025 - 70.0) / (82.0 - 70.0)
+    assert ControllerPasses.ratios(900, values, 3) == pytest.approx([expected] * 3, rel=1e-12)
+
+
+@pytest.mark.base
 def test_a_storage_above_the_backups_aim_but_below_the_maximum_keeps_the_sunny_pump_running_the_whole_step() -> None:
     """A storage that starts at 61 °C, above the backups' 60 °C aim, gets the whole step of a sunny collector.
 

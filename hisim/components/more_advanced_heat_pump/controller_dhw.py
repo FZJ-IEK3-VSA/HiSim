@@ -209,8 +209,9 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     #: The space-heating controller's signal (1 heating), which tells whether space heating asks for the heat pump
     #: while a hot-water charge has priority (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`).
     SpaceHeatingStateFromController = "SpaceHeatingStateFromController"
-    #: The tank sensor's temperature at the end of the step, from which the part-load rule sets the requested ratio.
+    #: The tank sensor's temperature at the end of the step, and without the heat pump, for part-load control.
     WaterTemperatureAtEndOfStepFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"
+    WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius"
     #: The actual part-load ratio the heat pump reports its hot-water charge ran with.
     ActualPartLoadRatioDhw = "ActualPartLoadRatioDhw"
     #: The highest hot-water supply the heat pump reports it reaches for a raised set temperature in this step, in °C: a
@@ -340,6 +341,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         self.dhw_part_load = PartLoadControl(
             self,
             end_temperature_input_name=self.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius,
+            end_temperature_without_circuit_input_name=self.WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius,
             actual_ratio_input_name=self.ActualPartLoadRatioDhw,
             requested_ratio_output_name=self.RequestedPartLoadRatioDhw,
             target_output_name=self.TargetTemperatureDhwInCelsius,
@@ -409,6 +411,13 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
                 MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius,
                 dhw_classname,
                 "WaterTemperatureAtEndOfStepInCelsius",
+            )
+        )
+        connections.append(
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius,
+                dhw_classname,
+                "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
             )
         )
         return connections

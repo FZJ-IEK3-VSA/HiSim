@@ -373,3 +373,40 @@ def test_the_unmet_hot_water_heat_is_reported_in_kilowatt_hours() -> None:
     (unmet,) = [entry for entry in entries if entry.name == "Unmet DHW heat demand"]
     assert unmet.value == 1.2
     assert unmet.unit == "kWh"
+
+
+@pytest.mark.base
+def test_the_tank_publishes_exact_end_temperatures_without_each_charging_circuit() -> None:
+    """Each ``Without*`` port equals the tank's end temperature solved with that circuit's flow set to zero."""
+    storage, stsv, fakes = Tank.with_fake_inputs(900)
+    stsv.set_output_value(fakes[0], 45.0)  # 45 l tap draw in 900 s (0.05 kg/s)
+    stsv.set_output_value(fakes[1], 70.0)  # primary supply
+    stsv.set_output_value(fakes[2], 0.15)  # primary flow
+    stsv.set_output_value(fakes[3], 82.0)  # secondary supply
+    stsv.set_output_value(fakes[4], 0.08)  # secondary flow
+    storage.state = simple_water_storage.DhwTankState(temperature_at_start_of_step_in_celsius=55.0)
+    storage.i_save_state()
+    storage.i_restore_state()
+    storage.i_simulate(0, stsv, False)
+
+    demand_in_kg_per_second = 45.0 * hydronics.Water.DENSITY_KG_PER_LITER / 900.0
+    expected_without_primary = Tank.step(
+        storage, 55.0, [hydronics.Inflow(0.0, 70.0), hydronics.Inflow(0.08, 82.0)], demand_in_kg_per_second
+    ).node.t_end_c
+    expected_without_secondary = Tank.step(
+        storage, 55.0, [hydronics.Inflow(0.15, 70.0), hydronics.Inflow(0.0, 82.0)], demand_in_kg_per_second
+    ).node.t_end_c
+    assert Tank.output(stsv, storage.water_temperature_at_end_of_step_without_heat_generator_channel) == pytest.approx(
+        expected_without_primary, abs=1e-12
+    )
+    assert Tank.output(
+        stsv, storage.water_temperature_at_end_of_step_without_secondary_heat_generator_channel
+    ) == pytest.approx(expected_without_secondary, abs=1e-12)
+
+    # With secondary flow at 0, ``WithoutSecondary`` equals the actual end temperature exactly.
+    stsv.set_output_value(fakes[4], 0.0)
+    storage.i_restore_state()
+    storage.i_simulate(0, stsv, False)
+    assert Tank.output(stsv, storage.water_temperature_at_end_of_step_without_secondary_heat_generator_channel) == Tank.output(
+        stsv, storage.water_temperature_at_end_of_step_in_celsius_channel
+    )

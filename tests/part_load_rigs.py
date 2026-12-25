@@ -270,6 +270,11 @@ class BoilerControllerRig:
                 lt.LoadTypes.TEMPERATURE,
                 lt.Units.CELSIUS,
             ),
+            "tank_end_without_boiler_c": (
+                controller.dhw_part_load.end_temperature_without_circuit_channel,
+                lt.LoadTypes.TEMPERATURE,
+                lt.Units.CELSIUS,
+            ),
             "actual_ratio": (controller.dhw_part_load.actual_ratio_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             "flow_set_c": (controller.supply_temperature_set_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
             "heating_season": (controller.heating_season_channel, lt.LoadTypes.ANY, lt.Units.ANY),
@@ -279,7 +284,13 @@ class BoilerControllerRig:
 
     @staticmethod
     def set_inputs(
-        stsv: Any, fakes: Dict[str, Any], *, tank_start_c: float, tank_end_c: float, actual_ratio: float = 1.0
+        stsv: Any,
+        fakes: Dict[str, Any],
+        *,
+        tank_start_c: float,
+        tank_end_c: float,
+        actual_ratio: float = 1.0,
+        tank_end_without_boiler_c: Optional[float] = None,
     ) -> None:
         """Write a heating-season step with a warm buffer, the given tank temperatures and the boiler's actual ratio.
 
@@ -289,11 +300,13 @@ class BoilerControllerRig:
             tank_start_c: The tank's start-of-step temperature, °C.
             tank_end_c: The tank's end-of-step temperature, °C.
             actual_ratio: The part-load ratio the boiler reports it ran with, from 0 to 1.
+            tank_end_without_boiler_c: The tank's end-of-step temperature without the boiler, °C; ``tank_start_c`` when omitted.
         """
         for name, value in (
             ("buffer_c", 60.0),
             ("tank_start_c", tank_start_c),
             ("tank_end_c", tank_end_c),
+            ("tank_end_without_boiler_c", tank_start_c if tank_end_without_boiler_c is None else tank_end_without_boiler_c),
             ("actual_ratio", actual_ratio),
             ("flow_set_c", 40.0),
             ("heating_season", 1.0),
@@ -444,6 +457,7 @@ class SolarControllerRig:
         end_c: Optional[float] = None,
         actual_ratio: float = 1.0,
         collector_above_storage_in_kelvin: float = 20.0,
+        end_without_collector_c: Optional[float] = None,
     ) -> Dict[str, float]:
         """Return the controller's inputs: the storage's temperatures, the collector's sensor and the pump's actual ratio.
 
@@ -455,6 +469,7 @@ class SolarControllerRig:
             end_c: The storage's end-of-step temperature, °C; ``start_c`` when omitted.
             actual_ratio: The part-load ratio the collector reports its pump ran with.
             collector_above_storage_in_kelvin: How far the collector's sensor reads above ``start_c``, K.
+            end_without_collector_c: The storage's end-of-step temperature without the collector, °C; ``start_c`` when omitted.
 
         Returns:
             The input values by field name.
@@ -463,6 +478,9 @@ class SolarControllerRig:
         return {
             controller_class.StorageTemperatureAtStartOfStepInCelsius: start_c,
             controller_class.StorageTemperatureAtEndOfStepInCelsius: start_c if end_c is None else end_c,
+            controller_class.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: (
+                start_c if end_without_collector_c is None else end_without_collector_c
+            ),
             controller_class.CollectorSensorTemperatureAtStartOfStepInCelsius: start_c
             + collector_above_storage_in_kelvin,
             controller_class.ActualPartLoadRatio: actual_ratio,

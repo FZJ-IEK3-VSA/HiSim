@@ -233,3 +233,62 @@ def test_a_tank_with_a_tap_draw_ends_in_the_band_and_the_draw_raises_the_ratio(s
         assert 60.0 <= end_in_celsius <= 60.0 + PartLoadRule.TARGET_BAND_IN_KELVIN
     assert 0.0 < without_draw_ratios[-1] < with_draw_ratios[-1] < 1.0
     assert with_draw_ratios[-2] == with_draw_ratios[-1]
+
+
+@pytest.mark.base
+def test_without_circuit_anchor_eliminates_two_cycle_when_draw_exceeds_remaining_rise() -> None:
+    """When a draw cools the tank below T_start by more than T_aim - T_start, anchoring on T_wo converges in 2 passes.
+
+    Reproduces the exact hisim-hydronics-fxix.17 case (T_start=44.99 °C, target=45.0 °C, draw pulls r=0 end temperature
+    down to 42.99 °C while full step reaches 53.0 °C): without T_wo the rule alternates 1 <-> small ratio forever; with
+    T_wo it lands inside the target band in <= 3 passes with zero alternation.
+    """
+    t_start = 44.99
+    target = 45.0
+    t_wo = 42.99
+
+    def store(ratio: float) -> float:
+        """Mildly concave mixed-node response from t_wo=42.99 °C at r=0 to 53.0 °C at r=1."""
+        return t_wo + 10.01 * -math.expm1(-0.8 * ratio) / -math.expm1(-0.8)
+
+    # Confirm old anchor (T_start) enters a 2-cycle:
+    r_old = 0.0
+    t_old = t_start
+    old_history = []
+    for _ in range(8):
+        r_old = PartLoadRule.next_part_load_ratio(
+            actual_ratio=r_old, start_temperature_in_celsius=t_start, end_temperature_in_celsius=t_old, target_temperature_in_celsius=target
+        )
+        old_history.append(r_old)
+        t_old = store(r_old)
+    assert old_history[-1] != old_history[-2]
+
+    # With exact r=0 anchor (end_temperature_without_circuit_in_celsius=t_wo), converges monotonically in <= 4 passes:
+    r_new = 0.0
+    t_new = t_start
+    new_history = []
+    for _ in range(6):
+        r_new = PartLoadRule.next_part_load_ratio(
+            actual_ratio=r_new,
+            start_temperature_in_celsius=t_start,
+            end_temperature_in_celsius=t_new,
+            target_temperature_in_celsius=target,
+            end_temperature_without_circuit_in_celsius=t_wo,
+        )
+        new_history.append(r_new)
+        t_new = store(r_new)
+    assert target <= t_new <= target + PartLoadRule.TARGET_BAND_IN_KELVIN
+    assert new_history[-1] == new_history[-2] == new_history[-3]
+
+
+@pytest.mark.base
+def test_without_circuit_already_at_or_above_target_returns_zero_immediately() -> None:
+    """If another active coil already lifts the tank to target (T_wo >= target), this circuit stops in 1 pass."""
+    ratio = PartLoadRule.next_part_load_ratio(
+        actual_ratio=0.5,
+        start_temperature_in_celsius=55.0,
+        end_temperature_in_celsius=62.0,
+        target_temperature_in_celsius=60.0,
+        end_temperature_without_circuit_in_celsius=60.5,
+    )
+    assert ratio == 0.0

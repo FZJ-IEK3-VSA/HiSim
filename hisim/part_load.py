@@ -123,29 +123,23 @@ class PartLoadRule:
         start_temperature_in_celsius: float,
         end_temperature_in_celsius: float,
         target_temperature_in_celsius: float,
+        end_temperature_without_circuit_in_celsius: Optional[float] = None,
     ) -> float:
-        """Return the requested ratio for the next pass, from the actual ratio and the store's start and end temperature.
+        """Return the requested ratio for the next pass, from the actual ratio and the store's temperatures.
 
-        The cases, in this order, the first that applies deciding:
-
-        | case | next requested ratio |
-        |---|---|
-        | the store starts at or above the target | 0 |
-        | the store ends inside the target band | the actual ratio, unchanged |
-        | the store ends at or below its start temperature (the draw dominates) | 1 |
-        | the device ran nothing and the store ends below the target | 1 |
-        | otherwise | ``r_actual (T_aim - T_start) / (T_end - T_start)``, clamped to [0, 1] |
-
-        Example: with a 60 °C target, a tank that starts at 58.4 °C and ends at 63.5 °C after a whole step gives
-        0.319; one that ends at 57.0 °C gives 1; one that ends at 60.03 °C keeps the actual ratio it ran.
+        When ``end_temperature_without_circuit_in_celsius`` (the store's end temperature at ratio 0, including any draw,
+        standby loss and other active coils) is supplied, the secant anchors at ``(0, T_wo)`` instead of
+        ``(0, T_start)``, eliminating the 2-cycle alternation when a draw cools the store below ``T_start`` by more than
+        ``T_aim - T_start`` (bead hisim-hydronics-fxix.17). Without it, ``T_start`` stands in for ratio 0.
 
         Args:
             actual_ratio: The part-load ratio the device reports it ran with, from 0 to 1.
             start_temperature_in_celsius: The store's temperature at the start of the step, in °C.
-            end_temperature_in_celsius: The store's temperature at the end of the step, as the controller reads it in
-                this pass, in °C.
+            end_temperature_in_celsius: The store's temperature at the end of the step, in °C.
             target_temperature_in_celsius: The store temperature at which the controller ends its device's charge,
                 in °C.
+            end_temperature_without_circuit_in_celsius: Optional exact end temperature of the store with this circuit
+                idle (ratio 0), in °C.
 
         Returns:
             The requested ratio to publish, from 0 to 1.
@@ -156,15 +150,25 @@ class PartLoadRule:
         cls.validated_ratio(actual_ratio, "The part-load rule's actual ratio")
         if start_temperature_in_celsius >= target_temperature_in_celsius:
             return 0.0
+        if (
+            end_temperature_without_circuit_in_celsius is not None
+            and end_temperature_without_circuit_in_celsius >= target_temperature_in_celsius
+        ):
+            return 0.0
         deviation_in_kelvin = end_temperature_in_celsius - target_temperature_in_celsius
         if 0.0 <= deviation_in_kelvin <= cls.TARGET_BAND_IN_KELVIN:
             return actual_ratio
-        rise_in_kelvin = end_temperature_in_celsius - start_temperature_in_celsius
+        zero_ratio_in_celsius = (
+            start_temperature_in_celsius
+            if end_temperature_without_circuit_in_celsius is None
+            else end_temperature_without_circuit_in_celsius
+        )
+        rise_in_kelvin = end_temperature_in_celsius - zero_ratio_in_celsius
         if rise_in_kelvin <= 0.0:
             return 1.0
         if actual_ratio == 0.0 and deviation_in_kelvin < 0.0:
             return 1.0
-        needed_in_kelvin = cls.aim_temperature_in_celsius(target_temperature_in_celsius) - start_temperature_in_celsius
+        needed_in_kelvin = cls.aim_temperature_in_celsius(target_temperature_in_celsius) - zero_ratio_in_celsius
         return min(1.0, max(0.0, actual_ratio * needed_in_kelvin / rise_in_kelvin))
 
     @staticmethod
@@ -221,20 +225,9 @@ class PartLoadControl:
         target_output_name: str,
         device_description: str,
         controls_a_store: bool = True,
+        end_temperature_without_circuit_input_name: Optional[str] = None,
     ) -> None:
-        """Add the end-temperature and actual-ratio inputs and the requested-ratio and target outputs to ``controller``.
-
-        Args:
-            controller: The L1 controller this part belongs to; its simulation parameters decide the threshold.
-            end_temperature_input_name: The field name of the input that reads the store's end-of-step temperature.
-            actual_ratio_input_name: The field name of the input that reads the actual ratio the device ran with.
-            requested_ratio_output_name: The field name of the requested-ratio output.
-            target_output_name: The field name of the target temperature output.
-            device_description: How the output descriptions name the device and its store, for example "the boiler's
-                hot-water charge".
-            controls_a_store: Whether the controller is configured with the store, so the two inputs must be wired.
-                A controller configured without it still publishes the requested ratio, always 0, for its device.
-        """
+        """Add the end-temperature, optional without-circuit end-temperature, actual-ratio, requested-ratio and target channels."""
         self.runs_part_load: bool = controller.my_simulation_parameters.runs_part_load()
         self.end_temperature_channel: ComponentInput = controller.add_input(
             controller.component_name,
@@ -242,6 +235,17 @@ class PartLoadControl:
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             controls_a_store,
+        )
+        self.end_temperature_without_circuit_channel: Optional[ComponentInput] = (
+            None
+            if end_temperature_without_circuit_input_name is None
+            else controller.add_input(
+                controller.component_name,
+                end_temperature_without_circuit_input_name,
+                lt.LoadTypes.TEMPERATURE,
+                lt.Units.CELSIUS,
+                False,
+            )
         )
         self.actual_ratio_channel: ComponentInput = controller.add_input(
             controller.component_name,
@@ -336,11 +340,18 @@ class PartLoadControl:
             return 0.0
         if not self.runs_part_load:
             return 1.0
+        end_without_circuit_c = (
+            stsv.get_input_value(self.end_temperature_without_circuit_channel)
+            if self.end_temperature_without_circuit_channel is not None
+            and self.end_temperature_without_circuit_channel.source_output is not None
+            else None
+        )
         return PartLoadRule.next_part_load_ratio(
             actual_ratio=self.actual_ratio(stsv),
             start_temperature_in_celsius=start_temperature_in_celsius,
             end_temperature_in_celsius=stsv.get_input_value(self.end_temperature_channel),
             target_temperature_in_celsius=target_temperature_in_celsius,
+            end_temperature_without_circuit_in_celsius=end_without_circuit_c,
         )
 
     def publish_held(self, stsv: SingleTimeStepValues) -> None:

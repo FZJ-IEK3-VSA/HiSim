@@ -3,7 +3,7 @@
 import json
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
@@ -21,6 +21,10 @@ class FakeGitHub:
     def __init__(self, files: Dict[int, List[Dict[str, Any]]], events: Dict[int, List[Dict[str, Any]]], **pull_request: Any) -> None:
         """Hold one open pull request per entry of ``files``; ``pull_request`` overrides fields of all of them."""
         self.files, self.events, self.pull_request = files, events, pull_request
+        #: The branch of every pull request, newest commit first: name, number of parents, files. The panel saw ``seen``.
+        self.commits: List[Tuple[str, int, List[Dict[str, Any]]]] = []
+        self.seen = ""
+        self.marked: List[str] = []
         self.labelled: List[str] = []
         self.unlabelled: List[str] = []
         self.client = PanelClient(runner=self.answer)
@@ -39,6 +43,16 @@ class FakeGitHub:
             number = int(path.split("/")[-2])
             items = self.files[number] if "/files" in path else self.events.get(number, [])
             out = "\n".join(json.dumps(item, ensure_ascii=False) for item in items)
+        elif "/statuses/" in " ".join(cmd):
+            self.marked.append(" ".join(cmd[4:]))
+        elif path.endswith("/status"):
+            context = "review panel" if path.split("/")[-2] == self.seen else "another check"
+            out = json.dumps({"statuses": [{"context": context}]})
+        elif "/commits/" in path:
+            names = [name for name, _, _ in self.commits]
+            at = next(index for index, name in enumerate(names) if name.startswith(path.split("/")[-1]))
+            before = [{"sha": sha} for sha in [*names[at + 1:at + 2], "merged"][:self.commits[at][1]]]
+            out = json.dumps({"sha": names[at], "parents": before, "files": self.commits[at][2]})
         elif "POST" in cmd:
             self.labelled.append(f"{cmd[4].split('/')[-2]} {path}")
         elif "DELETE" in cmd:
@@ -131,6 +145,74 @@ def test_a_pull_request_for_the_panel_is_not_ready_to_merge() -> None:
 
     assert github.labelled == ["7 labels[]=review: panel"]
     assert github.unlabelled == ["repos/FZJ-IEK3-VSA/HiSim/issues/7/labels/ready%20to%20merge"]
+
+
+@pytest.mark.parametrize(
+    ("lines", "moved", "reason"),
+    [
+        (114, 81, "114 lines of Python in hisim/ changed after the panel's round"),
+        (101, 0, "101 lines of Python in hisim/ changed after the panel's round"),
+        (43, 0, None),
+        (100, 0, None),
+        (31, 2, "31 lines of Python in hisim/ and 2 golden references changed after the panel's round"),
+        (30, 2, None),
+        (0, 81, None),
+    ],
+)
+def test_another_round_takes_more_than_small_fixes(lines: int, moved: int, reason: Optional[str]) -> None:
+    """Catches a second round for small fixes or for an update of the golden references, and none for a rewritten calculation."""
+    files = [ChangedFile("hisim/a.py", "modified", lines), ChangedFile("tests/test_a.py", "modified", 500)]
+    files += [ChangedFile(f"golden_references/{number}.json", "modified", 2) for number in range(moved)]
+    assert PanelRule.reason_for_another_round(files) == reason
+
+
+def _after_a_round(lines: int, seen: str = "c1", **fields: Any) -> FakeGitHub:
+    """A pull request the panel saw at ``seen``, changed in ``c2``, then merged with ``main``, which brought 900 lines."""
+    def code(number: int) -> List[Dict[str, Any]]:
+        return [{"filename": "hisim/a.py", "status": "modified", "changes": number}]
+
+    labels = [{"name": "reviewed: opus"}, {"name": PanelRule.DONE_LABEL}, {"name": PanelClient.READY_LABEL}]
+    github = FakeGitHub({7: _large()}, {7: [{"event": "labeled", "label": {"name": PanelRule.LABEL}}]}, **{"headRefOid": "c3", "labels": labels, **fields})
+    github.commits, github.seen = [("c3", 2, code(900)), ("c2", 1, code(lines)), ("c1", 1, code(800)), ("c0", 0, [])], seen
+    return github
+
+
+def test_much_new_code_after_a_round_goes_to_the_panel_again() -> None:
+    """Catches a pull request the owner merges although the panel never saw the calculation it now holds."""
+    github = _after_a_round(lines=114)
+
+    assert github.label()["labelled"] == [{"pr": 7, "reason": "114 lines of Python in hisim/ changed after the panel's round"}]
+    assert github.labelled == ["7 labels[]=review: panel"]
+    assert [path.split("/")[-1] for path in github.unlabelled] == ["ready%20to%20merge", "reviewed%3A%20panel"]
+
+
+@pytest.mark.parametrize(("lines", "seen"), [(43, "c1"), (114, "c3"), (114, "rebased away")])
+def test_small_fixes_merges_and_a_rebase_need_no_other_round(lines: int, seen: str) -> None:
+    """Catches the lines of a merge being counted, those the panel saw, or all of them when its version is gone."""
+    github = _after_a_round(lines, seen)
+
+    assert not github.label()["labelled"] and not github.labelled and not github.unlabelled
+
+
+def test_the_reason_for_another_round_reaches_the_command_next() -> None:
+    """Catches ``ready to merge`` on a pull request between the change and the hourly run of the rule."""
+    github = _after_a_round(lines=114)
+
+    [pull_request] = github.client.open_pull_requests()
+
+    assert "114 lines" in (github.client.still_to_be_asked(pull_request) or "")
+
+
+def test_the_version_the_panel_saw_is_marked_by_its_full_name() -> None:
+    """Catches the short name of the report, which GitHub refuses for a status."""
+    github = _after_a_round(lines=1)
+    github.commits = [("c1" + "0" * 38, 0, [])]
+
+    github.client.record_round("c1", "30 findings, 11 led to a change")
+
+    assert len(github.marked) == 1
+    marked = github.marked[0]
+    assert f"statuses/c1{'0' * 38} " in marked and "context=review panel" in marked and "30 findings, 11 led to a change" in marked
 
 
 def test_a_dry_run_changes_nothing() -> None:

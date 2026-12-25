@@ -63,6 +63,7 @@ class FakeGitHub:
         ({}, []),
         ({"isDraft": True}, ["it is a draft"]),
         ({"labels": [{"name": "run-ci"}]}, ["no review"]),
+        ({"labels": [{"name": "reviewed: panel"}]}, ["no review"]),
         ({"labels": [{"name": "reviewed: opus"}, {"name": "review: panel"}]}, ["the review panel is not done, 'review: panel' is still set; run the command findings"]),
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "FAILURE")]}, ["CI failed: quality job"]),
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "", "IN_PROGRESS")]}, ["CI is running"]),
@@ -78,7 +79,7 @@ class FakeGitHub:
         ({"mergeable": "CONFLICTING"}, ["conflicts with main"]),
         ({"mergeable": "UNKNOWN"}, ["GitHub has not worked out yet whether it conflicts"]),
     ],
-    ids=["ready", "draft", "not reviewed", "panel not done", "failed", "running", "skipped", "tests skipped", "nightly failed", "older failure",
+    ids=["ready", "draft", "not reviewed", "only the panel", "panel not done", "failed", "running", "skipped", "tests skipped", "nightly failed", "older failure",
          "newer failure", "idle runs after it", "commit status", "waiting commit status", "commit status in error", "conflict", "unknown"],
 )
 def test_what_a_pull_request_misses(fields: Dict[str, Any], missing: List[str]) -> None:
@@ -121,7 +122,7 @@ def test_a_large_change_goes_to_the_panel_first(was_asked: bool) -> None:
 
     result = next_pull_requests(github.client, dry_run=False)
 
-    assert [entry["missing"] for entry in result["waiting"]] == ([] if was_asked else [[ReadyRule.PANEL_NOT_ASKED]])
+    assert [entry["missing"] for entry in result["waiting"]] == ([] if was_asked else [[f"{ReadyRule.PANEL_NOT_ASKED}: 101 changed lines of Python in hisim/"]])
     assert github.changes == (["POST 7/labels"] if was_asked else [])
 
 

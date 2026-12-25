@@ -47,11 +47,13 @@ class PullRequestSnapshot:
 
     #: The reviewer sets one of these once every finding is settled, and takes it off when the content changes.
     REVIEWED_LABEL_PREFIX: ClassVar[str] = "reviewed:"
+    #: The panel's round is over. It comes after the first review and does not replace it.
+    PANEL_DONE_LABEL: ClassVar[str] = "reviewed: panel"
 
     @property
     def is_reviewed(self) -> bool:
         """Whether somebody has reviewed it and settled the findings, for example with the label ``reviewed: opus``."""
-        return any(label.startswith(self.REVIEWED_LABEL_PREFIX) for label in self.labels)
+        return any(label.startswith(self.REVIEWED_LABEL_PREFIX) and label != self.PANEL_DONE_LABEL for label in self.labels)
 
 
 @dataclass(frozen=True)

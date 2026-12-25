@@ -18,7 +18,7 @@ It applies to people and agents alike.
    they contain the same fault. `follow --wait` does the same every 90 seconds, and after each merge it runs the test files
    both sides changed before it pushes the next pull request.
 4. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes
-   the label `review: panel` off. `python -m scripts.pr_stack next` then sets `ready to merge` if nothing else is missing. Only the owner merges.
+   the label `review: panel` off and sets `reviewed: panel`. `python -m scripts.pr_stack next` then sets `ready to merge` if nothing else is missing. Only the owner merges.
 
 ## 2. The first review
 
@@ -68,8 +68,11 @@ python -m scripts.pr_stack findings --wait   # returns when there is a report no
 - **The owner decides** what changes behaviour or results. Each question states the situation, the measured effect,
   the options and a recommendation, so that it can be answered without the report. Small valid findings are fixed
   without asking.
-- Fixes land as new commits on the branch (AGENTS.md, "Pull requests and merging"). Another round is asked for only
-  after large new changes, not after fixes, a rebase or a golden update.
+- Fixes land as new commits on the branch (AGENTS.md, "Pull requests and merging"). The panel gets a second
+  round only after large new changes: `settle` marks the version it saw, and `panel` sets `review: panel` again when the
+  branch's own commits since then change more than 100 lines of Python in `hisim/`, or more than 30 and golden references
+  too. Small fixes, tests, texts, merges and a golden update alone need none. Until then `next` does not call the pull
+  request ready.
 
 ## 5. Which lenses are worth their time
 

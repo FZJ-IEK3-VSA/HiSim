@@ -1,8 +1,8 @@
 """The commands ``findings``, ``settle`` and ``lenses``: what the review panel found, and which of its lenses are worth their time.
 
 The panel posts on jugit, so nobody sees on GitHub that a round is over. ``findings`` fetches the reports and says for each
-pull request with the label ``review: panel`` what comes next. ``settle`` ends a round: it takes the label off, but only with a
-verdict on every finding, which it adds to a table. ``lenses`` sums that table up per lens. So the table fills by itself, and
+pull request with the label ``review: panel`` what comes next. ``settle`` ends a round: it puts ``reviewed: panel`` in the place
+of that label, but only with a verdict on every finding, which it adds to a table. ``lenses`` sums that table up per lens. So the table fills by itself, and
 no pull request gets past the panel without an entry. How a finding is judged is ``system_docs/pull_request_reviews.md``.
 """
 
@@ -23,7 +23,7 @@ from typing import Any, ClassVar, Dict, List, Sequence, Tuple
 
 from scripts.pr_stack.checks import PullRequestSnapshot
 from scripts.pr_stack.client import StackClient
-from scripts.pr_stack.panel import PanelRule
+from scripts.pr_stack.panel import PanelClient, PanelRule
 
 
 @unique
@@ -193,6 +193,10 @@ class ReviewFolder:
                 for row in csv.DictReader(file)
             ]
 
+    def is_settled(self, pr_number: int, report: Report) -> bool:
+        """Return whether the round of a report is in the table."""
+        return any((row.pull_request, row.head) == (pr_number, report.head) for row in self.table())
+
     def add(self, rows: Sequence[LensRow]) -> None:
         """Add a round to the table; rows of the same version of the same pull request are replaced."""
         rounds = {(row.pull_request, row.head) for row in rows}
@@ -245,9 +249,12 @@ def lens_summary(rows: Sequence[LensRow]) -> List[Dict[str, Any]]:
 
 
 def state_of(pull_request: PullRequestSnapshot, reviews: ReviewFolder) -> Dict[str, Any]:
-    """Fetch the report on a pull request that is with the panel and say what comes next."""
+    """Fetch the report on a pull request that is with the panel and say what comes next.
+
+    While the panel looks a second time, the newest report is still that of the first round, which is settled.
+    """
     number = pull_request.number
-    if not reviews.fetch(number):
+    if not reviews.fetch(number) or reviews.is_settled(number, reviews.report(number)):
         return {"pr": number, "next": "wait, the panel's round is not over"}
     report = reviews.report(number)
     state: Dict[str, Any] = {"pr": number, "report": str(reviews.report_file(number)), "findings": len(report.findings)}
@@ -273,16 +280,25 @@ def run_findings(args: argparse.Namespace) -> int:
 
 
 def run_settle(args: argparse.Namespace) -> int:
-    """End a pull request's round: add it to the table and take the panel's label off."""
-    reviews = ReviewFolder(args.folder)
+    """End a pull request's round: mark the version the panel saw, change the labels and add the round to the table.
+
+    The table comes last. If GitHub fails before, the command can be repeated.
+    """
+    reviews, client = ReviewFolder(args.folder), PanelClient(repo=args.repo)
     try:
         report = reviews.report(args.pr)
         rows = rows_of_round(args.pr, report, reviews.judgements(args.pr, report), args.acted)
+        with_panel = [item.number for item in client.open_pull_requests() if PanelRule.LABEL in item.labels]
+        if reviews.is_settled(args.pr, report) and args.pr in with_panel:
+            raise Incomplete(f"the report on {report.head} is settled, and the panel was asked again since; wait for the new report")
     except (Incomplete, FileNotFoundError) as missing:
         raise SystemExit(f"#{args.pr} stays with the panel: {missing}") from missing
+    client.record_round(report.head, f"{len(report.findings)} findings, {len(args.acted)} led to a change")
+    client.ensure_label(PanelRule.DONE_LABEL, PanelRule.LABEL_COLOR, PanelRule.DONE_LABEL_DESCRIPTION)
+    client.add_label(args.pr, PanelRule.DONE_LABEL)
+    client.remove_label(args.pr, PanelRule.LABEL)
     reviews.add(rows)
-    StackClient(repo=args.repo).remove_label(args.pr, PanelRule.LABEL)
-    print(json.dumps({"pr": args.pr, "findings": len(report.findings), "led_to_a_change": len(args.acted), "label": f"'{PanelRule.LABEL}' removed"}))
+    print(json.dumps({"pr": args.pr, "findings": len(report.findings), "led_to_a_change": len(args.acted), "label": PanelRule.DONE_LABEL}))
     return 0
 
 
@@ -305,7 +321,7 @@ def add_command(commands: Any) -> None:
     findings.add_argument("--wait", action="store_true", help="Wait until there is a report nobody has judged.")
     findings.add_argument("--interval", type=float, default=300.0, help="Seconds between two looks while waiting (default: 300).")
     findings.set_defaults(run=run_findings)
-    settle = commands.add_parser("settle", help="End a pull request's round: record the verdicts and take the panel's label off.")
+    settle = commands.add_parser("settle", help="End a pull request's round: record the verdicts and set 'reviewed: panel'.")
     settle.add_argument("--pr", type=int, required=True)
     settle.add_argument("--acted", type=int, nargs="*", required=True, metavar="N", help="The findings that led to a change; none if none did.")
     settle.set_defaults(run=run_settle)

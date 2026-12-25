@@ -31,7 +31,7 @@ class ReadyRule:
     #: What GitHub says about conflicts until it has worked them out.
     UNKNOWN = "UNKNOWN"
     CONFLICTS_UNKNOWN = "GitHub has not worked out yet whether it conflicts"
-    PANEL_NOT_ASKED = "the review panel has not been asked yet, run the command panel"
+    PANEL_NOT_ASKED = "the review panel has to look at it first, run the command panel"
 
     @classmethod
     def missing(cls, pull_request: PullRequestSnapshot, mergeable: str) -> List[str]:
@@ -114,8 +114,9 @@ def next_pull_requests(client: NextClient, dry_run: bool) -> dict[str, Any]:
         else:
             checked, mergeable = client.with_checks(listed.number)
             missing = ReadyRule.missing(checked, mergeable)
-            if not missing and client.still_to_be_asked(checked):  # asked last, it takes two more questions to GitHub
-                missing = [ReadyRule.PANEL_NOT_ASKED]
+            reason = None if missing else client.still_to_be_asked(checked)  # asked last, it takes more questions to GitHub
+            if reason is not None:
+                missing = [f"{ReadyRule.PANEL_NOT_ASKED}: {reason}"]
         entry: dict[str, Any] = {"pr": listed.number, "branch": listed.head_ref, "after_it": _followers(listed, all_open)}
         if missing:
             waiting.append({**entry, "missing": missing})

@@ -531,9 +531,9 @@
     "unit": "kg",
     "value": 6.4745
   },
-  "BUI1.Energy Management System.Priority for Input_Battery1_AcBatteryPowerUsed_3 (L2EMSElectricityController)": {
+  "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery1 (L2EMSElectricityController)": {
     "building": "BUI1",
-    "name": "Priority for Input_Battery1_AcBatteryPowerUsed_3",
+    "name": "Priority for AcBatteryPowerUsedFromBattery1",
     "source": {
       "assembly": null,
       "import": null,
@@ -546,9 +546,9 @@
     "unit": "-",
     "value": 0.0
   },
-  "BUI1.Energy Management System.Priority for Input_Battery2_AcBatteryPowerUsed_4 (L2EMSElectricityController)": {
+  "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery2 (L2EMSElectricityController)": {
     "building": "BUI1",
-    "name": "Priority for Input_Battery2_AcBatteryPowerUsed_4",
+    "name": "Priority for AcBatteryPowerUsedFromBattery2",
     "source": {
       "assembly": null,
       "import": null,
@@ -561,9 +561,9 @@
     "unit": "-",
     "value": 1.0
   },
-  "BUI1.Energy Management System.Priority for Input_CHP1_ElectricityOutput_5 (L2EMSElectricityController)": {
+  "BUI1.Energy Management System.Priority for ElectricityOutputFromCHP1 (L2EMSElectricityController)": {
     "building": "BUI1",
-    "name": "Priority for Input_CHP1_ElectricityOutput_5",
+    "name": "Priority for ElectricityOutputFromCHP1",
     "source": {
       "assembly": null,
       "import": null,
@@ -576,9 +576,9 @@
     "unit": "-",
     "value": 2.0
   },
-  "BUI1.Energy Management System.Priority for Input_CHP2_ElectricityOutput_6 (L2EMSElectricityController)": {
+  "BUI1.Energy Management System.Priority for ElectricityOutputFromCHP2 (L2EMSElectricityController)": {
     "building": "BUI1",
-    "name": "Priority for Input_CHP2_ElectricityOutput_6",
+    "name": "Priority for ElectricityOutputFromCHP2",
     "source": {
       "assembly": null,
       "import": null,

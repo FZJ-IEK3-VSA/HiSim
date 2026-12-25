@@ -1020,9 +1020,9 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="results.component_declared", codes=("AR-10",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN, when="after the run",
-            enforcement="L (CI makes it E, §6.9)", checks="a component declares ports or is exempt with a reason",
+            enforcement="E (since hisim-sankey-enforcement-4f03)", checks="a component declares ports or is exempt with a reason",
             lives="hisim/setup_rules/results.py:ComponentDeclared",
-            note="the undeclared components are found by hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.collect",
+            note="waived for demo; enforces MT-01/MT-02 in non-demo runs; found by hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.collect",
         ),
         RuleRecord(
             rule_id="results.heating_only_loop_never_cools", codes=("AR-11",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,

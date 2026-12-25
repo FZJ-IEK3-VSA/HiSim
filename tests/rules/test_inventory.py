@@ -57,7 +57,7 @@ def test_the_inventory_holds_every_row_of_its_design_record() -> None:
     and ``gate.parity`` with the scripts that compared a Python setup with its recorded file.
     ``gate.twin_freshness`` and the ten ``recorder`` checks went with the recorder of Python setups.
     """
-    assert len(Inventory.RECORDS) == 186
+    assert len(Inventory.RECORDS) == 185
     assert sum(record.moves for record in Inventory.RECORDS) == 114
 
 

@@ -13,10 +13,9 @@ on an exempt component or a meter) require the two rules of the table, and ``AR-
 requires those two, since a balance that left out what it could not read is not the run's. ``AR-04`` to ``AR-06``
 and the meter rules of ``hisim/setup_rules/meters.py`` require ``AR-03``: a balance read from NaN reports nothing
 useful. ``AR-11`` (no supplier of a loop that may not cool removes heat from its water) requires ``AR-03`` too.
-``AR-09`` (an unlinked port) refuses every run but a demo's (the acceptance of the complete Sankeys); ``AR-10``
-(an undeclared component) only logs, as the balance report has always listed it without failing the run, until the
-heat distribution system without a buffer declares its ports (bead hisim-sankey-enforcement-4f03). The codes follow
-the rows of the inventory. No rule raises: the balance
+``AR-09`` (an unlinked port) and ``AR-10`` (an undeclared component) refuse every run but a demo's (the acceptance of
+the complete Sankeys, bead hisim-sankey-enforcement-4f03), so ``MT-01`` and ``MT-02`` are always enforced in non-demo
+runs. The codes follow the rows of the inventory. No rule raises: the balance
 records what it cannot read, and the rules report it.
 
 The balance is imported where it is read, by the subject's ``read_energy_balance``, so that collecting the rules
@@ -501,9 +500,10 @@ class ComponentDeclared(EnergyBalanceRule):
     no port is undeclared.
 
     Why: the balance cannot see the flows of an undeclared component; the Sankey draws it as a node of its own, and
-    while one exists, the meter rules (``MT-01``, ``MT-02``) only report what they find. The rule only logs, as the
-    balance report has always listed the undeclared components; ``tests/test_energy_port_coverage.py`` refuses a class
-    that does neither in CI.
+    while one exists, the meter rules (``MT-01``, ``MT-02``) would not know whether a meter reads an undeclared flow.
+    Refusing every non-demo run with an undeclared component (bead hisim-sankey-enforcement-4f03) ensures ``MT-01``
+    and ``MT-02`` are enforced in every residential and plant run. A demo does not run the rule: example setups such
+    as ``simple_system_setup_one`` and ``simple_system_setup_two`` use illustrative components that declare no ports.
 
     Example of a fault: ``Building (Building) declares no energy port and states no reason to be exempt: the balance
     draws it as an undeclared node``.
@@ -515,9 +515,17 @@ class ComponentDeclared(EnergyBalanceRule):
     CODE = "AR-10"
     NAME = "component-declared"
     STAGE = RuleStage.AFTER_RUN
-    ENFORCED = False
+    ENFORCED = True
     # The balance is read once its ports are known to be finite; an undeclared component is found by the same read.
     REQUIRES = frozenset({"AR-03"})
+    WAIVED_FOR = MappingProxyType(
+        {
+            SetupKind.DEMO: (
+                "a demo may run illustrative components that declare no energy ports; undeclared components are still "
+                "reported in the balance"
+            )
+        }
+    )
 
     def check(self, subject: RunResults) -> Sequence[Fault]:
         """Return one fault per component that declares no port, is not exempt and is no meter."""

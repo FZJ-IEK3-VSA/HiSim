@@ -10,12 +10,12 @@ from hisim.energy_system.assemblies.addresses import config_overrides
 from hisim.energy_system.assemblies.parameters import select
 from hisim.energy_system.assemblies.reader import AssemblyReader
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.assemblies.testing import checks
-from hisim.energy_system.assemblies.testing.isolation import run_isolation
-from hisim.energy_system.assemblies.testing.partners import TestPartnerRegistry
-from hisim.energy_system.assemblies.testing.samples import ParameterSpace
 from hisim.energy_system.errors import EnergySystemAssemblyError
+from tests.assemblies import checks
 from tests.assemblies.helpers import EMPTY_CONTRACT
+from tests.assemblies.isolation import run_isolation
+from tests.assemblies.partners import TestPartnerRegistry
+from tests.assemblies.samples import ParameterSpace
 
 LIBRARY = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
 

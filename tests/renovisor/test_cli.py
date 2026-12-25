@@ -20,13 +20,12 @@ from typing import Any, Dict, List
 
 import pytest
 
-from hisim.calculation_progress import ProgressLine, ProgressWriter
+from hisim.calculation_progress import ProgressEvent, ProgressLine, ProgressWriter, SimulationProgress
 from hisim.economics.staged_record import EconomicsStageRecord
 from hisim.renovisor.__main__ import RenovisorCommandLine
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.run import Calculation, ExitCode, LifecycleCosts, Outputs
 from hisim.renovisor.simulation import SimulationParameters
-from hisim.simulator import ProgressEvent, SimulationProgress
 
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 

@@ -13,10 +13,11 @@ from typing import List
 
 import pytest
 
+from hisim.calculation_progress import ProgressEvent, SimulationProgress
 from hisim.components import example_component
 from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
-from hisim.simulator import ProgressEvent, SimulationProgress, Simulator
+from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
 
 pytestmark = pytest.mark.base

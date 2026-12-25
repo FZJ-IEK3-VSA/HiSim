@@ -11,8 +11,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from hisim.calculation_progress import Phase, ProgressLine, ProgressWriter
-from hisim.simulator import ProgressEvent, SimulationProgress
+from hisim.calculation_progress import Phase, ProgressEvent, ProgressLine, ProgressWriter, SimulationProgress
 
 pytestmark = pytest.mark.base
 

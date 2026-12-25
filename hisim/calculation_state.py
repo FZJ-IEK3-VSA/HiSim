@@ -227,7 +227,6 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.economics.reporting.summary:_ASSUMPTION_VALUE_FORMATS", "the display format per assumption kind", "the assumption kind", StateKind.PURE),
     SurveyEntry("hisim.economics.uncertainty:UncertainValue.ZERO", "the shared exact-zero band", "nothing", StateKind.PURE),
     # -- energy system ----------------------------------------------------------------------------
-    SurveyEntry("hisim.energy_system.assemblies.testing.isolation:SIMULATION_PARAMETERS", "the isolation harness's fixed parameters", "nothing", StateKind.PURE),
     SurveyEntry("hisim.energy_system.names:NameRules._ADMITTED_EXPANDED_NAMES", "the admitted expanded component names", "the name", StateKind.PURE),
     # -- RenoVisor translator ---------------------------------------------------------------------
     SurveyEntry("hisim.renovisor.apply:MeasureRegistry.BY_ID", "the measure-application functions by measure id", "the measure id", StateKind.PURE),

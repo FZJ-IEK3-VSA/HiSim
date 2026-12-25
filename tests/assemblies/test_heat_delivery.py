@@ -5,9 +5,9 @@ from typing import ClassVar, List
 
 import pytest
 
-from hisim.energy_system.assemblies.testing.checks import HeatDelivery
-from hisim.energy_system.assemblies.testing.isolation import SIMULATION_PARAMETERS
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from tests.assemblies.checks import HeatDelivery
+from tests.assemblies.isolation import SIMULATION_PARAMETERS
 
 pytestmark = pytest.mark.assemblies
 

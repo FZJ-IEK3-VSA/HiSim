@@ -1261,7 +1261,7 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="gate.assembly_contracts_run_balance_finite_bounds", nature=RuleNature.GATE, when="CI", enforcement="E", checks="per sample",
-            lives="tests/assemblies/test_library_contracts.py; hisim/energy_system/assemblies/testing/checks.py", note="L",
+            lives="tests/assemblies/test_library_contracts.py; tests/assemblies/checks.py", note="L",
         ),
         RuleRecord(
             rule_id="gate.assembly_contract_heat_delivered", nature=RuleNature.GATE, when="CI", enforcement="E",
@@ -1275,7 +1275,7 @@ class Inventory:
         RuleRecord(
             rule_id="gate.isolation_harness", nature=RuleNature.GATE, when="CI", enforcement="E",
             checks="every carrier moved through a metered port gets a meter partner; a port with no partner refuses the build",
-            lives="hisim/energy_system/assemblies/testing/isolation.py, partners.py", note="the isolation system is demo",
+            lives="tests/assemblies/isolation.py, partners.py", note="the isolation system is demo",
         ),
         RuleRecord(
             rule_id="gate.composed_twin_gates", nature=RuleNature.GATE, when="CI", enforcement="E",

@@ -982,7 +982,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                 source_unit=output.unit,
                 source_tags=sorted(channel.tags, key=lambda tag: tag.name),
                 source_weight=DynamicConnectionChannel.MONITORED_ONLY_WEIGHT,
-                energy_port=channel.energy_port,
+                energy_port=self.channel_energy_port(channel),
             )
             for output in source_component.outputs
             if output.energy_port == EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE and output.field_name not in read_by_name

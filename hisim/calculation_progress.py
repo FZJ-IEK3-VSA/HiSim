@@ -13,9 +13,9 @@ writes at most one more line every five seconds, from the time loop's own progre
 ends, which is also where ``evaluating`` begins: HiSim's postprocessing runs right after the loop.
 The ``staged`` economics command writes only ``reading``, ``evaluating`` and ``writing``.
 
-The module sits below both commands' packages, so the cost engine can report progress without
-importing the translator. It imports :mod:`hisim.simulator` only when a time loop reports, so the
-staged command does not load the simulator.
+The module sits below both commands' packages and below the simulator, so the simulator and the
+cost engine both use its progress types without any upward import, and the staged command never
+loads the simulator.
 
 Progress is informational. :class:`ProgressWriter` swallows every way writing a line can fail
 -- a closed or broken standard output, an encoding error -- so that a calculation runs and ends
@@ -26,10 +26,58 @@ import enum
 import json
 import sys
 import time
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Optional, TextIO, Tuple
+from dataclasses import dataclass
+from typing import Any, Callable, ClassVar, Dict, Optional, TextIO, Tuple
 
-if TYPE_CHECKING:  # Imported at call time in `on_simulation_progress`; see the module docstring.
-    from hisim.simulator import SimulationProgress
+
+class ProgressEvent(enum.Enum):
+    """When in the time loop a progress callback is called.
+
+    ``LOOP_START`` once, after every component is prepared and connected and before the first
+    timestep. ``PERIODIC`` whenever the simulator's ``show_progress`` logs its progress message,
+    which is at most once every five seconds. ``LOOP_END`` once, after the last timestep and
+    before the postprocessing that ``run_all_timesteps`` runs next.
+    """
+
+    LOOP_START = "loop_start"
+    PERIODIC = "periodic"
+    LOOP_END = "loop_end"
+
+
+@dataclass(frozen=True)
+class SimulationProgress:
+    """How far the time loop has come, as plain values handed to every progress callback.
+
+    Args:
+        event: Which of the three moments this is.
+        timesteps_done: How many timesteps have finished; 0 at the start, ``timesteps`` at the end.
+        timesteps: How many timesteps the loop runs.
+        seconds_per_timestep: The length of one timestep.
+        eta_seconds: The loop's own estimate of its remaining wall-clock time, the one its progress
+            message logs; ``None`` at the start, when there is nothing to estimate from, and 0 at
+            the end.
+    """
+
+    event: ProgressEvent
+    timesteps_done: int
+    timesteps: int
+    seconds_per_timestep: int
+    eta_seconds: Optional[float]
+
+    @property
+    def fraction(self) -> float:
+        """Return the finished share of the timesteps, between 0 and 1."""
+        return self.timesteps_done / self.timesteps if self.timesteps else 1.0
+
+    @property
+    def simulated_days(self) -> float:
+        """Return the simulated time the finished timesteps cover, in days."""
+        return self.timesteps_done * self.seconds_per_timestep / 86400
+
+    @property
+    def total_days(self) -> float:
+        """Return the simulated time the whole loop covers, in days."""
+        return self.timesteps * self.seconds_per_timestep / 86400
 
 
 class Phase(str, enum.Enum):
@@ -134,15 +182,12 @@ class ProgressWriter:
         self._phase = phase
         self._write({"phase": phase.value})
 
-    def on_simulation_progress(self, progress: "SimulationProgress") -> None:
+    def on_simulation_progress(self, progress: SimulationProgress) -> None:
         """Turn one report of the time loop into a line; the callback the simulator is given.
 
         The loop's start enters ``simulating``, its periodic reports write a line at most every
         five seconds, and its end writes the last ``simulating`` line and enters ``evaluating``.
         """
-        # Imported here so that a command without a time loop never loads the simulator.
-        from hisim.simulator import ProgressEvent  # pylint: disable=import-outside-toplevel
-
         if not self._enabled:
             return
         self._total_days = round(progress.total_days, 3)

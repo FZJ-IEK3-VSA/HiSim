@@ -3,7 +3,7 @@
 Same-machine output is byte-exact, so a very tight relative tolerance still passes while absorbing
 sub-ULP cross-platform drift (golden-KPI spec §7). The gate's scripts (``scripts/golden_kpis.py``
 and the scripts importing it) read the two values from here. The assembly test harness's ``monotone``
-comparison (:mod:`hisim.energy_system.assemblies.testing.checks`) reads :data:`REL_TOL` from here; its
+comparison (:mod:`tests.assemblies.checks`) reads :data:`REL_TOL` from here; its
 absolute floor is ``MONOTONE_ABS_FLOOR`` in that module, not :data:`ABS_TOL`.
 
 Two values are equal when ``math.isclose(got, ref, rel_tol=REL_TOL, abs_tol=ABS_TOL)`` holds, that is

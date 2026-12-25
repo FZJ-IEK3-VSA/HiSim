@@ -1199,7 +1199,7 @@ class MeasureRegistry:
                     block["installation_year"] = min(years)
             cls._defer_record_fields(context, records, cls.COLLECTOR_RECORD_FIELDS)
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)
-        context.target("groups.solar_thermal.enabled")
+        context.target("imports.solar")
 
     @classmethod
     def record_area_in_m2(cls, record: Mapping[str, Any], faces: Sequence[Mapping[str, Any]]) -> Optional[float]:

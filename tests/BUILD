@@ -205,6 +205,7 @@ python_tests(
         "test_multiple_pv_arrays.py": {"dependencies": ["energy_systems:files", "hisim/economics:economics", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_night_setback_controller.py": {"dependencies": ["simulation_parameters:files"]},
         "test_nightly_status.py": {"dependencies": [".github/workflows:files", "scripts:script_files"]},
+        "test_no_grouped_twins.py": {"tags": ["repo_lint"]},
         "test_no_per_step_finite_checks.py": {"dependencies": ["hisim/components:all_components", "hisim:hisim"]},
         "test_open_meteo_weather.py": {"dependencies": ["scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_output_aggregation.py": {"dependencies": ["simulation_parameters:files"]},

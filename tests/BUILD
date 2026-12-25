@@ -53,6 +53,7 @@ python_tests(
         "test_capex_computation.py": {"dependencies": ["simulation_parameters:files"]},
         "test_car_driving.py": {"dependencies": ["energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_check_criteria.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
+        "test_check_lint_rules.py": {"dependencies": ["//:repo_metadata", "scripts:data"]},
         "test_check_syntax.py": {"dependencies": ["examples/economics", "hisim/components:all_components", "hisim/postprocessing", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_chp_controller.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_ci_changes.py": {"dependencies": [".github/workflows:files", ".github:files", "//:repo_metadata", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts", "system_docs:files"]},

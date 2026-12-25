@@ -1490,24 +1490,6 @@ class HotWater:
 
 
 @dataclass(frozen=True)
-class PvSystem:
-    """A photovoltaic installation as its face records describe it.
-
-    :class:`~hisim.renovisor.pv_arrays.PvInstallation` turns the records into the arrays that are simulated.
-
-    Args:
-        faces: One record per face of the roof; empty for a building that has an installation nobody has described.
-    """
-
-    faces: Tuple[Mapping[str, Any], ...] = ()
-
-    @classmethod
-    def from_dict(cls, raw: Mapping[str, Any]) -> "PvSystem":
-        """Build the photovoltaic block from the renovated house."""
-        return cls(faces=tuple(raw.get("faces") or ()))
-
-
-@dataclass(frozen=True)
 class Battery:
     """A household battery, sized either by its capacity or by the days it should cover.
 
@@ -1596,8 +1578,9 @@ class House:
         hot_water: How hot water is made; ``None`` means the translator's own default applies.
         ventilation, temperature_control, appliances: The three optional blocks that carry one or
             two fields each; the inventory states the ventilation type, a measure writes the rest.
-        pv_system, battery, solar_thermal_system: The three optional devices. The household's cars
-            (``vehicles``) reach no part of the house model: HiSim simulates no car yet.
+        battery, solar_thermal_system: The two optional devices. The solar arrays are not among them:
+            :class:`~hisim.renovisor.pv_arrays.PvInstallation` reads them from the request. The household's
+            cars (``vehicles``) reach no part of the house model: HiSim simulates no car yet.
     """
 
     building: Building
@@ -1609,7 +1592,6 @@ class House:
     air_tightness: Optional[AirTightness] = None
     temperature_control: Optional[TemperatureControl] = None
     white_appliances: Optional[WhiteAppliances] = None
-    pv_system: Optional[PvSystem] = None
     battery: Optional[Battery] = None
     solar_thermal_system: Optional[SolarThermal] = None
 
@@ -1639,7 +1621,6 @@ class House:
             air_tightness=_member(AirTightness, ventilation.get("air_tightness")),
             temperature_control=_member(TemperatureControl, control.get("type_of_system")),
             white_appliances=_member(WhiteAppliances, appliances.get("white_appliances")),
-            pv_system=cls._block(PvSystem, raw.get("pv_system")),
             battery=cls._block(Battery, raw.get("battery")),
             solar_thermal_system=cls._block(SolarThermal, raw.get("solar_thermal_system")),
         )

@@ -52,12 +52,12 @@
   note: "Not used yet: the generators are sized from HiSim's own heating load of the building."
   tracked: hisim-route-e-inventory-targets-6c1e
 
-# Read only through the face records that name a face (contract a2dc2f4): the orienting record's
-# face gives the azimuth and tilt, a collector record's face the area its share is taken of
-# (translate._report_orienting_face, _report_face_areas). A face's shading, and every face no
+# Read only through the face records that name a face (contract a2dc2f4): the face of every solar array
+# and of the largest collector record gives the azimuth and tilt, a collector record's face the area its
+# share is taken of (translate._report_roof_face, _report_face_areas). A face's shading, and every face no
 # simulated record reads, has no target.
 - path: home_inventory.building_config.envelope_details.roof.faces
-  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area. Its shading is not used: every PV array loses the same 14 % before its inverter, 3 % of it for shading, and a collector is simulated unshaded. Beside that, the cost of a roof covering over an unheated attic reads the pitch of the largest face."
+  note: "Not used: a roof face is read only where a solar array's record or the largest collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area. Its shading is not used: every PV array loses the same 14 % before its inverter, 3 % of it for shading, and a collector is simulated unshaded. Beside that, the cost of a roof covering over an unheated attic reads the pitch of the largest face."
   tracked: hisim-8ik8
 
 - path: home_inventory.building_config.envelope_details.facade.cavity_width_in_mm
@@ -281,12 +281,14 @@
   tracked: hisim-9mma
 
 # A measure's `cost` block prices the cost subject of an insulation measure, a window or door replacement,
-# air sealing, foundation insulation and, in euro per kWp, the solar arrays (EconomicContextBuilder.PRICED_FROM_REQUEST).
+# air sealing, foundation insulation, a facade surface, a roof covering, window shading, thermal window covers and,
+# in euro per kWp, the solar arrays (EconomicContextBuilder.PRICED_FROM_REQUEST).
 # On every other measure it is accepted and not read. The report line sits at the block's own
 # `package.measures[i].cost` path; the `[]` here stands for every measure of the package.
 - path: package.measures[].cost
   note: HiSim prices this measure from its cost database; a request's cost block is used only for insulation,
-    windows, doors, air sealing and solar panels so far.
+    windows, doors, air sealing, facade surfaces, roof coverings, window shading and thermal covers, and solar
+    panels so far.
   tracked: hisim-5j3h
 
 # --- Measures -------------------------------------------------------------------------------

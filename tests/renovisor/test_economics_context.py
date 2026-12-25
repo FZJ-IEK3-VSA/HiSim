@@ -210,7 +210,7 @@ class TestTheRegister:
         assert all(path != "home_inventory.already_performed_measures.heating_system.installation_year" for path, _value, _note in built.defaults)
 
     def test_an_undated_array_is_at_its_own_mid_life(self) -> None:
-        """The devices of ``DeviceAssets`` follow the same rule, with their own service life."""
+        """The solar arrays follow the same rule, with their own service life."""
         document = _mockup()
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         built = _built(document)

@@ -16,7 +16,8 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, Subje
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.staged import Stage, StagedEvaluator
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.economics.staged import Stage, StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_cli import StagedCli, StageMapping
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
@@ -35,7 +36,7 @@ from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import dump_energy_system
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.cost_origins import PvCostBand
-from hisim.renovisor.economics import MainSubjects, RealizedTwin
+from hisim.renovisor.economics import EconomicContextBuilder, MainSubjects, RealizedTwin
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.kpis import KpiDocument, KpiSources
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
@@ -285,6 +286,12 @@ class TestTheTranslation:
         assert ("nothing on this roof does" in str(line.note)) == (target is None)
         assert target is None or (written is not None and InventoryPaths.ROOF_SHAPE in written.sources)
 
+    def test_the_roofs_shape_names_the_tilt_of_an_array_only_the_plan_has(self) -> None:
+        """The building has no solar panels and the plan's record names no face, so its array takes the shape's tilt."""
+        line = Roof.translated([], [Roof.UNKNOWN]).report.line(InventoryPaths.ROOF_SHAPE)
+
+        assert line is not None and line.target == "imports.pv.instances.pv_system.tilt_in_degree"
+
     def test_an_extension_too_small_for_an_array_is_refused(self) -> None:
         """100 W more is half a module: the request is wrong, and no price or simulation of it would be right."""
         with pytest.raises(RequestError) as refused:
@@ -326,6 +333,33 @@ class TestTheEconomicContext:
         line = translated.report.line("economic_context.existing_assets.pv-azimuth_270_tilt_30-PVSystem")
         assert line is not None and line.note == SolarArrayCosts.TAKEN_DOWN_NOTE
 
+    def test_an_installation_of_unstated_size_that_is_taken_down_says_both(self) -> None:
+        """Its line tells how the size was found and that the plan takes the array down."""
+        document = Roof.document([], [Roof.SOUTH])
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {}
+
+        line = translate(document).report.line("economic_context.existing_assets.pv-pv_system-PVSystem")
+
+        assert line is not None and line.note == f"{EconomicContextBuilder.DEVICE_SIZE_NOTE}; {SolarArrayCosts.TAKEN_DOWN_NOTE}"
+
+    def test_a_register_entry_names_the_record_its_year_comes_from(self) -> None:
+        """Two dated records of the building give two entries, each with the request pointer of its own record's year."""
+        register = self.register(Roof.translated([Roof.SOUTH, {**Roof.EAST, "installation_year": 2012}]))
+
+        years = "/home_inventory/already_performed_measures/photovoltaic_system/faces/{index}/installation_year"
+        assert [(asset.installation_year, asset.installation_year_request_pointer) for asset in register] == [
+            (2012, years.format(index=1)), (2017, years.format(index=0)),
+        ]
+
+    def test_the_array_a_plan_extends_stays_registered_as_itself(self) -> None:
+        """The extension stands beside it and replaces nothing, so the kept modules are not written off."""
+        translated = Roof.translated([Roof.SOUTH], [{**Roof.SOUTH, "used_area_in_percent": 50, "power_in_watt": 5500}])
+
+        assert [(asset.subject, asset.size, asset.replaced_by_asset_classes) for asset in self.register(translated)] == [
+            ("pv-azimuth_180_tilt_30-PVSystem", 3.0, []),
+        ]
+        assert translated.report.to_json()["replaces_subjects"]["pv-azimuth_180_tilt_30_extension-PVSystem"] == []
+
     def test_the_price_block_prices_every_bought_array_by_its_power_and_no_kept_one(self) -> None:
         """1,000 to 1,400 EUR per kWp on 2.5 kW is 2,500 to 3,500 EUR; an extension belongs to the array it enlarges."""
         translated = Roof.translated(
@@ -341,6 +375,10 @@ class TestTheEconomicContext:
             "pv-azimuth_180_tilt_30_extension-PVSystem": (2500.0, 3000.0, 3500.0), "pv-azimuth_0_tilt_32_5-PVSystem": (1500.0, 1800.0, 2100.0),
         }
         assert {subject for subject, override in overrides.items() if override.own_register_entry} == {"pv-azimuth_180_tilt_30_extension-PVSystem"}
+        origin = StatedProvenance(ParameterOrigin.REQUEST, source_text=Roof.BAND["source"], request_pointer="/package/measures/0/cost")
+        assert {(override.price_origin, override.price_source) for override in overrides.values()} == {
+            (origin, f"the request's measures[photovoltaic_system].cost block, over {power_in_kilowatt} kWp") for power_in_kilowatt in ("2.5", "1.5")
+        }
         line = translated.report.line("package.measures[0].cost")
         assert line is not None and line.status is ReportStatus.USED
 
@@ -490,6 +528,18 @@ class TestAReadersQuote:
 
         assert (quote.main_subject, quote.other_subjects) == (east, (south,))
 
+    def test_a_quote_for_a_stage_that_keeps_every_array_is_refused_as_a_wrong_parameter(self) -> None:
+        """The plan restates the building's array and buys none: the reader is told so, and it is no fault of the translator."""
+        stages = [StagedArrays.stage(Roof.translated([Roof.SOUTH], plan), index) for index, plan in enumerate((None, [Roof.SOUTH]))]
+        catalogue = StageCatalogue(("photovoltaic_system",), (), {"photovoltaic_system": MainSubjects.rules()["photovoltaic_system"]})
+        mapping = StageMapping({"pv-azimuth_180_tilt_30-PVSystem": "photovoltaic_system"}, [], [], {}, {}, catalogue)
+        parsed = StagedParameters(None, investment_overrides=(StatedQuote(1, "photovoltaic_system", 5000.0, "a quote"),))
+
+        with pytest.raises(StagedEvaluationError) as refused:
+            StagedCli.investment_overrides(parsed, stages, mapping)
+
+        assert ["buys nothing for 'photovoltaic_system'" in problem["message"] for problem in refused.value.problems] == [True]
+
     def test_a_measure_that_buys_one_unit_still_refuses_two(self) -> None:
         """Two heat pumps in one stage are a mistake of the translator, not a choice."""
         rule = MainSubjectRule(MainSubjectRuleKind.ASSET_CLASS, frozenset({ComponentType.PV}))
@@ -552,6 +602,10 @@ class TestTheIrishSolarGrant:
     def test_an_array_the_house_keeps_takes_no_part_of_the_grant(self) -> None:
         """Beside a kept array of 3 kWp, a new one of 2 kWp gets its full 1,400 EUR."""
         assert self.grants_in_euro([2.0], kept_size_in_kwp=3.0) == {"new_0": pytest.approx(1400.0)}
+
+    def test_an_array_of_size_zero_gets_nothing(self) -> None:
+        """The engine takes an array of 0 kWp as not installed, so it has no part of a grant to divide."""
+        assert not any(self.grants_in_euro([0.0]).values())
 
     def test_a_quote_for_both_arrays_keeps_the_whole_grant(self) -> None:
         """The first array carries the quote of 9,000 EUR and the second costs nothing, so the first gets all 1,800 EUR."""

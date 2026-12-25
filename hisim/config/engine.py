@@ -268,7 +268,7 @@ class SizingFactEngine:
             if reads <= demanded:
                 break
             demanded |= reads
-        for node, contributions in zip(nodes, kept):
+        for node, contributions in zip(nodes, kept, strict=True):
             node.contributions = contributions
             node.contribution_reads = tuple(dict.fromkeys(fact for contribution in contributions for fact in contribution.reads))
 
@@ -516,7 +516,7 @@ class SizingFactEngine:
         if any(fact not in self._pool.get(provider, {}) for provider in chosen):
             return _Binding(provider=", ".join(chosen), value=None, mode=mode, candidates=candidates, pending=True)
         values = tuple(self._pool[name][fact] for name in chosen)
-        for name, value in zip(chosen, values):
+        for name, value in zip(chosen, values, strict=True):
             if value is None and not nullable:
                 raise ConfigSizingError(
                     f"'{fact}' provided as null by '{name}' (feature off); '{consumer}' cannot size from it."
@@ -551,7 +551,7 @@ class SizingFactEngine:
                 continue
             values[fact] = binding.value
             providers[fact] = binding.providers or binding.provider
-            reads = zip(binding.providers, binding.read) if binding.providers else ((binding.provider, binding.value),)
+            reads = zip(binding.providers, binding.read, strict=True) if binding.providers else ((binding.provider, binding.value),)
             lookups.extend(
                 FactLookupRecord(
                     consumer=node.name, fact=fact, source=source, value=value, mode=binding.mode,

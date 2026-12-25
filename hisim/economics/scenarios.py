@@ -178,9 +178,9 @@ class ScenarioSet:
             level_lists = [sorted(axis.levels.items()) for axis in self.axes]
             for combination in itertools.product(*level_lists):
                 scenario = Scenario(
-                    id="|".join(f"{axis.name}={level_name}" for axis, (level_name, _) in zip(self.axes, combination))
+                    id="|".join(f"{axis.name}={level_name}" for axis, (level_name, _) in zip(self.axes, combination, strict=True))
                 )
-                for axis, (_level_name, value) in zip(self.axes, combination):
+                for axis, (_level_name, value) in zip(self.axes, combination, strict=True):
                     if axis.is_data_overlay:
                         scenario.data_overlays[axis.fieldname] = value
                     else:

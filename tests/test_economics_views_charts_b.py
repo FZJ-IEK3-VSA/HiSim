@@ -962,7 +962,7 @@ class TestAssetDebtSeries:
         series = views.asset_debt_series(self.make_financed_asset())
         for book, debt, equity in zip(
             series.book_value_in_euro, series.debt_in_euro, series.equity_in_euro
-        ):
+        , strict=True):
             assert equity == pytest.approx(book - debt)
 
     def test_replacement_steps_the_book_value_back_up(self):
@@ -1027,7 +1027,7 @@ class TestAssetDebtSeries:
         assert series.debt_in_euro[2] == 0.0
         for book, debt, equity in zip(
             series.book_value_in_euro, series.debt_in_euro, series.equity_in_euro
-        ):
+        , strict=True):
             assert equity == pytest.approx(book - debt)
 
     def test_a_replacement_earlier_than_the_derived_life_still_lands_on_the_residual(self):

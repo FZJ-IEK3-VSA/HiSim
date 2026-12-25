@@ -130,7 +130,7 @@ class SankeyBuild:
             index[diagram.component] = number
         drawn = sankey.finish()
         result: Dict[str, DrawnDiagram] = {}
-        for diagram, library in zip(parameters.diagrams, drawn):
+        for diagram, library in zip(parameters.diagrams, drawn, strict=True):
             result[diagram.component] = DrawnDiagram(
                 diagram.component,
                 library.patch,

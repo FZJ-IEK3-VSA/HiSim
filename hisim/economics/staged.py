@@ -1723,7 +1723,7 @@ class StagedEvaluator:
         levy = StagedLevy.of_plan(purchases, terms.actor_scope, parameters, ledger)
         spliced.extend(levy.entries)
         owners.extend(levy.owners)
-        placed = [(owner, entry) for owner, entry in zip(owners, spliced) if entry is not None]
+        placed = [(owner, entry) for owner, entry in zip(owners, spliced, strict=True) if entry is not None]
         residuals = self._residual_entries(placed, stages, leaving, evaluator, parameters, ledger)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
         ledger = per_stage[0].ledger

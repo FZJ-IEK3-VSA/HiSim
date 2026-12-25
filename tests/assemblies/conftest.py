@@ -103,5 +103,5 @@ def pytest_collection_modifyitems(config: pytest.Config, items: List[pytest.Item
             (items[index] for index in slots),
             key=lambda item: (case_of(item).library, case_of(item).assembly, case_of(item).order),
         )
-        for index, item in zip(slots, grouped):
+        for index, item in zip(slots, grouped, strict=True):
             items[index] = item

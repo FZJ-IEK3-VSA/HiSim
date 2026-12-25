@@ -64,7 +64,7 @@ class ExchangedSubjects:
     @classmethod
     def in_stages(cls, stages: Sequence[Stage], names_by_stage: Sequence[Mapping[str, str]]) -> List[Stage]:
         """Return the plan with the subjects of every stage renamed; a stage without a new name is returned as it was."""
-        return [replace(stage, inputs=cls._in_inputs(stage.inputs, names)) if names else stage for stage, names in zip(stages, names_by_stage)]
+        return [replace(stage, inputs=cls._in_inputs(stage.inputs, names)) if names else stage for stage, names in zip(stages, names_by_stage, strict=True)]
 
     @classmethod
     def in_record(cls, record: EconomicsStageRecord, names: Mapping[str, str]) -> EconomicsStageRecord:

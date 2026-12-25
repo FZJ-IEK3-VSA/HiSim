@@ -376,7 +376,7 @@ def test_component_eer_falls_as_outdoor_temperature_rises() -> None:
         for outdoor_temperature_in_celsius in outdoor_temperatures_in_celsius
     ]
 
-    assert all(previous > following for previous, following in zip(energy_efficiency_ratios, energy_efficiency_ratios[1:]))
+    assert all(previous > following for previous, following in zip(energy_efficiency_ratios, energy_efficiency_ratios[1:], strict=False))
 
 
 @pytest.mark.base

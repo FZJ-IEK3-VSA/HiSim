@@ -738,7 +738,7 @@ def test_closed_loop_holds_the_set_point_at_15_minute_and_hourly_steps(
         temperatures_deg_c.append(indoor_air_temperature_deg_c)
         signals.append(signal)
 
-    starts = sum(1 for previous, current in zip([0.0] + signals, signals) if previous == 0.0 and current != 0.0)
+    starts = sum(1 for previous, current in zip([0.0] + signals, signals, strict=False) if previous == 0.0 and current != 0.0)
     last_day_temperatures_deg_c = temperatures_deg_c[-steps_per_day:]
     last_day_signals = signals[-steps_per_day:]
     assert starts == 1

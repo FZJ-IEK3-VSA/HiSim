@@ -904,7 +904,7 @@ class StationHeader:
             rows = csv.reader(csvfile)
             names = next(rows, [])
             values = next(rows, [])
-        return dict(zip(names, values))
+        return dict(zip(names, values, strict=False))
 
     @classmethod
     def read_dat_header(cls, filepath: str) -> Dict[str, str]:
@@ -921,7 +921,7 @@ class StationHeader:
         """
         header: Dict[str, str] = {}
         with open(filepath, encoding="utf-8-sig") as file_stream:
-            for _, line in zip(range(cls.DAT_HEADER_LINES), file_stream):
+            for _, line in zip(range(cls.DAT_HEADER_LINES), file_stream, strict=False):
                 label, separator, value = line.partition(":")
                 if separator:
                     header.setdefault(label.strip(), value.strip())
@@ -951,7 +951,7 @@ class StationHeader:
                 f"The weather file {filepath} (EPW) does not start with a LOCATION line of "
                 f"{len(cls.EPW_LOCATION_FIELDS)} fields, as the EPW format requires; its first line is {values}."
             )
-        return dict(zip(cls.EPW_LOCATION_FIELDS, values))
+        return dict(zip(cls.EPW_LOCATION_FIELDS, values, strict=True))
 
 
 def get_coordinates(filepath: str, source_enum: WeatherDataSourceEnum) -> Dict[str, Any]:

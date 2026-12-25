@@ -390,7 +390,7 @@ class CiStarter:
         position = next((index for index, item in enumerate(unknown) if item.number == listed.number), None)
         batch = [listed] if position is None else list(unknown[position:position + self.ASKED_TOGETHER])
         with ThreadPoolExecutor(self.QUESTIONS_AT_ONCE) as pool:
-            return dict(zip([item.number for item in batch], pool.map(self._ask, batch)))
+            return dict(zip([item.number for item in batch], pool.map(self._ask, batch), strict=True))
 
     def _ask(self, listed: PullRequestSnapshot) -> Optional[Tuple[PullRequestSnapshot, str]]:
         """Return a pull request with its checks and what GitHub says about conflicts, or ``None`` without an answer.

@@ -462,7 +462,7 @@ class TestTheDocument:
             measure_id = str(entry["measure_id"])
             options = CatalogueTable.options_of(measure_id)
             assert [option["name"] for option in entry["options"]] == [option.name for option in options]
-            for option, spec in zip(entry["options"], options):
+            for option, spec in zip(entry["options"], options, strict=True):
                 if spec.values is not None:
                     offered = [value for value in spec.values if (measure_id, spec.name, value) not in refused]
                     assert option["accepted_values"] == offered

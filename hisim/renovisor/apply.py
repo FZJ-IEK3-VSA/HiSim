@@ -1245,7 +1245,7 @@ class MeasureRegistry:
             written["tilt"] = records[orienting]["tilt_in_degree"]
         notes: List[str] = []
         status = ReportStatus.USED
-        unknown = [cls.describe_face(record) for record, area in zip(records, areas) if area is None]
+        unknown = [cls.describe_face(record) for record, area in zip(records, areas, strict=True) if area is None]
         if "area_m2" not in written:
             status = ReportStatus.DEFAULTED
             notes.append(cls.COLLECTOR_AREA_UNKNOWN_NOTE)

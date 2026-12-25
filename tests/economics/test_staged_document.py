@@ -231,7 +231,7 @@ class TestTheStacksAddUp:
         """Chart V3's curve and chart V1's columns are two views of one series."""
         evaluation = document[variant]
         running = 0.0
-        for annual, cumulative in zip(evaluation["annual"], evaluation["cumulative"]):
+        for annual, cumulative in zip(evaluation["annual"], evaluation["cumulative"], strict=True):
             running += annual["total_nominal_in_euro"]["best"]
             assert cumulative["nominal_in_euro"]["best"] == pytest.approx(running, abs=0.01)
 

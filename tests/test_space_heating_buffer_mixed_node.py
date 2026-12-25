@@ -136,7 +136,7 @@ def test_the_iterated_buffer_converges_pass_by_pass_as_its_contraction_predicts(
     errors = [
         abs(value - published[-1]) for value in [SimpleHotWaterStorage.INITIAL_TEMPERATURE_IN_CELSIUS] + published
     ]
-    for before, after in zip(errors[:3], errors[1:4]):
+    for before, after in zip(errors[:3], errors[1:4], strict=True):
         assert after / before == pytest.approx(contraction, abs=0.01)
 
 

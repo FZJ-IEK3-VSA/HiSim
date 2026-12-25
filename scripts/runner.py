@@ -709,7 +709,7 @@ def run_modes(
             result = run_one(task.setup, task.parameter_set, task.result_directory, repo_root, mode=task.mode)
             result.duration_s = round(time.monotonic() - started, 1)
             results.append(result)
-    return {mode: [r for t, r in zip(tasks, results) if t.mode == mode] for mode in subdirs}
+    return {mode: [r for t, r in zip(tasks, results, strict=True) if t.mode == mode] for mode in subdirs}
 
 
 def run_all(

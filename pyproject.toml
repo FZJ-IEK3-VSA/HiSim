@@ -69,7 +69,6 @@ ignore = [
     "D401",    # first line of docstring should be in imperative mood
     # Pylint / bugbear / pie rules intentionally kept off
     "B008",    # function-call-in-default-argument
-    "B905",    # zip-without-explicit-strict (enabled in follow-up PR)
     "PIE790",  # unnecessary-placeholder (pass / ...)
     "PLC0415", # import-outside-toplevel
     "PLR0911", # too-many-return-statements (disabled in pylintrc-critical-only)

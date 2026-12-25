@@ -284,7 +284,7 @@ class TestCliAndExports:
         with open(tmp_path / "cash_flow_timeline.csv", encoding="utf-8") as file:
             flows = list(csv.DictReader(file, delimiter=";"))
         assert len(flows) == len(result.timeline.entries)
-        for row, entry in zip(flows, result.timeline.entries):
+        for row, entry in zip(flows, result.timeline.entries, strict=True):
             assert float(row["discounted_best_estimate"]) == pytest.approx(
                 entry.amount_in_euro.best_estimate / ((1 + interest) ** entry.year)
             )

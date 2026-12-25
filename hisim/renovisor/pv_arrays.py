@@ -156,7 +156,7 @@ class PvInstallation:
             before = [PvArray(None, None, ArrayWork.KEPT, path)]
         if planned_options is None:
             return cls(cls._ordered(before), cls._ordered(before))
-        installed = {array.face: (array, record) for array, record in zip(before, records or [{}])}
+        installed = {array.face: (array, record) for array, record in zip(before, records or [{}], strict=False)}
         after: List[PvArray] = []
         for index, planned in enumerate(cls._records(planned_options)):
             where = f"{planned_path}.{cls.FACES}[{index}]"

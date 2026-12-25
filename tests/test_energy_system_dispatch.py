@@ -603,7 +603,7 @@ def test_a_chp_without_its_controller_is_refused_at_build(tmp_path: Path) -> Non
         dispatch: {}
 """,
     ]
-    for old, new in zip(entries, replacements):
+    for old, new in zip(entries, replacements, strict=True):
         assert old in text
         text = text.replace(old, new, 1)
     path = tmp_path / "chp_without_controller.energy_system.yaml"

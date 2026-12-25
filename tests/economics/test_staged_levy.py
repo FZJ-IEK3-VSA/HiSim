@@ -191,7 +191,7 @@ class TestTheIncreaseStays:
         """The stage each entry came from: the insulation's until year 4, then the heat pump's."""
         plan = RentedHouse.plan((0, self.WALL), (4, self.PUMP))
         owners = [
-            stage for stage, entry in zip(plan.stage_by_entry, plan.plan.timeline.entries)
+            stage for stage, entry in zip(plan.stage_by_entry, plan.plan.timeline.entries, strict=True)
             if entry.category is CostCategory.MODERNIZATION_LEVY and entry.payer is Actor.TENANT
         ]
         assert owners == [1] * 4 + [2] * 8

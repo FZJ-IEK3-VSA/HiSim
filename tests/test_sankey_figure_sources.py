@@ -22,8 +22,8 @@ pytestmark = pytest.mark.base
 def with_pv_systems(inputs: SankeyInputs, meter: str, energies_in_kwh: Sequence[float]) -> SankeyInputs:
     """Return the system with further PV systems at a meter, named ``PV+0``, ``PV+1`` and so on."""
     names = [f"PV+{k}" for k in range(len(energies_in_kwh))]
-    links = [ViewLink("sun", name, kwh, "solar", "boundary", f"{name}.in") for name, kwh in zip(names, energies_in_kwh)]
-    links += [ViewLink(name, meter, kwh, "electricity", "metered", f"{name}.out") for name, kwh in zip(names, energies_in_kwh)]
+    links = [ViewLink("sun", name, kwh, "solar", "boundary", f"{name}.in") for name, kwh in zip(names, energies_in_kwh, strict=True)]
+    links += [ViewLink(name, meter, kwh, "electricity", "metered", f"{name}.out") for name, kwh in zip(names, energies_in_kwh, strict=True)]
     return dataclasses.replace(inputs, nodes=inputs.nodes + tuple(ViewNode(name, "component") for name in names), links=inputs.links + tuple(links))
 
 

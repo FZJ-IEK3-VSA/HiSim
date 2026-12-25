@@ -353,7 +353,7 @@ def test_a_thermostat_reading_the_air_sees_no_reason_to_heat_in_an_airing_step(r
         source_outputs.append(source_output)
     fft.add_global_index_of_components([*source_outputs, controller])
     stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs, controller]))
-    for source_output, value in zip(source_outputs, controller_inputs.values()):
+    for source_output, value in zip(source_outputs, controller_inputs.values(), strict=True):
         stsv.values[source_output.global_index] = value
     controller.state = AirConditionerControllerState(
         AirConditionerControllerMode.OFF,
@@ -734,7 +734,7 @@ class HotWeekResolution:
             maximum_indoor_air_in_celsius=max(indoor_air_temperatures),
             partially_open_steps=partially_open_steps,
             fully_open_steps=fully_open_steps,
-            window_changes=sum(before != after for before, after in zip(windows, windows[1:])),
+            window_changes=sum(before != after for before, after in zip(windows, windows[1:], strict=False)),
         )
 
 

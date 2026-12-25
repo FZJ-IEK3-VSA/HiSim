@@ -38,6 +38,6 @@ def test_the_service_delivers_two_different_households(tmp_path: pathlib.Path) -
         one, other = getattr(first, name), getattr(second, name)
         assert one != other, name
         assert sum(other) == pytest.approx(sum(one), rel=0.05), name
-    together = [one + other for one, other in zip(first.electricity_per_minute_in_kwh, second.electricity_per_minute_in_kwh)]
+    together = [one + other for one, other in zip(first.electricity_per_minute_in_kwh, second.electricity_per_minute_in_kwh, strict=True)]
     assert max(together) < 2 * max(first.electricity_per_minute_in_kwh)
     assert RealHouseholds.sources_counted(tmp_path) == ["PYLPG_SERVICE", "PYLPG_SERVICE"]

@@ -19,22 +19,22 @@ Simulation year 2026, country DE, horizon 20 a, interest 3.0%, price basis 2026.
 | OK | residual value <= purchases (landlord) | 17,268 vs 52,383 EUR | residual below discounted purchases |
 | OK | subsidies <= eligible basis (landlord) | 14,736 vs 38,960 EUR | support below its cost basis |
 | OK | effective ELECTRICITY price (year 1) | 0.351 EUR/kWh | 0.1 - 0.6 EUR/kWh |
-| OK | equivalent annual cost per m2 (brownfield_gross) | 17.178 EUR/m2a | 5 - 80 EUR/m2a |
-| OK | system cost per unit of heat | 0.172 EUR/kWh | 0.05 - 0.5 EUR/kWh |
-| OK | maintenance / investment NPV ratio (brownfield_gross) | 0.112  | 0.02 - 0.8  |
-| WARN(!) | uncertainty band width (max-min)/gross costs (brownfield_gross) | 1.211 x | 0 - 1.1 x |
+| OK | equivalent annual cost per m2 (brownfield_gross) | 14.087 EUR/m2a | 5 - 80 EUR/m2a |
+| OK | system cost per unit of heat | 0.141 EUR/kWh | 0.05 - 0.5 EUR/kWh |
+| OK | maintenance / investment NPV ratio (brownfield_gross) | 0.081  | 0.02 - 0.8  |
+| WARN(!) | uncertainty band width (max-min)/gross costs (brownfield_gross) | 1.288 x | 0 - 1.1 x |
 
-- **uncertainty band width (max-min)/gross costs (brownfield_gross)**: over 20 years, against 90,599 EUR of costs before credits; very wide bands usually mean a band typo in the data
+- **uncertainty band width (max-min)/gross costs (brownfield_gross)**: over 20 years, against 88,954 EUR of costs before credits; very wide bands usually mean a band typo in the data
 
 ## Perspectives
 
 | Perspective | NPV | Equivalent annual cost | Monthly (year 1) | System cost/kWh heat |
 |---|---|---|---|---|
-| brownfield_gross | 38,336 [-11,343 | 98,359] EUR | 2,577 [-762 | 6,611] EUR/a | -723 [-1,022 | -435] EUR/mo | 0.17 [-0.05 | 0.44] EUR/kWh |
-| brownfield_net | 23,600 [-32,266 | 87,501] EUR | 1,586 [-2,169 | 5,881] EUR/a | -857 [-1,251 | -514] EUR/mo | 0.11 [-0.14 | 0.39] EUR/kWh |
-| financed_net | 24,115 [-55,412 | 112k] EUR | 1,621 [-3,725 | 7,515] EUR/a | -710 [-1,185 | -246] EUR/mo | 0.11 [-0.25 | 0.50] EUR/kWh |
-| landlord | -28,064 [-113k | 39,795] EUR | -1,886 [-7,596 | 2,675] EUR/a | -1,115 [-1,677 | -738] EUR/mo | -0.13 [-0.51 | 0.18] EUR/kWh |
-| tenant | 51,663 [29,191 | 99,254] EUR | 3,473 [1,962 | 6,671] EUR/a | 258 [137 | 513] EUR/mo | 0.23 [0.13 | 0.44] EUR/kWh |
+| brownfield_gross | 31,436 [-21,298 | 93,235] EUR | 2,113 [-1,432 | 6,267] EUR/a | -1,182 [-1,785 | -636] EUR/mo | 0.14 [-0.10 | 0.42] EUR/kWh |
+| brownfield_net | 16,700 [-42,221 | 82,377] EUR | 1,123 [-2,838 | 5,537] EUR/a | -1,316 [-2,013 | -714] EUR/mo | 0.07 [-0.19 | 0.37] EUR/kWh |
+| financed_net | 17,216 [-65,367 | 107k] EUR | 1,157 [-4,394 | 7,171] EUR/a | -1,168 [-1,947 | -447] EUR/mo | 0.08 [-0.29 | 0.48] EUR/kWh |
+| landlord | -31,725 [-122k | 36,146] EUR | -2,132 [-8,227 | 2,430] EUR/a | -1,556 [-2,437 | -932] EUR/mo | -0.14 [-0.55 | 0.16] EUR/kWh |
+| tenant | 48,426 [28,624 | 97,779] EUR | 3,255 [1,924 | 6,572] EUR/a | 240 [135 | 506] EUR/mo | 0.22 [0.13 | 0.44] EUR/kWh |
 
 ## Cost structure (brownfield_gross)
 
@@ -42,16 +42,16 @@ Simulation year 2026, country DE, horizon 20 a, interest 3.0%, price basis 2026.
 |---|---|
 | Investment & financing | 38,960 [26,240 | 60,000] EUR |
 | Feed-in revenue | -2,790 [-3,161 | -2,232] EUR |
-| Residual value & anyway credit | -49,474 [-75,604 | -33,344] EUR |
+| Residual value & anyway credit | -54,728 [-84,425 | -35,518] EUR |
 | Replacements | 13,423 [10,738 | 17,450] EUR |
 | Energy | 32,333 [27,937 | 38,928] EUR |
-| Maintenance & operation | 5,882 [2,507 | 17,557] EUR |
+| Maintenance & operation | 4,237 [1,373 | 14,607] EUR |
 
 ## Per subject (brownfield_gross)
 
 | Subject | NPV | Year-0 investment | Subsidies |
 |---|---|---|---|
-| HeatPump | 12,092 [-2,182 | 30,449] EUR | 16,000 [12,800 | 20,800] EUR | -0.00 EUR |
+| HeatPump | 5,193 [-12,138 | 25,326] EUR | 16,000 [12,800 | 20,800] EUR | -0.00 EUR |
 | Envelope.Windows | -3,301 [-33,936 | 31,214] EUR | 22,960 [13,440 | 39,200] EUR | -0.00 EUR |
 | ELECTRICITY | 32,333 [27,937 | 38,928] EUR | 0.00 EUR | -0.00 EUR |
 | ELECTRICITY_FEED_IN | -2,790 [-3,161 | -2,232] EUR | 0.00 EUR | -0.00 EUR |
@@ -68,8 +68,8 @@ Simulation year 2026, country DE, horizon 20 a, interest 3.0%, price basis 2026.
 
 ## Variant comparison (brownfield_net)
 
-- NPV delta (variant - reference): -45,064 [-50,684 | -39,632] EUR
-- Equivalent annual cost delta: -3,029 [-3,407 | -2,664] EUR/a
+- NPV delta (variant - reference): -46,503 [-51,676 | -42,213] EUR
+- Equivalent annual cost delta: -3,126 [-3,473 | -2,837] EUR/a
 - Discounted payback [a]: earliest 0, expected 2, latest 4 across the three worlds (None = never within horizon)
 
 | Subject | NPV delta |
@@ -77,6 +77,6 @@ Simulation year 2026, country DE, horizon 20 a, interest 3.0%, price basis 2026.
 | ELECTRICITY | -55,591 [-66,014 | -48,642] EUR |
 | Envelope.Windows | 0.00 EUR |
 | ELECTRICITY_FEED_IN | 0.00 EUR |
-| HeatPump | 10,527 [-2,042 | 26,382] EUR |
+| HeatPump | 9,088 [-3,034 | 23,801] EUR |
 
 _Generated <DATE> by hisim.economics; trace any value with `python -m hisim.economics explain`._

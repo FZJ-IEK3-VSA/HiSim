@@ -157,9 +157,9 @@ class TestRoleWriter:
         with pytest.raises(KeyError):
             writer.swap(WriteRole.SITE_WEATHER_CONSTRUCTOR, {"location": "DE_Aachen"}, source="address.country", note="says nothing", provenance={})
 
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE) == "ems_with_battery"
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE) == "present"
         assert editor.has_import("battery") and editor.has_import("control")
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE) == "metered_directly"
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE) == "absent"
         assert not editor.has_import("battery") and not editor.has_import("control")
         assert writer.target_of(WriteRole.BATTERY_PRESENT) == "imports.battery"
         assert writer.target_of(WriteRole.PV_POWER) == "imports.pv.instances.pv_system.power_in_watt"

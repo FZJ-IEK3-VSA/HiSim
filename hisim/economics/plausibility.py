@@ -82,9 +82,8 @@ class PlausibilityConfig:
     eac_per_m2_range: Tuple[float, float] = (5.0, 80.0)  # EUR per m2 of reference area per year
     lcoh_range: Tuple[float, float] = (0.05, 0.50)  # EUR per kWh of delivered heat
     maintenance_ratio_range: Tuple[float, float] = (0.02, 0.80)  # dimensionless NPV ratio
-    band_width_warn: float = 3.5  # max/min of the NPV band; a factor, not a percentage
-    #: (max - min) of the NPV band over the gross costs, for a band whose minimum is zero or below. A band around its
-    #: best estimate with max/min = 3.5 has the width 2 * (3.5 - 1) / (3.5 + 1) = 1.1 best estimates.
+    #: (max - min) of the NPV band over the gross costs. A band around its best estimate with max/min = 3.5, the
+    #: factor the limit was first stated as, has the width 2 * (3.5 - 1) / (3.5 + 1) = 1.1 best estimates.
     band_width_over_gross_costs_warn: float = 1.1
     #: Relative tolerance of the subjects-sum-to-total invariant, scaled by the total NPV.
     reconciliation_tolerance: float = 1e-6
@@ -117,7 +116,6 @@ class PlausibilityConfig:
             eac_per_m2_range=tuple(raw.get("equivalent_annual_cost_per_m2_range", (5.0, 80.0))),
             lcoh_range=tuple(raw.get("levelized_cost_of_heat_range", (0.05, 0.50))),
             maintenance_ratio_range=tuple(raw.get("maintenance_to_investment_npv_ratio_range", (0.02, 0.80))),
-            band_width_warn=raw.get("band_width_max_over_min_warn", 3.5),
             band_width_over_gross_costs_warn=raw.get("band_width_over_gross_costs_warn", 1.1),
             reconciliation_tolerance=raw.get("reconciliation_tolerance", 1e-6),
         )
@@ -386,32 +384,19 @@ def _gross_costs_npv(result: LifecycleCostResult) -> float:
 def _band_width_findings(reference: LifecycleCostResult, config: PlausibilityConfig) -> List[PlausibilityFinding]:
     """Warn when the band of the total is very wide, which usually means a typo in a data file.
 
-    A band with a positive minimum is judged by maximum / minimum. That ratio means nothing once credits (residual
-    value, feed-in, anyway credit, support) pull the minimum to zero or below, so such a band is judged by its width,
-    maximum - minimum, over the gross costs of `_gross_costs_npv`. The gross costs stay positive and do not shrink with
-    the credits; the best estimate does, and can itself be zero.
+    The band is judged by its width, maximum - minimum, over the gross costs of `_gross_costs_npv`. Those stay positive
+    and do not shrink with the credits (residual value, feed-in, anyway credit, support). The ratio maximum / minimum
+    would react to credits as much as to uncertain data: costs of 80,000 to 120,000 EUR have the ratio 1.5, with a sure
+    credit of 70,000 EUR it is 5, though nothing became less certain.
 
     Args:
         reference: The reference perspective's result.
-        config: Holds one limit per measure.
+        config: Holds the limit.
 
     Returns:
-        One finding; none when the minimum is not positive and the perspective pays nothing. Context keys:
-            `horizon_in_years`, and `gross_costs` in EUR only where the width was judged against them.
+        One finding; none when the perspective pays nothing. Context keys: `horizon_in_years`, and `gross_costs` in EUR.
     """
     band = reference.total_npv_in_euro
-    context = {"horizon_in_years": float(reference.parameters.observation_period_in_years)}
-    if band.minimum > 0:
-        return [
-            _range_finding(
-                CheckIds.CHECK_BAND_WIDTH,
-                f"uncertainty band width max/min ({reference.perspective_id})",
-                band.maximum / band.minimum,
-                (1.0, config.band_width_warn),
-                "x",
-                context=context,
-            )
-        ]
     gross_costs = _gross_costs_npv(reference)
     if gross_costs <= 0:
         return []
@@ -422,7 +407,7 @@ def _band_width_findings(reference: LifecycleCostResult, config: PlausibilityCon
             (band.maximum - band.minimum) / gross_costs,
             (0.0, config.band_width_over_gross_costs_warn),
             "x",
-            context={**context, "gross_costs": gross_costs},
+            context={"horizon_in_years": float(reference.parameters.observation_period_in_years), "gross_costs": gross_costs},
         )
     ]
 

@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 
+from typing import ClassVar
 import pytest
 
 from hisim.economics import catalog_entries
@@ -30,7 +31,6 @@ from hisim.economics.uncertainty import UncertainValue
 from hisim import loadtypes as lt
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
 from hisim.loadtypes import ComponentType
-from typing import ClassVar
 
 pytestmark = pytest.mark.base
 

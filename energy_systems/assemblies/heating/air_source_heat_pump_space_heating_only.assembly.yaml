@@ -122,6 +122,7 @@ tests:
     - {output: HeatPump.StartUpLossPowerForCoolingInWatt, unit: WATT, min: 0, max: 40000}  # cooling share of start-up loss; zero here
     - {output: HeatPump.TemperatureInputSH, unit: CELSIUS, min: 0, max: 90}
     - {output: HeatPump.TemperatureOutputSH, unit: CELSIUS, min: 0, max: 90}
+    - {output: HeatPump.MaximalSpaceHeatingSupplyTemperatureInCelsius, unit: CELSIUS, min: 0, max: 90}  # a setting, 75 °C by default
     - {output: HeatPump.ThermalPowerInputFromEnvironment, unit: WATT, min: -10000, max: 80000}
     - {output: HeatPump.HeatFromAmbientInWatt, unit: WATT, min: 0, max: 80000}           # the ambient heat taken, never negative
     - {output: HeatPump.HeatToAmbientInWatt, unit: WATT, min: 0, max: 80000}             # rejected while cooling; zero here

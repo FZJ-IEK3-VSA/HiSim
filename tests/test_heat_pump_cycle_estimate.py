@@ -170,6 +170,7 @@ class ControllerRun:
         Controller.ActualPartLoadRatioSh: 0.5,
         Controller.DeliveredThermalPowerSpaceHeatingInWatt: 900.0,
         Controller.ThermalPowerAtMinimumLoadSpaceHeatingInWatt: 1945.0,
+        Controller.MaximalSpaceHeatingSupplyTemperatureInCelsius: 60.0,
     }
 
     def __init__(self, *, seconds_per_timestep: int = 900, storage_heat_capacity_in_joule_per_kelvin: Optional[float] = 1.0e6):

@@ -494,11 +494,10 @@ class DesignDay:
 class GeneratorReach:
     """The hottest supply a generator delivers on the design day, flag (a)'s reachable supply.
 
-    The heat pump: its compressor's maximal outlet, 75 °C, the highest flow temperature the residential propane
-    (R290) units' datasheets state (``CarnotCopHeatPump.MAXIMAL_OUTLET_TEMPERATURE_IN_CELSIUS``). Above it the
-    backup rod adds the lift at COP 1, so a heat pump above the limit still heats, with its rod; the flag marks that.
-    The limit is the machine's own and does not move with the design temperature, so a Dutch house rated at -10 °C
-    is rated like any other. The boiler: its configured
+    The heat pump: its configured ``maximal_space_heating_supply_temperature_in_celsius`` (75 °C by default). Above it
+    the backup rod adds the lift at COP 1 up to its rated power, so a heat pump above the limit still heats, with its
+    rod; the flag marks that. The limit is the machine's own configured field and does not move with the design
+    temperature, so a Dutch house rated at -10 °C is rated like any other. The boiler: its configured
     ``maximal_flow_temperature_in_celsius``. A generator HiSim gives no maximal supply (a district-heating
     substation, electric heating) has none.
     """
@@ -509,6 +508,11 @@ class GeneratorReach:
     #: The class name of every boiler the twins carry.
     BOILER_CLASS: ClassVar[str] = "GenericBoiler"
 
+    #: The heat pump's configured maximal space-heating supply temperature.
+    HEAT_PUMP_MAXIMAL_SPACE_HEATING_SUPPLY_FIELD: ClassVar[str] = (
+        "maximal_space_heating_supply_temperature_in_celsius"
+    )
+
     #: The boiler's configured maximal flow temperature.
     BOILER_MAXIMAL_FLOW_FIELD: ClassVar[str] = "maximal_flow_temperature_in_celsius"
 
@@ -516,8 +520,9 @@ class GeneratorReach:
     DESCRIPTIONS: ClassVar[Mapping[str, str]] = MappingProxyType(
         {
             HEAT_PUMP_CLASS: (
-                "the compressor's maximal outlet (75 °C interim limit until hisim-heat-pump-outlet-limit-2vq7), "
-                "above which the backup rod adds the lift"
+                "the configured maximal space-heating supply temperature "
+                f"(config.{HEAT_PUMP_MAXIMAL_SPACE_HEATING_SUPPLY_FIELD}), above which the backup rod adds the lift "
+                "up to its rated power"
             ),
             BOILER_CLASS: f"its {BOILER_MAXIMAL_FLOW_FIELD}",
         }
@@ -526,73 +531,28 @@ class GeneratorReach:
     #: The description of a generator HiSim gives no maximal supply.
     NO_MAXIMAL_SUPPLY: ClassVar[str] = "no stated maximal supply"
 
-    @staticmethod
-    def heat_pump_maximal_supply_temperature_in_celsius(
-        *,
-        model: str,
-        group_id: int,
-        heating_reference_temperature_in_celsius: float,
-        flow_temperature_in_celsius: float,
-        thermal_power_in_watt: float,
-    ) -> float:
-        """Return the compressor's maximal outlet at the heating reference temperature, in °C.
-
-        The machine is built as ``MoreAdvancedHeatPumpHPLib`` builds it, with its own capacity law rated at the
-        reference temperature, flow temperature and power, and asked for its maximal outlet with the outdoor air
-        at the reference temperature as source and ambient. The limit is 75 °C at every design temperature,
-        independent of the machine's size and rating point.
-
-        Args:
-            model: The legacy model name, ``"Generic"`` for the pooled unit.
-            group_id: The device group, 1 air/water.
-            heating_reference_temperature_in_celsius: The outside design temperature, in °C.
-            flow_temperature_in_celsius: The flow temperature the machine is rated at, in °C.
-            thermal_power_in_watt: The machine's rated thermal power, in W.
-
-        Returns:
-            The maximal outlet, in °C.
-
-        Raises:
-            ValueError: When the configuration names a manufacturer's model, as the run itself refuses.
-        """
-        # Function-local: the machine's module imports the component model, which the translator half of this
-        # module does not need.
-        # pylint: disable=import-outside-toplevel
-        from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-
-        machine = MoreAdvancedHeatPumpHPLib.compressor_of(
-            model=model,
-            group_id=group_id,
-            heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            flow_temperature_in_celsius=flow_temperature_in_celsius,
-            rated_thermal_power_in_watt=thermal_power_in_watt,
-        )
-        return machine.maximal_outlet_temperature_in_celsius(
-            heating_reference_temperature_in_celsius, heating_reference_temperature_in_celsius
-        )
-
     @classmethod
     def maximal_supply_temperature_in_celsius(
         cls, class_name: str, config: Mapping[str, Any]
     ) -> Optional[float]:
         """Return the hottest supply one realized generator delivers on the design day, or ``None`` when it has none.
 
+        The heat pump's reach is its realized ``maximal_space_heating_supply_temperature_in_celsius``: a missing field
+        raises ``KeyError`` rather than silently falling back to a hardcoded limit.
+
         Args:
             class_name: The generator's class name, e.g. ``"GenericBoiler"``.
             config: Its realized configuration, every sized field resolved.
 
         Returns:
-            The heat pump's compressor maximal outlet, the boiler's maximal flow temperature, or ``None`` for a
-            generator with no stated maximal supply.
+            The heat pump's configured maximal space-heating supply, the boiler's maximal flow temperature, or
+            ``None`` for a generator with no stated maximal supply.
+
+        Raises:
+            KeyError: If a heat pump's realized configuration lacks the configured space-heating supply field.
         """
         if class_name == cls.HEAT_PUMP_CLASS:
-            return cls.heat_pump_maximal_supply_temperature_in_celsius(
-                model=str(config["model"]),
-                group_id=int(config["group_id"]),
-                heating_reference_temperature_in_celsius=float(config["heating_reference_temperature_in_celsius"]),
-                flow_temperature_in_celsius=float(config["flow_temperature_in_celsius"]),
-                thermal_power_in_watt=float(config["set_thermal_output_power_in_watt"]),
-            )
+            return float(config[cls.HEAT_PUMP_MAXIMAL_SPACE_HEATING_SUPPLY_FIELD])
         if class_name == cls.BOILER_CLASS:
             return float(config[cls.BOILER_MAXIMAL_FLOW_FIELD])
         return None
@@ -674,8 +634,9 @@ class DesignDaySupply:
     def of_realized(cls, realized: Any, generator_component: str) -> Optional["DesignDaySupply"]:
         """Return flag (a) of a run from its realized record, or ``None`` for a house without a water circuit.
 
-        For example, a heat pump on the 70/55 °C radiators of the mockup's unrenovated house at -3 °C needs 75.0 °C
-        on the design day and its compressor reaches 63.8 °C, so it cannot reach the supply.
+        For example, a heat pump on the 70/55 °C radiators of the mockup's unrenovated house at -3 °C needs 75.03 °C
+        on the design day and its configured maximal space-heating supply is 75 °C, so it cannot reach the supply. After an
+        insulation the same radiators need 61.2 °C, which the compressor reaches alone.
 
         Args:
             realized: The realized record's model (``realized.energy_system.yaml``), every sized value resolved.

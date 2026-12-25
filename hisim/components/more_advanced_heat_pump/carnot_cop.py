@@ -296,7 +296,9 @@ class CarnotCopHeatPump(Subcomponent):
     ``thermal_power_in_watt`` at the rating point only).
 
     The backup heating rod is not part of this subcomponent: the heat pump component applies it after the
-    compressor's answer, where the required unraised outlet lies above :attr:`MAXIMAL_OUTLET_TEMPERATURE_IN_CELSIUS`.
+    compressor's answer, where the required unraised outlet lies above the heat pump's configured maximal
+    space-heating supply temperature or, for hot water, above the compressor's hot-water outlet ceiling
+    :attr:`MAXIMAL_HOT_WATER_OUTLET_TEMPERATURE_IN_CELSIUS`.
     """
 
     #: The device group, 1 to 6, which picks the source type of the laws.
@@ -313,11 +315,11 @@ class CarnotCopHeatPump(Subcomponent):
     #: sized from the rated power over the rated lift.
     stated_nominal_mass_flow_in_kg_per_second: Optional[float] = None
 
-    #: Interim maximal outlet the compressor reaches, in °C: the 70 to 75 °C upper ceiling of propane (R290)
-    #: air/water datasheets, also matching the component's default hot-water supply cap. Above this outlet, the
-    #: component's backup rod adds the lift beyond it at a COP of 1 (configurable space-heating limit tracked in
-    #: ``hisim-heat-pump-outlet-limit-2vq7``).
-    MAXIMAL_OUTLET_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 75.0
+    #: The compressor's hot-water outlet ceiling, in °C: the 70 to 75 °C upper ceiling of propane (R290) air/water
+    #: datasheets, matching the component's default hot-water supply cap. It bounds hot water only; the space-heating
+    #: supply limit is configured on the heat pump
+    #: (``MoreAdvancedHeatPumpHPLibConfig.maximal_space_heating_supply_temperature_in_celsius``).
+    MAXIMAL_HOT_WATER_OUTLET_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 75.0
 
     def __post_init__(self) -> None:
         """Refuse a rating point, power, lift or flow that would make the machine's answers unusable."""
@@ -367,24 +369,6 @@ class CarnotCopHeatPump(Subcomponent):
         return self.rated_thermal_power_in_watt / (
             hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * self.delta_t_in_kelvin
         )
-
-    def maximal_outlet_temperature_in_celsius(
-        self, source_temperature_in_celsius: float, ambient_temperature_in_celsius: float
-    ) -> float:
-        """Return the highest outlet the compressor reaches, in °C.
-
-        Currently returns the flat interim constant :attr:`MAXIMAL_OUTLET_TEMPERATURE_IN_CELSIUS` (75 °C) at any
-        source and ambient temperature until ``hisim-heat-pump-outlet-limit-2vq7`` makes the limit configurable.
-
-        Args:
-            source_temperature_in_celsius: The source temperature, in °C (unused by the flat interim limit).
-            ambient_temperature_in_celsius: The outdoor temperature, in °C (unused by the flat interim limit).
-
-        Returns:
-            :attr:`MAXIMAL_OUTLET_TEMPERATURE_IN_CELSIUS`, in °C.
-        """
-        del source_temperature_in_celsius, ambient_temperature_in_celsius
-        return self.MAXIMAL_OUTLET_TEMPERATURE_IN_CELSIUS
 
     def heating(
         self, *, source_temperature_in_celsius: float, outlet_temperature_in_celsius: float

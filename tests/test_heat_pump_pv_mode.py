@@ -113,16 +113,17 @@ def test_the_power_range_follows_the_buffer_s_start_temperature_not_the_return_o
     assert 0.0 < at_30["minimum"] < at_30["full"]
 
 
-@pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (72.0, True)])
+@pytest.mark.parametrize(
+    ("return_temperature_in_celsius", "outlet_in_celsius"), [(35.0, 40.0), (54.9, 59.9), (58.0, 60.0), (61.0, 60.0)]
+)
 def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
-    return_temperature_in_celsius: float, rod_runs: bool
+    return_temperature_in_celsius: float, outlet_in_celsius: float
 ) -> None:
     """Catches a full load that counts the backup heating rod, or one taken at another operating point.
 
     The full load is a whole step at the compressor's capacity at the rated 5 K lift above the buffer's start
-    temperature, at the nominal flow. At 0 °C outside the compressor stops at 75 °C, so a 72 °C start asking for
-    77 °C needs the rod; the published full load is then still the compressor's share alone, the part the
-    controller's ratio scales.
+    temperature, but at an outlet of at most the compressor's 60 °C supply limit. So the full load of a buffer that warms
+    up to the limit and past it neither falls to 0 W nor jumps, and the rod is no part of it.
     """
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
     outputs = SingleStep.step(
@@ -146,7 +147,6 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
         space_heating_set_temperature_without_raise_in_celsius=0.0,
         hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )
-    outlet_in_celsius = return_temperature_in_celsius + MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
     results = heat_pump.capacity_at_outlet(conditions, outlet_temperature_in_celsius=outlet_in_celsius)
     full_capacity_flow_in_kg_per_second = results.thermal_power_in_watt / (
         4180.0 * MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
@@ -157,12 +157,15 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
         RodHeatingCircuit(
             part_load_ratio=1.0,
             mass_flow_in_kg_per_second=full_capacity_flow_in_kg_per_second,
-            return_temperature_in_celsius=return_temperature_in_celsius,
+            return_temperature_in_celsius=outlet_in_celsius - MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN,
             required_outlet_temperature_in_celsius=outlet_in_celsius,
             required_outlet_temperature_without_raise_in_celsius=outlet_in_celsius,
         ),
+        compressor_maximal_outlet_temperature_in_celsius=(
+            heat_pump.config.maximal_space_heating_supply_temperature_in_celsius
+        ),
     )
-    assert (full_load.heating_rod_electrical_power_in_watt > 0.0) == rod_runs
+    assert full_load.heating_rod_electrical_power_in_watt == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt] == pytest.approx(
         full_load.compressor_electrical_power_in_watt, rel=1e-12
     )
@@ -252,6 +255,7 @@ class SpaceHeatingControllerPasses:
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius: 30.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh: 1.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ElectricalPowerAtFullLoadSpaceHeatingInWatt: FULL_LOAD_IN_WATT,
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.MaximalSpaceHeatingSupplyTemperatureInCelsius: 60.0,
     }
 
     def __init__(self, seconds_per_timestep: int) -> None:
@@ -476,3 +480,61 @@ class TestTheUnraisedSetPoints:
         assert space_heating[self.SPACE_HEATING.TargetTemperatureWithoutRaiseInCelsius] == 37.5
         assert hot_water[self.HOT_WATER.SupplyTemperatureSetForDHWInCelsius] == 70.0
         assert hot_water[self.HOT_WATER.SupplyTemperatureSetWithoutRaiseInCelsius] == 60.0
+
+    def test_a_raised_target_and_switch_off_are_capped_at_the_configured_supply_limit(self) -> None:
+        """Catches a raise that keeps the controller waiting above the compressor's 60 °C supply limit.
+
+        A 53 °C flow temperature with a +10 K raise would ask for 65.5 °C. Capped at the 60 °C configured limit, the
+        buffer target is 60 °C, while the unraised target stays 55.5 °C; a buffer at 61 °C is off, not heating.
+        """
+        outputs = SpaceHeatingControllerPasses(900).one_pass(
+            SpaceHeatingSupplyTemperatureSetInCelsius=53.0,
+            SimpleHotWaterStorageTemperatureModifier=10.0,
+            MaximalSpaceHeatingSupplyTemperatureInCelsius=60.0,
+        )
+        assert outputs[self.SPACE_HEATING.TargetTemperatureShInCelsius] == pytest.approx(60.0)
+        assert outputs[self.SPACE_HEATING.TargetTemperatureWithoutRaiseInCelsius] == pytest.approx(55.5)
+        near_limit = SpaceHeatingControllerPasses(900).one_pass(
+            SpaceHeatingSupplyTemperatureSetInCelsius=58.0,
+            SimpleHotWaterStorageTemperatureModifier=10.0,
+            MaximalSpaceHeatingSupplyTemperatureInCelsius=60.0,
+        )
+        assert near_limit[self.SPACE_HEATING.TargetTemperatureShInCelsius] == pytest.approx(60.0)
+        assert near_limit[self.SPACE_HEATING.TargetTemperatureWithoutRaiseInCelsius] == pytest.approx(60.0)
+        above_limit = SpaceHeatingControllerPasses(900).one_pass(
+            SpaceHeatingSupplyTemperatureSetInCelsius=53.0,
+            SimpleHotWaterStorageTemperatureModifier=10.0,
+            MaximalSpaceHeatingSupplyTemperatureInCelsius=60.0,
+            WaterTemperatureInput=61.0,
+        )
+        assert above_limit[self.SPACE_HEATING.State_SH] == HeatPumpSpaceHeatingMode.OFF.value
+
+    def test_a_buffer_at_the_supply_limit_has_a_positive_full_load_for_a_positive_pv_target(self) -> None:
+        """Catches a full-load reference collapsing to 0 W at the limit and aborting a positive PV target.
+
+        A buffer starting at the configured 60 °C limit publishes a positive full-load and minimum-load reference
+        even though the step itself cannot heat above the limit; the controller then turns the target into a ratio.
+        """
+        heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        outputs = SingleStep.step(
+            heat_pump,
+            {
+                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 0.0,
+                MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 0.0,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 60.0,
+                MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius: 60.0,
+            },
+        )
+        full_load_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt]
+        minimum_load_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt]
+        assert full_load_in_watt > 0.0
+        assert 0.0 < minimum_load_in_watt <= full_load_in_watt
+        ratio_outputs = SpaceHeatingControllerPasses(900).one_pass(
+            WaterTemperatureInput=60.0,
+            SpaceHeatingSupplyTemperatureSetInCelsius=58.0,
+            SimpleHotWaterStorageTemperatureModifier=10.0,
+            ElectricalPowerTargetFromEnergyManagerInWatt=1000.0,
+            ElectricalPowerAtFullLoadSpaceHeatingInWatt=full_load_in_watt,
+        )
+        assert 0.0 <= ratio_outputs[self.SPACE_HEATING.RequestedPartLoadRatioSh] <= 1.0

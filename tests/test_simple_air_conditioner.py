@@ -324,6 +324,7 @@ def test_component_rating_point_matches_the_daikin_datasheet_eer() -> None:
     [
         {"rated_energy_efficiency_ratio": 5.2},
         {"rated_energy_efficiency_ratio": 5.2, "evaporator_approach_in_kelvin": 8.0, "condenser_approach_in_kelvin": 14.0},
+        {"rated_energy_efficiency_ratio": 5.2, "evaporator_approach_in_kelvin": 0.5, "condenser_approach_in_kelvin": 0.5},  # a lift of 9 K, below the minimum
     ],
 )
 def test_the_stated_rated_eer_is_reached_at_the_rating_point(fields: dict[str, float]) -> None:

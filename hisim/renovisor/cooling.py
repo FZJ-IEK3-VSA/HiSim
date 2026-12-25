@@ -1,7 +1,7 @@
 """The ``air_conditioners`` measure: the house model it changes, and the assembly the translator writes for it.
 
-A unit with a refrigerant is simulated with the assembly ``cooling/simple_air_conditioner``. An evaporative cooler and a
-unit that only heats are priced and not simulated. :class:`~hisim.renovisor.cooling_unit.CoolingUnit` decides which it is.
+A unit with a refrigerant is simulated with the assembly ``cooling/simple_air_conditioner``. An evaporative cooler is priced
+and not simulated. :class:`~hisim.renovisor.cooling_unit.CoolingUnit` decides which it is.
 """
 
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple
@@ -40,9 +40,12 @@ class AirConditioning:
         "efficiency follows the Carnot process"
     )
     #: The note of an occurrence without a cooling point.
-    ASSUMED_NOTE: ClassVar[str] = "no cooling point stated, so HiSim's default unit of {power:g} W with an efficiency of {efficiency:g} at 35 °C"
+    ASSUMED_NOTE: ClassVar[str] = (
+        "no cooling point stated, so HiSim's default unit of {power:g} W with an efficiency of {efficiency:g} at 35 °C; "
+        "heating points do not say how much a unit cools"
+    )
     #: The note of a building's unit that is not simulated.
-    NOT_SIMULATED_NOTE: ClassVar[str] = "priced and not simulated: HiSim has no model of an evaporative cooler and none of a unit that only heats"
+    NOT_SIMULATED_NOTE: ClassVar[str] = "priced and not simulated: HiSim has no model of an evaporative cooler"
     #: The note of a simulated unit.
     WINDOWS_NOTE: ClassVar[str] = (
         "the occupants of a house with an air conditioner keep the windows shut in summer; without one they open them to cool the house"
@@ -52,13 +55,12 @@ class AirConditioning:
     def apply(cls, context: "MeasureContext") -> None:
         """Put the unit into the house model, in place of the one the house has, and report how it is handled.
 
-        An option the measure leaves open keeps the value of the unit it replaces (:meth:`CoolingUnit.merged`).
+        Only what the measure itself states counts; nothing is taken over from the unit it replaces.
 
         Args:
             context: The occurrence's context; its line is filled in.
         """
-        existing = None if context.stage_zero else context.effects.read(HousePaths.AIR_CONDITIONING)
-        options = CoolingUnit.merged(existing, context.measure.options)
+        options = dict(context.measure.options)
         context.effects.replace_block(HousePaths.AIR_CONDITIONING, options)
         unit = CoolingUnit.of(options)
         if unit is None:
@@ -132,23 +134,23 @@ class AirConditioning:
         )
         for name, (status, note) in lines.items():
             leaf = InventoryPaths.occurrence_option(cls.MEASURE, name)
+            target = EconomicsOnly.TARGET if unit is None else ComposedRoleTable.composed_report_target(WriteRole.COOLING_POWER)
             if state.present(leaf):
-                target = EconomicsOnly.TARGET if unit is None else ComposedRoleTable.composed_report_target(WriteRole.COOLING_POWER)
                 state.report.field(leaf, status, target=target, value=state.stated(leaf), note=note)
+            elif unit is not None and name == CoolingUnit.COOLING_POINTS:
+                state.report.defaulted(leaf, unit.nominal_cooling_power_in_watt, str(note), target=target)
 
     @classmethod
     def _write(cls, state: Any, unit: CoolingUnit) -> None:
         """Write the unit's power and efficiency, and shut the windows."""
         source = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.COOLING_POINTS)
         origin = WriteOrigin.REQUEST_DEFAULT if unit.is_assumed else WriteOrigin.REQUEST_CONVERTED
-        sources: Dict[str, Any] = {source: state.stated(source)}
         planned = state.planned_options(cls.MEASURE)
-        if planned is not None:
-            sources[f"package.measures[{cls.MEASURE}]"] = dict(planned)
+        sources: Dict[str, Any] = {source: state.stated(source)} if planned is None else {f"package.measures[{cls.MEASURE}]": dict(planned)}
         for role, value, note, rule in (
             (
                 WriteRole.COOLING_POWER, unit.nominal_cooling_power_in_watt, "the unit's cooling capacity",
-                "The capacity of the cooling point nearest 35 °C, or HiSim's default unit without a point.",
+                "The capacity of the cooling point nearest 35 °C, or the size HiSim assumes without a cooling point.",
             ),
             (
                 WriteRole.COOLING_RATED_EFFICIENCY, unit.rated_energy_efficiency_ratio, "the unit's efficiency at 35 °C",

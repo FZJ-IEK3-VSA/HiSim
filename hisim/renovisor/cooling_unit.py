@@ -5,7 +5,7 @@ unit that is priced is the unit that is simulated.
 """
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence
+from typing import Any, ClassVar, List, Mapping, Optional, Sequence
 
 from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig
 from hisim.renovisor.inventory import InventoryPaths
@@ -21,7 +21,7 @@ class CoolingUnit:
     Args:
         nominal_cooling_power_in_watt: The cooling capacity.
         rated_energy_efficiency_ratio: Cooling over electrical power at 35 °C outdoors.
-        is_assumed: Whether the occurrence states no rating point, so that both values are HiSim's default unit.
+        is_assumed: Whether the occurrence states no cooling point, so that both values are HiSim's assumption.
     """
 
     #: The measure whose occurrence is read.
@@ -29,7 +29,6 @@ class CoolingUnit:
     #: The options that say what the unit is.
     TYPE: ClassVar[str] = "type_of_system"
     COOLING_POINTS: ClassVar[str] = "cooling_rating_points"
-    HEATING_POINTS: ClassVar[str] = "heating_rating_points"
     #: The fields of a rating point.
     OUTDOOR_TEMPERATURE: ClassVar[str] = "outdoor_temperature_in_celsius"
     EFFICIENCY: ClassVar[str] = "efficiency"
@@ -48,35 +47,27 @@ class CoolingUnit:
     rated_energy_efficiency_ratio: float
     is_assumed: bool
 
-    @staticmethod
-    def merged(house: Optional[Mapping[str, Any]], planned: Mapping[str, Any]) -> Dict[str, Any]:
-        """Return the options of a planned unit, each one the plan leaves open taken from the unit the house has.
-
-        Example: a plan that states only ``type_of_system: vrf`` for a house with a 5 kW split unit describes a 5 kW VRF unit.
-
-        Args:
-            house: The options of the house's unit, or None when it has none.
-            planned: The options of the plan.
-        """
-        return {**(house or {}), **{name: value for name, value in planned.items() if value is not None}}
-
     @classmethod
     def of(cls, options: Optional[Mapping[str, Any]]) -> Optional["CoolingUnit"]:
         """Return the unit HiSim simulates for an occurrence, or None when it simulates none.
 
-        None is a house without a unit, an evaporative cooler, and a unit that only heats: the catalogue says that such a
-        unit states heating points and no cooling points. An occurrence that states neither is HiSim's default unit.
+        None is a house without a unit and an evaporative cooler. Every other type can cool and heat, so an occurrence
+        that states only heating points, or no points at all, is a unit of the size HiSim assumes. Nothing is taken over
+        from another unit: a split unit planned in place of a 5 kW one states its own size or gets the assumed one.
 
         Args:
-            options: The occurrence's options, or None when there is no unit.
+            options: The occurrence's own options, or None when there is no unit.
         """
         if options is None or options.get(cls.TYPE) == cls.EVAPORATIVE:
             return None
         point = cls.nominal_point(options)
-        if point is not None:
-            return cls(float(point[cls.CAPACITY]), cls.rated_efficiency(point), is_assumed=False)
-        if options.get(cls.HEATING_POINTS):
-            return None
+        if point is None:
+            return cls.assumed()
+        return cls(float(point[cls.CAPACITY]), cls.rated_efficiency(point), is_assumed=False)
+
+    @classmethod
+    def assumed(cls) -> "CoolingUnit":
+        """Return the unit HiSim takes for an occurrence without a cooling point: the assembly's default, 2000 W with 3.75."""
         default = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
         return cls(default.nominal_cooling_power_w, default.rated_energy_efficiency_ratio, is_assumed=True)
 
@@ -140,13 +131,18 @@ class CoolingUnit:
         return default.rated_energy_efficiency_ratio * float(point[cls.EFFICIENCY]) / at_the_point
 
     #: Why a cooling point is refused.
-    IMPOSSIBLE: ClassVar[str] = "no unit with a refrigerant has this efficiency at the point's outdoor temperature"
+    IMPOSSIBLE: ClassVar[str] = (
+        f"converted to 35 °C, this efficiency is outside the {MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO:g} to "
+        f"{MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO:g} HiSim can simulate for a unit with a refrigerant"
+    )
 
     @classmethod
     def impossible_efficiencies(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[str]:
-        """Return the request paths of the efficiencies no unit with a refrigerant can have, of the house's unit and of a planned one.
+        """Return the request paths of the efficiencies HiSim cannot simulate, of the house's unit and of a planned one.
 
-        Example: an efficiency of 14 at 35 °C is impossible, since the Carnot process reaches 9.6 there.
+        Only the point that is simulated is judged (:meth:`nominal_point`). Example: 14 at 35 °C is impossible, since the
+        Carnot process reaches 9.6 there. 5.15 at 35 °C beside 20.3 at 20 °C is accepted: a data sheet states the efficiency
+        below 35 °C at part load, where it is higher than the conversion to 35 °C assumes.
 
         Args:
             inventory: The home inventory.
@@ -155,24 +151,28 @@ class CoolingUnit:
         house = (inventory.get("already_performed_measures") or {}).get(cls.MEASURE)
         units = [(InventoryPaths.occurrence(cls.MEASURE), house)]
         units += [(f"package.measures[{index}].options", entry.get("options")) for index, entry in enumerate(measures) if entry.get("id") == cls.MEASURE]
-        return [f"{path}.{cls.COOLING_POINTS}[{index}].{cls.EFFICIENCY}" for path, options in units for index in cls._impossible_points(options)]
+        judged = [(path, cls._impossible_point(options)) for path, options in units]
+        return [f"{path}.{cls.COOLING_POINTS}[{index}].{cls.EFFICIENCY}" for path, index in judged if index is not None]
 
     @classmethod
-    def _impossible_points(cls, options: Any) -> List[int]:
-        """Return the indices of one unit's impossible cooling points.
+    def _impossible_point(cls, options: Any) -> Optional[int]:
+        """Return the index of one unit's simulated cooling point when its efficiency is impossible, else None.
 
-        The points of an evaporative cooler are not judged, and neither is a point that lacks a number, which another check
+        An evaporative cooler is not judged, and neither is a unit with a point that lacks a number, which another check
         refuses.
 
         Args:
             options: The occurrence's options as the request states them, not checked yet.
         """
         if not isinstance(options, Mapping) or options.get(cls.TYPE) == cls.EVAPORATIVE:
-            return []
+            return None
         points = options.get(cls.COOLING_POINTS)
-        return [
-            index for index, point in enumerate(points if isinstance(points, list) else [])
-            if isinstance(point, Mapping)
-            and all(isinstance(point.get(name), (int, float)) for name in (cls.OUTDOOR_TEMPERATURE, cls.EFFICIENCY))
-            and not cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO <= cls.rated_efficiency(point) <= cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO
-        ]
+        numbers = (cls.OUTDOOR_TEMPERATURE, cls.EFFICIENCY)
+        if not isinstance(points, list) or not all(
+            isinstance(point, Mapping) and all(isinstance(point.get(name), (int, float)) for name in numbers) for point in points
+        ):
+            return None
+        simulated = cls.nominal_point(options)
+        if simulated is None or cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO <= cls.rated_efficiency(simulated) <= cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO:
+            return None
+        return next(index for index, point in enumerate(points) if point is simulated)

@@ -1,11 +1,9 @@
 """Config-driven execution core for the golden-reference system.
 
 This module turns a JSON config (``scripts/golden_config.json``) into
-:class:`~hisim.simulationparameters.SimulationParameters`, runs a setup via
-:func:`hisim.hisim_main.main`, reads the resulting ``all_kpis.json``, and
+:class:`~hisim.simulationparameters.SimulationParameters`, runs the entry's energy-system file
+(:func:`run_energy_system_file`), reads the resulting ``all_kpis.json``, and
 turns it into the golden leaf map (``scripts/golden_kpis.py``, :func:`golden_leaves`).
-An entry whose ``path`` names an energy-system file (``*.energy_system.yaml``) instead of a
-Python setup runs that file through the declarative executor (:func:`run_energy_system_file`).
 
 The pure helpers (``load_config``, ``build_simulation_parameters``,
 ``resolve_setup_path``, ``filter_config``, ``select_pairs``, ``config_hash``,
@@ -464,42 +462,31 @@ def build_simulation_parameters(
 def resolve_setup_path(setup: SetupConfig, repo_root: Path) -> Path:
     """Resolve ``setup.path`` relative to ``repo_root`` and return the absolute ``Path``.
 
-    The path names either a Python setup (``.py``) or an energy-system file
-    (``.energy_system.yaml`` or ``.energy_system.yml``, :meth:`SetupConfig.is_energy_system_file`).
+    The path must name an energy-system file (``.energy_system.yaml`` or ``.energy_system.yml``,
+    :meth:`SetupConfig.is_energy_system_file`).
 
     Raises:
-        FileNotFoundError: if the file does not exist or is neither a ``.py`` file nor an
-            energy-system file.
+        FileNotFoundError: if the file does not exist or is not an energy-system file.
     """
     resolved = (repo_root / setup.path).resolve()
     if not resolved.exists():
         raise FileNotFoundError(f"Setup script not found: {setup.path} (resolved to {resolved})")
-    if resolved.suffix != ".py" and not setup.is_energy_system_file():
+    if not setup.is_energy_system_file():
         # Imported here so the pure helpers stay importable without the HiSim execution stack.
         from hisim.hisim_main import EnergySystemMode
 
         raise FileNotFoundError(
-            "Setup must be a .py file or an energy-system file "
+            "Setup must be an energy-system file "
             f"(*{' or *'.join(EnergySystemMode.SUFFIXES)}): {setup.path} (resolved to {resolved})"
         )
     return resolved
 
 
 def resolve_twin_path(setup: SetupConfig, repo_root: Path) -> Path:
-    """Resolve the recorded ``.energy_system.yaml`` twin of the setup.
-
-    Every setup has a committed twin in ``energy_systems/``, produced by the recorder and
-    held current by the energy-system freshness gate. This returns the absolute path of
-    that twin so the YAML golden check can run the identical system through the
-    declarative executor.
-
-    An entry that names an energy-system file (:meth:`SetupConfig.is_energy_system_file`) has
-    no recorded twin: it is a declarative file itself, so this returns that file, and YAML mode
-    runs it a second time through the executor directly.
+    """Return the energy-system file of an entry: the one it names, else ``energy_systems/<stem>.energy_system.yaml``.
 
     Raises:
-        FileNotFoundError: if the twin does not exist; the message names the recording
-            command that produces it.
+        FileNotFoundError: if there is no such file.
     """
     if setup.is_energy_system_file():
         return resolve_setup_path(setup, repo_root)
@@ -508,7 +495,7 @@ def resolve_twin_path(setup: SetupConfig, repo_root: Path) -> Path:
     if not resolved.exists():
         raise FileNotFoundError(
             f"Recorded twin not found for setup {setup.id!r}: {twin_rel} (resolved to {resolved}). "
-            "Record it with 'hisim energy-system record'."
+            "Every entry of golden_config.json names its energy-system file itself."
         )
     return resolved
 
@@ -614,10 +601,8 @@ def run_one(
 
     Builds :class:`SimulationParameters`, resolves the setup, runs it, then reads
     turns ``<result_directory>/all_kpis.json`` into golden leaves. With ``mode="python"``
-    (default) it runs the ``.py`` setup via :func:`hisim.hisim_main.main`, or, for an entry that
-    names an energy-system file, that file via :func:`run_energy_system_file`; with
-    ``mode="yaml"`` it runs the recorded ``.energy_system.yaml`` twin through the
-    declarative executor, and with ``mode="composed"`` the setup's composed file
+    (default) it runs the energy-system file the entry names (:func:`run_energy_system_file`); with
+    ``mode="yaml"`` it runs :func:`resolve_twin_path` through the declarative executor, and with ``mode="composed"`` the setup's composed file
     (:func:`resolve_composed_path`), whose KPI leaves are then renamed to the twin's
     names (:func:`~hisim.energy_system.assemblies.twins.rename_address`). All receive the *same* built
     :class:`SimulationParameters`, so the runs are directly comparable. The oracle is
@@ -632,10 +617,6 @@ def run_one(
 
     try:
         params = build_simulation_parameters(parameter_set, result_directory)
-        # Imported lazily so the pure helpers stay importable without the full
-        # HiSim execution stack.
-        from hisim import hisim_main
-
         rename: Optional[Mapping[str, str]] = None
         with shorter_wait_for_the_lpg_service():
             if mode in ("yaml", "composed"):
@@ -654,8 +635,8 @@ def run_one(
                 if canonical is not None:
                     rename = canonical.rename
             else:
-                setup_path = resolve_setup_path(setup, repo_root)
-                hisim_main.main(str(setup_path), params)
+                resolve_setup_path(setup, repo_root)
+                raise ValueError(f"{setup.path!r} is not an energy-system file (*.energy_system.yaml), so it cannot be run.")
 
         kpi_path = Path(result_directory) / "all_kpis.json"
         if not kpi_path.exists():
@@ -757,7 +738,7 @@ def run_all_yaml(
 
 
 class ChildRuns:
-    """Runs pairs in child processes, a few at a time, the way ``record_all_setups.py --jobs`` does.
+    """Runs pairs in child processes, a few at a time.
 
     Each child is this file run as a script with :data:`CHILD_FLAG` and one JSON argument naming
     the pair; it calls :func:`run_one` and writes the :class:`RunResult` to a file the parent

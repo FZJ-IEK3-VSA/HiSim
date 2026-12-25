@@ -335,15 +335,8 @@ def assert_fully_concrete(record: EnergySystemFile) -> None:
 def assert_no_sentinels(record: EnergySystemFile) -> None:
     """Verifies that no value of a generated file still asks to be sized, and raises when one does.
 
-    The weaker half of :func:`assert_fully_concrete`, separated because two kinds of generated file
-    need it and only one of them may also be checked for presets. A realized record must state its
-    configurations in full, so a preset in it is a breach. A file recorded from a Python setup must
-    do the opposite and name the preset a configuration was built from, and it is exactly that
-    naming which lets a later conversion shrink the file. What both must satisfy is this: a value
-    spelled ``AUTO`` that nobody decided to put there is a value that escaped a configuration
-    unresolved, and it would be computed on the next run instead of reproduced. A recorded twin
-    does write the sentinel deliberately (A-P3.1), so the recorder hands this function its model
-    with those fields removed rather than skipping the check.
+    A realized record states every configuration in full. A value spelled ``AUTO`` in it escaped a configuration
+    unresolved, and it would be computed on the next run instead of reproduced.
 
     Args:
         record: The generated file about to be written.

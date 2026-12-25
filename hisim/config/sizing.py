@@ -826,8 +826,7 @@ def resolve_config(
         own.record(field_name, value)
         record.append(_resolution_entry(field_name, effective_law, value, ctx, own, fact_sources))
     # replace_config rather than dataclasses.replace: the resolved copy must keep the preset
-    # stamp, which is an attribute and not a field, or the recorder would write the config out
-    # as a full literal block instead of its preset plus the overrides (F-13).
+    # stamp, which is an attribute and not a field.
     result = replace_config(config, **resolved)
     setattr(result, "sizing_record", tuple(record))
     if record:

@@ -81,12 +81,11 @@ METADATA_ONLY_PATTERNS: Tuple[str, ...] = (
     ".github/PULL_REQUEST_TEMPLATE*",
 )
 
-#: Paths under ``scripts/`` that DO affect golden or freshness runs.
+#: Paths under ``scripts/`` that DO affect golden runs.
 GOLDEN_SCRIPT_PATTERNS: Tuple[str, ...] = (
     "scripts/ci_changes.py",
     "scripts/golden*.py",
     "scripts/run_golden*.py",
-    "scripts/record*.py",
     "scripts/runner.py",
 )
 
@@ -152,7 +151,6 @@ NON_RENOVISOR_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/golden-check.yml",
     ".github/workflows/golden-year.yml",
     ".github/workflows/golden-update.yml",
-    ".github/workflows/energy-system-freshness.yml",
     ".github/workflows/rerun-not-acquired.yml",
     ".github/workflows/nightly-main.yml",
     ".github/workflows/nightly-status.yml",
@@ -194,7 +192,6 @@ NON_DOCS_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/golden-check.yml",
     ".github/workflows/golden-year.yml",
     ".github/workflows/golden-update.yml",
-    ".github/workflows/energy-system-freshness.yml",
     ".github/workflows/rerun-not-acquired.yml",
     ".github/workflows/tests.yml",
     ".github/workflows/nightly-main.yml",

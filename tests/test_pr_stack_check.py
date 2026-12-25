@@ -128,7 +128,7 @@ class TestWhichChecksRun:
         """All linters, all mypy runs, semgrep and the translation map."""
         names = _names(tmp_path, "hisim/building.py")
         assert {"check_file_size", "check_config_attrs", "check_criteria", "mypy hisim", "mypy tests", "mypy examples"} <= set(names)
-        assert {"pylint", "prospector", "semgrep", "translation map", "recorded energy systems", "tests of the whole repository"} <= set(names)
+        assert {"pylint", "prospector", "semgrep", "translation map", "tests of the whole repository"} <= set(names)
 
     @pytest.mark.parametrize(
         "file, expected",
@@ -349,7 +349,6 @@ class TestTheProgramsThatRun:
             "scripts/check_config_attrs.py",
             "scripts/check_criteria.py",
             "scripts/check_file_size.py",
-            "scripts/record_all_setups.py --check",
             "sg/bin/semgrep --config .semgrep/ --error --metrics=off hisim/",
         ]
 

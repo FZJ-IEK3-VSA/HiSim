@@ -28,7 +28,7 @@ Two kinds of file live side by side and are never mixed:
 
 Every energy-system file and every assembly file states the format it is written in, `schema_version: 5`.
 An older number is refused: fields and component names were renamed since, so the file has to be
-recorded or translated again, or rewritten with the present names.
+translated again or rewritten with the present names.
 
 Every energy-system file states what it is in its top-level key `setup_kind`, written after
 `name`: `demo` (a demonstration or a test rig), `residential` (a building people live in),
@@ -125,7 +125,7 @@ directory binds to with its first line. The schema is generated from the same de
 preset, a constructor or a field.
 
 A component that lives in a folder is named by its package path `hisim.components.<folder>.<Class>`,
-the shortest path whose package `__init__` exports the class; the recorder writes that spelling so
+the shortest path whose package `__init__` exports the class; the record of a run writes that spelling, so
 reorganising the folder's submodules does not change its files. The reader also accepts the
 defining-module spelling `hisim.components.<folder>.<module>.<Class>` that older files may carry,
 resolving it to the same class.
@@ -241,9 +241,6 @@ Every run writes the numbers it used beside its results, in `realized.energy_sys
 rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints the same
 without a run.
 
-A Python setup of your own can be written out as such a file with
-`hisim energy-system record my_setup.py simulation_parameters/one_day_15min_export.simulation.yaml`.
-
 ## Groups and variants
 
 A hand-written file may state optional structure itself: `groups:` holds components that are there or not
@@ -253,21 +250,15 @@ assemblies, where leaving out an import or naming another assembly makes the dif
 
 ## Simulation-parameters files are shared, never duplicated
 
-A recording does not write a parameters file of its own. It compares the parameters the setup
-ended up with against every `*.simulation.yaml` here, references the one that says the same thing,
-and only writes a new file when nothing matches — including nothing written earlier in the same
-run, so two setups needing identical parameters share one file. The comparison is semantic: the
-period, the resolution, the post-processing options as a set, the logging level, the country and
-the year. Machine-specific fields take no part in it and are never written, `cache_dir_path` and
-`cache_directories` above all, which a caller may point at directories of its own machine. A run
+A house may use any file of `simulation_parameters/`. Two files that mean the same are refused by
+`tests/test_simulation_parameters_library.py`: the same period, resolution, set of post-processing options, logging level,
+country and year. A file is named for its content, as in `one_week_minutely_kpis_costs.simulation.yaml`, and never for the
+house that first needed it.
+
+Settings of a machine do not belong into such a file, above all `cache_dir_path` and `cache_directories`. A run
 resolves its cache directories from `cache_directories`, else `HISIM_CACHE_DIRECTORIES`, else
 `cache_dir_path` (`SimulationParameters.cache_locations()`). The default is
 `.hisim-cache` at the root of the checkout; an installed HiSim has none.
-
-A file written this way is named for its content — the horizon, the resolution and what its option
-set is for, as in `one_week_minutely_kpis.simulation.yaml` — and never for the setup that first
-needed it, because it is shared from the moment a second setup matches it. The freshness job also
-asserts that no two files here describe the same run, so a duplicate cannot be added by hand.
 
 ## Assemblies: importing tested fragments (v1)
 
@@ -291,7 +282,7 @@ imports:
 
 Before anything else sees the file, the expansion of imports turns every import into ordinary
 components of one flat file without imports: the members are named by their structured address,
-`pv-east-PVSystem` (`ComponentID.path`). It writes only overrides, as the recorder does for a twin: a
+`pv-east-PVSystem` (`ComponentID.path`). It writes only overrides: a
 parameter substituted into a config field writes no line when it equals the value the member's preset
 gives that field (without a preset: the field's default), nor when it is `AUTO` or `none` (G9, D28). The
 reserved `installation_year` on an import or instance is recorded for the economics and, under the same G9

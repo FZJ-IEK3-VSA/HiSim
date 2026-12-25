@@ -91,8 +91,7 @@ class SimulationParametersReader:
     a second copy of it, and so a change of resolution never touches a line describing a boiler.
 
     Both spellings are read. New files are YAML like everything else in this format; the JSON
-    files the Python setups already ship keep working unchanged, because there is no reason to
-    make a caller convert one to run an energy system. The two carry exactly the same keys — YAML
+    files of ``energy_systems/parameters/`` are read as well. The two carry exactly the same keys — YAML
     is a superset of JSON — so one parser handles both once the text is loaded.
     """
 
@@ -100,7 +99,7 @@ class SimulationParametersReader:
     #: distinction is kept so an unknown suffix can be named in the message.
     YAML_SUFFIXES: Tuple[str, ...] = (".yaml", ".yml")
 
-    #: Suffix of the parameter files the Python setups already ship.
+    #: Suffix of the parameter files in ``energy_systems/parameters/``.
     JSON_SUFFIX: str = ".json"
 
     #: Keys holding a date, which arrive as ISO strings and are handed over as datetimes.
@@ -689,8 +688,7 @@ PARAMETERS_FILENAME = "realized.simulation.yaml"
 def write_parameters(parameters: SimulationParameters, result_directory: str) -> str:
     """Writes the parameter set a run was given, next to the record of what it built.
 
-    Rendered through the same writer the fleet recorder's library files go through, so the two
-    kinds of file are byte-for-byte the same format and either can be handed back to
+    The file has the form of the files in ``simulation_parameters/`` and can be handed back to
     ``hisim energy-system run``. Normalisation drops what describes the machine rather than the
     run -- the cache directory, the result directory, the figure format and the two derived
     counts -- so the file says what to do and not where it was done.

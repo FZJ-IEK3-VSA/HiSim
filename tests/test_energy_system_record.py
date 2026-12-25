@@ -62,7 +62,6 @@ from hisim.energy_system.executor import (
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.metadata import RunMetadata
 from hisim.energy_system.record import ConfigBlockWriter, realize
-from hisim.energy_system.recording import build as build_recording, observe
 from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.energy_system.sizing_bridge import sizing_sources_bridge
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -948,8 +947,8 @@ def test_the_recorded_class_path_is_the_shortest_exporting_package(
 ) -> None:
     """Pins the rule for a class defined in a submodule of a component folder.
 
-    The recorder names a packaged class by its folder's public path rather than its defining
-    submodule, so moving the submodule inside the folder does not re-record every twin; a class in
+    A record names a packaged class by its folder's public path rather than its defining
+    submodule, so moving the submodule inside the folder does not change the name; a class in
     a plain module directly under ``hisim.components`` keeps its module spelling.
     """
     assert recorded_class_path(component_class) == expected
@@ -957,11 +956,11 @@ def test_the_recorded_class_path_is_the_shortest_exporting_package(
 
 @pytest.mark.base
 def test_a_file_with_the_defining_module_spelling_loads_and_records_the_package_path(tmp_path: Path) -> None:
-    """Catches the reader losing the old spelling or the recorder writing it back.
+    """Catches the reader losing the old spelling or the record writing it back.
 
     Files outside this repository may still name a packaged class by its defining module. The
     reader resolves that spelling to the same class, and observing the built system records the
-    package path the recorder now writes.
+    package path.
     """
     defining_path = "hisim.components.building.building.Building"
     package_path = "hisim.components.building.Building"
@@ -973,8 +972,12 @@ def test_a_file_with_the_defining_module_spelling_loads_and_records_the_package_
     built = Fixtures.build(old_spelling, tmp_path / "results")
     assert built.model.all_components()["building"].class_path == defining_path
 
-    recorded = build_recording(observe(built.simulator, setup="tests"), "old_spelling")
-    assert recorded.components["building"].class_path == package_path
+    building_component = next(
+        wrapper.my_component
+        for wrapper in built.simulator.wrapped_components
+        if wrapper.my_component.component_name == "building"
+    )
+    assert recorded_class_path(type(building_component)) == package_path
 
 
 @pytest.mark.base

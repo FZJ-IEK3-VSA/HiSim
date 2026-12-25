@@ -39,8 +39,8 @@ Note on ``Weather.__module__``:
     It is pinned to this package, in ``weather.py`` beside the class rather than here, so that the class
     carries its public name however it was reached -- the pin must hold for
     ``from hisim.components.weather.weather import Weather`` too, and a lazy facade would not have run
-    yet. ``get_full_classname`` and the energy-system recorder derive a component's class path from
-    ``__module__``, and 33 recorded twins plus the generated JSON schema spell the weather
+    yet. ``get_full_classname`` derives a component's class path from
+    ``__module__``, and the energy-system files and the generated JSON schema spell the weather
     ``hisim.components.weather.Weather``.
 """
 

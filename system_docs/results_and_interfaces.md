@@ -76,7 +76,7 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 
 ## 4. Public interfaces
 
-These names are read outside the code that defines them: by RenoVisor, the recorded twins and
+These names are read outside the code that defines them: by RenoVisor, the energy-system files and
 assemblies, and the golden references. Renaming one is a result change in the sense of §2, with the extra
 steps of §5.
 
@@ -113,7 +113,7 @@ A rename is one pull request that does all of the following:
 
 1. Renames the name at its definition and in every reader inside HiSim: the class constants, the energy-system
    files and assemblies, RenoVisor's bindings (`hisim/renovisor/kpis.py`, the translator), tests.
-2. Re-records the twins (`scripts/record_all_setups.py`) and re-blesses the goldens (§2, step 3). A renamed KPI
+2. Re-blesses the goldens (§2, step 3). A renamed KPI
    shows in the gate as one KPI missing and one new; the PR description lists the pairs.
 3. Tells the RenoVisor side when they read the name, directly or through a payload: an issue in renovisorissues
    (https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues) labelled `from:hisim`, `heads-up` and

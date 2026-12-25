@@ -36,9 +36,9 @@ default, and the script says so loudly when it is not.
 
 Examples
 --------
-    python scripts/midyear_oracle.py system_setups/basic_household.py
+    python scripts/midyear_oracle.py energy_systems/basic_household.energy_system.yaml
     python scripts/midyear_oracle.py energy_systems/basic_household.energy_system.yaml --start 2021-12-01 --days 3
-    python scripts/midyear_oracle.py system_setups/basic_household.py --seconds-per-timestep 3600 --tolerance 1e-9
+    python scripts/midyear_oracle.py energy_systems/basic_household.energy_system.yaml --seconds-per-timestep 3600 --tolerance 1e-9
 
 Exit status: 0 when the fixed exact set and the cold/warm equality hold, 1 when either fails.
 """
@@ -237,26 +237,16 @@ class OracleRun:
         """Build the setup under ``parameters``, run it and keep its result frame.
 
         Args:
-            setup: a ``system_setups/*.py`` module or an ``*.energy_system.yaml`` file.
+            setup: an ``*.energy_system.yaml`` file.
             parameters: the run's parameters.
 
         Returns:
             OracleRun: the results.
         """
-        if setup.suffix == ".py":
-            # pylint: disable-next=import-outside-toplevel
-            from hisim.hisim_main import initialize_from_python  # noqa: PLC0415
+        # pylint: disable-next=import-outside-toplevel
+        from hisim.energy_system.executor import build_energy_system  # noqa: PLC0415
 
-            simulator = initialize_from_python(str(setup), parameters, None)
-            effective = simulator.get_simulation_parameters()
-            effective.post_processing_options = []
-            effective.result_directory = parameters.result_directory
-            effective.cache_directories = list(parameters.cache_directories)
-        else:
-            # pylint: disable-next=import-outside-toplevel
-            from hisim.energy_system.executor import build_energy_system  # noqa: PLC0415
-
-            simulator = build_energy_system(setup, parameters).simulator
+        simulator = build_energy_system(setup, parameters).simulator
         owners: Dict[str, Tuple[str, type, str]] = {}
         original_connect: Callable[[], None] = simulator.connect_all_components
 
@@ -545,7 +535,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         int: 0 when the verdict passes, 1 when it fails.
     """
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", maxsplit=1)[0])
-    parser.add_argument("setup", type=Path, help="a system_setups/*.py module or an *.energy_system.yaml file")
+    parser.add_argument("setup", type=Path, help="an *.energy_system.yaml file")
     parser.add_argument("--start", type=datetime.date.fromisoformat, default=datetime.date(2021, 7, 1),
                         help="the window's first day, ISO 8601 (default 2021-07-01)")
     parser.add_argument("--days", type=int, default=7, help="the window's length in days (default 7)")

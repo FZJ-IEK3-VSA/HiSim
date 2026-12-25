@@ -101,7 +101,7 @@ def check(rule: Type[DocumentRule], text: str, rerun: Optional[bool] = None) -> 
 
 
 class TestNoAbsolutePath:
-    """``EF-05`` and its walk, which the recorder shares."""
+    """``EF-05`` and its walk through the file."""
 
     def test_an_absolute_path_under_a_path_key_is_a_fault(self) -> None:
         """Catches a file that resolves on one machine only, in a config and in a constructor block."""

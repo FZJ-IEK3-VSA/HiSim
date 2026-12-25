@@ -612,10 +612,7 @@ def replace_config(config: ConfigT, **changes: Any) -> ConfigT:
 
     :func:`dataclasses.replace` copies *fields*, and the provenance stamp is an attribute
     rather than a field, so a plain ``replace`` silently returns a config that no longer
-    knows which preset it came from. What that costs is a recorded file: the recorder writes
-    ``preset: <name>`` plus the differing fields for a stamped config and a full literal
-    block for an unstamped one, so a twin quietly loses its ``preset:`` line while still
-    loading and running identically -- the regression no test notices, recorded as F-13.
+    knows which preset it came from. The run's record and the class description would then no longer name the preset.
 
     Args:
         config: The configuration to copy. Any dataclass; only a stamped one has anything

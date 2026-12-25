@@ -1,6 +1,6 @@
 """One calculation's lifetime: a fresh result directory, the registry of where it may write, and a guard.
 
-Every entry point that runs a calculation -- ``hisim_main`` in both of its modes, ``run_energy_system``
+Every entry point that runs a calculation -- ``hisim_main``, ``run_energy_system``
 (and with it ``hisim energy-system run``), the RenoVisor ``Calculation`` and the economics CLI's
 writing commands -- opens exactly one :meth:`CalculationScope.open` around the whole of it. The
 scope does four things (bead hisim-renovisor-translator-epc.23, owner decisions of 2026-09-26):

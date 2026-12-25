@@ -204,9 +204,7 @@ class NoAbsolutePath(DocumentRule):
         """Walk a config block and return the refusal of every absolute path under a path-valued key, in block order.
 
         Only keys that name a location are inspected, because an arbitrary string field may legitimately start with a
-        slash. Nested mappings and lists are followed, so a path buried in a sub-block is found as well. The recorder's
-        :class:`~hisim.energy_system.recording.builder.PortablePathGuard` walks a block it is about to write with the
-        same method, so the two cannot disagree about what counts as an absolute path. Example: ``{"source_path":
+        slash. Nested mappings and lists are followed, so a path buried in a sub-block is found as well. Example: ``{"source_path":
         "/data/x.csv", "description": "/not/a/path"}`` at ``components.w.config`` gives one refusal, at
         ``components.w.config.source_path``.
 

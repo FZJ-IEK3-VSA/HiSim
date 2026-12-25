@@ -176,13 +176,13 @@ def component_class_paths(component_class: type) -> Tuple[str, ...]:
 
 
 def recorded_class_path(component_class: type) -> str:
-    """Returns the dotted path the energy-system recorder writes for a component class.
+    """Returns the dotted path a run's record writes for a component class.
 
     It is the shortest package path whose module exports the class, falling back to the defining
     module's path for a class defined directly in a module under ``hisim.components`` or in a
     package whose ``__init__`` does not export it.  Using the package path means a class defined
     in a submodule of a component folder is recorded by the folder's public name, so moving the
-    submodule inside the folder does not re-record every twin.
+    submodule inside the folder does not change the name.
 
     Args:
         component_class: The component class.

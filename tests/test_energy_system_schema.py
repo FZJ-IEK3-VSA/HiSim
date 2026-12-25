@@ -178,7 +178,7 @@ class Twins:
         DIRECTORY / "household_heatpump_car_building_sizer.composed.energy_system.yaml"
     )
 
-    #: The class path the recorder writes for the building: its package path.
+    #: The class path a run's record writes for the building: its package path.
     BUILDING_CLASS_PATH: ClassVar[str] = ComponentClassScan.path_of(Building)
 
     @classmethod

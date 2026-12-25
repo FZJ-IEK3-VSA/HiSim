@@ -7,14 +7,16 @@ import pstats
 from collections.abc import Callable
 from pathlib import Path
 
-from hisim import hisim_main
+from hisim.energy_system.executor import run_energy_system
 
 
 def run_default_simulation() -> None:
-    """Run the HiSim simulation by calling hisim_main.main()."""
-    # change call here as needed
-    # hisim_main.main("..\\system_setups\\modular_example.py")
-    hisim_main.main("../system_setups/household_heat_pump.py")
+    """Run a default declarative HiSim energy system."""
+    repo_root = Path(__file__).resolve().parent.parent
+    run_energy_system(
+        repo_root / "energy_systems" / "basic_household.energy_system.yaml",
+        repo_root / "simulation_parameters" / "one_day_15min_export.simulation.yaml",
+    )
 
 
 def profile_and_write_stats(
@@ -52,6 +54,6 @@ def profile_and_write_stats(
 
 
 if __name__ == "__main__":
-    # Called from the command line: runs HiSim main under cProfile and dumps
-    # sorted stats to text files plus a .prof file (visualizable with snakeviz).
-    profile_and_write_stats(run_default_simulation, Path("../system_setups/results/"))
+    # Called from the command line: runs a default declarative simulation under cProfile and
+    # dumps sorted stats to text files plus a .prof file (visualizable with snakeviz).
+    profile_and_write_stats(run_default_simulation, Path("results/profile/"))

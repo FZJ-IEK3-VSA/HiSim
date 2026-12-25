@@ -62,8 +62,8 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 See `energy_systems/README.md`. Related commands: `hisim energy-system describe <class>`,
 `hisim energy-system facts <file>`, `hisim energy-system schema`.
 
-The repository holds no Python setups. `hisim_main.py <file>.py` still runs one of your own, a module with a
-`setup_function(sim, sim_params)`. Simulation parameters are `*.simulation.yaml` in `simulation_parameters/` or
+Python code can still build a house itself: create a `Simulator`, add the components and call `run_all_timesteps`, as
+the tests do. Simulation parameters are `*.simulation.yaml` in `simulation_parameters/` or
 `*.simulation.json` in `energy_systems/parameters/`.
 
 ### Linting / type checking
@@ -173,7 +173,7 @@ Each `*.energy_system.yaml` describes one house or test rig: its components, wha
 `PostProcessor` is invoked after simulation. Behavior is controlled by `PostProcessingOptions` flags set on `SimulationParameters`. Key options: `COMPUTE_KPIS`, `PLOT_LINE`, `EXPORT_TO_CSV`, `GENERATE_PDF_REPORT`. KPI computation lives in `postprocessing/kpi_computation/`. Results land in a `results/` subdirectory next to the scenario file.
 
 ### Where a run may write (`hisim/write_guard.py`, `hisim/calculation_scope.py`)
-Every calculation -- `hisim_main` (both modes), `run_energy_system`, the RenoVisor run, the economics
+Every calculation -- `hisim_main`, `run_energy_system`, the RenoVisor run, the economics
 CLI -- runs inside `CalculationScope.open`: a fresh result directory from `ResultPathProviderSingleton`
 (reset at the end of every calculation; flat/deep directories are created exclusively, so two runs in
 the same second get two; a second simulator claiming its own directory in one calculation is refused),

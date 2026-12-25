@@ -224,7 +224,6 @@ class Checks:
         if branch.python_files("hisim/") or any(name.startswith(self.SEMGREP_RULES) for name in changed):
             checks["semgrep"] = self._semgrep
         if gates and gates.run_goldens:
-            checks["recorded energy systems"] = self._python("scripts/record_all_setups.py", "--check")
             if (branch.root / self.ASSEMBLY_TESTS[0]).exists():
                 checks["assemblies"] = self._python("-m", "pytest", "-q", "-p", "no:cacheprovider", *self.ASSEMBLY_TESTS)
         shown_on_the_map = [name for name in branch.changed_files if not name.startswith("tests/")]

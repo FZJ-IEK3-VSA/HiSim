@@ -70,23 +70,6 @@ The payload of one such job is `{"energy_system": …, "sim_params": …}`, run 
 `hisim.energy_system.executor.run_energy_system` with the result directory the harness
 assigned. Workers must serve the `hisim` runner.
 
-## Systematic test: all Python system setups
-
-`submit_system_setups.py` enqueues every `system_setups/*.py` as a job under the
-`hisim_setup` runner, with a forced simulation duration (default **one week**, 60 s
-timesteps) so the whole matrix is comparable:
-
-```bash
-python scripts/hpc_harness/submit_system_setups.py --server-url-file /project/run/server.url
-python scripts/hpc_harness/submit_system_setups.py ... --duration full_year   # new batch later
-```
-
-Workers for these jobs must serve that runner: `python -m hpc_harness worker ...
---runner hisim_setup` (the server only leases jobs matching a worker's runner).
-Success is HiSim's own end-of-run marker `finished.flag`. Because HiSim uses
-process-global singletons, consider a low `max_jobs_per_child` (1–5) for this runner
-so sequential setups can't leak state into each other.
-
 Config templates: `server.example.json`, `worker.example.json`. Auth: set
 `HARNESS_TOKEN` in the environment of the server, workers, and submit CLI — GET
 endpoints and the dashboard are open on the cluster network; every mutation needs the

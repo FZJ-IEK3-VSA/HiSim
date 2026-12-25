@@ -239,7 +239,7 @@ def config_overrides(
     G9 (owner, 2026-10-07, D28): a top-level field written ``{$param: …}`` gets no line when the
     parameter resolves to ``AUTO`` or ``none`` — the field stays with the preset or its law — or to
     the value the member's preset already gives the field (a member without a preset or constructor:
-    the field's default). The expansion writes only overrides, as the recorder does for a twin. A
+    the field's default). The expansion writes only overrides. A
     member configured by a named constructor has no origin before its arguments are decoded, so its
     fed fields are written whenever they carry a value. Every other value is substituted as written.
     When the import states an ``installation_year`` (D18), it is the one source of the year: it is

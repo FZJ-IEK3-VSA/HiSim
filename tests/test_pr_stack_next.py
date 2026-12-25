@@ -148,7 +148,7 @@ def test_the_label_follows_the_state() -> None:
     assert [entry["pr"] for entry in result["ready"]] == [7, 10]
     assert result["ready"][0]["after_it"] == [9]
     assert github.changes == ["POST 7/labels", "DELETE 8/labels/ready%20to%20merge", "DELETE 9/labels/ready%20to%20merge"]
-    assert not github.statuses, "GitHub lists every run itself"
+    assert len(github.statuses) == 2, "the two that are ready show their CI result"
 
 
 def test_the_label_waits_for_the_review_panel() -> None:
@@ -223,6 +223,13 @@ def test_the_ci_result_is_shown_where_github_does_not_list_it() -> None:
     github.pull_requests[7]["statusCheckRollup"].append({"__typename": "StatusContext", "context": "CI of this content", "state": "SUCCESS"})
     next_pull_requests(github.client, Clone(), dry_run=False)
     assert len(github.statuses) == 1 and not github.changes
+
+
+def test_the_ci_result_is_shown_before_the_label_hides_it() -> None:
+    """Every successful run of #7 is listed now. The label starts each workflow again, and its skipped jobs take their place."""
+    github = FakeGitHub(_pull_request(7, labels=[{"name": "reviewed: opus"}]))
+    result = next_pull_requests(github.client, Clone(), dry_run=False)
+    assert result["label_changes"] and len(github.statuses) == 1
 
 
 def test_a_later_failure_by_hand_counts() -> None:

@@ -170,9 +170,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     the paths of the module databases live, which is why the component resolves them and passes them
     in.
 
-    Catches: a producer reaching for ``Component``, ``loadtypes``, ``utils`` or the singleton
-    repository, which would make it uncallable without a simulator and its key hostage to unrelated
-    edits.
+    Catches: a producer reaching for ``Component``, ``loadtypes`` or ``utils``, which would make it
+    uncallable without a simulator and its key hostage to unrelated edits.
     """
     closure = ImportClosure.of(pv_calculation)
 

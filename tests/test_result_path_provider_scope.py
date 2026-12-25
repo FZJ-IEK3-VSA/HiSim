@@ -68,18 +68,6 @@ def test_sequential_calculation_scopes_bind_fresh_provider_and_logger_instances(
     assert log.current_logger() not in seen_loggers
 
 
-def test_explicit_provider_parameter_binds_to_calculation_scope(tmp_path: Path) -> None:
-    """Passing result_path_provider=... binds that exact instance for the scope and unbinds on exit."""
-    custom = ResultPathProvider()
-    custom.configure(run_mode=RunMode.TEST, test_name="explicit_scope", base_path=tmp_path)
-
-    with CalculationScope.open("explicit", mode=GuardMode.ENFORCE, result_path_provider=custom):
-        assert ResultPathProvider.current() is custom
-        assert ResultPathProvider.current().get_result_directory_name() == str(tmp_path / "test" / "explicit_scope")
-
-    assert ResultPathProvider.current() is not custom
-
-
 def test_unconsumed_ambient_configuration_is_adopted_once_by_next_scope(tmp_path: Path) -> None:
     """A caller configuring ResultPathProvider.current() before CalculationScope.open is honoured once."""
     ResultPathProvider.current().configure(run_mode=RunMode.TEST, test_name="preconfigured", base_path=tmp_path)
@@ -128,13 +116,34 @@ def test_a_reset_inside_a_calculation_leaves_the_provider_outside_alone(tmp_path
     assert ResultPathProvider.reset_current() is not outside
 
 
-def test_a_calculation_leaves_a_logger_with_a_directory_alone(tmp_path: Path) -> None:
-    """Catches a calculation that takes the level of a logger another run already writes with."""
-    log.current_logger().setup(str(tmp_path))
+def test_only_the_next_calculation_takes_over_what_was_logged_and_set_before_it(tmp_path: Path) -> None:
+    """Catches a level a caller set for one calculation that stays for all later ones, and lines that stand in no log or in two."""
+    log.current_logger().logging_level = log.LogPrio.PROFILE
+    log.information("while reading the parameters")
+    log.profile("reading took 1 s")
+    levels = []
+    for name in ("first", "second"):
+        with CalculationScope.open(name, run_directory=tmp_path / name, mode=GuardMode.ENFORCE):
+            levels.append(log.current_logger().logging_level)
+            log.current_logger().setup(str(tmp_path / name))
+
+    assert levels == [log.LogPrio.PROFILE, log.LOGGING_DEFAULT_LEVEL]
+    texts = [[(tmp_path / name / file).read_text(encoding="utf-8") for file in ("hisim_simulation.log", "profiling_timeuse.log")] for name in ("first", "second")]
+    assert "while reading the parameters" in texts[0][0] and texts[0][1] == "reading took 1 s\n"
+    assert texts[1] == ["", ""]
+
+
+def test_a_calculation_takes_nothing_from_an_earlier_run_and_frees_the_logger_outside(tmp_path: Path) -> None:
+    """Catches lines logged after a simulator without a calculation that go into that run's log for ever."""
+    log.current_logger().setup(str(tmp_path / "earlier"))
     log.current_logger().logging_level = log.LogPrio.TRACE
 
     with CalculationScope.open("later", run_directory=tmp_path / "later", mode=GuardMode.ENFORCE):
         assert log.current_logger().logging_level == log.LOGGING_DEFAULT_LEVEL
+    log.information("after both")
+
+    assert log.current_logger().logging_path is None and "after both" in log.current_logger().log_buffer
+    assert "after both" not in (tmp_path / "earlier" / "hisim_simulation.log").read_text(encoding="utf-8")
 
 
 def test_a_thread_started_with_a_copy_of_the_context_logs_into_its_calculation(tmp_path: Path) -> None:

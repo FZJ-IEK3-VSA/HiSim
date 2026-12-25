@@ -777,7 +777,7 @@ def test_a_missing_realized_record_is_read_as_its_reason(tmp_path: Path) -> None
 def test_a_realized_record_that_does_not_load_is_read_as_the_loaders_error(tmp_path: Path) -> None:
     """A record the loader refuses is not dropped silently: the reason carries the loader's message (here EF-12)."""
     (tmp_path / RealizedRecord.FILE_NAME).write_text(
-        "schema_version: 5\nname: broken\nsetup_kind: demo\ncomponents:\n"
+        "schema_version: 6\nname: broken\nsetup_kind: demo\ncomponents:\n"
         "  controller:\n    class: hisim.components.solar_thermal_system.SolarThermalSystemController\n",
         encoding="utf-8",
     )

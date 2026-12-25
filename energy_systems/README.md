@@ -26,9 +26,9 @@ Two kinds of file live side by side and are never mixed:
   because a parameter set belongs to no particular household — see the README there. A
   `*.simulation.json` of the same shape is read as well (see `energy_systems/parameters/`).
 
-Every energy-system file and every assembly file states the format it is written in, `schema_version: 5`.
-An older number is refused: fields and component names were renamed since, so the file has to be
-translated again or rewritten with the present names.
+Every energy-system file and every assembly file states the format it is written in, `schema_version: 6`.
+An older number is refused: fields and component names were renamed or deleted since, so the file has to
+be made again from its input, or rewritten with the present names.
 
 Every energy-system file states what it is in its top-level key `setup_kind`, written after
 `name`: `demo` (a demonstration or a test rig), `residential` (a building people live in),

@@ -11,7 +11,7 @@
 # provider of any value, a second burner of the same fuel included, leaves the laws no one provider to read, and sizing
 # refuses the file (§5.1, D30).
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: supply/wood_chip_store
 description: Wood-chip store with its fuel meter.

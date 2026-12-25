@@ -8,7 +8,8 @@ four things:
 1. **A result path provider and a logger of its own.** Both are bound for the length of the scope
    (:meth:`~hisim.result_path_provider.ResultPathProvider.scoped`, :func:`~hisim.log.scoped_logger`), so nothing
    passes from one calculation to the next. What a caller set up before the scope is taken over once: a provider
-   configured for this calculation, the logging level and the messages logged so far. A directory the caller names
+   configured for this calculation, the logging level and the messages logged so far. The logger outside starts anew,
+   also when a run outside every calculation left it with a directory. A directory the caller names
    (``run_directory``, a RenoVisor job directory) becomes the provider's answer for the whole calculation.
    A thread started inside the scope does not see them, unless it is started with ``contextvars.copy_context().run``.
 
@@ -56,7 +57,6 @@ class CalculationScope:
         run_directory: Optional[Union[str, Path]] = None,
         cache_directories: Sequence[Optional[str]] = (),
         mode: Optional[Union[GuardMode, str]] = None,
-        result_path_provider: Optional[ResultPathProvider] = None,
     ) -> Iterator[WriteGuard]:
         """Run the body as one calculation.
 
@@ -68,8 +68,6 @@ class CalculationScope:
                 and the provider registers it.
             cache_directories: Cache directories the caller already knows.
             mode: The guard's mode; ``HISIM_WRITE_GUARD`` when omitted.
-            result_path_provider: Optional pre-configured :class:`ResultPathProvider` instance to
-                bind for this calculation instead of creating a fresh one.
 
         Yields:
             The active write guard; its ``directories`` are the calculation's registry.
@@ -97,7 +95,7 @@ class CalculationScope:
         # contextlib drives this generator to its end on exit and on error alike, so all three are released.
         with (  # pylint: disable=contextmanager-generator-missing-cleanup
             log.scoped_logger(inherit_ambient=True),
-            ResultPathProvider.scoped(result_path_provider) as provider,
+            ResultPathProvider.scoped() as provider,
             WriteGuard.calculation(label=label, directories=directories, mode=mode) as guard,
         ):
             directories.add_cache_directories(cache_directories)

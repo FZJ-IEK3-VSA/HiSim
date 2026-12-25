@@ -2412,6 +2412,8 @@ class SimpleDHWStorage(SimpleWaterStorage):
     #: The tank's temperature at the start of the step, the sensor value its generators' controllers decide on.
     WaterTemperatureAtStartOfStepInCelsius = "WaterTemperatureAtStartOfStepInCelsius"
     WaterTemperatureAtEndOfStepInCelsius = "WaterTemperatureAtEndOfStepInCelsius"
+    WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
+    WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"
     StandbyTemperatureLoss = "StandbyTemperatureLoss"
     ThermalEnergyInStorage = "ThermalEnergyInStorage"
     ThermalEnergyFromHeatGenerator = "ThermalEnergyFromHeatGenerator"
@@ -2603,41 +2605,32 @@ class SimpleDHWStorage(SimpleWaterStorage):
         )
 
         self.water_temperature_at_end_of_step_in_celsius_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureAtEndOfStepInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The tank's temperature at the end of the step, T_end: the next step's T0.",
         )
-
+        self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The tank's end-of-step temperature without the primary charging circuit, in °C.",
+        )
+        self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The tank's end-of-step temperature without the secondary charging circuit, in °C.",
+        )
         self.temperature_loss_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StandbyTemperatureLoss,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.StandbyTemperatureLoss, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The standby heat loss of the step divided by the tank's heat capacity, in kelvin.",
         )
-
         self.thermal_energy_in_storage_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyInStorage,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyInStorage, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the tank holds at the end of the step, counted from 0 °C: C T_end.",
             aggregation=lt.OutputAggregation.MEAN,
         )
         self.thermal_energy_from_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyFromHeatGenerator,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyFromHeatGenerator, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the primary charging circuit brought over the step, m c (T_sup - T̄) dt.",
         )
         self.thermal_energy_from_secondary_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyFromSecondaryHeatGenerator,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyFromSecondaryHeatGenerator, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the secondary charging circuit brought over the step, m c (T_sup - T̄) dt.",
         )
         self.thermal_energy_dhw_channel: ComponentOutput = self.add_output(
@@ -2728,146 +2721,44 @@ class SimpleDHWStorage(SimpleWaterStorage):
         self.add_default_connections(self.get_default_connections_from_solar_thermal_system())
         self.add_default_connections(self.get_default_connections_from_electric_heating())
 
-    def get_default_connections_from_more_advanced_heat_pump(
-        self,
-    ) -> List[cp.ComponentConnection]:
-        """Get advanced het pump default connections."""
+    def get_default_connections_from_more_advanced_heat_pump(self) -> List[cp.ComponentConnection]:
+        """Get advanced heat pump default connections."""
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromHeatGenerator, "MoreAdvancedHeatPumpHPLib", "TemperatureOutputDHW"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, "MoreAdvancedHeatPumpHPLib", "MassFlowOutputDHW"),
+        ]
 
-        connections = []
-        hp_classname = "MoreAdvancedHeatPumpHPLib"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
-                hp_classname,
-                "TemperatureOutputDHW",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
-                hp_classname,
-                "MassFlowOutputDHW",
-            )
-        )
-        return connections
+    def get_default_connections_from_lpg_household(self) -> List[cp.ComponentConnection]:
+        """Get household default connections."""
+        return [cp.ComponentConnection(SimpleDHWStorage.WaterConsumption, "LpgHousehold", "WaterConsumption")]
 
-    def get_default_connections_from_lpg_household(
-        self,
-    ) -> List[cp.ComponentConnection]:
-        """Get advanced het pump default connections."""
-
-        connections = []
-        household_classname = "LpgHousehold"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterConsumption,
-                household_classname,
-                "WaterConsumption",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_generic_dhw_boiler(
-        self,
-    ) -> List[cp.ComponentConnection]:
+    def get_default_connections_from_generic_dhw_boiler(self) -> List[cp.ComponentConnection]:
         """Get generic dhw boiler default connections."""
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromHeatGenerator, "GenericBoiler", "WaterOutputTemperatureDhw"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, "GenericBoiler", "WaterOutputMassFlowDhw"),
+        ]
 
-        connections = []
-        dhw_boiler_classname = "GenericBoiler"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
-                dhw_boiler_classname,
-                "WaterOutputTemperatureDhw",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
-                dhw_boiler_classname,
-                "WaterOutputMassFlowDhw",
-            )
-        )
-        return connections
+    def get_default_connections_from_solar_thermal_system(self) -> List[cp.ComponentConnection]:
+        """Return default connections from the solar thermal collector into the secondary coil."""
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromSecondaryHeatGenerator, "SolarThermalSystem", "WaterTemperatureOutput"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromSecondaryHeatGenerator, "SolarThermalSystem", "WaterMassFlowOutput"),
+        ]
 
-    def get_default_connections_from_solar_thermal_system(
-        self,
-    ) -> List[cp.ComponentConnection]:
-        """Return the default connections from the solar thermal collector: its supply and flow into the secondary coil.
-
-        The collector is the tank's secondary generator, the lower solar coil of a bivalent cylinder, and reads the
-        secondary coil's return (:class:`hisim.components.solar_thermal_system.SolarThermalSystem`'s defaults); the
-        primary coil is left to the space-heating generator, whose defaults wire it.
-
-        Returns:
-            The connection list.
-        """
-
-        connections = []
-        solar_thermal_system_classname = "SolarThermalSystem"
-        # the collector charges the tank's secondary coil, the lower solar coil of a bivalent cylinder; the primary
-        # coil is the space-heating generator's (owner decision of 2026-10-21, hisim-dhw-tank-one-return-7kq2)
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromSecondaryHeatGenerator,
-                solar_thermal_system_classname,
-                "WaterTemperatureOutput",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromSecondaryHeatGenerator,
-                solar_thermal_system_classname,
-                "WaterMassFlowOutput",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_district_heating(
-        self,
-    ) -> List[cp.ComponentConnection]:
+    def get_default_connections_from_district_heating(self) -> List[cp.ComponentConnection]:
         """Get dhw district heating default connections."""
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromHeatGenerator, "DistrictHeating", "WaterOutputDhwTemperature"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, "DistrictHeating", "WaterOutputDhwMassFlowRate"),
+        ]
 
-        connections = []
-        component_classname = "DistrictHeating"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
-                component_classname,
-                "WaterOutputDhwTemperature",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
-                component_classname,
-                "WaterOutputDhwMassFlowRate",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_electric_heating(
-        self,
-    ) -> List[cp.ComponentConnection]:
+    def get_default_connections_from_electric_heating(self) -> List[cp.ComponentConnection]:
         """Get dhw electric heating default connections."""
-
-        connections = []
-        component_classname = "ElectricHeating"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
-                component_classname,
-                "WaterOutputDhwTemperature",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
-                component_classname,
-                "WaterOutputDhwMassFlowRate",
-            )
-        )
-        return connections
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromHeatGenerator, "ElectricHeating", "WaterOutputDhwTemperature"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, "ElectricHeating", "WaterOutputDhwMassFlowRate"),
+        ]
 
     def build(
         self,
@@ -3175,13 +3066,39 @@ class SimpleDHWStorage(SimpleWaterStorage):
             ),
         ]
         start_temperature_in_celsius = self.state.temperature_at_start_of_step_in_celsius
+        surrounding_c = stsv.get_input_value(self.surrounding_temperature_channel)
         tank_step = self.solve_tank_step(
             start_temperature_in_celsius=start_temperature_in_celsius,
             generator_inflows=generator_inflows,
             demand_in_kg_per_second=demand_in_kg_per_second,
-            surrounding_temperature_in_celsius=stsv.get_input_value(self.surrounding_temperature_channel),
+            surrounding_temperature_in_celsius=surrounding_c,
             tank=self.tank,
         )
+        primary, secondary = generator_inflows
+        end_without_primary_c = (
+            tank_step.node.t_end_c
+            if primary.mass_flow_kg_per_s <= 0.0
+            else self.solve_tank_step(
+                start_temperature_in_celsius=start_temperature_in_celsius,
+                generator_inflows=[hydronics.Inflow(0.0, primary.temperature_c), secondary],
+                demand_in_kg_per_second=demand_in_kg_per_second,
+                surrounding_temperature_in_celsius=surrounding_c,
+                tank=self.tank,
+            ).node.t_end_c
+        )
+        end_without_secondary_c = (
+            tank_step.node.t_end_c
+            if secondary.mass_flow_kg_per_s <= 0.0
+            else self.solve_tank_step(
+                start_temperature_in_celsius=start_temperature_in_celsius,
+                generator_inflows=[primary, hydronics.Inflow(0.0, secondary.temperature_c)],
+                demand_in_kg_per_second=demand_in_kg_per_second,
+                surrounding_temperature_in_celsius=surrounding_c,
+                tank=self.tank,
+            ).node.t_end_c
+        )
+        stsv.set_output_value(self.water_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
+        stsv.set_output_value(self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel, end_without_secondary_c)
         self.publish_tank_step(stsv, start_temperature_in_celsius, generator_inflows, demand_in_kg_per_second, tank_step)
         self.state = DhwTankState(temperature_at_start_of_step_in_celsius=tank_step.node.t_end_c)
 

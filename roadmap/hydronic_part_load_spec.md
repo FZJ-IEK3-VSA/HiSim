@@ -56,7 +56,12 @@ Owner, 2026-10-10, replacing the prototype's design of 2026-10-09 (heat-to-targe
    controlled temperature at the end of the step, `WaterTemperatureAtEndOfStepInCelsius`, which any tank model (a
    stratified one included) can publish. The store does not know which inflow is a backup or a collector and decides
    nothing. *Amended by decision 21 (owner, 2026-10-15):* a start-of-step store also publishes, per circuit, its end
-   temperature without that circuit; these are port quantities too, not a line or a model.
+   temperature without that circuit; these are port quantities too, not a line or a model. *Amended 2026-12-25
+   (hisim-hydronics-fxix.17):* `SimpleDHWStorage` likewise publishes
+   `WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius` and
+   `WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius` (exact end temperature with that circuit's
+   flow at 0, tap draw and other coils included), and `PartLoadRule` anchors its secant on `T_wo` instead of `T_start`
+   when wired, eliminating the 2-cycle alternation when a tap draw exceeds the remaining rise.
 8. **The L1 controller owns the fraction and its target.** It already owns the device's on/off, mode and set point;
    it now also sets the fraction (§4). The target is published by the controller and by nobody else.
 9. **Collector and backup both set their ratio** against their own targets on the same tank. No priority rule is
@@ -551,6 +556,22 @@ changes between passes; the backup is the tank's heat from the boiler or the hea
 The collector heat at 900 s / 3600 s against 60 s: gas + solar −1.72 % / −11.51 % on #941 and −0.80 % / −1.52 % on
 #942; heat pump + solar −5.85 % / −12.10 % on #941 and −0.66 % / −2.10 % on #942. The 20 m² collector runs the year at
 both step lengths; its tank reaches 83.63 °C at 3600 s, below the tank's 90 °C check.
+
+**Exact `T_wo` anchor on `SimpleDHWStorage` (hisim-hydronics-fxix.17), measured 2026-12-25**, full year 2021 with the
+predefined occupancy on the composed twins, legacy `T_start` anchor → exact `T_wo` anchor (`WithoutHeatGenerator` /
+`WithoutSecondaryHeatGenerator`):
+
+| twin, step | partial DHW steps forced (`> 12` passes) | partial solar steps forced (`> 12` passes) | total forced (`> 12` passes) | mean passes |
+|---|---|---|---|---|
+| gas, 900 s | 35 → 3 | – | 66 → 32 | 4.63 → 4.62 |
+| gas, 3600 s | 267 → 191 | – | 773 → 690 | 6.35 → 6.35 |
+| gas + solar, 900 s | 32 → 3 | 13 → 0 | 72 → 28 | 4.75 → 4.74 |
+| gas + solar, 3600 s | 231 → 165 | 7 → 0 | 664 → 593 | 6.27 → 6.24 |
+| heat pump + solar, 900 s | 18 → 0 | 3 → 0 | 892 → 868 | 5.31 → 5.30 |
+| heat pump + solar, 3600 s | 210 → 207 | 16 → 9 | 889 → 869 | 8.43 → 8.41 |
+
+At 900 s every solar partial step (0 forced across both solar twins) and every heat-pump DHW partial step (0 forced)
+converges without a forced pass, and gas-boiler DHW forced partial steps drop by 91 % (35 → 3 and 32 → 3).
 
 
 ## 12. Beads

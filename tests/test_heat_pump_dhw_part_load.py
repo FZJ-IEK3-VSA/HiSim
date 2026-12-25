@@ -32,6 +32,7 @@ class ControllerPass:
     #: The controller's field names, shortened.
     START: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage
     END: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius
+    WITHOUT_HP: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius
     ACTUAL: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.ActualPartLoadRatioDhw
     RAISE: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.DHWStorageTemperatureModifier
     SPACE_HEATING: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.SpaceHeatingStateFromController
@@ -52,9 +53,14 @@ class ControllerPass:
 
     @classmethod
     def first_pass(cls, seconds_per_timestep: int, values: Dict[str, float]) -> Dict[str, float]:
-        """Return the outputs of one unforced pass of a fresh controller on ``values`` (0 for every other input)."""
+        """Return the outputs of one unforced pass of a fresh controller on ``values`` (0 for every other input).
+
+        When ``WITHOUT_HP`` is not passed explicitly, it defaults to ``START`` (no draw or standby loss without the
+        heat pump).
+        """
         controller, stsv, fakes = cls.controller(seconds_per_timestep)
-        return AllInputsRig.step(controller, stsv, fakes, values)
+        filled = {**({cls.WITHOUT_HP: values[cls.START]} if cls.START in values and cls.WITHOUT_HP not in values else {}), **values}
+        return AllInputsRig.step(controller, stsv, fakes, filled)
 
 
 class ToyTank:
@@ -91,6 +97,15 @@ def test_above_600_s_the_controller_requests_the_ratio_that_ends_the_tank_at_the
     assert expected == pytest.approx((58.025 - 39.0) / (61.0 - 39.0))
     assert outputs[ControllerPass.REQUESTED] == expected
     assert outputs[ControllerPass.TARGET] == 58.0
+
+
+def test_above_600_s_the_controller_anchors_on_end_temperature_without_heat_pump() -> None:
+    """With a simultaneous tap draw lowering ``T_wo`` below ``T_start``, the secant anchors on ``T_wo``."""
+    outputs = ControllerPass.first_pass(
+        900,
+        {ControllerPass.START: 39.0, ControllerPass.WITHOUT_HP: 34.0, ControllerPass.END: 60.0, ControllerPass.ACTUAL: 1.0},
+    )
+    assert outputs[ControllerPass.REQUESTED] == pytest.approx((58.025 - 34.0) / (60.0 - 34.0), rel=1e-12)
 
 
 def test_the_energy_manager_s_raise_lifts_the_charge_end_the_ratio_aims_at() -> None:
@@ -140,6 +155,7 @@ def test_the_charge_stops_inside_the_step_at_the_charge_end_and_ends_on_the_next
             fakes,
             {
                 ControllerPass.START: start_in_celsius,
+                ControllerPass.WITHOUT_HP: start_in_celsius,
                 ControllerPass.END: ToyTank.end_temperature_in_celsius(start_in_celsius, actual_ratio),
                 ControllerPass.ACTUAL: actual_ratio,
             },
@@ -228,7 +244,13 @@ def test_the_controller_s_priority_timer_counts_the_requested_ratio_of_its_charg
         controller,
         stsv,
         fakes,
-        {ControllerPass.START: 39.0, ControllerPass.END: end_in_celsius, ControllerPass.ACTUAL: 1.0, ControllerPass.SPACE_HEATING: 1.0},
+        {
+            ControllerPass.START: 39.0,
+            ControllerPass.WITHOUT_HP: 39.0,
+            ControllerPass.END: end_in_celsius,
+            ControllerPass.ACTUAL: 1.0,
+            ControllerPass.SPACE_HEATING: 1.0,
+        },
     )
     assert outputs[ControllerPass.REQUESTED] == pytest.approx(0.5)
     assert controller.state_of_last_free_pass.hot_water_priority_timer.charge_time_in_seconds == pytest.approx(450.0)

@@ -73,6 +73,15 @@ def test_above_the_threshold_the_controller_applies_the_rule_to_the_actual_ratio
 
 
 @pytest.mark.base
+def test_above_the_threshold_the_boiler_controller_anchors_on_end_temperature_without_boiler() -> None:
+    """With a simultaneous tap draw lowering ``T_wo`` below ``T_start``, the secant anchors on ``T_wo``."""
+    controller, stsv, fakes = BoilerControllerRig.build(900)
+    BoilerControllerRig.set_inputs(stsv, fakes, tank_start_c=45.0, tank_end_c=64.0, actual_ratio=0.8, tank_end_without_boiler_c=38.0)
+    expected = 0.8 * (60.0 + PartLoadRule.TARGET_BAND_IN_KELVIN / 2.0 - 38.0) / (64.0 - 38.0)
+    assert ControllerPass.run(controller, stsv)["requested_ratio"] == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.base
 def test_the_controller_keeps_no_part_load_memory_between_passes_or_steps() -> None:
     """The same inputs give the same ratio in every pass and after every save and restore.
 

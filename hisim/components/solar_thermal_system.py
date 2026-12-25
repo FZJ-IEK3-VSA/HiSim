@@ -1246,8 +1246,9 @@ class SolarThermalSystemController(L1ControllerComponent):
     # Inputs
     #: The storage's start-of-step temperature, on which the pump stops once the storage is full.
     StorageTemperatureAtStartOfStepInCelsius: ClassVar[str] = "StorageTemperatureAtStartOfStepInCelsius"
-    #: The storage's temperature at the end of the step, which the requested part-load ratio is set against.
+    #: The storage's temperature at the end of the step, and without the collector, for part-load control.
     StorageTemperatureAtEndOfStepInCelsius: ClassVar[str] = "StorageTemperatureAtEndOfStepInCelsius"
+    StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: ClassVar[str] = "StorageTemperatureAtEndOfStepWithoutCollectorInCelsius"
     #: The actual part-load ratio: the fraction of the step the pump ran, as the collector reports it.
     ActualPartLoadRatio: ClassVar[str] = "ActualPartLoadRatio"
     #: The temperature the collector's sensor reads at the start of the step, which the pump switches on against the
@@ -1331,6 +1332,7 @@ class SolarThermalSystemController(L1ControllerComponent):
         self.part_load = PartLoadControl(
             self,
             end_temperature_input_name=self.StorageTemperatureAtEndOfStepInCelsius,
+            end_temperature_without_circuit_input_name=self.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius,
             actual_ratio_input_name=self.ActualPartLoadRatio,
             requested_ratio_output_name=self.RequestedPartLoadRatio,
             target_output_name=self.TargetTemperatureInCelsius,
@@ -1359,24 +1361,12 @@ class SolarThermalSystemController(L1ControllerComponent):
         self,
     ) -> List[ComponentConnection]:
         """Get simple_water_storage default connections."""
-
-        connections: List[ComponentConnection] = []
         storage_classname = "SimpleDHWStorage"
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius,
-                storage_classname,
-                "WaterTemperatureAtStartOfStepInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius,
-                storage_classname,
-                "WaterTemperatureAtEndOfStepInCelsius",
-            )
-        )
-        return connections
+        return [
+            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
+            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"),
+        ]
 
     def get_default_connections_from_solar_thermal_system(
         self,

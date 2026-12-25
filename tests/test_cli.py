@@ -14,6 +14,8 @@ file. And ``run`` has to leave a result directory holding the three artifacts ev
 
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import ClassVar
 
@@ -373,3 +375,15 @@ def test_the_command_line_reads_the_environment_file_on_start_up(tmp_path: Path,
 
     assert code == ExitCodes.OK
     assert loaded == "read"
+
+
+@pytest.mark.base
+def test_importing_the_command_line_loads_no_heavy_package() -> None:
+    """Catches ``hisim --help`` that takes seconds, because an import at the top of a module loads the plotting or the executor."""
+    probe = (
+        "import sys, hisim.cli; hisim.cli.build_parser(); "
+        "heavy = {'matplotlib', 'openpyxl', 'pandas', 'pvlib', 'hisim.postprocessing', 'hisim.energy_system.executor'}; "
+        "print(sorted(heavy & set(sys.modules)))"
+    )
+    completed = subprocess.run([sys.executable, "-c", probe], check=True, capture_output=True, text=True)
+    assert completed.stdout.strip() == "[]"

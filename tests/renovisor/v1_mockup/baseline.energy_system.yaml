@@ -1,4 +1,4 @@
-schema_version: 5
+schema_version: 6
 name: renovisor_d56beac7a31fe7bb
 setup_kind: residential
 description: RenoVisor translator 3.0.0 from base household_gas_building_sizer.grouped.energy_system.yaml

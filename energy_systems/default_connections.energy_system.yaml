@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../hisim/energy_system_v3.schema.json
-schema_version: 5
+schema_version: 6
 name: default_connections
 setup_kind: residential
 description: Default Connections Module.

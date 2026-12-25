@@ -13,7 +13,7 @@
 # energy_carrier provider, as every burner is, so a file with district heating beside a boiler is refused at sizing
 # until hisim-assemblies-lt0b.17 is done.
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: supply/district_heating_connection
 description: District heating network connection with its heat meter.

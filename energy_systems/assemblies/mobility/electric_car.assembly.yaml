@@ -5,7 +5,7 @@
 # Without an energy manager (the metered_directly shape), the controllable port is optional and the charger draws full
 # station power whenever the car is parked at home below battery_set_soc.
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: mobility/electric_car
 description: >-

@@ -5,7 +5,7 @@
 # at its full power, 500 to 6000 W, while the band ends at 1000 W). tests/assemblies/test_harness.py runs
 # it, and `pytest tests/assemblies/test_library_contracts.py --assembly-library
 # tests/assemblies/mock_assemblies/wrong` shows both failures.
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: mock/backwards_heater
 description: A mock electric heater with a wrong test contract.

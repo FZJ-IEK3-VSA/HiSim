@@ -3,7 +3,7 @@
 # its cooling power back through its cooling partner port (ThermalPowerDelivered and HeatRemovedByCoolingInWatt).
 # Electricity is metered by the site's electricity grid connection.
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: cooling/simple_air_conditioner
 description: >-

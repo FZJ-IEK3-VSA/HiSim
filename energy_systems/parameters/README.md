@@ -29,7 +29,7 @@ hisim energy-system run energy_systems/basic_household.energy_system.yaml \
 | `end_date`                | ISO 8601 datetime string | yes      | —                  | First timestep**after** the simulation ends                                                 |
 | `seconds_per_timestep`    | int                      | yes      | —                  | Duration of each timestep in seconds (e.g.`60` for 1-minute resolution)                         |
 | `post_processing_options` | array of strings         | no       | `[]`              | Post-processing tasks to run after the simulation (see below)                                     |
-| `logging_level`           | int                      | no       | `3` (Information) | Log verbosity:`1` Debug, `2` Profile, `3` Information, `4` Warning, `5` Error           |
+| `logging_level`           | int                      | no       | `3` (Information) | The log contains messages up to this level: `1` Error, `2` Warning, `3` Information, `4` Debug, `5` Profile, `6` Trace |
 | `result_directory`        | string                   | no       | `""`              | Output directory for results. Auto-generated from the input file name if empty                 |
 | `skip_finished_results`   | bool                     | no       | `false`           | If`true`, skip recomputation if a result directory already exists                               |
 | `log_connections`         | bool                     | no       | `false`           | If`true`, write component connections to `component_connections.json` in the result directory |

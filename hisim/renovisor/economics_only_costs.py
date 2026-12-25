@@ -23,7 +23,9 @@ bought although the house's battery already has a controller of that class.
 
 The price is the request's per-m2 band (``package.measures[i].cost``) for an area-sized measure that carries one,
 over the area, as for the envelope measures; every other price, and every service life, maintenance rate and
-embodied-CO2 figure, is the cost database's row for the class. A class the database has no row for in the request's
+embodied-CO2 figure, is the cost database's row for the class. One embodied-CO2 figure is not: an insulation layer
+(:attr:`CostPart.is_insulation_layer`) whose occurrence states its material and its thickness books that material's CO2
+at that thickness, as the simulated layers do. A class the database has no row for in the request's
 country leaves the subject unpriced, with a note naming the missing row: its investment is unknown, not zero. A band
 prices the subject without a row too; then only the service life and the embodied CO2 are missing, and the note says so.
 
@@ -47,7 +49,7 @@ from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement, RoofDefaults
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.layers import SimulatedEnvelope, positive_number
+from hisim.renovisor.layers import LayerCarbon, SimulatedEnvelope, positive_number
 from hisim.renovisor.oil_tank import OilTankRemoval
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, InventorySchema, Measure, Request
@@ -139,6 +141,8 @@ class CostPart:
             it, and the house then has it. None for a part every occurrence has.
         element: The element an area basis reads; None for a basis that reads none.
         option: The option a ``STATED_AREA`` or ``CAPACITY`` basis reads; None otherwise.
+        is_insulation_layer: Whether the part is a layer of insulation sized in m2, whose embodied CO2 is that of the material
+            and the thickness the occurrence states (:meth:`EconomicsOnlyCosts.layer_carbon`) rather than the class's.
     """
 
     #: The prefix of the subject of a part the house has and no measure renews.
@@ -151,6 +155,7 @@ class CostPart:
     when: Optional[str] = None
     element: Optional[ThermalElement] = None
     option: Optional[str] = None
+    is_insulation_layer: bool = False
 
     def subject(self, measure_id: str) -> str:
         """Return the part's subject: the measure id, or ``<measure id>.<suffix>`` for an add-on."""
@@ -407,10 +412,10 @@ class EconomicsOnlyCosts:
             CostPart(ClassChoice(None, {}, ComponentType.SMALL_HYDRO_TURBINE), SizeBasis.CAPACITY, Renewal.REGISTER_WHEN_PRESENT,
                      suffix="hydro", when="rated_power_hydro_in_watt", option="rated_power_hydro_in_watt"),
         )),
-        # The insulated strip along the outer walls: exposed edge times height.
+        # The insulated strip along the outer walls: exposed edge times height. Its price holds for every material and thickness.
         "external_foundation_insulation": MeasureCost((
             CostPart(ClassChoice(None, {}, ComponentType.GROUND_EXTERNAL_INSULATION), SizeBasis.PERIMETER_AREA, Renewal.REGISTER_WHEN_PRESENT,
-                     element=ThermalElement.FLOOR),
+                     element=ThermalElement.FLOOR, is_insulation_layer=True),
         )),
         # The home charger of each electric car charged at home or mixed beyond those the household already charges there,
         # whose chargers it has; never the car: a household buys its car with or without a renovation.
@@ -442,6 +447,9 @@ class EconomicsOnlyCosts:
     #: The unit of a size read from an option.
     STATED_SIZE_UNITS: ClassVar[Dict[SizeBasis, Units]] = {SizeBasis.STATED_AREA: Units.SQUARE_METER, SizeBasis.CAPACITY: Units.KILOWATT}
     WATT_PER_KILOWATT: ClassVar[float] = 1000.0
+    #: The options an insulation layer's embodied CO2 is computed from.
+    MATERIAL_OPTION: ClassVar[str] = "material"
+    THICKNESS_OPTION: ClassVar[str] = "thickness_in_mm"
     #: The size bases an area band of the request prices: the band is in euro per m2.
     AREA_BASES: ClassVar[Tuple[SizeBasis, ...]] = (
         SizeBasis.ELEMENT_AREA, SizeBasis.STATED_AREA, SizeBasis.ROOF_COVERING_AREA, SizeBasis.FLOOR_AREA, SizeBasis.PERIMETER_AREA,
@@ -574,7 +582,7 @@ class EconomicsOnlyCosts:
         subject = part.subject(measure.id)
         asset_class = self._chosen_class(measure, part, result)
         sized = self._size(measure, part)
-        facts = self._facts(part, asset_class, sized, self._band(measure.id) if part.suffix is None and part.size in self.AREA_BASES else None, measure.id)
+        facts = self._facts(part, asset_class, sized, self._band(measure.id) if part.suffix is None and part.size in self.AREA_BASES else None, measure)
         house = self._house_occurrence(measure.id, part)
         result.replaces_subjects[subject] = [] if house is None else [part.existing_subject(measure.id)]
         asset = None if house is None or facts.price_is_unknown else self._replaced_asset(house, part, facts, sized.remarks, result)
@@ -608,26 +616,28 @@ class EconomicsOnlyCosts:
                 sized = self._size(house, part)
                 if part.size is SizeBasis.STATED_AREA and self.stated_size(house.options, part) is None:
                     self._assume_size(house, part, sized.size, sized.size_unit, "", result)
-                facts = self._facts(part, asset_class, sized, None, measure_id)
-                self._record(subject, None, facts, [self.EXISTING_PART_NOTE, cost.scope, *sized.unpriced_because], result)
+                facts = self._facts(part, asset_class, sized, None, house)
+                self._record(subject, None, facts, [self.EXISTING_PART_NOTE, cost.scope, *sized.unpriced_because, *sized.remarks], result)
                 subjects.append(SubjectCostFacts(subject=subject, facts=facts))
                 assets.append(self._asset(house, facts, subject, [], result))
         return subjects, assets
 
     def _facts(
-        self, part: CostPart, asset_class: ComponentType, sized: SizedPart, band: Optional[RequestCostBand], measure_id: str
+        self, part: CostPart, asset_class: ComponentType, sized: SizedPart, band: Optional[RequestCostBand], occurrence: Measure
     ) -> ComponentCostFacts:
         """Return the cost facts of one part: priced by the request's band, else by the row, else unpriced.
 
         A class without a row takes the engine's fallback service life and no embodied CO2. Example: a render over
-        173 m2 with a band of 20 to 40 EUR/m2 costs 3,460 to 6,920 EUR, whether the database has a row for it or not.
+        173 m2 with a band of 20 to 40 EUR/m2 costs 3,460 to 6,920 EUR, whether the database has a row for it or not. A part
+        with a price and a row books its layer's own embodied CO2 where the occurrence states the layer (:meth:`layer_carbon`).
 
         Args:
             part: The part.
             asset_class: The class it is bought as.
-            sized: Its size; the reasons it is unpriced and the remark on a missing row are added here.
+            sized: Its size; the reasons it is unpriced and the remarks on a missing row and on the layer's CO2 are added here.
             band: The per-m2 band of the request, or None.
-            measure_id: The measure, to name the band's place in the request.
+            occurrence: The planned occurrence or the house's own: its measure names the band's place in the request, its
+                options state the layer.
 
         Returns:
             The facts.
@@ -647,6 +657,12 @@ class EconomicsOnlyCosts:
             overrides.update(lifetime_override_in_years=life_in_years, lifetime_is_engine_fallback=True)
         if unpriced or not has_row:
             overrides.update(embodied_co2_override_in_kg=0.0)
+        else:
+            carbon = self.layer_carbon(occurrence, part, sized.size)
+            sized.remarks.extend([carbon.note] if carbon.note else [])
+            if carbon.mass_in_kg is not None:
+                stated.update(carbon.stated)
+                overrides.update(embodied_co2_override_in_kg=carbon.mass_in_kg, override_source=carbon.stated[LayerCarbon.FIELD].source_text)
         if unpriced:
             zero = UncertainValue.exact(0.0)
             overrides.update(
@@ -658,14 +674,35 @@ class EconomicsOnlyCosts:
             overrides.update(
                 investment_cost_override_in_euro=UncertainValue(best_estimate=(minimum + maximum) / 2.0, minimum=minimum, maximum=maximum),
                 installation_cost_override_in_euro=UncertainValue.exact(0.0),
-                override_source=f"the request's measures[{measure_id}].cost block, over {sized.size:g} m2",
+                override_source=f"the request's measures[{occurrence.id}].cost block, over {sized.size:g} m2",
             )
-            stated["investment_cost_override_in_euro"] = band.investment_provenance(InventoryPaths.package_measure_of(self._request.document, measure_id))
+            stated["investment_cost_override_in_euro"] = band.investment_provenance(InventoryPaths.package_measure_of(self._request.document, occurrence.id))
         return ComponentCostFacts(
             asset_class=asset_class, size=sized.size, size_unit=sized.size_unit, count=sized.count, own_register_entry=True,
             one_off=part.renewal is Renewal.ONE_OFF, renewal_priced_by_successor=part.renewal in self.COUNTERPART_RULES,
             stated_provenance=stated, **overrides,
         )
+
+    @classmethod
+    def layer_carbon(cls, occurrence: Measure, part: CostPart, area_in_m2: float) -> LayerCarbon:
+        """Return the embodied CO2 of a part that is an insulation layer, from the material and the thickness its occurrence states.
+
+        Example: a foundation insulation stated as 100 mm of XPS over 59.34 m2 books 1,306 kg, where the Irish row of its class
+        holds 13 kg/m2, 771 kg. With the material or the thickness unstated nothing says what is installed, so the class's
+        figure stays.
+
+        Args:
+            occurrence: The planned occurrence or the house's own.
+            part: The part.
+            area_in_m2: The part's size.
+
+        Returns:
+            The CO2 with its origin and note; without a mass where the class's figure stays.
+        """
+        material, thickness_in_mm = occurrence.options.get(cls.MATERIAL_OPTION), occurrence.options.get(cls.THICKNESS_OPTION)
+        if not part.is_insulation_layer or material is None or thickness_in_mm is None:
+            return LayerCarbon(None, {})
+        return LayerCarbon.of_material(material, thickness_in_mm, area_in_m2)
 
     @staticmethod
     def _record(subject: str, measure_id: Optional[str], facts: ComponentCostFacts, notes: List[Optional[str]], result: Any) -> None:

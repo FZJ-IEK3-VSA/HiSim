@@ -286,7 +286,7 @@ coverage:
 # They produced RELEASE ARTEFACTS (container images, sdist/wheel, the PyPI upload, the
 # JOSS paper PDF), which is not what this pipeline is for -- it exists to run code checks
 # and report their failures. GitHub Actions still owns publishing
-# (.github/workflows/docker-image.yml, docker-test-image.yml, pypi-publish.yml), so
+# (.github/workflows/docker-test-image.yml, pypi-publish.yml), so
 # nothing is lost; `git log -- .gitlab-ci.yml` has the definitions if they are wanted back.
 #
 # Two side effects worth knowing:

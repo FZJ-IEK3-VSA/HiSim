@@ -184,7 +184,7 @@ keep the job waiting through retries for most of an hour. The job exits 0 either
 ## Dependency updates
 
 `.github/dependabot.yml` points Dependabot at three things: the requirements, the third-party
-actions the workflows call, and the `python` base image of `Dockerfile` and `Dockerfile.test`.
+actions the workflows call, and the `python` base image of `Dockerfile.test`.
 On the Python side it can only raise a version that is written down, so it reaches the pinned
 lines of `requirements.txt` — pandas, hplib, bslib, pyloadprofilegenerator, pyhumps, the `timezonefinder`
 ceiling — and says nothing about the unpinned majority, which already resolve to the newest

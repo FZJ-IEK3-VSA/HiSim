@@ -911,7 +911,8 @@ class KpiBuilder:
         Decision Q22 made embodied carbon a field of its own rather than a term inside the
         operational figure, and the request's own material objects are where it comes from:
         ``co2_footprint_a1_a3_c3_c4_kg_m2`` is an EN 15804+A2 figure per square metre at the
-        thickness for U = 0.3, so the product is the footprint times the element's area. A
+        thickness for U = 0.3, so the product is the footprint, scaled to the installed
+        thickness, times the element's area. A
         material whose request object carries no footprint, or a layer whose element area
         neither the realized record nor the request states, makes the whole field absent -- a
         partial sum over some of a building's insulation would read as the whole building's
@@ -945,7 +946,9 @@ class KpiBuilder:
         ledger = ProvenanceLedger()
         inputs = tuple(ledger.get(record_id) for record_id in self._layers.record_embodied_co2_inputs(ledger))
         self._inputs[KpiField.EMBODIED_CO2.value] = inputs
-        source = "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x element area (Q22): " + self._layers.describe_terms()
+        source = (
+            "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x installed thickness / thickness_for_u_0_3_cm x element area: "
+        ) + self._layers.describe_terms()
         return ProvenancedValue.computed(total, source, inputs=inputs).to_json()
 
     def _mocked(self, field_name: str) -> Dict[str, Any]:
@@ -1294,7 +1297,7 @@ class KpiSchema:
             PayloadFieldRow(
                 cls.BLOCK,
                 KpiField.EMBODIED_CO2.value,
-                "the request material's co2_footprint_a1_a3_c3_c4_kg_m2 x element area",
+                "the request material's co2_footprint_a1_a3_c3_c4_kg_m2 at the installed thickness x element area",
                 Provenance.SIMULATED,
                 reason=KpiBuilder.EMBODIED_CO2_ABSENT_REASON,
                 when=cls.EMBODIED_CO2_WHEN,

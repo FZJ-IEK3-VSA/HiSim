@@ -66,7 +66,7 @@ from hisim.renovisor.economics import (
 )
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
-from hisim.renovisor.request import House, Material, Request, RequestError, SemanticChecks
+from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.translate import BaseFiles, Targets, Translator
@@ -514,7 +514,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         """hisim-2pw8: result.json's layers resolve their areas with the same rule, so the figure exists.
 
         The realized ``Building`` config is what ``realized.energy_system.yaml`` records: every field,
-        the unstated areas ``None``.
+        the unstated areas ``None``. Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
         """
         document = _without_element_areas(_mockup())
         translated = _translated(document)
@@ -532,9 +532,8 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         assert areas.area_of(ThermalElement.FACADE) == pytest.approx(building.facade_area_in_m2)
         assert areas.area_of(ThermalElement.FLOOR) == pytest.approx(building.floor_area_in_m2)
         assert "TABULA row" in areas.source_of(ThermalElement.FACADE)
-        footprint = Material.of(document["package"]["measures"][2]["options"]["material"]).co2_footprint_a1_a3_c3_c4_kg_m2
         assert layers.total_embodied_co2_in_kg() == pytest.approx(
-            footprint * (building.facade_area_in_m2 + building.floor_area_in_m2)
+            25.6837 * 12.0 / 11.666667 * (building.facade_area_in_m2 + building.floor_area_in_m2)
         )
 
     def test_a_zero_area_element_leaves_its_layer_without_an_area(self, monkeypatch) -> None:

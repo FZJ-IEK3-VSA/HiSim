@@ -55,7 +55,8 @@ class Follower:
     TOO_MANY_QUESTIONS = "rate limit"
     #: So often in a row a step may fail while GitHub answers.
     MAXIMAL_FAILURES = 10
-    #: While GitHub does not answer, the pause between two looks doubles up to this.
+    #: While GitHub does not answer, the pause between two looks doubles up to this. It is the whole pause at once when GitHub
+    #: refuses because of too many questions: who goes on asking then may be shut out.
     MAXIMAL_SECONDS_BETWEEN_LOOKS = 600.0
     #: Answers that waiting does not change: the login is refused, or there is no such pull request.
     LASTING_FAILURES = ("HTTP 401", "Could not resolve to a PullRequest")
@@ -241,6 +242,8 @@ class Follower:
             except RuntimeError as failure:
                 if any(lasting in str(failure) for lasting in self.LASTING_FAILURES):
                     raise
+                if self.TOO_MANY_QUESTIONS in str(failure):
+                    pause = self.MAXIMAL_SECONDS_BETWEEN_LOOKS
                 print(json.dumps({"no_answer": str(failure), "next_look_in_seconds": pause}), flush=True)
                 time.sleep(pause)
                 pause = min(2 * pause, self.MAXIMAL_SECONDS_BETWEEN_LOOKS)
@@ -265,6 +268,10 @@ class Follower:
                         reports_are_due = time.monotonic() + self.SECONDS_BETWEEN_REPORTS
                 failures = 0
             except RuntimeError as failure:
+                if self.TOO_MANY_QUESTIONS in str(failure):
+                    print(json.dumps({"no_answer": str(failure), "next_look_in_seconds": self.MAXIMAL_SECONDS_BETWEEN_LOOKS}), flush=True)
+                    time.sleep(self.MAXIMAL_SECONDS_BETWEEN_LOOKS)
+                    continue
                 failures += 1
                 if failures == self.MAXIMAL_FAILURES:
                     raise
@@ -303,7 +310,7 @@ class Follower:
 
     def renew_labels(self) -> None:
         """Keep the label ``ready to merge`` true and print what can be merged, but only when a label changed."""
-        result = next_pull_requests(self.client, self.checkout, self.dry_run)
+        result = next_pull_requests(self.client, self.checkout, self.dry_run, in_detail=False)
         if result["label_changes"]:
             print(json.dumps(result), flush=True)
 

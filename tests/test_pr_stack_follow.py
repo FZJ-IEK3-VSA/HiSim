@@ -720,3 +720,34 @@ def test_a_pull_request_without_a_commit_is_left_alone() -> None:
     client = FollowClient(repo="o/r", runner=lambda cmd: pytest.fail(f"asked {cmd}"))
     raw = {"number": 1, "headRefName": "a", "baseRefName": "main"}
     assert not client.carried_checks.fill_in(parse_pr_snapshot(raw)).checks
+
+
+@pytest.mark.parametrize("where", ["the look at the lowest one", "a later step"])
+def test_after_too_many_questions_it_asks_none_for_ten_minutes(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    """GitHub may shut out who goes on asking. However often it refuses, the command does not end."""
+    refusals = [RuntimeError("gh: API rate limit exceeded for user (HTTP 403)")] * (Follower.MAXIMAL_FAILURES + 1)
+    pauses: List[float] = []
+    follower = stack.follower()
+    client, name = (follower.client, "fetch_pr") if where == "the look at the lowest one" else (follower, "label_for_the_panel")
+    as_before = getattr(client, name)
+
+    def refuse(*arguments: Any) -> Any:
+        """Refuse as often as planned, then answer."""
+        if refusals:
+            raise refusals.pop()
+        return as_before(*arguments)
+
+    def pause(seconds: float) -> None:
+        """Note the pause and end the wait once GitHub answers again."""
+        pauses.append(seconds)
+        if not refusals and seconds < Follower.MAXIMAL_SECONDS_BETWEEN_LOOKS:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(client, name, refuse)
+    _replace_pauses(monkeypatch, pause)
+    with pytest.raises(KeyboardInterrupt):
+        follower.until_all_are_merged([1, 2], 1.0)
+    assert pauses == [Follower.MAXIMAL_SECONDS_BETWEEN_LOOKS] * (Follower.MAXIMAL_FAILURES + 1) + [1.0]
+    assert capsys.readouterr().out.count("no_answer") == Follower.MAXIMAL_FAILURES + 1

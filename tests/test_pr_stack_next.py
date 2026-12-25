@@ -253,3 +253,17 @@ def test_a_text_that_stops_the_ci_of_main_takes_the_label_off() -> None:
     github = FakeGitHub(_pull_request(labels=label, title="Texts", body="It ends in `[skip ci]`."))
     assert next_pull_requests(github.client, Clone(), dry_run=False)["waiting"][0]["missing"] == [ReadyRule.TEXT_STOPS_CI]
     assert github.changes == ["DELETE 7/labels/ready%20to%20merge"]
+
+
+@pytest.mark.parametrize(
+    "fields", [{"isDraft": True}, {"labels": []}, {"labels": [{"name": "reviewed: opus"}, {"name": "review: panel"}]}], ids=["draft", "not reviewed", "with the panel"]
+)
+def test_the_checks_of_one_that_waits_for_a_review_are_not_asked_for(fields: Dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """``follow`` looks twice a minute. A label set too early is taken off all the same."""
+    raw = _pull_request(**fields)
+    raw["labels"] = [*raw["labels"], {"name": ReadyRule.LABEL}]
+    github = FakeGitHub(raw)
+    monkeypatch.setattr(github.client, "with_checks", lambda _number: pytest.fail("GitHub was asked for the checks"))
+    result = next_pull_requests(github.client, Clone(), dry_run=False, in_detail=False)
+    assert not result["ready"] and result["waiting"][0]["missing"] == ReadyRule.missing_reviews(parse_pr_snapshot(raw))
+    assert github.changes == ["DELETE 7/labels/ready%20to%20merge"]

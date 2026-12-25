@@ -34,6 +34,8 @@ It applies to people and agents alike.
    - One whose CI failed is tested once more when the one below it changed the program and succeeded: that may have been the
      correction.
    - A cancelled run is started a second time. When it is cancelled again, or GitHub refuses the start, a person has to look.
+   - A conflict only in the generated `roadmap/renovisor/translation_map.html` needs nobody: the script writes the page anew from the
+     merged files, which takes about a minute, and the CI runs on it. With a second file in conflict a person settles both.
    - Nothing is ever pushed to `main` or to a fork.
    - A title or text with a marker like `[skip ci]` blocks the label: a squash merge takes the text over, and `main` would
      get no CI.

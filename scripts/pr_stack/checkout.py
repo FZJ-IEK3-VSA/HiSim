@@ -11,9 +11,10 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Collection, Dict, List, Optional, Sequence, Tuple
+from typing import Collection, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 from scripts.ci_changes import classify_paths
 from scripts.pr_stack.carried import CarriedChecks
@@ -58,10 +59,17 @@ class Checkout:
     MERGED_NUMBER = re.compile(r"\(#(\d+)\)$|^Merge pull request #(\d+) ")
     #: The exit code of pytest when no test of the files carries the marker ``base``.
     NO_TESTS = 5
+    #: A page a program writes, so a conflict in it needs nobody to decide, and what runs that program.
+    GENERATED_PAGE = "roadmap/renovisor/translation_map.html"
+    WRITES_THE_PAGE = ("-m", "hisim.renovisor", "map")
+    #: It takes about a minute.
+    SECONDS_FOR_THE_PAGE = 600.0
 
     def __init__(self, root: Path) -> None:
         """Hold the folder of any clone of the repository."""
         self.root = root
+        #: What came of a merge with a conflict in the generated page, by its git tree: ``follow`` meets the same one at each look.
+        self._written_anew: Dict[str, Union[str, RealConflict]] = {}
 
     def git(self, *args: str, allowed: Sequence[int] = (0,)) -> subprocess.CompletedProcess[str]:
         """Run one git command.
@@ -261,15 +269,74 @@ class Checkout:
             changed itself since the common base.
 
         Raises:
-            RealConflict: If both changed the same lines; the message lists the files.
+            RealConflict: If both changed the same lines; the message lists the files. The generated page alone is no
+                conflict: it is written anew.
         """
         merged = self.git("merge-tree", "--write-tree", "--name-only", "--no-messages", other, head, allowed=(0, 1))
         tree, *conflicting = merged.stdout.split("\n")
         if merged.returncode:
-            raise RealConflict(", ".join(sorted(set(filter(None, conflicting)))))
+            files = sorted(set(filter(None, conflicting)))
+            if files != [self.GENERATED_PAGE]:
+                raise RealConflict(", ".join(files))
+            tree = self._with_the_page_written_anew(tree, head)
         brought_in = self._changed_files(head, tree)
         own = self._changed_files(self.read("merge-base", other, head), head)
         return tree, brought_in, tuple(sorted(set(brought_in) & set(own)))
+
+    def _with_the_page_written_anew(self, tree: str, head: str) -> str:
+        """Return the merged files with the generated page as the merged program writes it.
+
+        Example: one pull request changes the note on roofs, the one above it the note on windows. Both notes stand in one
+        line of the translation map, so git cannot merge it, but the program that writes the map holds both.
+
+        Args:
+            tree: The merged files, with git's marks of the conflict in the page.
+            head: Any commit, as the parent of the one that is checked out.
+
+        Raises:
+            RealConflict: If the merged program cannot write the page.
+        """
+        if tree not in self._written_anew:
+            self._written_anew[tree] = self._page_anew(tree, head)
+        outcome = self._written_anew[tree]
+        if isinstance(outcome, RealConflict):
+            raise RealConflict(str(outcome))
+        return outcome
+
+    def _page_anew(self, tree: str, head: str) -> Union[str, RealConflict]:
+        """Write the page in a checkout of the merged files and return them as a git tree, or why it could not be written."""
+        with self._checked_out(self.read("commit-tree", tree, "-p", head, "-m", "Only to write the generated page")) as folder:
+            try:
+                done = self._run_python(folder, self.WRITES_THE_PAGE, self.SECONDS_FOR_THE_PAGE)
+            except subprocess.TimeoutExpired:
+                return RealConflict(f"{self.GENERATED_PAGE}, which was not written anew within {self.SECONDS_FOR_THE_PAGE:g} s")
+            if done.returncode:
+                reason = (done.stderr.strip() or "no message").splitlines()[-1]
+                return RealConflict(f"{self.GENERATED_PAGE}, which cannot be written anew: {reason}")
+            self.read("-C", str(folder), "add", "--", self.GENERATED_PAGE)
+            return self.read("-C", str(folder), "write-tree")
+
+    @contextmanager
+    def _checked_out(self, commit: str) -> Iterator[Path]:
+        """Check a commit out in a folder of its own, which is removed again."""
+        with tempfile.TemporaryDirectory(prefix="pr_stack_") as folder:
+            tree = Path(folder) / "tree"
+            self.git("worktree", "add", "--quiet", "--detach", str(tree), commit)
+            try:
+                yield tree
+            finally:
+                self.git("worktree", "remove", "--force", str(tree))
+
+    @staticmethod
+    def _run_python(folder: Path, arguments: Sequence[str], seconds: float) -> subprocess.CompletedProcess[str]:
+        """Run Python on the files of a checkout.
+
+        Raises:
+            subprocess.TimeoutExpired: If it does not end in time.
+        """
+        # Without the key nothing asks the paid profile service.
+        environment = {**os.environ, "PYTHONPATH": str(folder), "RENOVISOR_LPG_KEY": ""}
+        return subprocess.run([sys.executable, *arguments], cwd=folder, env=environment, capture_output=True, text=True, check=False, timeout=seconds)
 
     def test(self, commit: str, files: Sequence[str]) -> Tuple[bool, str]:
         """Run the ``base`` tests of some files as they are in a commit, in a checkout of its own that is removed again.
@@ -285,23 +352,14 @@ class Checkout:
             Whether nothing speaks against a push, and what happened: ``passed``, that it took too long, or the end of
             the output of the failed tests.
         """
-        with tempfile.TemporaryDirectory(prefix="pr_stack_") as folder:
-            tree = Path(folder) / "tree"
-            self.git("worktree", "add", "--quiet", "--detach", str(tree), commit)
+        with self._checked_out(commit) as folder:
+            present = [file for file in files if (folder / file).exists()]
+            if not present:
+                return True, self.PASSED
             try:
-                present = [file for file in files if (tree / file).exists()]
-                if not present:
-                    return True, self.PASSED
-                # Without the key no test asks the paid profile service.
-                environment = {**os.environ, "PYTHONPATH": str(tree), "RENOVISOR_LPG_KEY": ""}
-                command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "base", *present]
-                done = subprocess.run(
-                    command, cwd=tree, env=environment, capture_output=True, text=True, check=False, timeout=self.SECONDS_FOR_TESTS
-                )
+                done = self._run_python(folder, ("-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "base", *present), self.SECONDS_FOR_TESTS)
             except subprocess.TimeoutExpired:
                 return True, f"not finished after {self.SECONDS_FOR_TESTS:g} s, left to the CI"
-            finally:
-                self.git("worktree", "remove", "--force", str(tree))
         if done.returncode in (0, self.NO_TESTS):
             return True, self.PASSED
         return False, "\n".join((done.stdout + done.stderr).strip().splitlines()[-self.LINES_OF_A_FAILURE:])

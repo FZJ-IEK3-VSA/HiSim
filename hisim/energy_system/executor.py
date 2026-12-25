@@ -70,7 +70,7 @@ from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.setup_rules.wiring import UnconsumedSource
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 from hisim.simulationparameters import (
     CacheDirectoriesError,
     ComponentTraceSettings,
@@ -219,11 +219,18 @@ class SimulationParametersReader:
             The options in the written order.
 
         Raises:
-            EnergySystemFormatError: ``EF-07`` if a name belongs to no option.
+            EnergySystemFormatError: ``EF-07`` if a name belongs to no option, or to one that was removed.
         """
         decoded: List[PostProcessingOptions] = []
         for name in written:
             option = getattr(PostProcessingOptions, str(name), None)
+            if str(name) in RemovedPostProcessingOptions.ADVICE:
+                raise EnergySystemFormatError(
+                    EnergySystemErrorId.MALFORMED_BLOCK,
+                    location,
+                    f"the post-processing option '{name}' was removed: {RemovedPostProcessingOptions.ADVICE[str(name)]}.",
+                    offending_value=str(name),
+                )
             if not isinstance(option, PostProcessingOptions):
                 raise EnergySystemFormatError(
                     EnergySystemErrorId.MALFORMED_BLOCK,

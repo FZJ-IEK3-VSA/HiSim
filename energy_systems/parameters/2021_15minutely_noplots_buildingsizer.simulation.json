@@ -7,8 +7,7 @@
         "COMPUTE_OPEX",
         "COMPUTE_CAPEX",
         "COMPUTE_KPIS",
-        "WRITE_KPIS_TO_JSON",
-        "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER"
+        "WRITE_KPIS_TO_JSON"
     ],
     "logging_level": 3,
     "skip_finished_results": false,

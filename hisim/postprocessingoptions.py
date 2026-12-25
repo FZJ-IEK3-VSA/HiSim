@@ -5,7 +5,22 @@ for enabling or disabling specific post-processing features such as plotting, ex
 report generation, and KPI calculations.
 """
 from enum import IntEnum, unique
-from typing import Iterable
+from typing import ClassVar, Dict, Iterable
+
+
+class RemovedPostProcessingOptions:
+    """Options that existed once, so that a file naming one gets told what became of it."""
+
+    #: The name of a removed option -> what to do instead.
+    ADVICE: ClassVar[Dict[str, str]] = {
+        "WRITE_COMPONENT_CONFIGS_TO_JSON": "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option",
+        "WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON": (
+            "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option"
+        ),
+        "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER": (
+            "the building-sizer program that read its file is gone. Delete the option, and use WRITE_KPIS_TO_JSON for the KPIs of the run"
+        ),
+    }
 
 
 @unique
@@ -14,10 +29,8 @@ class PostProcessingOptions(IntEnum):
     """Enum class for enabling / disabling parts of the post processing.
 
     The numbers are the wire form: a stored option set names them, so a number is never reused
-    for a different option. 21 and 25 are therefore gaps rather than free numbers -- they were
-    ``WRITE_COMPONENT_CONFIGS_TO_JSON`` and ``WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON``,
-    which wrote the v1 ``scenario.json`` and retired with its writer on 2026-09-18 (F-9), the
-    reader of that format having gone in #708. A new option takes the next number after the
+    for a different option. 21, 22 and 25 are therefore gaps rather than free numbers -- they were
+    options whose files nobody reads any more (:class:`RemovedPostProcessingOptions`). A new option takes the next number after the
     highest, so an old option set can never come back meaning something else.
     """
 
@@ -41,9 +54,6 @@ class PostProcessingOptions(IntEnum):
     COMPUTE_CAPEX = 18
     COMPUTE_KPIS = 19
     PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION = 20
-    # A run without a Building component writes no sizer JSON at all: its KPIs carry no
-    # conditioned floor area, which every per-m2 field of that file is normalized by.
-    WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER = 22
     WRITE_KPIS_TO_JSON = 23
     EXPORT_TO_PKL = 24
     EXPORT_MONTHLY_RESULTS = 26

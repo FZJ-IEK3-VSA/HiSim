@@ -21,7 +21,8 @@ from hisim.energy_system.parameters_format import (
     ParameterFileWriter,
     ParameterNormalisation,
 )
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.energy_system.errors import EnergySystemFormatError
+from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 
 
 class Library:
@@ -67,6 +68,25 @@ def test_a_library_file_loads_and_names_only_live_options(path: Path) -> None:
     assert parameters.seconds_per_timestep > 0
     for option in parameters.post_processing_options:
         assert isinstance(PostProcessingOptions(option), PostProcessingOptions)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("name", sorted(RemovedPostProcessingOptions.ADVICE))
+def test_a_file_that_names_a_removed_option_is_told_what_became_of_it(name: str, tmp_path: Path) -> None:
+    """The error names the file, the option and what to do, instead of listing every option there is."""
+    path = tmp_path / "mine.simulation.yaml"
+    path.write_text(
+        "start_date: '2021-01-01T00:00:00'\nend_date: '2021-01-02T00:00:00'\nseconds_per_timestep: 900\n"
+        f"post_processing_options: [COMPUTE_KPIS, {name}]\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EnergySystemFormatError) as refused:
+        SimulationParametersReader.read(path)
+
+    message = str(refused.value)
+    assert "mine.simulation.yaml" in message
+    assert f"the post-processing option '{name}' was removed: {RemovedPostProcessingOptions.ADVICE[name]}" in message
+    assert name not in PostProcessingOptions.__members__
 
 
 @pytest.mark.base

@@ -495,16 +495,6 @@ def test_postprocessing_option_prepare_outputs_for_scenario_evaluation(
     )
 
 
-def test_postprocessing_option_write_kpis_to_json_for_building_sizer(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER produces the KPI config JSON for the BuildingSizer."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER,
-        expected_files=["*_kpi_config_for_building_sizer.json"],
-    )
-
-
 def test_postprocessing_option_write_kpis_to_json(
     postprocessing_option_framework: PostProcessingOptionTestFramework,
 ) -> None:

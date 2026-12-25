@@ -231,7 +231,7 @@ class TestTheHandler:
 
     def test_a_measure_the_list_carries_stays_listed(self) -> None:
         """With the committed list, the measure-level entry wins: ``not_implemented_yet``, no target, not acted on."""
-        applied = applied_alone({"id": "chimney_removal", "options": {"extent": "complete"}}, Whitelist.load())
+        applied = applied_alone({"id": "optimize_behaviour_for_self_consumption_of_pv", "options": {}}, Whitelist.load())
 
         line = applied.measures[0]
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
@@ -317,7 +317,7 @@ class TestTheMissingEnergyEffectList:
 
     def test_a_measure_the_list_carries_is_not_listed(self) -> None:
         """With the committed list the measure is acted on by nothing, so no figure leaves its effect out."""
-        applied = applied_alone({"id": "chimney_removal", "options": {"extent": "complete"}}, Whitelist.load())
+        applied = applied_alone({"id": "optimize_behaviour_for_self_consumption_of_pv", "options": {}}, Whitelist.load())
 
         assert not self.report_of(applied).energy_effect_not_simulated()
 

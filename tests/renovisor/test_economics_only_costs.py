@@ -582,8 +582,8 @@ class TestThePrice:
         assert (facts.investment_cost_override_in_euro, facts.price_is_unknown) == (None, False)
 
     def test_a_class_without_a_row_is_unpriced_and_names_the_missing_row(self) -> None:
-        """No chimney row yet: zero investment flagged unknown, the engine's fallback life, the row named."""
-        facts, _assets, result = built(request_with({"id": "chimney_removal", "options": {"extent": "internal"}}))
+        """A database without a chimney row: zero investment flagged unknown, the engine's fallback life, the row named."""
+        facts, _assets, result = built(request_with({"id": "chimney_removal", "options": {"extent": "internal"}}), RowsFor())
         chimney = facts["chimney_removal"]
 
         assert chimney.asset_class is ComponentType.CHIMNEY_REMOVAL_INTERNAL

@@ -32,12 +32,8 @@ class IncompleteListError(Exception):
 
 
 class Exceptions:
-    """The tests that need not run in this workflow, each with its reason."""
+    """The tests that may skip themselves in this workflow, each with its reason."""
 
-    #: Test files that run elsewhere, and where.
-    FILES: ClassVar[Dict[str, str]] = {
-        "tests/test_lpg_households_of_the_service.py": "downloads from the pylpg service on purpose; the workflow tests runs it",
-    }
     #: Test files with a skip that is right in CI, and a part of the reason the skip gives.
     SKIPS: ClassVar[Dict[str, str]] = {
         "tests/economics/test_staged_inputs_sensitivity.py": "year 0 after the price basis year",
@@ -122,7 +118,7 @@ class Comparison:
         """Return what went wrong per test file: which tests did not run, and which were skipped and why."""
         faults: Dict[str, List[str]] = {}
         for test, file in self.expected.items():
-            if test in self.ran or file in Exceptions.FILES:
+            if test in self.ran:
                 continue
             reason: Optional[str] = self.skipped.get(test)
             if reason is None:

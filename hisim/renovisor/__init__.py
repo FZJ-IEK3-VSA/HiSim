@@ -149,6 +149,6 @@ the translator's own build rather than a user's request.
 #: of a house without a solar thermal collector has the target ``imports.solar`` and a shorter note, and the command-line option
 #: ``--base-files`` is gone.
 #: ``7.4.0`` a solar thermal collector is simulated beside every heat generator, no longer only beside a gas boiler and an
-#: air-source heat pump. The energy manager also shifts the heat pump of a house with a collector into the photovoltaic
+#: air-source heat pump. With a battery, the energy manager also shifts the heat pump of a house with a collector into the photovoltaic
 #: surplus, as it does without one, so such a house buys less electricity.
 TRANSLATOR_VERSION: str = "7.4.0"

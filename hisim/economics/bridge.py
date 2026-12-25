@@ -944,12 +944,9 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
             subject_facts.facts = override.applied_to(subject_facts.facts)
             subject_facts.subject = override.subject or subject_facts.subject
     names = [item.subject for item in inputs.cost_facts]
-    taken = sorted({override.subject for override in context.subject_cost_overrides.values() if override.subject and names.count(override.subject) > 1})
+    taken = [name for name in (override.subject for override in context.subject_cost_overrides.values()) if name and names.count(name) > 1]
     if taken:
-        raise ValueError(
-            f"EconomicContext.subject_cost_overrides files a component under {', '.join(taken)}, but another cost subject has "
-            "that name already, so the two could not be told apart."
-        )
+        raise ValueError(f"EconomicContext.subject_cost_overrides files a component under {taken[0]}, a name another cost subject has already.")
     if unmatched_overrides:
         raise ValueError(
             f"EconomicContext.subject_cost_overrides names {', '.join(unmatched_overrides)}, which no extracted cost subject "

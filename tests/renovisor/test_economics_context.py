@@ -1674,12 +1674,10 @@ class TestEveryMeasureHasASubject:
         """
         overrides = translated.economic_context.subject_cost_overrides
         priced = {facts.subject: "envelope" for facts in translated.economic_context.extra_cost_facts}
-        for name, class_name, config in RealizedTwin.of(translated.model).components:
-            extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
-            facts = extractor(config) if extractor is not None else None
-            if facts is not None and not facts.is_not_installed():
-                filed_under = overrides[name].subject if name in overrides else None
-                priced[filed_under or name] = facts.asset_class.name
+        twin = RealizedTwin.of(translated.model)
+        for name, _, _ in twin.components:
+            if (facts := twin.facts_of_component(name)) is not None:
+                priced[(overrides[name].subject if name in overrides else None) or name] = facts.asset_class.name
         return priced
 
     @pytest.mark.extendedbase  # one translation per catalogue measure, ~12 s: not unit-scale

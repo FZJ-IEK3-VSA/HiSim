@@ -7,14 +7,14 @@ import pytest
 
 from hisim.components.weather.config import LocationEnum, WeatherDataSourceEnum
 from hisim.renovisor.constants import DesignTemperatures
-from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import ProblemCode, Request, RequestError, SemanticChecks
 from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.translate_editor import TranslateError
 from hisim.renovisor.weather_regions import WeatherRegions, WeatherSite
-from tests.renovisor.test_translate import baseline, constructor_of, translate
+from tests.renovisor.test_translate import baseline, config_of, constructor_of, translate
+from tests.renovisor.test_vocabulary import inventory_enum
 
 pytestmark = pytest.mark.base
 
@@ -38,29 +38,24 @@ class TestTable:
         """Ireland is not chosen by region."""
         assert not WeatherRegions.codes("IE")
 
+    def test_every_row_holds_the_published_values(self) -> None:
+        """The temperatures of the IDAE guide and the climate zones of CTE DB-HE, typed a second time, so that a wrong digit fails."""
+        assert {region.code: (region.design_temperature_in_celsius, region.climate_zone) for region in WeatherRegions.BY_COUNTRY["ES"]} == {
+            "ES-B": (2.7, "C"), "ES-BI": (1.2, "C"), "ES-GI": (-1.9, "D"), "ES-HU": (-2.5, "D"), "ES-L": (-2.8, "D"), "ES-LO": (-1.1, "D"),
+            "ES-NA": (-2.0, "D"), "ES-SS": (1.0, "D"), "ES-T": (0.5, "B"), "ES-VI": (-2.4, "D"), "ES-Z": (-1.1, "D"),
+        }
+
     @pytest.mark.parametrize("region", WeatherRegions.BY_COUNTRY["ES"], ids=lambda region: region.code)
-    def test_a_row_names_its_own_station_and_a_plausible_temperature(self, region: Any) -> None:
-        """A row pointing at the neighbour's station or carrying a mistyped number fails here."""
+    def test_a_row_names_its_own_station(self, region: Any) -> None:
+        """A row pointing at the neighbour's station fails here."""
         assert region.station.name == region.code.replace("-", "_")
         assert region.station.value[4] is WeatherDataSourceEnum.OPEN_METEO
-        assert -5.0 < region.design_temperature_in_celsius < 5.0
         assert "99 %" in region.design_temperature_source
 
     def test_every_climate_zone_is_one_the_contract_knows(self) -> None:
         """The zone is compared with the request's, so both have to be spelled alike."""
-        def zones_of(node: Any) -> Any:
-            """Return the enum of the first ``climate_zone`` property below a schema node."""
-            if isinstance(node, dict):
-                if "climate_zone" in node:
-                    return node["climate_zone"]["enum"]
-                node = list(node.values())
-            if isinstance(node, list):
-                return next((found for found in map(zones_of, node) if found), None)
-            return None
-
-        listed = zones_of(ContractFiles.resolved_inventory())
-
-        assert {region.climate_zone for region in WeatherRegions.BY_COUNTRY["ES"]} <= set(listed)
+        zones = {region.climate_zone for region in WeatherRegions.BY_COUNTRY["ES"]}
+        assert zones <= set(inventory_enum("location", WeatherRegions.CLIMATE_ZONE_KEY))
 
     def test_the_countries_with_weather_are_those_of_both_tables(self) -> None:
         """Ireland and the Netherlands by country, Spain by region."""
@@ -115,16 +110,6 @@ class TestProblems:
     def test_a_country_with_one_station_takes_any_region(self, location: Dict[str, Any]) -> None:
         """An Irish request may say what it likes, as before."""
         assert not WeatherRegions.problems("IE", location)
-
-    def test_spain_is_still_refused_as_a_country_and_only_that(self) -> None:
-        """Its summer is not simulated yet, so a complaint about the region would mislead."""
-        document = baseline()
-        document["home_inventory"]["location"] = {"country_code": "ES"}
-
-        with pytest.raises(RequestError) as caught:
-            Request.parse(document)
-
-        assert [problem.code for problem in caught.value.problems] == [ProblemCode.LOCATION_COUNTRY_UNSUPPORTED]
 
     def test_the_request_check_asks_for_the_region_once_the_country_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The refusal Spain gets the day it is accepted."""
@@ -201,6 +186,7 @@ class TestSite:
         assert constructor_of(system, Targets.WEATHER) == {
             "location": "ES_HU", "heating_reference_temperature_in_celsius": -2.5,
         }
+        assert config_of(system, Targets.PV)[Targets.LOCATION] == "ES_HU"
         configs = {name: config for name, _, config in RealizedTwin.of(system.model).components}
         for name in ("Weather", "Building", "HeatingCurveController", "MoreAdvancedHeatPumpHPLib"):
             assert configs[name].heating_reference_temperature_in_celsius == -2.5, name

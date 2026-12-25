@@ -199,11 +199,11 @@
 # --- Location ---------------------------------------------------------------------------------
 
 - path: home_inventory.location.eircode_or_postcode
-  note: One weather station per country; the postcode is recorded and has no target.
+  note: This country has one weather station; the postcode is recorded and has no target.
   tracked: hisim-ek1w
 
 - path: home_inventory.location.region
-  note: One weather station per country; the region is recorded and has no target.
+  note: This country has one weather station; the region is recorded and has no target.
   tracked: hisim-ek1w
 
 - path: home_inventory.location

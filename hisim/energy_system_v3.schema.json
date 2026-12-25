@@ -4226,9 +4226,6 @@
                   "load_module_data": {
                     "type": "boolean"
                   },
-                  "source_weight": {
-                    "type": "integer"
-                  },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
                       {

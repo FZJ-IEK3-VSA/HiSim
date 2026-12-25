@@ -2,7 +2,8 @@
 
 The rod sits inside the heat pump, its rated power is the sized field ``heating_rod_rated_electrical_power_in_watt``
 (9 kW, at most the machine's rated thermal power), and it heats at a COP of 1 where the required outlet exceeds the
-compressor's maximal outlet, the machine's own 75 °C limit; a request above the
+compressor's maximal outlet, the configured maximal space-heating supply temperature (60 °C in these tests) or the
+hot-water compressor ceiling; a request above the
 compressor's capacity is not filled by it (owner decision of 2026-11-26). Its electricity is the
 output ``ElectricalInputPowerHeatingRod`` with its own energy port and part of the heat pump's total. The tests check the
 pure share between compressor and rod (:meth:`BackupHeatingRod.heating`), the compressor's maximal outlet, the heat pump
@@ -33,6 +34,7 @@ from hisim.components.more_advanced_heat_pump.backup_rod import (
     RodAssistedHeating,
     RodHeatingCircuit,
 )
+from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump
 from hisim.components.more_advanced_heat_pump.cycling import PartLoadRating
 from hisim.components.more_advanced_heat_pump.seasonal_cop import (
     ScopApplication,
@@ -174,13 +176,13 @@ class TestTheShareBetweenCompressorAndRod:
         assert without.thermal_power_in_watt == pytest.approx(RodCase.HEAT_PER_KELVIN_IN_WATT_PER_KELVIN * 2.0)
         assert without.outlet_temperature_in_celsius == pytest.approx(62.0)
 
-    #: Per-step energy decision ``E_rod = min(Q_requested - Q_compressor,max, P_rod dt)`` in average powers: the part-load
+    #: Per-step energy decision ``E_rod = min(Q_unraised - Q_up_to_T_max, P_rod dt)`` in average powers: the part-load
     #: ratio, the compressor's maximal outlet in °C, and the rod's average power in W. The compressor stopping at 62 °C
-    #: can deliver 3344 W over the whole step.
+    #: delivers ``r m c (62 - 60)`` over the step and the rod ``r m c (65 - 62)``.
     PER_STEP_ROWS: ClassVar[List[Tuple[float, float, float]]] = [
-        (0.4, 62.0, 0.0),
-        (0.5, 62.0, 4180.0 - 3344.0),
-        (1.0, 62.0, 8360.0 - 3344.0),
+        (0.4, 62.0, 0.4 * 5016.0),
+        (0.5, 62.0, 0.5 * 5016.0),
+        (1.0, 62.0, 5016.0),
         (0.5, 75.0, 0.0),
     ]
 
@@ -190,14 +192,23 @@ class TestTheShareBetweenCompressorAndRod:
     ) -> None:
         """Catches a rod that runs the whole requested share once the outlet crosses the limit, as the old switch did.
 
-        At a ratio of 0.4 the request (3344 W) is what the compressor can deliver at its reduced lift over the whole
-        step, so the rod stays off; the published flow is the averaged flow at the required outlet.
+        At a ratio of 0.4 the averaged flow carries 3344 W from 60 to 65 °C: the compressor lifts it to 62 °C (1337.6 W)
+        and the rod the remaining 3 K (2006.4 W), at the averaged flow and required outlet.
         """
         heating = RodCase.heating(part_load_ratio=part_load_ratio, maximal_outlet_in_celsius=maximal_outlet_in_celsius)
         assert heating.heating_rod_electrical_power_in_watt == pytest.approx(rod_in_watt, abs=1e-9)
         assert heating.thermal_power_in_watt == pytest.approx(part_load_ratio * 8360.0)
         assert heating.mass_flow_in_kg_per_second == pytest.approx(part_load_ratio * 0.4)
         assert heating.outlet_temperature_in_celsius == 65.0
+
+    def test_a_part_loaded_step_at_the_limit_books_the_requested_share_as_running_time(self) -> None:
+        """Catches a running share taken from the step's own share of the heat, which would book a full step.
+
+        At a ratio of 0.4 the compressor gives 1337.6 W of the 3344 W with which it lifts the full flow to 62 °C, so it
+        runs for 0.4 of the step.
+        """
+        heating = RodCase.heating(part_load_ratio=0.4, maximal_outlet_in_celsius=62.0)
+        assert heating.compressor_running_share == pytest.approx(0.4)
 
     def test_a_rod_rated_above_the_shortfall_adds_no_more_than_the_shortfall(self) -> None:
         """The rod is capped by the lift beyond the maximal outlet, not run at its rating: 9 kW rated, 5016 W drawn."""
@@ -274,51 +285,99 @@ class TestTheShareBetweenCompressorAndRod:
 
 
 class TestTheCompressorsMaximalOutlet:
-    """:meth:`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`, the machine's own 75 °C limit."""
+    """The configured maximal space-heating supply temperature, not a machine-law outlet ceiling."""
 
-    #: The source temperature in °C and the compressor's maximal outlet there, in °C: the limit does not move
-    #: with the outdoor temperature or the machine's size.
-    AIR_ROWS: ClassVar[List[Tuple[float, float]]] = [(-10.0, 75.0), (-7.0, 75.0), (0.0, 75.0), (7.0, 75.0)]
+    #: Source temperatures in °C at which the configured limit is checked; it does not move with the source.
+    SOURCES_IN_CELSIUS: ClassVar[List[float]] = [-10.0, -7.0, 0.0, 7.0]
 
     @staticmethod
-    def air_water_heat_pump() -> MoreAdvancedHeatPumpHPLib:
-        """Build the 8 kW air/water heat pump of the rod tests, rated at -7 °C, at 60 s steps."""
-        config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
-            SizingContext(heating_load_in_watt=8000.0, heating_reference_temperature_in_celsius=-7.0)
+    def heat_pump(
+        *,
+        rated_thermal_power_in_watt: float = 10000.0,
+        heating_reference_temperature_in_celsius: float = -7.0,
+        maximal_space_heating_supply_temperature_in_celsius: float = 60.0,
+    ) -> MoreAdvancedHeatPumpHPLib:
+        """Build the single-step 10 kW machine with no rod and the stated configured space-heating limit."""
+        base = SingleStep.heat_pump(
+            PositionHotWaterStorageInSystemSetup.PARALLEL, heating_rod_rated_electrical_power_in_watt=0.0
         )
-        return MoreAdvancedHeatPumpHPLib(
+        config = base.config
+        assert isinstance(config, MoreAdvancedHeatPumpHPLibConfig)
+        config.set_thermal_output_power_in_watt = rated_thermal_power_in_watt
+        config.heating_reference_temperature_in_celsius = heating_reference_temperature_in_celsius
+        config.maximal_space_heating_supply_temperature_in_celsius = (
+            maximal_space_heating_supply_temperature_in_celsius
+        )
+        heat_pump = MoreAdvancedHeatPumpHPLib(
+            config=config,
             my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60),
-            config=config,
+        )
+        heat_pump.state = base.state
+        heat_pump.state.time_on_heating = 10**6
+        return heat_pump
+
+    @staticmethod
+    def step(heat_pump: MoreAdvancedHeatPumpHPLib, *, source_in_celsius: float) -> Dict[str, float]:
+        """Run one space-heating step from a 54 °C return towards a 70 °C set point."""
+        return SingleStep.step(
+            heat_pump,
+            {
+                MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: source_in_celsius,
+                MoreAdvancedHeatPumpHPLib.TemperatureAmbient: source_in_celsius,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 54.0,
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 70.0,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
+                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
+                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 1.0,
+            },
         )
 
-    @pytest.mark.parametrize(("source_in_celsius", "maximal_outlet_in_celsius"), AIR_ROWS)
-    def test_the_compressors_own_limit_at_every_source_temperature(
-        self, source_in_celsius: float, maximal_outlet_in_celsius: float
+    @pytest.mark.parametrize("source_in_celsius", SOURCES_IN_CELSIUS)
+    def test_the_limit_is_the_configured_space_heating_supply(self, source_in_celsius: float) -> None:
+        """Catches the former flat 75 °C compressor method: the configured 60 °C limit stops the compressor at every source."""
+        heat_pump = self.heat_pump()
+        assert heat_pump.config.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(60.0)
+        outputs = self.step(heat_pump, source_in_celsius=source_in_celsius)
+        assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(60.0, abs=0.02)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
+
+    @pytest.mark.parametrize(
+        ("rated_thermal_power_in_watt", "heating_reference_temperature_in_celsius"),
+        [(10000.0, -10.0), (16000.0, -7.0), (20000.0, -3.0)],
+    )
+    def test_the_limit_does_not_depend_on_the_size_or_the_rating_point(
+        self, rated_thermal_power_in_watt: float, heating_reference_temperature_in_celsius: float
     ) -> None:
-        """Catches the former COP-1 line coming back: a Dutch machine rated at -10 °C must build and reach 75 °C."""
-        machine = self.air_water_heat_pump().heatpump
-        outlet = machine.maximal_outlet_temperature_in_celsius(source_in_celsius, source_in_celsius)
-        assert outlet == pytest.approx(maximal_outlet_in_celsius, abs=0.01)
-        assert machine.MAXIMAL_OUTLET_TEMPERATURE_IN_CELSIUS == 75.0
-
-    def test_an_air_machine_reads_the_source_as_its_ambient(self) -> None:
-        """Catches a limit that depends on the ambient: the machine's own limit does not."""
-        machine = self.air_water_heat_pump().heatpump
-        assert machine.maximal_outlet_temperature_in_celsius(0.0, 20.0) == machine.maximal_outlet_temperature_in_celsius(
-            0.0, 0.0
+        """Catches a size or rating point changing the configured supply limit."""
+        heat_pump = self.heat_pump(
+            rated_thermal_power_in_watt=rated_thermal_power_in_watt,
+            heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
         )
+        assert heat_pump.heatpump.rating_source_temperature_in_celsius == heating_reference_temperature_in_celsius
+        outputs = self.step(heat_pump, source_in_celsius=-10.0)
+        assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(60.0, abs=0.02)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
 
-    def test_a_machine_rated_at_minus_ten_has_the_same_limit(self) -> None:
-        """Catches a size or rating point changing the limit, which the flag (a) of the translator reads."""
-        config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
-            SizingContext(heating_load_in_watt=9000.0, heating_reference_temperature_in_celsius=-10.0)
+    def test_a_configured_limit_is_honoured(self) -> None:
+        """A configured 65 °C limit stops the compressor there instead of at 60 °C."""
+        heat_pump = self.heat_pump(
+            rated_thermal_power_in_watt=20000.0,
+            maximal_space_heating_supply_temperature_in_celsius=65.0,
         )
-        machine = MoreAdvancedHeatPumpHPLib(
-            my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900),
-            config=config,
-        ).heatpump
-        assert machine.rating_source_temperature_in_celsius == -10.0
-        assert machine.maximal_outlet_temperature_in_celsius(-10.0, -10.0) == pytest.approx(75.0)
+        outputs = SingleStep.step(
+            heat_pump,
+            {
+                MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 0.0,
+                MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 0.0,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 58.0,
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 70.0,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
+                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
+                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 1.0,
+            },
+        )
+        assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(65.0, abs=0.02)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
 
 
 class OneStep:
@@ -371,7 +430,7 @@ class TestTheHeatPumpWithItsRod:
         assert outputs[MoreAdvancedHeatPumpHPLib.COP] > 4.0
 
     def test_a_zero_watt_rod_draws_no_electricity_above_the_compressor_limit(self) -> None:
-        """Catches a 0 W rod falling back to a 9 kW element: above the 75 °C limit it draws 0 W and 0 kWh.
+        """Catches a 0 W rod falling back to a 9 kW element: above the 60 °C limit it draws 0 W and 0 kWh.
 
         The same 74 °C return held at 78 °C draws positive rod electricity at 9 kW, so the branch is exercised.
         """
@@ -411,25 +470,25 @@ class TestTheHeatPumpWithItsRod:
         assert sum(with_in_kilowatt_hour) > 0.0
 
     def test_the_outlet_trigger_fires_at_the_compressors_limit(self) -> None:
-        """The compressor's maximal outlet is 75 °C: a 74 °C return held at 78 °C gets the rest from the rod.
+        """The configured space-heating limit is 60 °C: a 54 °C return held at 65 °C gets the rest from the rod.
 
-        A 70 °C return held at 74 °C, which the compressor reaches, gets none.
+        A 50 °C return held at 54 °C, which the compressor reaches, gets none.
         """
-        below = OneStep.space_heating(source_in_celsius=0.0, return_in_celsius=70.0, set_point_in_celsius=74.0)
+        below = OneStep.space_heating(source_in_celsius=0.0, return_in_celsius=50.0, set_point_in_celsius=54.0)
         assert below[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
-        above = OneStep.space_heating(source_in_celsius=0.0, return_in_celsius=74.0, set_point_in_celsius=78.0)
+        above = OneStep.space_heating(source_in_celsius=0.0, return_in_celsius=54.0, set_point_in_celsius=65.0)
         mass_flow = above[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH]
         outlet = above[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH]
-        assert 77.9 < outlet <= 78.0
+        assert 64.9 < outlet <= 65.0
         assert above[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == pytest.approx(
-            mass_flow * 4180.0 * (outlet - 75.0), rel=1e-4
+            mass_flow * 4180.0 * (outlet - 60.0), rel=1e-4
         )
-        # the compressor heats the rest at the Carnot COP at its maximal outlet, 0.451 * 348.15 / (75 + 4.45)
+        # the compressor heats the rest at the Carnot COP at its 60 °C limit, 0.451 * 333.15 / (60 + 4.45)
         compressor_heat_in_watt = (
             above[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] - above[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod]
         )
         assert compressor_heat_in_watt / above[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(
-            0.451 * (75.0 + 273.15) / (75.0 + 4.45), rel=1e-4
+            0.451 * (60.0 + 273.15) / (60.0 + 4.45), rel=1e-4
         )
 
     def test_the_rods_electricity_is_its_own_and_in_the_total(self) -> None:
@@ -454,26 +513,37 @@ class TestTheHeatPumpWithItsRod:
         assert port is not None
         assert (port.role, port.carrier) == (EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY)
 
-    def test_above_600_s_a_part_loaded_step_stretches_the_compressor_instead_of_running_the_rod(self) -> None:
-        """At 900 s and a ratio of 0.5 the 70 °C return asks for half the heat, which the compressor delivers alone."""
+    def test_above_600_s_a_part_loaded_step_splits_at_the_limit_at_its_averaged_flow(self) -> None:
+        """At 900 s and a ratio of 0.5 the 54 °C return splits at the 60 °C limit at the averaged flow.
+
+        The compressor lifts the averaged flow from 54 to 60 °C (4175.8 W) and the rod from 60 to 65 °C (3479.8 W);
+        neither books the whole-step request on the compressor above the limit.
+        """
         half = OneStep.space_heating(
             source_in_celsius=0.0,
-            return_in_celsius=70.0,
-            set_point_in_celsius=78.0,
+            return_in_celsius=54.0,
+            set_point_in_celsius=65.0,
             part_load_ratio=0.5,
             seconds_per_timestep=900,
         )
         whole = OneStep.space_heating(
             source_in_celsius=0.0,
-            return_in_celsius=70.0,
-            set_point_in_celsius=78.0,
+            return_in_celsius=54.0,
+            set_point_in_celsius=65.0,
             part_load_ratio=1.0,
             seconds_per_timestep=900,
         )
-        assert half[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
-        assert half[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] == pytest.approx(
-            0.5 * whole[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH]
-        )
+        mass_flow = half[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH]
+        heat_per_kelvin_in_watt_per_kelvin = mass_flow * 4180.0
+        rod_in_watt = half[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod]
+        thermal_in_watt = half[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH]
+        compressor_in_watt = thermal_in_watt - rod_in_watt
+        assert rod_in_watt == pytest.approx(heat_per_kelvin_in_watt_per_kelvin * (65.0 - 60.0), rel=5e-3)
+        assert compressor_in_watt == pytest.approx(heat_per_kelvin_in_watt_per_kelvin * (60.0 - 54.0), rel=5e-3)
+        assert 54.0 + compressor_in_watt / heat_per_kelvin_in_watt_per_kelvin == pytest.approx(60.0, abs=0.05)
+        assert half[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(65.0, abs=0.02)
+        assert thermal_in_watt == pytest.approx(0.5 * whole[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH], rel=5e-3)
+        assert rod_in_watt == pytest.approx(0.5 * whole[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod], rel=5e-3)
         assert whole[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] > 0.0
 
 
@@ -484,18 +554,25 @@ class RaisedOutletCase:
     SPACE_HEATING_WITHOUT_RAISE = MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius
     HOT_WATER_WITHOUT_RAISE = MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius
 
-    #: The source and returns of the cases: the compressor stops at its interim 75 °C maximal outlet.
+    #: The source and returns of the cases: space heating stops at the configured 60 °C limit, hot water at 75 °C.
     SOURCE_IN_CELSIUS: ClassVar[float] = 0.0
-    SPACE_HEATING_RETURN_IN_CELSIUS: ClassVar[float] = 71.0
+    SPACE_HEATING_RETURN_IN_CELSIUS: ClassVar[float] = 56.0
     HOT_WATER_RETURN_IN_CELSIUS: ClassVar[float] = 73.5
     #: A buffer large enough that one 900 s charge at the capped outlet cannot heat it past that outlet.
     BUFFER_MASS_IN_KG: ClassVar[float] = 1000.0
 
     @staticmethod
-    def maximal_outlet_in_celsius() -> float:
-        """Return the compressor's maximal outlet at the source temperature of the cases, in °C."""
+    def space_heating_limit_in_celsius() -> float:
+        """Return the configured maximal space-heating supply of the cases, in °C."""
         heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
-        return heat_pump.heatpump.maximal_outlet_temperature_in_celsius(0.0, 0.0)
+        config = heat_pump.config
+        assert isinstance(config, MoreAdvancedHeatPumpHPLibConfig)
+        return float(config.maximal_space_heating_supply_temperature_in_celsius)
+
+    @staticmethod
+    def hot_water_limit_in_celsius() -> float:
+        """Return the compressor's hot-water outlet ceiling of the cases, in °C."""
+        return CarnotCopHeatPump.MAXIMAL_HOT_WATER_OUTLET_TEMPERATURE_IN_CELSIUS
 
     @classmethod
     def space_heating(
@@ -554,9 +631,9 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
     """The rod covers a shortfall against the unraised outlet, never the raised part of a target."""
 
     def test_a_raise_beyond_the_space_heating_limit_runs_no_rod_and_caps_the_outlet(self) -> None:
-        """Catches a rod that heats a PV-surplus raise: the unraised 74 °C target lies below the 75 °C limit."""
-        outputs = RaisedOutletCase.space_heating(set_point_in_celsius=78.0, set_point_without_raise_in_celsius=74.0)
-        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        """Catches a rod that heats a PV-surplus raise: the unraised 58 °C target lies below the 60 °C limit."""
+        outputs = RaisedOutletCase.space_heating(set_point_in_celsius=65.0, set_point_without_raise_in_celsius=58.0)
+        maximal_outlet_in_celsius = RaisedOutletCase.space_heating_limit_in_celsius()
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
         assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(maximal_outlet_in_celsius, abs=0.02)
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] > 0.0
@@ -570,16 +647,16 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
         outputs = RaisedOutletCase.hot_water(
             position=position, set_point_in_celsius=76.5, set_point_without_raise_in_celsius=74.8
         )
-        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        maximal_outlet_in_celsius = RaisedOutletCase.hot_water_limit_in_celsius()
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
         assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW] == pytest.approx(maximal_outlet_in_celsius, abs=0.02)
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] > 0.0
         assert outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW] > 0.0
 
     def test_without_a_raise_a_space_heating_shortfall_keeps_the_rods_heat(self) -> None:
-        """Catches a rod that stops covering a real shortfall: a 76 °C set point lies above the 75 °C limit."""
+        """Catches a rod that stops covering a real shortfall: a 76 °C set point lies above the 60 °C limit."""
         outputs = RaisedOutletCase.space_heating(set_point_in_celsius=76.0, set_point_without_raise_in_celsius=76.0)
-        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        maximal_outlet_in_celsius = RaisedOutletCase.space_heating_limit_in_celsius()
         expected_rod_in_watt = hydronics.circuit_power_w(
             mass_flow_kg_per_s=outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH],
             t_supply_c=outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH],
@@ -596,7 +673,7 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
         outputs = RaisedOutletCase.hot_water(
             position=position, set_point_in_celsius=76.0, set_point_without_raise_in_celsius=76.0
         )
-        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        maximal_outlet_in_celsius = RaisedOutletCase.hot_water_limit_in_celsius()
         expected_rod_in_watt = hydronics.circuit_power_w(
             mass_flow_kg_per_s=outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW],
             t_supply_c=outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW],
@@ -608,22 +685,22 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
     def test_a_900_s_part_loaded_raise_runs_no_rod_ends_the_buffer_below_the_cap_and_books_the_carried_heat(self) -> None:
         """Catches a coarse step that runs the rod on a raise, or charges the buffer towards an outlet it cannot reach.
 
-        A raised 78 °C set point beside an unraised 74 °C one, 3 K above the return, at 0 °C outside: a whole 900 s
-        step holds the outlet at the compressor's 75 °C limit, and half of the step runs no rod, ends a 1000 kg
+        A raised 65 °C set point beside an unraised 58 °C one, below the 60 °C limit, at 0 °C outside: a whole 900 s
+        step holds the outlet at the compressor's 60 °C limit, and half of the step runs no rod, ends a 1000 kg
         buffer at or below the limit and books exactly the heat its averaged flow carries.
         """
         whole = RaisedOutletCase.space_heating(
-            set_point_in_celsius=78.0,
-            set_point_without_raise_in_celsius=74.0,
+            set_point_in_celsius=65.0,
+            set_point_without_raise_in_celsius=58.0,
             seconds_per_timestep=900,
         )
-        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        maximal_outlet_in_celsius = RaisedOutletCase.space_heating_limit_in_celsius()
         assert whole[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(maximal_outlet_in_celsius, abs=0.02)
         # PV mode's ratio for a 1000 W target at a 2000 W full load, the raised ratio of a charge that runs the whole step
         part_load_ratio = 0.5
         part = RaisedOutletCase.space_heating(
-            set_point_in_celsius=78.0,
-            set_point_without_raise_in_celsius=74.0,
+            set_point_in_celsius=65.0,
+            set_point_without_raise_in_celsius=58.0,
             part_load_ratio=part_load_ratio,
             seconds_per_timestep=900,
         )
@@ -652,9 +729,9 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
         assert part[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] == pytest.approx(carried_heat_in_watt)
 
     def test_a_raise_beside_a_space_heating_shortfall_lifts_only_to_the_unraised_target(self) -> None:
-        """Catches a rod that lifts a raised 78 °C target: only the unraised 76 °C shortfall may be covered."""
-        raised = RaisedOutletCase.space_heating(set_point_in_celsius=78.0, set_point_without_raise_in_celsius=76.0)
-        unraised = RaisedOutletCase.space_heating(set_point_in_celsius=76.0, set_point_without_raise_in_celsius=76.0)
+        """Catches a rod that lifts a raised 68 °C target: only the unraised 64 °C shortfall may be covered."""
+        raised = RaisedOutletCase.space_heating(set_point_in_celsius=68.0, set_point_without_raise_in_celsius=64.0)
+        unraised = RaisedOutletCase.space_heating(set_point_in_celsius=64.0, set_point_without_raise_in_celsius=64.0)
         assert raised[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(
             unraised[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH], abs=1e-6
         )
@@ -774,23 +851,21 @@ class TestTheCapacityLookupWithoutARaise:
     """The compressor's capacity is looked up at the outlet it reaches, its maximal outlet, also with no raise."""
 
     def test_a_set_point_above_the_limit_gets_the_compressors_capacity_at_the_limit(self) -> None:
-        """Catches a capacity looked up at the unreachable set point rather than at the 75 °C limit.
+        """Catches a capacity looked up at the unreachable set point rather than at the 60 °C limit.
 
-        No raise (the unraised set point is the raised one), -3 °C outside, a 55 °C return and a 78 °C set point:
-        the compressor stops at its 75 °C limit, delivers its capacity at that outlet at the COP there, and the rod
+        No raise (the unraised set point is the raised one), -3 °C outside, a 40 °C return and a 78 °C set point:
+        the compressor stops at its 60 °C limit, delivers its capacity at that outlet at the COP there, and the rod
         lifts the rest towards 78 °C.
         """
         source_in_celsius = -3.0
         heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
-        maximal_outlet_in_celsius = heat_pump.heatpump.maximal_outlet_temperature_in_celsius(
-            source_in_celsius, source_in_celsius
-        )
-        assert maximal_outlet_in_celsius == pytest.approx(75.0, abs=0.01)
+        maximal_outlet_in_celsius = heat_pump.config.maximal_space_heating_supply_temperature_in_celsius
+        assert maximal_outlet_in_celsius == pytest.approx(60.0, abs=0.01)
         capacity = heat_pump.capacity_at_outlet(
             HeatPumpStepConditions(
                 source_temperature_in_celsius=source_in_celsius,
                 ambient_temperature_in_celsius=source_in_celsius,
-                space_heating_return_temperature_in_celsius=55.0,
+                space_heating_return_temperature_in_celsius=40.0,
                 hot_water_return_temperature_in_celsius=45.0,
                 space_heating_set_temperature_in_celsius=78.0,
                 hot_water_supply_set_temperature_in_celsius=SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
@@ -800,12 +875,12 @@ class TestTheCapacityLookupWithoutARaise:
             ),
             outlet_temperature_in_celsius=maximal_outlet_in_celsius,
         )
-        outputs = OneStep.space_heating(source_in_celsius=source_in_celsius, return_in_celsius=55.0, set_point_in_celsius=78.0)
+        outputs = OneStep.space_heating(source_in_celsius=source_in_celsius, return_in_celsius=40.0, set_point_in_celsius=78.0)
         rod_heat_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod]
         compressor_heat_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] - rod_heat_in_watt
         assert rod_heat_in_watt > 0.0
         assert compressor_heat_in_watt == pytest.approx(capacity.thermal_power_in_watt, rel=1e-6)
-        assert compressor_heat_in_watt == pytest.approx(9742.0, abs=1.0)
+        assert compressor_heat_in_watt == pytest.approx(10306.0, abs=1.0)
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(
             compressor_heat_in_watt / heat_pump.compressor_cop_at_outlet(
                 source_temperature_in_celsius=source_in_celsius, outlet_temperature_in_celsius=maximal_outlet_in_celsius
@@ -817,20 +892,20 @@ class TestTheCapacityLookupWithoutARaise:
 class TestARaisedHotWaterChargeEndsWhereTheHeatPumpReaches:
     """The heat pump publishes the highest hot-water supply a raise reaches; a raised charge ends there.
 
-    The rod lifts the hot-water supply only to the set temperature without the energy manager's raise, so below about
-    -0.6 °C outside a raised 70 °C target lies above what the compressor reaches. A charge that aimed at it would
-    never end while the raise lasts and would hold the machine every other step for a few hundred watts.
+    The rod lifts the hot-water supply only to the set temperature without the energy manager's raise, so a raised
+    target above the compressor's 75 °C hot-water ceiling lies above what the compressor reaches. A charge that aimed
+    at it would never end while the raise lasts and would hold the machine every other step for a few hundred watts.
     """
 
     #: The source temperature in °C and the highest hot-water supply a raise reaches there, in °C: the compressor's
-    #: maximal outlet of the 10 kW air/water machine, at most its 75 °C maximal hot-water supply.
+    #: 75 °C hot-water ceiling of the 10 kW air/water machine, at most its maximal hot-water supply.
     PUBLISHED_ROWS: ClassVar[List[Tuple[float, float]]] = [(-7.0, 75.0), (0.0, 75.0), (7.0, 75.0)]
 
     @pytest.mark.parametrize(("source_in_celsius", "expected_in_celsius"), PUBLISHED_ROWS)
     def test_the_heat_pump_publishes_its_compressors_limit_at_most_the_maximal_hot_water_supply(
         self, source_in_celsius: float, expected_in_celsius: float
     ) -> None:
-        """Catches a published limit off the compressor's COP-1 line, or one above the maximal hot-water supply."""
+        """Catches a published limit off the 75 °C hot-water ceiling, or one above the maximal hot-water supply."""
         outputs = SingleStep.step(
             SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
             {

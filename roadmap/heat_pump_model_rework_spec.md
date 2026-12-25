@@ -1,7 +1,7 @@
 # Spec: the heat pump model gets a Carnot-efficiency COP, a part-load penalty, defrosting and a sourced capacity law
 
 Status: decided; implementation per step. Decisions (1) to (7) taken by the owner on 2026-10-21, decisions (8) to
-(17) on 2026-11-07, decision (18) on 2026-12-12 (§2), decision 8 amended on 2026-11-08 for the PV-surplus raise (§3.1);
+(17) on 2026-11-07, decision (18) on 2026-12-12 (§2), decision 8 amended on 2026-11-08 for the PV-surplus raise and on 2026-12-24 for the supply limit (§3.1);
 §8 keeps the review questions with their answers, none is open.
 Owner: Noah Pflugradt. Epic: hisim-heat-pump-model-rework-fpqz (P1); children .1 research (closed), .2 COP layer,
 .3 defrost, .4 part load and cycling, .5 capacity law, .6 outdoor humidity, hisim-heat-pump-backup-rod-a121 the
@@ -192,6 +192,11 @@ where the tank can get to: the heat pump publishes the highest hot-water supply 
 the hot-water controller aims a raised charge at `max(t_max, min(t_max + raise, that limit))`, ending it the charge
 end below (owner, 2026-12-12); without it, below about -0.6 °C outside a raised charge never ended while the raise
 lasted. Bead hisim-backup-rod-runs-on-ems-raise-9485 holds the work; its verification is the second rod row of §5.
+
+*Amendment (owner, 2026-12-24, decision 8):* the compressor's maximal outlet in space heating is the setting
+`maximal_space_heating_supply_temperature_in_celsius` (bead hisim-heat-pump-outlet-limit-2vq7), 75 °C by default and the
+same at every outside temperature. The rod runs only for an unraised set point above it, not because the compressor's
+minimum output would overshoot it. A default by refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
 
 **Cooling** (mode 2) stays hplib's EER.
 

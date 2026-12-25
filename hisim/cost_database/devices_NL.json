@@ -147,7 +147,7 @@
       "fixed_operation_cost_in_euro_per_year": 0,
       "service_life_in_years": 26.0,
       "embodied_co2": {
-        "value": 583,
+        "value": 460,
         "per_unit": "kW"
       },
       "vat_rate": 0.0,
@@ -244,7 +244,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kW peak, at 4 kWp, with inverter and mounting, 0 % VAT. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB234, WB419), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: embodied_co2; the batch file holds both estimates. The price per kW holds at 4; another size costs that job's price times (size / 4)^0.834. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves."
+      "notes": "AI estimate of batch 2026-12-22_nl_first_rows (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_first_rows.json). Final household price incl. VAT, before subsidies, per kW peak, at 4 kWp, with inverter and mounting, 0 % VAT. Both estimates use the same figures of RVO's cost sheet of June 2026 (WB234, WB419), so their agreement confirms the arithmetic more than the price; RVO's figures leave out market effects, permits and advisers. Decided by the project owner, without a check of the sources: embodied_co2; the batch file holds both estimates. The price per kW holds at 4; another size costs that job's price times (size / 4)^0.834. The exponent is an AI estimate of batch 2026-12-22_nl_size_curves. The embodied CO2, 460 instead of 583 kg per kW, is the project owner's decision for every country, because the modules are the same; it was no check of the sources."
     },
     {
       "component_type": "BATTERY",
@@ -7943,6 +7943,122 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_nl_settled_by_the_owner (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_nl_settled_by_the_owner.json). Final household price incl. VAT, before subsidies, for one house. The service life is the time the report stays valid. Decided by the project owner, without a check of the sources: service_life_in_years; the batch file holds both estimates."
+    },
+    {
+      "component_type": "HOT_WATER_TANK_AND_PIPE_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 280,
+          "best_estimate": 540,
+          "max": 950
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 22,
+      "embodied_co2": {
+        "value": 30,
+        "per_unit": null
+      },
+      "vat_rate": 0.21,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_tank_and_pipe_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_tank_and_pipe_insulation.json). Final household price incl. VAT, before subsidies, for one house of 125 m2: a jacket for the 250-litre cylinder and insulation on 15 m of pipe, by a firm."
     }
   ]
 }

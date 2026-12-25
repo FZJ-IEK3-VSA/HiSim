@@ -657,8 +657,7 @@ The quote replaces the year-0 investment of the measure's main subject in that s
 generator for `heating_system`); the measure's other subjects there (the buffer) are bought at zero
 and keep their lifetimes and their later replacements at database prices. Grants on eligible cost
 follow the quote, lump sums do not. A quote is booked exactly as stated in its stage's year, never
-escalated, whatever year the stage starts in. `hot_water_tank_and_pipe_insulation`, which HiSim cannot price,
-is priced by a quote. A stage the plan does not have, a measure the stage does not carry out,
+escalated, whatever year the stage starts in. A stage the plan does not have, a measure the stage does not carry out,
 `temperature_setpoints` (it costs nothing) and a second quote for one measure of one stage are
 refused by name (`parameters.investment_overrides.*`, exit 2). The result echoes the quotes and
 marks each `by_subject` row's `investment_origin` (`reader_quote`, `included_in_reader_quote`,

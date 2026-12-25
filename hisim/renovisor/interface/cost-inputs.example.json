@@ -847,9 +847,114 @@
         "request_stage": null
       },
       {
+        "id": 259,
+        "parameter": "devices_IE.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.specific_investment",
+        "label": "Hot water tank and pipe insulation, price per device",
+        "value": {
+          "min": 280.0,
+          "best_estimate": 520.0,
+          "max": 900.0
+        },
+        "unit": "EUR",
+        "origin": "DATABASE_ENTRY",
+        "evidence_class": "judgement",
+        "author": "ai",
+        "band_basis": "judgement",
+        "price_scope": "installed",
+        "source_ids": [
+          "src_ai_2026_12_22_tank_and_pipe_insulation"
+        ],
+        "source_text": null,
+        "detail": null,
+        "derivation": null,
+        "checked": null,
+        "request_pointer": null,
+        "request_stage": null
+      },
+      {
         "id": 260,
-        "parameter": "hot_water_tank_and_pipe_insulation.quoted_purchase_in_euro",
-        "label": "Hot water tank and pipe insulation, quoted price",
+        "parameter": "devices_IE.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.fixed_installation_cost_in_euro",
+        "label": "Hot water tank and pipe insulation, fixed installation cost",
+        "value": 0.0,
+        "unit": "EUR",
+        "origin": "DATABASE_ENTRY",
+        "evidence_class": "judgement",
+        "author": "ai",
+        "band_basis": null,
+        "price_scope": null,
+        "source_ids": [
+          "src_ai_2026_12_22_tank_and_pipe_insulation"
+        ],
+        "source_text": null,
+        "detail": null,
+        "derivation": null,
+        "checked": null,
+        "request_pointer": null,
+        "request_stage": null
+      },
+      {
+        "id": 261,
+        "parameter": "devices_IE.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.planning_cost_in_euro",
+        "label": "Hot water tank and pipe insulation, planning cost",
+        "value": 0.0,
+        "unit": "EUR",
+        "origin": "DATABASE_ENTRY",
+        "evidence_class": "judgement",
+        "author": "ai",
+        "band_basis": null,
+        "price_scope": null,
+        "source_ids": [
+          "src_ai_2026_12_22_tank_and_pipe_insulation"
+        ],
+        "source_text": null,
+        "detail": null,
+        "derivation": null,
+        "checked": null,
+        "request_pointer": null,
+        "request_stage": null
+      },
+      {
+        "id": 266,
+        "parameter": "hot_water_tank_and_pipe_insulation.size",
+        "label": "Hot water tank and pipe insulation, size",
+        "value": 1.0,
+        "unit": "-",
+        "origin": "CONFIG_OVERRIDE",
+        "evidence_class": null,
+        "author": null,
+        "band_basis": null,
+        "price_scope": null,
+        "source_ids": [],
+        "source_text": "the translator's computation from the calculation request: one job, priced as a whole",
+        "detail": null,
+        "derivation": null,
+        "checked": null,
+        "request_pointer": null,
+        "request_stage": null
+      },
+      {
+        "id": 267,
+        "parameter": "hot_water_tank_and_pipe_insulation.count",
+        "label": "Hot water tank and pipe insulation, number of units",
+        "value": 1.0,
+        "unit": "1",
+        "origin": "CONFIG_OVERRIDE",
+        "evidence_class": null,
+        "author": null,
+        "band_basis": null,
+        "price_scope": null,
+        "source_ids": [],
+        "source_text": "the translator's computation from the calculation request: one job, priced as a whole",
+        "detail": null,
+        "derivation": null,
+        "checked": null,
+        "request_pointer": null,
+        "request_stage": null
+      },
+      {
+        "id": 268,
+        "parameter": "hot_water_tank_and_pipe_insulation.purchase_cost_override_in_euro",
+        "label": "Hot water tank and pipe insulation, stated purchase price",
         "value": 450.0,
         "unit": "EUR",
         "origin": "CONFIG_OVERRIDE",
@@ -866,7 +971,7 @@
         "request_stage": null
       },
       {
-        "id": 261,
+        "id": 271,
         "parameter": "simulation.ELECTRICITY.energy_bought",
         "label": "Electricity bought per year",
         "value": 13337.492740803527,
@@ -885,7 +990,7 @@
         "request_stage": null
       },
       {
-        "id": 262,
+        "id": 272,
         "parameter": "simulation.ELECTRICITY.energy_sold",
         "label": "Electricity sold per year",
         "value": 982.707701481465,
@@ -998,6 +1103,18 @@
         "retrieved": "2026-12-22",
         "author": "ai",
         "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.senetic.co.uk/product/KB300L, https://aer.gov.au/system/files/2025-02/PAL%20ATT%2012.03%20-%20Blunomy%20-%20Smart%20meters%20replacement%20benchmark%20study%20-%20Jan2025.pdf.",
+        "excerpts": [],
+        "field_data": null
+      },
+      {
+        "id": "src_ai_2026_12_22_tank_and_pipe_insulation",
+        "kind": "EXPERT_ESTIMATE",
+        "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): the price of insulating a hot-water cylinder and its pipes in Germany, Austria, the Netherlands and Ireland",
+        "url": null,
+        "publication_year": 2026,
+        "retrieved": "2026-12-22",
+        "author": "ai",
+        "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes and countries than this batch. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
         "excerpts": [],
         "field_data": null
       },
@@ -1150,7 +1267,12 @@
         247
       ],
       "/plan/by_subject/18/investment_in_euro": [
-        260
+        259,
+        260,
+        261,
+        266,
+        267,
+        268
       ],
       "/plan/by_subject/9/npv_in_euro": [],
       "/plan/subsidies/0": [
@@ -1191,17 +1313,17 @@
         173,
         174,
         176,
-        261,
-        262
+        271,
+        272
       ],
       "/plan/co2/operational_year1_in_kg": [
         177,
-        261
+        271
       ],
       "/plan/co2/by_year_in_kg/0": [],
       "/plan/co2/by_year_in_kg/12": [
         177,
-        261
+        271
       ],
       "/reference/annual/0": []
     }

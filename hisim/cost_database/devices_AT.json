@@ -237,27 +237,133 @@
       "fixed_operation_cost_in_euro_per_year": 0,
       "service_life_in_years": 27,
       "embodied_co2": {
-        "value": 110,
+        "value": 460,
         "per_unit": "kW"
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
       "price_scope": "installed",
       "provenance": {
-        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
-        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]}
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_at_solar_panel_co2",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_capex_37",
+            "src_capex_41",
+            "src_capex_44",
+            "src_expert_migration"
+          ]
+        }
       },
-      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
+      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The embodied CO2, 460 instead of 110 kg per kW, is the project owner's decision for every country, because the modules are the same; it was no check of the sources."
     },
     {
       "component_type": "BATTERY",
@@ -6364,6 +6470,122 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_at_cooler_and_micro_hydro (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_cooler_and_micro_hydro.json). Final household price incl. VAT, before subsidies, per kW of electrical power, at 5 kW, with intake, pipe, permit and grid connection. WARNING: no usable source exists for this price. The number rests on a guide's 8,500 to 10,000 EUR per kW for a plant of 70 kW, taken for 5 kW. The second estimate rests on projects in Rwanda and a guide from Ontario. No Austrian page prices it: both estimates derive it from the German price with Eurostat's price levels, so their agreement confirms only that arithmetic."
+    },
+    {
+      "component_type": "HOT_WATER_TANK_AND_PIPE_INSULATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 350,
+          "best_estimate": 640,
+          "max": 1100
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 22,
+      "embodied_co2": {
+        "value": 30,
+        "per_unit": null
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_tank_and_pipe_insulation"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_tank_and_pipe_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_tank_and_pipe_insulation.json). Final household price incl. VAT, before subsidies, for one detached house of 140 m2: a jacket for the 250-litre cylinder and insulation on 15 m of pipe, by a firm."
     }
   ]
 }

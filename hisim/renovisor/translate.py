@@ -894,7 +894,7 @@ def _roof_shape_target(state: _TranslationState) -> Optional[str]:
     if unknown is not None:
         return state.writer.target_of(WriteRole.PV_TILT, instance=unknown.name)
     collector = state.house.solar_thermal_system
-    takes_shape = collector is not None and collector.tilt is None and GeneratorBlueprints.of(state.house.heating.type_of_system).supports_solar_thermal
+    takes_shape = collector is not None and collector.tilt is None
     return state.writer.target_of(WriteRole.SOLAR_TILT) if takes_shape else None
 
 

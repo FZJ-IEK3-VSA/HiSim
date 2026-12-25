@@ -189,6 +189,11 @@ class SimpleAirConditionerConfig(ConfigBase):
             raise ValueError(f"The nominal cooling power must be finite and positive, not {self.nominal_cooling_power_w} W.")
         if not math.isfinite(self.rated_energy_efficiency_ratio) or self.rated_energy_efficiency_ratio <= 0.0:
             raise ValueError(f"The rated EER must be finite and positive, not {self.rated_energy_efficiency_ratio}.")
+        if 1.0 < self.eta_carnot < math.inf:
+            raise ValueError(
+                f"rated_energy_efficiency_ratio is {self.rated_energy_efficiency_ratio:g}, above the Carnot limit of "
+                f"{self.rated_energy_efficiency_ratio / self.eta_carnot:.2f} at 35 °C outdoors and 27 °C indoors."
+            )
         RefrigerantCycle.check_parameters(
             eta_carnot=self.eta_carnot,
             evaporator_approach_in_kelvin=self.evaporator_approach_in_kelvin,

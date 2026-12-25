@@ -46,6 +46,11 @@ class AirConditioning:
     )
     #: The note of a building's unit that is not simulated.
     NOT_SIMULATED_NOTE: ClassVar[str] = "priced and not simulated: HiSim has no model of an evaporative cooler"
+    #: The note of an evaporative cooler in a plan, which names the type because the other types are simulated.
+    PRICED_ONLY_NOTE: ClassVar[str] = (
+        "an evaporative cooler is priced and not simulated: HiSim has no model of one, so the energy figures, the net present "
+        "value and the payback leave its effect out"
+    )
     #: The note of a simulated unit.
     WINDOWS_NOTE: ClassVar[str] = (
         "the occupants of a house with an air conditioner keep the windows shut in summer; without one they open them to cool the house"
@@ -65,6 +70,7 @@ class AirConditioning:
         unit = CoolingUnit.of(options)
         if unit is None:
             EconomicsOnly.apply(context, cls.PRICED_ONLY, None)
+            context.line.note = cls.PRICED_ONLY_NOTE
             return
         for name, (status, note) in cls.option_lines(options, unit).items():
             context.record(name, status, note)
@@ -122,6 +128,7 @@ class AirConditioning:
         Args:
             state: The translation; its house model, its writer and its report are used.
         """
+        cls._report_type_of_null(state)
         options = state.raw.get(HousePaths.AIR_CONDITIONING)
         unit = CoolingUnit.of(options)
         if unit is not None:
@@ -135,10 +142,20 @@ class AirConditioning:
         for name, (status, note) in lines.items():
             leaf = InventoryPaths.occurrence_option(cls.MEASURE, name)
             target = EconomicsOnly.TARGET if unit is None else ComposedRoleTable.composed_report_target(WriteRole.COOLING_POWER)
-            if state.present(leaf):
+            if state.stated(leaf) is not None:
                 state.report.field(leaf, status, target=target, value=state.stated(leaf), note=note)
             elif unit is not None and name == CoolingUnit.COOLING_POINTS:
                 state.report.defaulted(leaf, unit.nominal_cooling_power_in_watt, str(note), target=target)
+
+    @classmethod
+    def _report_type_of_null(cls, state: Any) -> None:
+        """Report the type of the house's own unit when the request states it as null, which says that nobody knows it.
+
+        Example: ``{"type_of_system": null}`` is a split unit, as is a unit without the key, also when a plan replaces it.
+        """
+        leaf = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.TYPE)
+        if state.present(leaf) and state.stated(leaf) is None:
+            state.report.defaulted(leaf, CoolingUnit.DEFAULT_TYPE, cls.DEFAULT_TYPE_NOTE, target="the house before the package")
 
     @classmethod
     def _write(cls, state: Any, unit: CoolingUnit) -> None:

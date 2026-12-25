@@ -181,8 +181,8 @@ class BuildingConfig(ConfigBase):
         """Refuse a technical room outdoors, a non-bool set-point switch or a non-finite window closing temperature.
 
         A technical room is under the house's roof, in the heated zone or in an unheated space; a device that stands
-        outdoors says so in its own configuration. A non-finite closing temperature would make the chained opening
-        comparison false and silently disable airing, so it is refused at configuration construction.
+        outdoors says so in its own configuration. A non-finite closing temperature would make every comparison with the room
+        false and silently disable airing, so it is refused at configuration construction.
 
         Raises:
             ValueError: If ``technical_room_location`` is ``OUTDOORS``, ``both_set_points_every_step`` is not a

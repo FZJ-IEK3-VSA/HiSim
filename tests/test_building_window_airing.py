@@ -166,7 +166,6 @@ def test_the_window_closing_temperature_is_its_own_config_field() -> None:
     assert Building.occupants_have_the_windows_open(
         windows_were_open=False,
         a_device_may_cool=False,
-        window_closing_temperature_in_celsius=with_other_start.window_closing_temperature_in_celsius,
         aired_temperature_in_celsius=with_other_start.window_closing_temperature_in_celsius,
         set_cooling_temperature_in_celsius=25.0,
         indoor_air_temperature_in_celsius=25.5,
@@ -175,7 +174,6 @@ def test_the_window_closing_temperature_is_its_own_config_field() -> None:
     assert not Building.occupants_have_the_windows_open(
         windows_were_open=False,
         a_device_may_cool=False,
-        window_closing_temperature_in_celsius=25.5,
         aired_temperature_in_celsius=25.5,
         set_cooling_temperature_in_celsius=25.0,
         indoor_air_temperature_in_celsius=25.5,
@@ -439,13 +437,13 @@ def test_the_windows_stay_open_until_the_room_no_longer_needs_them(redirected_so
         ("temperature_outside_channel", 15.0, 1.0),
         ("temperature_outside_channel", 22.0, 0.0),
         ("heating_season_channel", 1.0, 1.0),
-        ("set_cooling_temperature_channel", 22.0, 0.0),
+        ("set_cooling_temperature_channel", 22.0, 1.0),
     ],
 )
 def test_open_windows_shut_when_airing_is_no_longer_allowed(
     channel_name: str, value: float, opens: float, redirected_solar_gain_cache
 ) -> None:
-    """Windows left open over warm walls shut when the outside is as warm as the room and without a band to cool in, not in the heating season.
+    """Windows left open over warm walls shut when the outside is as warm as the room, but not in the heating season or for a low cooling set temperature.
 
     Catches: windows that stay open under a condition that forbids opening them.
     """

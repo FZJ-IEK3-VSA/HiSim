@@ -1086,7 +1086,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         windows_are_open = self.buildingconfig.enable_opening_windows is True and self.occupants_have_the_windows_open(
             windows_were_open=self.state.windows_are_open,
             a_device_may_cool=not is_heating_season and (has_air_conditioner or self.buildingconfig.heating_device_also_cools),
-            window_closing_temperature_in_celsius=self.buildingconfig.window_closing_temperature_in_celsius,
             aired_temperature_in_celsius=aired_temperature_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             indoor_air_temperature_in_celsius=indoor_air_temperature_at_start_of_step_in_celsius,
@@ -1354,7 +1353,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         *,
         windows_were_open: bool,
         a_device_may_cool: bool,
-        window_closing_temperature_in_celsius: float,
         aired_temperature_in_celsius: float,
         set_cooling_temperature_in_celsius: float,
         indoor_air_temperature_in_celsius: float,
@@ -1364,10 +1362,11 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
         They open them when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN` above the cooling set
         temperature and above the temperature they air down to. Once open, the windows stay open below it too, as long as the previous step left them open
-        (:attr:`BuildingState.windows_are_open`). Open or not, they are shut on a day a device may cool, when the outside
-        is not cooler than the room, and when the cooling set temperature does not lie above the closing temperature.
+        (:attr:`BuildingState.windows_are_open`). Open or not, they are shut on a day a device may cool and when the outside
+        is not cooler than the room.
         For example, with a 22 °C closing temperature, a 25 °C cooling set temperature and 18 °C outside, the windows
-        open at 25.5 °C, are still open at 22 °C and do not open at 24 °C.
+        open at 25.5 °C, are still open at 22 °C and do not open at 24 °C. With a 20 °C cooling set temperature they open
+        above 22.01 °C.
 
         The previous step leaves them open while the room would rise above the aired temperature with shut windows.
         The room air itself cannot decide that: airing holds it at the aired temperature while the walls are still
@@ -1378,9 +1377,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             windows_were_open: Whether the previous step left the windows open.
             a_device_may_cool: Whether the house has a cooling device and the day is outside the heating season. In the
                 season such a device rests, and the occupants air as in any house.
-            window_closing_temperature_in_celsius: The configured closing temperature, in °C.
             aired_temperature_in_celsius: The room air temperature the occupants air down to in this step, in °C: the
-                closing temperature, or a higher one in the heating season.
+                configured closing temperature, or a higher one in the heating season.
             set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
             indoor_air_temperature_in_celsius: The indoor air temperature at the start of the step, in °C.
             outside_temperature_in_celsius: The outside temperature, in °C.
@@ -1390,7 +1388,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         """
         return (
             not a_device_may_cool
-            and window_closing_temperature_in_celsius < set_cooling_temperature_in_celsius
             and outside_temperature_in_celsius < indoor_air_temperature_in_celsius
             and (
                 windows_were_open

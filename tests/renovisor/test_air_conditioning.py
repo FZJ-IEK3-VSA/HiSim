@@ -208,7 +208,7 @@ class TestTheTranslatedHouse:
         parameters = system.model.imports["cooling"].parameters
         assert (parameters["nominal_cooling_power_in_watt"], parameters["rated_energy_efficiency_ratio"]) == (2000.0, 3.75)
         status, note = Units.option_line(system, "cooling_rating_points")
-        assert status is ReportStatus.DEFAULTED and ("the heating points do not say" in str(note)) == ("heating_rating_points" in plan)
+        assert status is ReportStatus.DEFAULTED and "heating points do not say how much a unit cools" in str(note)
         assert not system.report.to_json()["energy_effect_not_simulated"]
         assert system.economic_context is not None
         facts = [item.facts for item in system.economic_context.extra_cost_facts if item.subject == "air_conditioners"]
@@ -235,7 +235,7 @@ class TestTheTranslatedHouse:
         system.report.assert_complete(document)
         line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points")
         assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, 2000.0)
-        assert "the heating points do not say how much it cools" in str(line.note)
+        assert "heating points do not say how much a unit cools" in str(line.note)
 
     def test_several_points_are_reported_as_approximated(self) -> None:
         """The simulation takes one of them, and the note names its capacity."""

@@ -491,7 +491,7 @@ class TestTheDocument:
         faces = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "faces")
 
         assert faces == {"name": "faces", "status": ReportStatus.USED.value, "access_level": "basic", "required": True}
-        assumed = "no cooling point stated, so HiSim's default unit of 2000 W with an efficiency of 3.75 at 35 °C"
+        assumed = "no cooling point stated, so HiSim's default unit of 2000 W with an efficiency of 3.75 at 35 °C; heating points do not say how much a unit cools"
         for name, status, note in (
             ("cooling_rating_points", ReportStatus.DEFAULTED, assumed),
             ("heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET, "HiSim simulates no heating with an air conditioner; the price is per kW of cooling."),

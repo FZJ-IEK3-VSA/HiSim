@@ -29,7 +29,6 @@ class CoolingUnit:
     #: The options that say what the unit is.
     TYPE: ClassVar[str] = "type_of_system"
     COOLING_POINTS: ClassVar[str] = "cooling_rating_points"
-    HEATING_POINTS: ClassVar[str] = "heating_rating_points"
     #: The fields of a rating point.
     OUTDOOR_TEMPERATURE: ClassVar[str] = "outdoor_temperature_in_celsius"
     EFFICIENCY: ClassVar[str] = "efficiency"

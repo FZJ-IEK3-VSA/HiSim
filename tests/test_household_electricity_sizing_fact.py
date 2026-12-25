@@ -408,7 +408,7 @@ def _registered(config: LpgHouseholdConfig, store: PreparedSeriesStore) -> LpgHo
         store: the calculation's prepared series.
 
     Returns:
-        LpgHousehold: the occupancy, holding a repository of its own and ``store``.
+        LpgHousehold: the occupancy, holding ``store``.
     """
     occupancy: LpgHousehold = LpgHousehold(
         my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60), config=config

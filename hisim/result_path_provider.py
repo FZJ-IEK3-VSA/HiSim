@@ -159,20 +159,18 @@ class ResultPathProvider:
     def scoped(cls) -> Iterator["ResultPathProvider"]:
         """Bind a provider for the ``with`` block and give the previous one back at its end.
 
-        The block takes over the provider outside every calculation, once: the next block gets a new
-        one. A provider that a simulator set up for itself, or whose directory an earlier calculation already used, is
-        not taken over, because its directory holds another run's results.
+        The block takes over the provider outside every calculation, once: the next block gets a new one. A provider that
+        a simulator set up for itself, or whose directory an earlier run already used, is not taken over, because its
+        directory holds another run's results. In both cases the provider outside starts anew, so a simulator that runs
+        without a calculation afterwards gets a directory of its own.
 
         Yields:
             The bound provider.
         """
-        if (
-            cls._ambient is not None
-            and not cls._ambient.configured_by_simulator
-            and cls._ambient.claimed_directory is None
-        ):
-            bound = cls._ambient
-            cls._ambient = None
+        outside = cls._ambient
+        cls._ambient = None
+        if outside is not None and not outside.configured_by_simulator and outside.claimed_directory is None:
+            bound = outside
         else:
             bound = cls()
         token = cls._active.set(bound)

@@ -268,8 +268,9 @@ Example: the building has 3 kWp in bad condition; a plan with 3 kWp in good cond
 
 Every stage of a plan is compared with the building, not with the stage before it. So two plans are priced too low:
 modules bought in one stage and exchanged for others on the same face in a later one cost only what their power adds,
-and an array of the building that one stage takes down and a later one states again costs nothing (bead
-hisim-pv-stage-against-stage-7c1e).
+and an array of the building that one stage takes down and a later one states again costs nothing. The same holds for
+every device a later stage exchanges for one of the same kind, such as an air-source heat pump for a ground-source one
+(bead hisim-pv-stage-against-stage-7c1e).
 
 The measure's `cost` block, in euro per kWp, prices every array that is bought; without one the cost database does. A
 reader's quote is for the whole measure, whatever number of arrays it buys. An extension by less than 200 W, about half

@@ -144,6 +144,48 @@ class TestWhichHousesHaveOne:
 
 
 @pytest.mark.base
+class TestTheReport:
+    """The mapping report says from which statements of the request the energy manager follows, and why it is there or not."""
+
+    @staticmethod
+    def write(document: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return the report's entry for the import of the energy manager."""
+        (entry,) = [entry for entry in translate(document).report.to_json()["writes"] if entry["field"] == "imports.control"]
+        return dict(entry)
+
+    def test_the_sources_are_the_statements_of_the_request(self) -> None:
+        """Each path leads to the request, with the value as sent: a planned battery, and a heat pump the building has."""
+        house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP, faces=Houses.EIGHT_KILOWATT)
+        sources = self.write(Houses.planned(house, {"id": "battery_system", "options": Houses.BATTERY}))["sources"]
+        stated = house["home_inventory"][Houses.OCCURRENCES]
+
+        assert sources == {
+            f"home_inventory.{Houses.OCCURRENCES}.battery_system": None,
+            "package.measures[battery_system]": Houses.BATTERY,
+            f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.MEASURE}": None,
+            f"package.measures[{EnergyManagement.MEASURE}]": {},
+            f"home_inventory.{Houses.OCCURRENCES}.heating_system": stated["heating_system"],
+            f"home_inventory.{Houses.OCCURRENCES}.photovoltaic_system": stated["photovoltaic_system"],
+        }
+
+    @pytest.mark.parametrize("faces", [Houses.EIGHT_KILOWATT, Houses.NO_ARRAY], ids=["photovoltaics", "no photovoltaics"])
+    def test_a_missing_energy_manager_is_explained_without_a_claim_about_the_house(self, faces: Optional[Tuple[Mapping[str, Any], ...]]) -> None:
+        """Catches a rule that says a house with 8 kW of photovoltaics has no surplus, where only the measure is missing."""
+        entry = self.write(Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP, faces=faces))
+        assert entry["value"] == "absent" and EnergyManagement.ABSENT_NOTE in entry["rule"]
+        assert "no surplus" not in entry["rule"]
+
+    @pytest.mark.parametrize("planned", [True, False], ids=["planned battery", "building's battery"])
+    def test_a_battery_is_not_said_to_stay_when_the_package_installs_it(self, planned: bool) -> None:
+        """The rule of the battery's import holds for a new battery and for one the house has."""
+        house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP, battery=None if planned else Houses.BATTERY)
+        if planned:
+            house["package"]["measures"] = [{"id": "battery_system", "options": Houses.BATTERY}]
+        (entry,) = [entry for entry in translate(house).report.to_json()["writes"] if entry["field"] == "imports.battery"]
+        assert entry["rule"] == "The energy system has a battery because the house has one already or the package installs one."
+
+
+@pytest.mark.base
 class TestTheCosts:
     """The energy manager is paid for once."""
 

@@ -192,7 +192,7 @@ heats. Set temperature 24 °C, hysteresis 1 K, ramp 1800 s per kelvin. No run ha
 | | 3600 s | 5938.9 (+0.6 %) | 1174.5 (+0.1 %) | 54 | 14 | 20.26 |
 
 Cooling and electricity lie within the 3 % of §6 everywhere. The heat of Seville at a minimum share of 0.65 does not, by up to
-4.9 %: at 0.65 its unit heats the room by almost 2 K at once and starts 2545 times a year. That unit's own share is 0.37, so
+4.9 %: at 0.65 its unit heats the room by about 2 K within a quarter of an hour and starts 2545 times a year. That unit's own share is 0.37, so
 this is a stress test and no house HiSim has.
 
 **The aim of the first design**, `T_set - hysteresis / 2` at every load, gives at 900 s:

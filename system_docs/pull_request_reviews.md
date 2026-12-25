@@ -11,7 +11,13 @@ It applies to people and agents alike.
 2. **The review panel**, only for a pull request that needs it: more than 100 changed lines of Python in `hisim/`, not
    counting deleted files, or changed golden references. `python -m scripts.pr_stack panel --all-open` sets the label `review: panel`; a person
    can set it on any other pull request, for example on one that changes what CI tests.
-3. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes
+3. **The CI.** The pull request that targets `main` gets it from GitHub. The others get it from
+   `python -m scripts.pr_stack ci`, which starts the lowest pull request that is reviewed, is through with the panel and
+   changes code. It does so only when runners are free and no job of the repository waits for one: a pull request has more
+   jobs than there are runners, so an earlier start only delays those below. One whose CI failed holds those above it, since
+   they contain the same fault. `follow --wait` does the same every 90 seconds, and after each merge it runs the test files
+   both sides changed before it pushes the next pull request.
+4. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes
    the label `review: panel` off. `python -m scripts.pr_stack next` then sets `ready to merge` if nothing else is missing. Only the owner merges.
 
 ## 2. The first review

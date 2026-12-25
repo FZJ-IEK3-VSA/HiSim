@@ -12,8 +12,8 @@ from hisim.energy_system.executor import SimulationParametersReader, build_energ
 pytestmark = pytest.mark.assemblies
 
 
-class RecordedHouse:
-    """A recorded household, built without a simulation."""
+class ComposedHouse:
+    """A composed household, built without a simulation."""
 
     DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
 
@@ -21,7 +21,7 @@ class RecordedHouse:
     def heated_buildings(cls, stem: str, results: Path) -> List[str]:
         """The names of the buildings the contracts count as heated in the household ``stem``."""
         parameters = SimulationParametersReader.build(dict(SIMULATION_PARAMETERS), str(results))
-        built = build_energy_system(cls.DIRECTORY / f"{stem}.energy_system.yaml", parameters)
+        built = build_energy_system(cls.DIRECTORY / f"{stem}.composed.energy_system.yaml", parameters)
         components = [wrapper.my_component for wrapper in built.simulator.wrapped_components]
         return HeatDelivery.heated_buildings({component.component_name: component for component in components})
 
@@ -39,4 +39,4 @@ def test_a_house_is_heated_by_a_device_that_heats(stem: str, heated: List[str], 
 
     Catches a house with only an air conditioner that must be 20 °C warm in January, and a heated house nobody checks.
     """
-    assert RecordedHouse.heated_buildings(stem, tmp_path) == heated
+    assert ComposedHouse.heated_buildings(stem, tmp_path) == heated

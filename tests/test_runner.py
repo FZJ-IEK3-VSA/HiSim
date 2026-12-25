@@ -615,12 +615,12 @@ def test_a_local_lpg_week_pair_gets_the_lpg_year_allowance_on_top() -> None:
     """
     gas = SetupConfig(
         "household_gas_building_sizer",
-        "system_setups/household_gas_building_sizer.py",
+        "energy_systems/household_gas_building_sizer.composed.energy_system.yaml",
         seconds={"one_week_60s": 115, "full_year_60s": 397},
     )
     solar = SetupConfig(
         "household_gas_solar_thermal_building_sizer",
-        "system_setups/household_gas_solar_thermal_building_sizer.py",
+        "energy_systems/household_gas_solar_thermal_building_sizer.composed.energy_system.yaml",
         seconds={"one_week_60s": 254, "full_year_60s": 303},
     )
 
@@ -635,7 +635,7 @@ def test_a_week_without_local_lpg_and_a_local_lpg_full_year_keep_their_limit() -
     basic = SetupConfig("basic_household", "system_setups/basic_household.py", seconds={"one_week_60s": 17})
     gas = SetupConfig(
         "household_gas_building_sizer",
-        "system_setups/household_gas_building_sizer.py",
+        "energy_systems/household_gas_building_sizer.composed.energy_system.yaml",
         seconds={"one_week_60s": 115, "full_year_60s": 397},
     )
 
@@ -686,7 +686,7 @@ def test_every_golden_setup_with_a_local_lpg_household_is_recognised() -> None:
     asked_for = {
         setup.id
         for setup in load_config(REAL_CONFIG).setups
-        if "LpgDataAcquisitionMode.USE_COMPUTED_PROFILE" in (REPO_ROOT / setup.path).read_text(encoding="utf-8")
+        if "USE_COMPUTED_PROFILE" in (REPO_ROOT / setup.path).read_text(encoding="utf-8")
     }
 
     assert recognised == asked_for
@@ -848,6 +848,58 @@ def test_run_modes_runs_the_composed_file_only_for_a_setup_that_has_one(
         ("s1", "python"),
     ]
     assert [r.setup_id for r in results["composed"]] == ["household_heatpump_building_sizer"]
+
+
+def test_a_setup_that_is_an_energy_system_file_runs_once_whatever_the_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a composed house of the config simulated a second time as its own twin, minutes for the same numbers."""
+    calls: list[str] = []
+
+    def fake_run_one(setup, param, result_directory, _repo_root, mode="python"):
+        calls.append(mode)
+        return RunResult(setup.id, param.id, result_directory, kpis={})
+
+    monkeypatch.setattr("scripts.runner.run_one", fake_run_one)
+    stem = "household_heatpump_building_sizer"
+    config = GoldenConfig(
+        check_subdir="check",
+        setups=[SetupConfig(stem, f"energy_systems/{stem}.composed.energy_system.yaml")],
+        parameter_sets=[ParameterSetConfig("p1", "one_week_only", 2021, 60, ["COMPUTE_KPIS"])],
+    )
+    run_modes(config, tmp_path, REPO_ROOT, {mode: f"check-{mode}" for mode in ("python", "yaml", "composed")})
+    assert calls == ["python"]
+
+
+def test_the_kpis_of_a_composed_house_get_the_plain_names_of_its_golden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a composed house of the config compared under its members' addresses, which no golden reference has.
+
+    Example: the energy manager's rank of the heat pump is written by the run for ``control-EMS`` and quotes
+    ``heating_HeatPump``; its golden reference has ``L2EMSElectricityController`` and ``MoreAdvancedHeatPumpHPLib``.
+    """
+    stem, tag = "household_heatpump_building_sizer", "Energy Management System"
+    result_directory = tmp_path / stem
+    result_directory.mkdir()
+
+    def write_one_kpi(_path: Path, _params: Any) -> None:
+        name = "Priority for ElectricalInputPowerSHFromheating_HeatPump"
+        source = {
+            "name": "control-EMS", "import": "control", "instance": None, "path": [{"import": "control", "instance": None}], "member": "EMS",
+            "assembly": "control/ems_self_consumption",
+        }
+        entry = {"name": name, "unit": "-", "value": 2.0, "tag": tag, "source": source}
+        (result_directory / "all_kpis.json").write_text(json.dumps({"BUI1": {tag: {f"{name} (control-EMS)": entry}}}))
+
+    monkeypatch.setattr("scripts.runner.run_energy_system_file", write_one_kpi)
+    result = run_one(
+        SetupConfig(stem, f"energy_systems/{stem}.composed.energy_system.yaml"),
+        ParameterSetConfig("p1", "one_week_only", 2021, 60, ["COMPUTE_KPIS"]),
+        str(result_directory),
+        REPO_ROOT,
+    )
+
+    assert result.error is None, result.error
+    assert list(result.kpis) == [
+        f"BUI1.{tag}.Priority for ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib (L2EMSElectricityController)"
+    ]
 
 
 def test_resolve_composed_path_finds_the_heat_pump_file() -> None:

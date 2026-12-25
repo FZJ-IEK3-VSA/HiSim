@@ -56,8 +56,9 @@ supply side at every integration boundary of the modular-household framework:
   The :mod:`hisim.renovisor` translation layer used to build an
   :class:`EnergySystemConfig` this way too; it writes the house into a base file
   composed of assemblies instead.
-* **Modular-household system setups** (``system_setups/*_building_sizer.py``)
-  -- consume the config in-process to wire the concrete HiSim components.
+* **The system setup** ``system_setups/household_gas_solar_thermal.py`` -- the last
+  one that reads the config to wire its components. The houses for the building sizer
+  are composed energy-system files, which state their devices themselves.
 
 Inside a system setup the config is translated to live components: the
 ``heating_system`` selects the heat-source component (and the setup asserts it
@@ -83,25 +84,16 @@ building's roof area and ``share_of_maximum_pv_potential``. The battery
 capacity is capped at 1.5 kWh per kWp of that peak power (and floored at 10 kWh),
 so storage follows demand up to the generation cap rather than generation alone.
 
-This config carries no battery capacity and no heat-pump power: in the
-``*_building_sizer.py`` setups that read it, both are always sized
-automatically. A caller who knows the sizes runs a copy of the setup's
-recorded energy-system file instead and writes them into the ``config:``
-block of the ``Battery`` and ``MoreAdvancedHeatPumpHPLib`` entries (see
-"Stating a size instead of letting the system size it" in
-``energy_systems/README.md``). It is a copy because the recorded file is
-regenerated from the setup, which would drop the added lines. That is also
-how the RenoVisor translator pins a stated battery.
+This config carries no battery capacity and no heat-pump power. A caller who
+knows the sizes runs a copy of the composed energy-system file and states them as
+parameters of its imports (see "Stating a size instead of letting the system size
+it" in ``energy_systems/README.md``).
 
 Valid component combinations
 ----------------------------
 
-Valid combinations are enforced by the consuming system setups rather than by
-this dataclass. Each ``heating_system`` value is realised by a dedicated
-``system_setups/household_<system>_building_sizer.py`` file that asserts the
-configured ``heating_system`` matches its intended heat source and raises
-:class:`ValueError` otherwise, so a given :class:`EnergySystemConfig` is only
-valid for the setup that matches its ``heating_system``. The
+This dataclass does not check a combination; the setup that reads it raises
+:class:`ValueError` for a ``heating_system`` it is not written for. The
 ``heat_distribution_system`` accepts only
 :attr:`~hisim.loadtypes.ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING` and
 :attr:`~hisim.loadtypes.ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR`; any

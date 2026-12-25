@@ -37,8 +37,8 @@ class SubcomponentCensus:
     #: The repository root, the twins built, and the parameters they are built with: one day at 900 s.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[2]
     TWINS: ClassVar[Tuple[str, ...]] = (
-        "household_gas_building_sizer",
-        "household_heatpump_building_sizer",
+        "household_gas_building_sizer.composed",
+        "household_heatpump_building_sizer.composed",
         "household_gas_solar_thermal",
     )
     PARAMETERS: ClassVar[Path] = ROOT / "simulation_parameters" / "one_day_15min_plain.simulation.yaml"

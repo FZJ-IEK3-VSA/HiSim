@@ -15,8 +15,8 @@ python system_setups/economic_example/economic_example_heatpump.py
 python system_setups/economic_example/economic_example_ireland_gas_to_heatpump.py
 ```
 
-~1 minute per simulation with cached inputs (the Ireland example runs two). Results land in
-`system_setups/results/<setup>/default_config/<run>/` — open **`lifecycle_report.html`**
+~1 minute per simulation with cached inputs (the Ireland example runs two). Each script prints the
+result directory of its runs at the end — open **`lifecycle_report.html`**
 first, then `cost_summary.md`. For the Ireland example the comparison lives in the
 *variant's* (heat pump) result directory, in the report's **Comparison** section.
 
@@ -44,7 +44,7 @@ first, then `cost_summary.md`. For the Ireland example the comparison lives in t
 
 ## The tariff provider (§8.3)
 
-The German example attaches a `TariffProvider` to the wired setup
+The German example attaches a `TariffProvider` to the wired house
 (`attach_tariff_provider`), so the run carries the per-timestep price signal of a tariff
 contract alongside its physics. It is the simulation-side half of §8: the contract the
 provider reads is the contract the postprocessing billing engine bills the resulting load
@@ -55,9 +55,9 @@ saying out loud:
 
 | Signal | Consumed by |
 |---|---|
-| `ElectricityFromGridInWatt` (input) | the provider itself, from the setup's `ElectricityMeter`; it is what makes the two capacity-charge outputs real instead of constant zero |
-| `PricePurchase`, `PriceInjection` | **nothing in this setup.** They are written to the results frame for the reader and are available for wiring; no component in the shipped library takes a price input yet |
-| `BillingPeriodPeakSoFar`, `CapacityChargeMarginal` | **nothing in this setup.** They are the peak-shaving signal a rule-based EMS would react to |
+| `ElectricityFromGridInWatt` (input) | the provider itself, from the house's `ElectricityMeter`; it is what makes the two capacity-charge outputs real instead of constant zero |
+| `PricePurchase`, `PriceInjection` | **nothing in this house.** They are written to the results frame for the reader and are available for wiring; no component in the shipped library takes a price input yet |
+| `BillingPeriodPeakSoFar`, `CapacityChargeMarginal` | **nothing in this house.** They are the peak-shaving signal a rule-based EMS would react to |
 
 The provider also published a 24 h forecast under two `SingletonSimRepository` keys,
 `PRICEPURCHASEFORECAST24H` and `PRICEINJECTIONFORECAST24H`. Their only reader was

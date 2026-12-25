@@ -1,4 +1,4 @@
-"""The composed-twin table (``hisim/energy_system/assemblies/twins.py``) and the renaming of a KPI address."""
+"""The table of the composed houses (``hisim/energy_system/assemblies/twins.py``) and the renaming of a KPI address."""
 
 from __future__ import annotations
 
@@ -33,8 +33,6 @@ def test_the_table_lists_exactly_the_committed_composed_files() -> None:
     """
     committed = {path.name for path in ENERGY_SYSTEMS.glob("*.composed.energy_system.yaml")}
     assert {twin.composed for twin in COMPOSED_TWINS.values()} == committed
-    for twin in COMPOSED_TWINS.values():
-        assert (ENERGY_SYSTEMS / twin.twin).exists(), f"{twin.stem}: no twin {twin.twin}"
 
 
 @pytest.mark.assemblies
@@ -64,7 +62,7 @@ def member_source(name: str, member: str, import_key: str) -> KpiSource:
 
 
 @pytest.mark.assemblies
-def test_a_member_kpi_is_addressed_as_the_twins_site_component() -> None:
+def test_a_member_kpi_gets_the_plain_name_of_its_golden_reference() -> None:
     """Catches a renamed KPI keeping the member's import, path or assembly, which the golden's leaf does not carry."""
     address = KpiAddress("BUI1", "Heat Pump For Space Heating", "Heating hours of SH heat pump",
                          member_source("heating-HeatPump", "HeatPump", "heating"))

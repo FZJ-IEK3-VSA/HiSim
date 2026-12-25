@@ -13,7 +13,7 @@ preset pins and every value the system computes for itself, follows from those d
 | `gas_boiler_household.energy_system.yaml` | A single-family house with a condensing gas boiler, floor heating and grid electricity. The reference system of this directory, written by hand. |
 | `two_electric_cars.energy_system.yaml` | A household with two electric cars, each with its `CarDriving`, battery and charger, written by hand. Shows how a car names its driving: the occupancy's entry, the household's position in it and the car's name. |
 | `<setup>.energy_system.yaml` | The recorded twin of `system_setups/<setup>.py`, one per setup. Generated; see "Recording a Python setup" below. |
-| `<setup>.composed.energy_system.yaml` | The same household composed of the tested assemblies in `energy_systems/assemblies/`; see "Assemblies" below. |
+| `<house>.composed.energy_system.yaml` | A household composed of the tested assemblies in `energy_systems/assemblies/`; see "Assemblies" below. |
 
 Two kinds of file live side by side and are never mixed:
 
@@ -126,7 +126,7 @@ preset, a constructor or a field.
 
 A component that lives in a folder is named by its package path `hisim.components.<folder>.<Class>`,
 the shortest path whose package `__init__` exports the class; the recorder writes that spelling so
-reorganising the folder's submodules does not re-record its twins. The reader also accepts the
+reorganising the folder's submodules does not change its files. The reader also accepts the
 defining-module spelling `hisim.components.<folder>.<module>.<Class>` that older files may carry,
 resolving it to the same class.
 
@@ -138,28 +138,34 @@ household's yearly electricity consumption and the photovoltaic peak power: its 
 `max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 10 kWh)` rounded to
 0.5 kWh (the floor wins over the PV cap), and its inverter power follows that rounded capacity at
 500 W per kWh. To build a device of a size you already know, add the number to the
-entry's `config:` block, beside the fields the file already records there; the field's law is then
+entry's `config:` block, beside the fields the file already states there; the field's law is then
 not evaluated and the number reaches the component unchanged. In
-`household_heatpump_building_sizer.energy_system.yaml` that reads:
+`household_gas_solar_thermal.energy_system.yaml` a boiler of a known size reads:
 
 ```yaml
-  MoreAdvancedHeatPumpHPLib:
-    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib
-    preset: air_water
+  CondensingGasBoiler:
+    class: hisim.components.generic_boiler.GenericBoiler
+    preset: condensing_gas
     config:
-      with_domestic_hot_water_preparation: true  # recorded
-      set_thermal_output_power_in_watt: 8000  # added: 8 kW, written in watt as the name says
-  Battery:
-    class: hisim.components.advanced_battery_bslib.Battery
-    preset: sized_to_pv
-    config:  # added, with both lines
-      custom_battery_capacity_generic_in_kilowatt_hour: 10
-      custom_pv_inverter_power_generic_in_watt: 5000
+      maximal_thermal_power_in_watt: 12000  # added: 12 kW, written in watt as the name says
 ```
 
-Write the sizes into your own copy of a file: the recorded twins in this
-directory are regenerated from their Python setups (see below), which size both devices
-automatically, so a line added to a twin here is lost at the next recording.
+In a composed file the device stands in an assembly, and the import states the size through the
+assembly's parameters. In `household_heatpump_building_sizer.composed.energy_system.yaml`:
+
+```yaml
+imports:
+  heating:
+    assembly: heating/air_source_heat_pump
+    parameters: {thermal_power_in_watt: 8000}  # added: 8 kW
+  battery:
+    assembly: storage/battery
+    instances:
+      battery: {capacity_in_kwh: 10, power_in_watt: 5000}  # added, both numbers
+```
+
+Write the sizes into your own copy of a file: the golden references hold the files of this directory
+to devices the system sizes.
 
 Components sized *from* the device follow the stated number: the heating-water buffer beside the
 heat pump reads the heat pump's power, whether computed or written. The battery's two fields are
@@ -175,7 +181,7 @@ automatic sizing. The battery assembly carries a scalar fact port for the househ
 electricity (`{fact: household_electricity_consumption_in_kwh_per_year, into: [Battery]}`), so a
 site with one occupancy provider binds it by default and one with two names its choice with
 `bind: {household_electricity: ...}`.
-`tests/test_energy_system_explicit_sizes.py` checks all of this on the recorded heat-pump twin.
+`tests/test_energy_system_explicit_sizes.py` checks all of this on the composed heat-pump house.
 The RenoVisor translator's pinned or days-based battery sizing is
 unchanged: it always writes both battery fields, so a request that states only the capacity gets a
 power of 500 W per kWh, a C-rate of 0.5, the rule the measure catalogue states for an unset power.
@@ -207,8 +213,8 @@ each array generates exactly what it generates alone and that everything downstr
 
 ## Recording a Python setup
 
-Every `<setup>.energy_system.yaml` here is generated. It was produced by running the Python setup
-and writing down what it built — one setup at a time:
+Every `<setup>.energy_system.yaml` here whose setup stands in `system_setups/` is generated. It was
+produced by running the Python setup and writing down what it built — one setup at a time:
 
 ```bash
 hisim energy-system record system_setups/basic_household.py \
@@ -290,12 +296,7 @@ its twin.
 
 There is no skip list. A setup that cannot be recorded is a defect in the setup or a gap in the
 format, and the driver names every one it could not record and exits non-zero. Every setup in the
-repository records today, and the rule has already done its work twice rather than never:
-`household_gas_solar_thermal` could not be recorded until its doubled meter feed — wired to the
-occupancy once explicitly and once through the meter's own declared default — was fixed in the
-setup, and `household_heatpump_car_building_sizer` could not be recorded until the `Car`
-occupancy-data spelling the declarative path can supply existed. Both were repaired rather than
-skipped, which is the point of having no list.
+repository records today.
 
 ## Groups and variants
 
@@ -539,23 +540,17 @@ cylinder's solar coil),
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
-wallbox) and `cooling/simple_air_conditioner` (a split unit and its controller). `household_heatpump_building_sizer.composed.energy_system.yaml` is the site of
-the heat-pump twin plus six of them (the heat pump with DHW, the cylinder, the array, the battery, the energy manager
-and the grid); the composed files of the gas, oil, pellets, wood-chips and hydrogen-boiler twins
-(`household_<fuel>_building_sizer.composed.energy_system.yaml`) are the same site plus seven (the fuel's boiler and its
-supply in place of the heat pump). `household_district_heating_building_sizer.composed.energy_system.yaml` is the same
-site plus seven (the connection feeding the heat distribution directly, without a buffer, and its heat meter; the
-distribution's `NO_STORAGE_MASS_FLOW_FIX` position is a site line), and
-`household_electric_heating_building_sizer.composed.energy_system.yaml` a site without heat distribution plus six (the
-direct electric heater, which the `Building` reads through a need of its own, in place of the heat pump). Both
-solar thermal twins have their composed files: the gas-plus-solar one
-(`household_gas_solar_thermal_building_sizer.composed.energy_system.yaml`) imports `heating/solar_thermal`
-beside the gas boiler, and the heat-pump-plus-solar one
-(`household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml`) imports it beside the air-source heat
-pump, with that twin's two heat-pump controllers reordered before the pump so the heating block is contiguous; both
-bind the cylinder's optional `solar_dhw` end (§13 step 5). Since 2026-10-21 (owner decision on
-hisim-dhw-tank-one-return-7kq2) both cylinders take the generator on their primary coil and the collector on their
-secondary, solar coil, through the cylinder's default connections.
+wallbox) and `cooling/simple_air_conditioner` (a split unit and its controller). 
+**The composed houses.** Twelve houses of this directory are composed of these assemblies and have golden references.
+`household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
+water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and
+hydrogen houses (`household_<fuel>_building_sizer.composed.energy_system.yaml`) have the fuel's boiler and its supply in
+place of the heat pump. The district-heating house feeds the heat distribution directly, without a buffer, so its site
+states the distribution's position `NO_STORAGE_MASS_FLOW_FIX`. The electric-heating house has no heat distribution: its
+`Building` reads the direct electric heater through a need of its own. The two solar houses
+(`household_gas_solar_thermal_building_sizer` and `household_heatpump_solar_thermal_building_sizer`) import
+`heating/solar_thermal` beside the boiler or the heat pump and bind the cylinder's optional `solar_dhw` end: the
+generator charges the cylinder's primary coil, the collector its solar coil.
 `household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
 site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
 home battery. Two imported cars beside the imported `control/ems_self_consumption` are refused (`EF-7V`), with a home
@@ -564,20 +559,21 @@ whose energy manager steers two cars writes the manager and both cars as compone
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
 `simple_air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
 plus the air conditioner and the grid. The air conditioner and a heating assembly cannot stand in one file, because
-both would feed the building's one input of heat delivered. The table
-`hisim/energy_system/assemblies/twins.py` names every composed file, its twin and the rename of its members to the
-twin's names. `tests/assemblies/test_twin_gates.py`, on `tests/assemblies/twin_gate.py`, runs one gate per row: it
-expands the composed file, renames its members and asserts the twin outside the listed intended differences: G7 (the
-battery's one-element `sizing_sources` list) and, where the generator has a buffer adjacent to the cylinder in the
-twin, one neutral swap of the sequence. It then runs both for one day: every result column and KPI equal. The golden gate's `composed` mode runs each
-composed file for the week and the full year and compares its KPIs, renamed through the same table, with the Python
-setup's goldens (`golden_references/README.md`).
+both would feed the building's one input of heat delivered.
+
+The golden references of these twelve houses keep plain component names such as `MoreAdvancedHeatPumpHPLib`, and the
+table `hisim/energy_system/assemblies/twins.py` names the member behind each. `tests/assemblies/test_twin_gates.py` runs
+every composed house for one day and asserts that its balance closes and that every KPI has a name in the table;
+`tests/assemblies/test_metered_directly_gates.py` builds each house without battery and energy manager and asserts that
+the meter counts every device itself. Such a house is a copy of the composed file without the imports `battery` and
+`control` and without the `optional-bind:` lines that name `control`. The golden check runs each house for its weeks and the full year
+(`golden_references/README.md`).
 
 ## Relation to `system_setups/`
 
 `system_setups/` is untouched and still holds HiSim's Python setups and their JSON twins; those
-keep working exactly as before and are not going anywhere yet. This directory is where new,
-declarative systems are written, and where the recorded twins of the old ones land.
+keep working as before. This directory is where new, declarative systems are written, and where the
+recorded twins of the setups land. The houses of the building sizer exist only here, as composed files.
 
 `gas_boiler_household.energy_system.yaml` has a second life as a design document:
 `roadmap/declarative_energy_systems/energy_system_mockup_minimal.yaml` is the normative mockup of

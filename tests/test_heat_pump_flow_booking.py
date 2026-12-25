@@ -6,8 +6,8 @@ the same return, so the heat pump books the heat the flow carries at HiSim's wat
 (:data:`hisim.hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K`), from the return temperature it read, and its
 electricity at the step's COP. Every arrangement runs the pump at its nominal flow and books by the same rule.
 
-The unit tests step the component once in each mode; the run tests simulate every recorded heat-pump twin and
-the composed heat-pump files RenoVisor translates from for a winter day, and check every step.
+The unit tests step the component once in each mode; the run tests simulate every heat-pump energy-system file for a
+winter day, and check every step.
 """
 
 from pathlib import Path
@@ -51,10 +51,8 @@ class HeatPumpTwins:
 
     #: Every file in ``energy_systems/`` that builds a :class:`MoreAdvancedHeatPumpHPLib`.
     FILES: Tuple[str, ...] = (
-        "household_heatpump_building_sizer.energy_system.yaml",
         "household_heatpump_building_sizer.composed.energy_system.yaml",
-        "household_heatpump_car_building_sizer.energy_system.yaml",
-        "household_heatpump_solar_thermal_building_sizer.energy_system.yaml",
+        "household_heatpump_car_building_sizer.composed.energy_system.yaml",
         "household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml",
         "automatic_default_connections.energy_system.yaml",
     )
@@ -289,7 +287,10 @@ def test_a_frosty_day_books_every_defrost_where_its_heat_leaves(seconds_per_time
     time, so the hot-water branch of the booking is taken.
     """
     results = HeatPumpTwins.run(
-        "household_heatpump_building_sizer.energy_system.yaml", tmp_path, seconds_per_timestep, day=HeatPumpTwins.FROSTY_DAY
+        "household_heatpump_building_sizer.composed.energy_system.yaml",
+        tmp_path,
+        seconds_per_timestep,
+        day=HeatPumpTwins.FROSTY_DAY,
     )
     outputs = HeatPumpTwins.columns(results)
     check_every_step(outputs)

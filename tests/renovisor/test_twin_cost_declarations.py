@@ -1,22 +1,22 @@
-"""Every twin the translator can select passes the simulator's pre-run cost-declaration check.
+"""Every base file the translator can select passes the simulator's pre-run cost-declaration check.
 
 A RenoVisor calculation always asks for lifecycle costs, and the setup rules `CB-08` and `CB-09`
 (`hisim/setup_rules/components.py`) refuse such a run before its first timestep when a component's class declares no
 `cost_relevance`, or declares `PRICED` with nothing that can produce its cost facts. Several
 component classes are in the second state today (the list is the bead hisim-cost-data-l07.12), among them
-the car pair and the air conditioner. The translator never selects the two twins that wire them
+the car pair and the air conditioner. The translator never selects the two files that wire them
 (an electric vehicle and an air conditioner are ``not_implemented_yet``), so no calculation is
-refused (decision of 2026-09-23). This test keeps it that way: a twin added to `BaseFiles` with
+refused (decision of 2026-09-23). This test keeps it that way: a file added to `BaseFiles` with
 such a class fails here, not in a user's cost run.
 
-It applies the rules' own statement, `CostDeclarationRule.refusal`, to every class a twin
+It applies the rules' own statement, `CostDeclarationRule.refusal`, to every class a file
 names, those of its imports included, so the test and the refusal cannot disagree about which
 classes are refused. What the check does not cover is whether
 the facts a class produces can be priced against the country's cost database; that is checked by
 the end-to-end run tests, `tests/renovisor/test_run.py` and `tests/renovisor/test_staged_economics.py`.
 
 The second half asks the question the existing-asset register depends on (renovisorissues #48):
-every `PRICED` class a selectable twin wires is something the house already has in the register --
+every `PRICED` class a selectable file wires is something the house already has in the register --
 the heat generator, a device of `DeviceAssets`, a part of `TwinEquipment` -- because a priced class
 the register does not hold is bought new by the do-nothing reference. A class that is missing fails
 here by name rather than being exempted.
@@ -79,20 +79,19 @@ def test_every_selectable_twin_passes_the_cost_declaration_check(file_name: str)
 
 
 @pytest.mark.parametrize(
-    "stem, refused",
+    "file_name, refused",
     [
-        ("household_heatpump_car_building_sizer", {"Car", "CarBattery"}),
-        ("simple_air_conditioner_household_building_sizer", {"SimpleAirConditioner"}),
+        ("household_heatpump_car_building_sizer.composed.energy_system.yaml", {"Car", "CarBattery"}),
+        ("simple_air_conditioner_household_building_sizer.composed.energy_system.yaml", {"SimpleAirConditioner"}),
     ],
 )
-def test_the_two_unselected_twins_are_the_ones_the_check_refuses(stem: str, refused: Set[str]) -> None:
-    """The check has teeth: the car and air-conditioner twins fail it, and are not selectable.
+def test_the_two_unselected_houses_are_the_ones_the_check_refuses(file_name: str, refused: Set[str]) -> None:
+    """The check has teeth: the car and air-conditioner houses fail it, and are not selectable.
 
     It pins exactly the classes the check refuses in each, so when the car pair or the air
     conditioner gains a facts source this test fails and says the exclusion is no longer needed
-    for cost reasons, and a further refused class in either twin is noticed too.
+    for cost reasons, and a further refused class in either house is noticed too.
     """
-    file_name = stem + BaseFiles.SUFFIX
     assert set(refused_by_the_check(classes_of(file_name))) == refused
     assert file_name not in BaseFiles.file_names()
 

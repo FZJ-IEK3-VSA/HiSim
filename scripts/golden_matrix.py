@@ -286,16 +286,26 @@ def _weighted(pairs: list[dict], setups: dict[str, dict]) -> list[tuple[float, i
     )
 
 
-def composed_setups(config: dict, repo_root: Path) -> frozenset[str]:
-    """The ids of the config's setups that have a composed file in ``repo_root/energy_systems/``.
+#: File suffixes of declarative energy-system files (no separate Python twin).
+ENERGY_SYSTEM_SUFFIXES = (".energy_system.yaml", ".energy_system.yml")
 
-    The file is ``<stem>.composed.energy_system.yaml``, the stem being the setup script's, as the
-    runner names the recorded twin ``<stem>.energy_system.yaml``.
+
+def _is_energy_system_path(path: str) -> bool:
+    """Whether a config setup path already names a declarative energy-system file."""
+    return path.endswith(ENERGY_SYSTEM_SUFFIXES)
+
+
+def composed_setups(config: dict, repo_root: Path) -> frozenset[str]:
+    """The ids of the config's Python setups that also have a composed twin in ``repo_root/energy_systems/``.
+
+    Setups whose canonical ``path`` already names a declarative energy-system file are excluded because
+    they run directly as the primary setup rather than as a second ``composed`` mode run.
     """
     return frozenset(
         setup["id"]
         for setup in config["setups"]
-        if (repo_root / "energy_systems" / f"{Path(setup['path']).stem}.composed.energy_system.yaml").exists()
+        if not _is_energy_system_path(setup["path"])
+        and (repo_root / "energy_systems" / f"{Path(setup['path']).stem}.composed.energy_system.yaml").exists()
     )
 
 
@@ -344,7 +354,8 @@ def build_shards(
     packed = PackedParameterSets.shard_counts(config)
 
     def runs_of(pair: dict) -> int:
-        return 1 + with_yaml + (pair["setup"] in composed)
+        is_yaml_primary = _is_energy_system_path(setups[pair["setup"]]["path"])
+        return 1 + (with_yaml and not is_yaml_primary) + (pair["setup"] in composed)
 
     solos: list[dict] = []
     include = []
@@ -365,7 +376,7 @@ def build_shards(
                     {
                         "name": f"{name}-{pair['setup']}-{pair['param']}",
                         "horizon": name,
-                        "jobs": 1 + with_yaml + (pair["setup"] in composed),
+                        "jobs": runs_of(pair),
                         "count": 1,
                         "seconds": round(seconds),
                         "pairs": f"{pair['setup']}:{pair['param']}",
@@ -412,7 +423,8 @@ def build_runs(
     packed = PackedParameterSets.shard_counts(config)
 
     def modes_of(pair: dict) -> list[str]:
-        return ["python"] + ["yaml"] * with_yaml + ["composed"] * (pair["setup"] in composed)
+        is_yaml_primary = _is_energy_system_path(setups[pair["setup"]]["path"])
+        return ["python"] + ["yaml"] * (with_yaml and not is_yaml_primary) + ["composed"] * (pair["setup"] in composed)
 
     cells = []
     for pair in pairs:

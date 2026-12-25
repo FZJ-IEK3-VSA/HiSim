@@ -1,5 +1,10 @@
-# The composed file of the heat-pump + electric car twin: the site with the twin's site values and CarDriving_1 plus
-# the seven imports from energy_systems/assemblies/ that reproduce household_heatpump_car_building_sizer.energy_system.yaml.
+# A house with an air-source heat pump and an electric car, composed from the assemblies of energy_systems/assemblies/ (README.md, "Assemblies"):
+# the site's own components plus the imports. Its golden references keep the plain component names of
+# hisim/energy_system/assemblies/twins.py.
+#
+# A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
+# bound port's items land. `order:` is the evaluation order within a time step.
+# The site has the car's driving, CarDriving_1; the car assembly has the car, its battery and its charge controller.
 
 schema_version: 5
 name: household_heatpump_car_building_sizer

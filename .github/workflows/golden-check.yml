@@ -37,13 +37,14 @@
 # Input_..." — and is excluded from both sides in YAML mode (PORT_NAMED_KPIS in
 # golden_check.py, printed per pair); the parity rig compares that family exactly.
 #
-# THE COMPOSED FILES (assemblies_spec.md §13 step 4). In the same pool (golden_check.py --mode
-# all), every pair whose setup has a composed file -- energy_systems/<stem>.composed.energy_system.yaml,
-# the site plus imports of energy_systems/assemblies/, listed in hisim/energy_system/assemblies/twins.py --
-# runs that file too, its KPIs renamed to the twin's names by the table's rename map, against the same
-# golden: the assemblies reproduce the Python setup. Its report is results/golden-ref-check-composed/;
-# a setup without a composed file is listed there as skipped. The "Priority for" family is compared,
-# not excluded: the golden's legacy port names are read through the parity rig's declared table.
+# THE COMPOSED HOUSES (assemblies_spec.md §13 step 4). The twelve houses for the building sizer are
+# composed files, energy_systems/<stem>.composed.energy_system.yaml, the site plus imports of
+# energy_systems/assemblies/. golden_config.json names the file itself, so each runs once, in python
+# mode, its KPIs renamed to the plain names of its golden by the table in
+# hisim/energy_system/assemblies/twins.py. Their "Priority for" KPIs are compared like every other.
+# The composed mode (golden_check.py --mode all) is for a Python setup that has a composed file
+# beside it. Today none has, so its report, results/golden-ref-check-composed/, lists every pair as
+# skipped.
 #
 # Gate: BLOCKING. Any KPI divergence or run error, in any mode, fails its shard and the
 # summary job.
@@ -172,8 +173,8 @@ jobs:
         uses: ./.github/actions/hisim-cache
         with:
           mode: restore
-      # All three modes from one pool of `jobs` child processes: each pair's Python setup, its
-      # YAML twin and, where it has one, its composed file run side by side. One report per
+      # All modes from one pool of `jobs` child processes: each pair's own run and, for a Python
+      # setup, its YAML twin and, where it has one, its composed file side by side. One report per
       # mode; a failure in any fails the step.
       # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
       - name: Check that this job can ask the pylpg service
@@ -188,8 +189,8 @@ jobs:
           # shellcheck disable=SC2086  # PAIRS is split into one argument per pair on purpose
           python scripts/golden_check.py --lpg-source PYLPG_SERVICE --mode all --jobs "$JOBS" --pairs $PAIRS
       # Failure-only: a passing check needs no annotation, and the artifact carries the
-      # detail when it fails. It holds every mode's report (golden-ref-check/ is the Python
-      # run, golden-ref-check-yaml/ the twins, golden-ref-check-composed/ the composed files)
+      # detail when it fails. It holds every mode's report (golden-ref-check/ is each pair's
+      # own run, golden-ref-check-yaml/ the twins, golden-ref-check-composed/ the composed files of Python setups)
       # and every child's log.
       - name: Upload deviation report
         if: failure()

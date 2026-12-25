@@ -161,8 +161,7 @@ basic-execution:
     - ruff
   extends: .uv_graphviz_project_setup
   script:
-    - cd system_setups
-    - python ../hisim/hisim_main.py household_heatpump_building_sizer.py
+    - python hisim/hisim_main.py energy_systems/household_heatpump_building_sizer.composed.energy_system.yaml simulation_parameters/one_day_15min_export.simulation.yaml
 
 pytest-base:
   extends: .pytest_template

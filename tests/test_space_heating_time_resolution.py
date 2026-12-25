@@ -220,11 +220,13 @@ class SpaceHeatingWeekRuns:
         Returns:
             Per step, the number of passes and whether the step was forced.
         """
-        model = yaml.safe_load((cls.ROOT / "energy_systems" / f"{twin}.energy_system.yaml").read_text(encoding="utf-8"))
+        model = yaml.safe_load(
+            (cls.ROOT / "energy_systems" / f"{twin}.composed.energy_system.yaml").read_text(encoding="utf-8")
+        )
         for entry in model["components"].values():
             if str(entry.get("class", "")).endswith("LpgHousehold"):
                 entry.setdefault("config", {})["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
-        energy_system = work / f"{twin}.energy_system.yaml"
+        energy_system = work / f"{twin}.composed.energy_system.yaml"
         energy_system.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")
         parameters_path = work / "week.simulation.yaml"
         start, end = cls.WEEKS[week]

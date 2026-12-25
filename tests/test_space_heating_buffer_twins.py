@@ -24,7 +24,7 @@ every space-heating step it modulates, so the buffer no longer swings from step 
 """
 
 from pathlib import Path
-from typing import ClassVar, Dict, List, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import numpy as np
 import pandas as pd
@@ -49,24 +49,21 @@ class BufferTwins:
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The recorded twins with a buffer.
+    #: The energy-system files with a buffer.
     TWINS: ClassVar[Tuple[str, ...]] = (
         "automatic_default_connections",
         "basic_household_only_heating",
-        "household_gas_building_sizer",
+        "household_gas_building_sizer.composed",
         "household_gas_solar_thermal",
-        "household_gas_solar_thermal_building_sizer",
-        "household_heatpump_building_sizer",
-        "household_heatpump_car_building_sizer",
-        "household_heatpump_solar_thermal_building_sizer",
-        "household_hydrogen_boiler_building_sizer",
-        "household_oil_building_sizer",
-        "household_pellets_building_sizer",
-        "household_wood_chips_building_sizer",
+        "household_gas_solar_thermal_building_sizer.composed",
+        "household_heatpump_building_sizer.composed",
+        "household_heatpump_car_building_sizer.composed",
+        "household_heatpump_solar_thermal_building_sizer.composed",
+        "household_hydrogen_boiler_building_sizer.composed",
+        "household_oil_building_sizer.composed",
+        "household_pellets_building_sizer.composed",
+        "household_wood_chips_building_sizer.composed",
     )
-
-    #: The kinds of derived file run beside the recorded twins: the composed files.
-    DERIVED_KINDS: ClassVar[Tuple[str, ...]] = ("composed",)
 
     #: The car twin reads the generator's driving profile, which a predefined profile does not carry.
     NEEDS_THE_LOAD_PROFILE_GENERATOR: ClassVar[Tuple[str, ...]] = ("household_heatpump_car_building_sizer",)
@@ -82,10 +79,10 @@ class BufferTwins:
 
     #: The twins of the golden gate with a buffer, one per generator kind, run at 60 s as well.
     ITERATED_TWINS: ClassVar[Tuple[str, ...]] = (
-        "household_gas_building_sizer",
-        "household_pellets_building_sizer",
-        "household_heatpump_building_sizer",
-        "household_heatpump_solar_thermal_building_sizer",
+        "household_gas_building_sizer.composed",
+        "household_pellets_building_sizer.composed",
+        "household_heatpump_building_sizer.composed",
+        "household_heatpump_solar_thermal_building_sizer.composed",
     )
 
     #: The step length at the part-load threshold, in s: the longest step of the iterated buffer.
@@ -112,16 +109,6 @@ class BufferTwins:
         GenericBoiler.get_classname(): GenericBoiler.ThermalPowerGenerationSh,
         MoreAdvancedHeatPumpHPLib.get_classname(): MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH,
     }
-
-    @classmethod
-    def derived_files(cls) -> List[str]:
-        """Return the composed files of the recorded twins that exist."""
-        return [
-            f"{stem}.{kind}"
-            for stem in cls.TWINS
-            for kind in cls.DERIVED_KINDS
-            if (cls.ROOT / "energy_systems" / f"{stem}.{kind}.energy_system.yaml").exists()
-        ]
 
     @classmethod
     def run(
@@ -345,7 +332,7 @@ def check_end_temperatures_without_each_circuit_carry_the_end_temperature(result
 @pytest.mark.base
 def test_every_energy_system_file_with_a_buffer_is_checked() -> None:
     """A new file with a space-heating buffer cannot escape the per-step checks."""
-    listed = set(BufferTwins.TWINS) | set(BufferTwins.derived_files())
+    listed = set(BufferTwins.TWINS)
     found = set()
     for path in sorted((BufferTwins.ROOT / "energy_systems").glob("*.energy_system.yaml")):
         text = path.read_text(encoding="utf-8")
@@ -372,16 +359,7 @@ def test_every_energy_system_file_with_a_buffer_is_checked() -> None:
 def test_the_recorded_twins_close_their_buffer_and_agree_on_both_circuits(
     name: str, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """Every recorded twin with a buffer at 900 s: closure, the generator's circuit and the distribution's circuit."""
-    check_file(name, tmp_path_factory)
-
-
-@pytest.mark.extendedbase2
-@pytest.mark.parametrize("name", BufferTwins.derived_files())
-def test_the_composed_files_close_their_buffer_and_agree_on_both_circuits(
-    name: str, tmp_path_factory: pytest.TempPathFactory
-) -> None:
-    """The same checks for the composed files, which RenoVisor translates from."""
+    """Every energy-system file with a buffer at 900 s: closure, the generator's circuit and the distribution's circuit."""
     check_file(name, tmp_path_factory)
 
 
@@ -403,12 +381,12 @@ def test_at_60_s_the_twins_close_their_iterated_buffer_and_agree_on_both_circuit
     "name, device_on_column",
     [
         (
-            "household_gas_building_sizer",
-            f"CondensingGasBoiler - {GenericBoiler.WaterOutputMassFlowSh}",
+            "household_gas_building_sizer.composed",
+            f"heating-Boiler - {GenericBoiler.WaterOutputMassFlowSh}",
         ),
         (
-            "household_heatpump_building_sizer",
-            f"MoreAdvancedHeatPumpHPLib - {MoreAdvancedHeatPumpHPLib.MassFlowOutputSH}",
+            "household_heatpump_building_sizer.composed",
+            f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.MassFlowOutputSH}",
         ),
     ],
 )
@@ -426,7 +404,9 @@ def test_at_the_threshold_every_part_load_ratio_is_0_or_1_and_1_while_the_genera
     Fails if any non-PV-mode ratio holds a fraction, if a generator charges its buffer at a ratio other than 1
     outside PV mode, or if the heat pump's published space-heating state disagrees with its positive actual ratio.
     """
-    results, *_ = BufferTwins.run(name, str(tmp_path_factory.mktemp(name)), BufferTwins.THRESHOLD_SECONDS_PER_TIMESTEP)
+    results, *_ = BufferTwins.run(
+        name, str(tmp_path_factory.mktemp(name.replace(".", "_"))), BufferTwins.THRESHOLD_SECONDS_PER_TIMESTEP
+    )
     ratios = [
         column
         for column in results.columns
@@ -435,29 +415,29 @@ def test_at_the_threshold_every_part_load_ratio_is_0_or_1_and_1_while_the_genera
     assert len(ratios) >= 3, ratios
     generator = device_on_column.split(" - ", 1)[0]
     pv_mode_sh = (
-        BufferTwins.column(results, "L2EMSElectricityController - HeatPumpElectricalPowerTargetInWatt") > 0.0
-        if generator == "MoreAdvancedHeatPumpHPLib"
+        BufferTwins.column(results, "control-EMS - HeatPumpElectricalPowerTargetInWatt") > 0.0
+        if generator == "heating-HeatPump"
         else np.zeros(len(results), dtype=bool)
     )
     for column in ratios:
         values = results[column].to_numpy(dtype=float)
         # EMS PV mode intentionally modulates the heat pump's space-heating ratio at every step length;
         # all other ratios (and space heating outside PV mode) must stay strictly binary (0 or 1) at 600 s.
-        is_hp_sh_ratio = generator == "MoreAdvancedHeatPumpHPLib" and column.endswith("PartLoadRatioSh [Any - fraction]")
+        is_hp_sh_ratio = generator == "heating-HeatPump" and column.endswith("PartLoadRatioSh [Any - fraction]")
         checked = values[~pv_mode_sh] if is_hp_sh_ratio else values
         assert np.all((checked == 0.0) | (checked == 1.0)), (column, sorted(set(checked.tolist()))[:5])
         if is_hp_sh_ratio:
             assert np.all((values >= 0.0) & (values <= 1.0)), (column, values.min(), values.max())
     actual_ratio = BufferTwins.column(results, f"{generator} - ActualPartLoadRatioSh")
     charging = BufferTwins.column(results, device_on_column) > 0.0
-    if generator == "MoreAdvancedHeatPumpHPLib":
+    if generator == "heating-HeatPump":
         # Reverse-cycle defrost during a DHW step also flows on MassFlowOutputSH with negative thermal power;
         # only steps delivering positive heat to the buffer are space-heating charges.
         charging = charging & (BufferTwins.column(results, f"{generator} - ThermalOutputPowerSH") > 0.0)
     assert np.any(charging & ~pv_mode_sh), "the generator never charged the buffer outside PV mode in the window"
     assert np.all(actual_ratio[charging & ~pv_mode_sh] == 1.0)
     assert np.all(actual_ratio[charging] > 0.0)
-    if generator == "MoreAdvancedHeatPumpHPLib":
+    if generator == "heating-HeatPump":
         published_space_heating = BufferTwins.column(results, f"{generator} - OnOffStateHeatpump") == 1.0
         assert np.array_equal(published_space_heating, actual_ratio > 0.0)
 
@@ -480,9 +460,11 @@ def test_a_modulating_boiler_lands_its_buffer_on_the_target_in_every_space_heati
     0.05 K from the aim, or if fewer than ten pairs of consecutive such steps are in the day.
     """
     results, buffer_name, *_ = BufferTwins.run(
-        "household_gas_building_sizer", str(tmp_path_factory.mktemp(f"landing_{seconds_per_timestep}")), seconds_per_timestep
+        "household_gas_building_sizer.composed",
+        str(tmp_path_factory.mktemp(f"landing_{seconds_per_timestep}")),
+        seconds_per_timestep,
     )
-    controller = "ModulatingBoilerController"
+    controller = "heating-Controller"
     mode = BufferTwins.column(results, f"{controller} - {GenericBoilerController.OperatingMode}")
     signal = BufferTwins.column(results, f"{controller} - {GenericBoilerController.ControlSignalToGenericBoiler}")
     target_in_celsius = BufferTwins.column(results, f"{controller} - {GenericBoilerController.TargetTemperatureShInCelsius}")

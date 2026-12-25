@@ -154,6 +154,8 @@ class SetupConfig:
             LpgDataAcquisitionMode,
             LpgHouseholdConfig,
         )
+        from hisim.energy_system.assemblies.expansion import expand_imports
+        from hisim.energy_system.assemblies.resolver import AssemblyResolver
         from hisim.energy_system.classes import validate_classes
         from hisim.energy_system.configure import EntryConfigurator
         from hisim.energy_system.groups import expand_groups
@@ -163,10 +165,7 @@ class SetupConfig:
         twin = resolve_twin_path(self, repo_root)
         model = load_energy_system(twin)
         if model.imports:
-            raise ValueError(
-                f"{twin} imports assemblies ({', '.join(model.imports)}); the golden runner reads its "
-                "households only from a file without imports, such as a recorded energy system."
-            )
+            model, _ = expand_imports(model, AssemblyResolver.default())
         expanded, _ = expand_groups(model)
         resolver = PathResolver.default()
         for binding in validate_classes(expanded):
@@ -516,8 +515,18 @@ def resolve_twin_path(setup: SetupConfig, repo_root: Path) -> Path:
 
 
 def composed_twin_of(setup: SetupConfig) -> Optional[ComposedTwin]:
-    """The setup's entry in the composed-twin table (:data:`COMPOSED_TWINS`), or ``None`` if it has no composed file."""
+    """The entry of a ``.py`` setup's composed file (:data:`COMPOSED_TWINS`), or ``None`` if it has none.
+
+    A setup that is a composed file itself has none beside it; :func:`canonical_composed_twin_of` finds its entry.
+    """
     return COMPOSED_TWINS.get(Path(setup.path).stem)
+
+
+def canonical_composed_twin_of(setup: SetupConfig) -> Optional[ComposedTwin]:
+    """The composed-twin table entry when ``setup``'s primary path is a committed ``*.composed.energy_system.yaml``."""
+    if not setup.path.endswith(".composed.energy_system.yaml"):
+        return None
+    return COMPOSED_TWINS.get(setup.id)
 
 
 def resolve_composed_path(setup: SetupConfig, repo_root: Path) -> tuple[Path, ComposedTwin]:
@@ -642,6 +651,9 @@ def run_one(
                 built.simulator.run_all_timesteps()
             elif setup.is_energy_system_file():
                 run_energy_system_file(resolve_setup_path(setup, repo_root), params)
+                canonical = canonical_composed_twin_of(setup)
+                if canonical is not None:
+                    rename = canonical.rename
             else:
                 setup_path = resolve_setup_path(setup, repo_root)
                 hisim_main.main(str(setup_path), params)
@@ -700,7 +712,9 @@ def run_modes(
     for setup, param_set in select_pairs(config):
         for mode, subdir in subdirs.items():
             if mode == "composed" and composed_twin_of(setup) is None:
-                continue  # no composed file: golden_check.py lists the pair as skipped
+                continue  # no separate composed twin: golden_check.py lists the pair as skipped
+            if mode == "yaml" and setup.is_energy_system_file():
+                continue  # declarative primary setup already ran in canonical mode
             result_directory = base_root / subdir / setup.id / param_set.id
             result_directory.mkdir(parents=True, exist_ok=True)
             tasks.append(

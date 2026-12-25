@@ -54,10 +54,10 @@ class Expected:
         "HeatRemovedByCoolingInWatt": ("production", "cooling", "component", "HeatDistributionSystem"),
         "HeatingByResidents": ("consumption", "room_heat", "component", "Household"),
         "HeatingByDevices": ("consumption", "room_heat", "component", "Household"),
-        "HeatToHeatedZoneInWattFromBattery": ("consumption", "room_heat", "component", "Battery"),
-        "HeatToHeatedZoneInWattFromSimpleHotWaterStorage": ("consumption", "room_heat", "component", "SimpleHotWaterStorage"),
-        "HeatToHeatedZoneInWattFromDHWStorage": ("consumption", "room_heat", "component", "DHWStorage"),
-        "HeatToHeatedZoneInWattFromPVSystem": ("consumption", "room_heat", "component", "PVSystem"),
+        "HeatToHeatedZoneInWattFrombattery_battery_Battery": ("consumption", "room_heat", "component", "battery-battery-Battery"),
+        "HeatToHeatedZoneInWattFromheating_Buffer": ("consumption", "room_heat", "component", "heating-Buffer"),
+        "HeatToHeatedZoneInWattFromdhw_DHWStorage": ("consumption", "room_heat", "component", "dhw-DHWStorage"),
+        "HeatToHeatedZoneInWattFrompv_pv_system_PVSystem": ("consumption", "room_heat", "component", "pv-pv_system-PVSystem"),
         "SolarGainThroughWindows": ("consumption", "solar", "boundary", "sun"),
         "VentilationLossInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
         "AiringLossInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
@@ -74,9 +74,9 @@ class Expected:
         ("Building", "SolarGainThroughWindows"),
         ("Household", "HeatingByResidents"),
         ("Household", "HeatingByDevices"),
-        ("Battery", "HeatToHeatedZoneInWatt"),
-        ("SimpleHotWaterStorage", "HeatToHeatedZoneInWatt"),
-        ("DHWStorage", "HeatToHeatedZoneInWatt"),
+        ("battery-battery-Battery", "HeatToHeatedZoneInWatt"),
+        ("heating-Buffer", "HeatToHeatedZoneInWatt"),
+        ("dhw-DHWStorage", "HeatToHeatedZoneInWatt"),
     )
     OUTPUTS: ClassVar[Tuple[Tuple[str, str], ...]] = (("HeatDistributionSystem", "HeatDrawnForCoolingInWatt"),)
     LOSSES: ClassVar[Tuple[str, ...]] = (
@@ -272,7 +272,7 @@ def test_no_component_is_undeclared_so_the_meter_check_is_enforced(week: Tuple[s
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
     assert report["undeclared"] == []
     assert {entry["component"]: entry["class"] for entry in report["exempt"]}["Weather"] == "Weather"
-    meter = {meter["meter"]: meter for meter in report["meters"]}["ElectricityMeter"]
+    meter = {meter["meter"]: meter for meter in report["meters"]}["grid-ElectricityMeter"]
     assert meter["verdict"] == "agrees" and meter["enforced"] is True
     assert report["unmetered"]["enforced"] is True and report["unmetered"]["ports"] == []
 

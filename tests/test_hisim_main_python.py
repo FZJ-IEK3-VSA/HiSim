@@ -21,7 +21,7 @@ from hisim.simulationparameters import SimulationParameters
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 PYTHON_SETUP = str(
-    REPO_ROOT / "system_setups" / "household_gas_building_sizer.py"
+    REPO_ROOT / "system_setups" / "air_conditioned_house.py"
 )
 #: A setup whose occupancy reads the shipped predefined profile, so that a test of the run's
 #: metadata does not depend on the local load-profile generator running.

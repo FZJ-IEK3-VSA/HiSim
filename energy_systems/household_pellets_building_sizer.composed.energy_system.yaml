@@ -1,15 +1,10 @@
-# The composed file of the pellets twin (assemblies_spec.md §8, §13 step 5): the site with the twin's site values plus
-# the seven imports from energy_systems/assemblies/ that reproduce household_pellets_building_sizer.energy_system.yaml,
-# the recorded twin of system_setups/household_pellets_building_sizer.py. tests/assemblies/test_twin_gates.py expands it, renames the members to the twin's names and asserts the twin
-# outside the intended differences, and runs both for one day: every result column equal.
+# A house with a pellet boiler, composed from the assemblies of energy_systems/assemblies/ (README.md, "Assemblies"):
+# the site's own components plus the imports. Its golden references keep the plain component names of
+# hisim/energy_system/assemblies/twins.py.
 #
-# Site component names are the twin's; a site entry carries a `ports:` block only where an import binds to it, and
-# `{$port: <port>}` in its inputs marks where the bound port's items land. `order:` is the evaluation order within a
-# time step (spec §2.3): Building 1, RoomThermostat 2, Household 3, Weather 4, pv 5, HeatDistributionController 6, HeatingCurveController 7, heating 8 (Boiler,
-# Controller, Buffer), dhw 11, HeatDistributionSystem 12, pellets 13, grid 14, battery 15, control 16: the twin evaluates
-# its FuelMeter after the distribution and before the electricity meter. Against the twin, the buffer before the
-# cylinder is a neutral swap (dry run §9.1). The pellet store is the one provider of pellets, so the boiler's fuel need
-# binds it by default.
+# A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
+# bound port's items land. `order:` is the evaluation order within a time step.
+# The pellet store is the one provider of pellets, so the boiler's fuel need binds it by default.
 
 schema_version: 5
 name: household_pellets_building_sizer

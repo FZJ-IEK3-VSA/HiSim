@@ -132,13 +132,16 @@ def test_the_car_twin_wires_the_off_signal_through_the_declared_default() -> Non
     from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
     from pylpg.lpgdata import ChargingStationSets  # pylint: disable=import-outside-toplevel
 
-    twin = parse_energy_system(
-        OffWeek.ROOT / "energy_systems" / "household_heatpump_car_building_sizer.energy_system.yaml"
+    twin, _ = expand_imports(
+        parse_energy_system(
+            OffWeek.ROOT / "energy_systems" / "household_heatpump_car_building_sizer.composed.energy_system.yaml"
+        ),
+        resolver=AssemblyResolver.default(),
     )
-    charge_controller = twin.all_components()["L1EVChargeControl_1"]
+    charge_controller = twin.all_components()["car-L1EVChargeControl"]
 
     default_sources = [item.source for item in charge_controller.inputs if isinstance(item, DefaultInputs)]
-    assert "L2EMSElectricityController" in default_sources
+    assert OffWeek.EMS_COMPONENT in default_sources
 
     built_controller = controller_l1_generic_ev_charge.L1Controller(
         my_simulation_parameters=SimulationParameters.one_day_only(2021, 900),

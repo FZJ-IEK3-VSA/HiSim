@@ -53,7 +53,7 @@ class Season:
     """The recorded heat-pump twin on its German TRY over a period, and how its run is read."""
 
     ENERGY_SYSTEM: ClassVar[Path] = (
-        Path(__file__).resolve().parents[1] / "energy_systems/household_heatpump_building_sizer.energy_system.yaml"
+        Path(__file__).resolve().parents[1] / "energy_systems/household_heatpump_building_sizer.composed.energy_system.yaml"
     )
     #: All of 2021.
     YEAR: ClassVar[Tuple[str, str]] = ("2021-01-01T00:00:00", "2022-01-01T00:00:00")
@@ -65,7 +65,7 @@ class Season:
     @staticmethod
     def column(frame: pd.DataFrame, field_name: str) -> pd.Series:
         """Return one heat pump output's column."""
-        return frame[next(col for col in frame.columns if col.startswith(f"MoreAdvancedHeatPumpHPLib - {field_name} ["))]
+        return frame[next(col for col in frame.columns if col.startswith(f"heating-HeatPump - {field_name} ["))]
 
     @classmethod
     def energy_in_kilowatt_hour(cls, frame: pd.DataFrame, field_name: str, seconds_per_timestep: int) -> float:

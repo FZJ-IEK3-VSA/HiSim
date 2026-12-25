@@ -426,10 +426,10 @@ class FloorHeatingRuns:
     """Runs the recorded floor-heated heat-pump twin and gives its per-step columns and KPIs to the live spring-week test."""
 
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
-    TWIN: ClassVar[Path] = ROOT / "energy_systems" / "household_heatpump_building_sizer.energy_system.yaml"
+    TWIN: ClassVar[Path] = ROOT / "energy_systems" / "household_heatpump_building_sizer.composed.energy_system.yaml"
     HDS_COMPONENT: ClassVar[str] = "HeatDistributionSystem"
-    EMS_COMPONENT: ClassVar[str] = "L2EMSElectricityController"
-    BUFFER_COMPONENT: ClassVar[str] = "SimpleHotWaterStorage"
+    EMS_COMPONENT: ClassVar[str] = "control-EMS"
+    BUFFER_COMPONENT: ClassVar[str] = "heating-Buffer"
     #: A sunny heating-season week at 60 s where the energy manager raises the buffer well above 40 °C while
     #: HeatingSeason is active (outside the heating season, e.g. July, the raise is gated off).
     SPRING_WEEK: ClassVar[Tuple[str, str]] = ("2021-04-12T00:00:00", "2021-04-19T00:00:00")
@@ -458,7 +458,7 @@ class FloorHeatingRuns:
         """
         work.mkdir(parents=True, exist_ok=True)
         text = cls.TWIN.read_text(encoding="utf-8")
-        energy_system = work / "twin.energy_system.yaml"
+        energy_system = work / "twin.composed.energy_system.yaml"
         energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE") if predefined_profile else text, encoding="utf-8")
         start, end = window
         parameters = work / "run.simulation.yaml"

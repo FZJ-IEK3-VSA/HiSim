@@ -5,11 +5,11 @@ constructor which outputs they take. ``observes: declared`` is HiSim's ``connect
 those declarations over the components present, and a selector filters it; the selection runs in the
 wiring planner, on the constructed observer. These tests build each system on the real library —
 ``pv/array``, ``storage/battery``, ``control/ems_self_consumption``, ``supply/electricity_grid`` and the
-heat-pump composed file — and check the feeds item by item against the twin's ``metered_directly``
-shape, the class's own weights (a second battery follows the first), every refusal by its code, the
+heat-pump composed file — and check the feeds item by item against the ``metered_directly``
+shape, the house without battery and energy manager, the class's own weights (a second battery follows the first), every refusal by its code, the
 derived port names, and one day of the heat-pump house whose record re-runs without selecting
-anything. The twin's other shape, ``ems_with_battery``, is every composed file's, which the twin gates
-compare feed by feed (``test_twin_gates.py``). A refusal the real classes cannot show — a weight
+anything. The other shape, ``ems_with_battery``, is every composed file's, which the gates of the composed files
+run (``test_twin_gates.py``). A refusal the real classes cannot show — a weight
 derived into another type's base weight, which needs two heaters of one type beside a heater of
 another — runs on mock site entries.
 """
@@ -50,9 +50,8 @@ MEASURED = FeedRequest.MONITORED_ONLY_WEIGHT
 class HeatPumpHouse:
     """The heat-pump composed file and the variants of it these tests build, as text.
 
-    Example: ``HeatPumpHouse.without_energy_manager()`` is the composed file of the twin's
-    ``metered_directly`` option: the file's header says how, dropping ``control``, ``battery`` and the
-    ``optional-bind:`` lines naming ``control``.
+    Example: ``HeatPumpHouse.without_energy_manager()`` is the house whose meter reads every
+    device itself: the file without ``control``, ``battery`` and the ``optional-bind:`` lines naming ``control``.
     """
 
     #: The meter's expected direct feeds when the heat-pump house drops its energy manager and battery.
@@ -79,7 +78,7 @@ class HeatPumpHouse:
 
     @classmethod
     def without_energy_manager(cls) -> str:
-        """The composed file without its energy manager and battery: the twin's ``metered_directly``."""
+        """The composed file without its energy manager and battery: the shape ``metered_directly``."""
         return dump_energy_system(metered_directly_shape(load_energy_system(Real.HEATPUMP_HOUSE)))
 
     @classmethod
@@ -143,12 +142,12 @@ def feeds(model: EnergySystemFile, component: str) -> List[AggregatorFeed]:
     return [item for item in model.components[component].inputs if isinstance(item, AggregatorFeed)]
 
 
-# ---------------------------------------------------------------------------------- the twin shapes
+# ---------------------------------------------------------------------------------- the shapes of the house
 
 
 @pytest.mark.assemblies
-def test_the_metered_directly_shape_writes_exactly_the_twins_feeds(tmp_path: Path) -> None:
-    """No manager: the meter's default selection is, item by item, the twin's hand-written feeds (§4.2 gate)."""
+def test_the_metered_directly_shape_writes_exactly_the_stated_feeds(tmp_path: Path) -> None:
+    """No manager: the meter's default selection is, item by item, the list of feeds stated above."""
     built = build_text(HeatPumpHouse.without_energy_manager(), tmp_path)
     rename = COMPOSED_TWINS["household_heatpump_building_sizer"].rename
     selected = sorted(

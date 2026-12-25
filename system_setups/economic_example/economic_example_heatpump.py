@@ -1,7 +1,7 @@
 """Worked lifecycle-cost example: heat-pump retrofit of a German single-family house.
 
-Runs the `household_heatpump_building_sizer` system setup for a full year and evaluates the
-FULL lifecycle cost perspective bundle (roadmap/cost_spec.md §7.1) on top of it:
+Runs the composed heat-pump house (`energy_systems/household_heatpump_building_sizer.composed.energy_system.yaml`)
+for a full year and evaluates the FULL lifecycle cost perspective bundle (roadmap/cost_spec.md §7.1) on top of it:
 
 * brownfield gross/net, operating, owner_monthly (financed), landlord, tenant, macroeconomic
   — enabled by the existing-asset register below (old gas boiler + old envelope elements);
@@ -16,18 +16,14 @@ Run it manually from the repository root:
 
     python system_setups/economic_example/economic_example_heatpump.py
 
-Results land in system_setups/results/household_heatpump_building_sizer/default_config/<run>/,
-where `<run>` is the timestamped directory HiSim creates per run (the sibling README spells the
-same path); open `lifecycle_report.html` (all perspectives, actor split, subsidy cards, scenario
+The script prints the run's result directory at the end, as `RESULT_DIRECTORY`; open `lifecycle_report.html` (all perspectives, actor split, subsidy cards, scenario
 tornado) and `cost_summary.md`. Everything is re-priceable offline:
 `python -m hisim.economics evaluate <results_dir>` / `... explain ... --value "..."`.
 
-Note on structure: unlike the files next to it in `system_setups/`, this module defines no
-`setup_function` and wires no components. The component graph is entirely the existing
-`household_heatpump_building_sizer.py` setup, which `initialize_from_python` imports and whose
-`setup_function` it calls; this file is the *driver* that attaches the economics — parameters,
-context, post-processing option — and starts the run. That separation is the point: the physics
-setup stays untouched and the cost module is shown to be purely additive on top of it.
+Note on structure: this module wires no house of its own. `build_energy_system` builds the
+components from the committed energy-system file; this module attaches the economics (parameters,
+context, post-processing option), adds the tariff provider and starts the run. The house file
+stays as it is: the costs only come on top.
 """
 
 import sys
@@ -60,7 +56,7 @@ from hisim.economics.subsidies import (  # noqa: E402
 )
 from hisim.components.electricity_meter import ElectricityMeter  # noqa: E402
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig  # noqa: E402
-from hisim.hisim_main import initialize_from_python  # noqa: E402
+from hisim.energy_system.executor import build_energy_system  # noqa: E402
 from hisim.loadtypes import ComponentType, Units  # noqa: E402
 from hisim.postprocessingoptions import PostProcessingOptions  # noqa: E402
 from hisim.simulationparameters import SimulationParameters  # noqa: E402
@@ -204,7 +200,7 @@ def build_economic_context() -> EconomicContext:
         extra_cost_facts=envelope_measures,
         # The adapter cannot know these from the config; the BEG conditions need them:
         technical_attributes_by_subject={
-            "MoreAdvancedHeatPumpHPLib": {"scop": 4.1, "refrigerant": "R290", "heat_source": "air"},
+            "heating-HeatPump": {"scop": 4.1, "refrigerant": "R290", "heat_source": "air"},
         },
         living_area_in_m2=150.0,
         heated_floor_area_in_m2=150.0,
@@ -220,10 +216,8 @@ def attach_tariff_provider(my_sim, params: SimulationParameters) -> TariffProvid
 
     The §8.1 point of the component: the contract it reads is the contract the postprocessing
     billing engine bills this run's load profile with, so the price a control strategy could react
-    to and the price the bill charges cannot be different numbers. Attaching it here rather than
-    inside `household_heatpump_building_sizer.py` keeps that shipped setup — which several golden
-    references pin — untouched, which is the same separation the module docstring describes for the
-    economics as a whole.
+    to and the price the bill charges cannot be different numbers. It is attached here and not in
+    the energy-system file, which golden references pin.
 
     **What consumes what, honestly stated.** Its `ElectricityFromGridInWatt` input is connected to
     the meter's grid draw, which is what makes the two capacity-charge outputs
@@ -237,7 +231,7 @@ def attach_tariff_provider(my_sim, params: SimulationParameters) -> TariffProvid
     frame for a reader and for any controller wired to them, and the README says so.
 
     Args:
-        my_sim: The `Simulator` returned by `initialize_from_python`, already wired.
+        my_sim: The `Simulator` `build_energy_system` returned, already wired.
         params: The run's simulation parameters, shared with every other component.
 
     Returns:
@@ -280,8 +274,7 @@ def main() -> None:
     (`attach_tariff_provider`), so the run also carries the per-timestep price signal of the
     contract its bill is computed from.
 
-    Everything after that is an ordinary HiSim run: the setup module is imported and wired by
-    `initialize_from_python`, all timesteps are simulated, and postprocessing writes the cost
+    Everything after that is an ordinary HiSim run: `build_energy_system` builds the file, all timesteps are simulated, and postprocessing writes the cost
     artifacts alongside the usual results. The final prints name the result directory, because
     that path is the entry point for every offline follow-up (`evaluate`, `explain`, `report`).
     """
@@ -298,12 +291,12 @@ def main() -> None:
     params.set_economic_context(build_economic_context())
 
     start = time.time()
-    my_sim = initialize_from_python(
-        path_to_module=str(
-            Path(__file__).resolve().parents[1] / "household_heatpump_building_sizer.py"
-        ),
-        my_simulation_parameters=params,
+    energy_system = (
+        Path(__file__).resolve().parents[2]
+        / "energy_systems"
+        / "household_heatpump_building_sizer.composed.energy_system.yaml"
     )
+    my_sim = build_energy_system(energy_system, params).simulator
     provider = attach_tariff_provider(my_sim, params)
     print(f"Tariff provider active: contract {provider.contract.id} ({provider.contract.supply.kind.value})")
     my_sim.run_all_timesteps()

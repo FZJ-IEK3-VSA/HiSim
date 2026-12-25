@@ -62,7 +62,7 @@ class Real:
     #: One day at 15 min with the KPIs as JSON and the energy-balance report: what the end-to-end runs use.
     PARAMETERS: ClassVar[Path] = Path(__file__).resolve().parent / "one_day_balance.simulation.yaml"
 
-    #: The composed file of the heat-pump twin, and the one of the condensing gas boiler's twin.
+    #: The composed files of the house with a heat pump and of the one with a condensing gas boiler.
     HEATPUMP_HOUSE: ClassVar[Path] = ENERGY_SYSTEMS / "household_heatpump_building_sizer.composed.energy_system.yaml"
     GAS_HOUSE: ClassVar[Path] = ENERGY_SYSTEMS / "household_gas_building_sizer.composed.energy_system.yaml"
 

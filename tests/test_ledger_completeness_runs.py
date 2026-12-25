@@ -16,11 +16,12 @@ from typing import Iterator, List
 
 import pytest
 
+from hisim.calculation_scope import CalculationScope
 from hisim.economics.__main__ import main as economics_main
 from hisim.economics.bridge import EconomicContext
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged_document import StagedDocument
-from hisim import hisim_main
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.run import Calculation, ExitCode
@@ -33,6 +34,7 @@ pytestmark = pytest.mark.system_setups
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 SETUPS = REPOSITORY / "system_setups"
+ENERGY_SYSTEMS = REPOSITORY / "energy_systems"
 
 
 def _example(name: str) -> ModuleType:
@@ -53,17 +55,25 @@ def _problems(tracker: DatabaseReadTracker) -> List[str]:
     return problems + tracker.problems
 
 
-def _one_day(setup_file: str, parameters: EconomicParameters, context: EconomicContext) -> None:
-    """Run one system setup over one day with the lifecycle cost computation (the scenario cube when the context has one).
+def _one_day(
+    energy_system_file: str,
+    parameters: EconomicParameters,
+    context: EconomicContext,
+    result_directory: Path,
+) -> None:
+    """Run one composed energy system over one day with the lifecycle cost computation (the scenario cube when the context has one).
 
     The German example also attaches a tariff provider to the wired setup; its price signal reaches no component and
     the bill is priced from the same contract without it, so the run here goes without.
     """
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)
+    params.result_directory = str(result_directory)
     params.post_processing_options.append(PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS)
     params.set_economic_parameters(parameters)
     params.set_economic_context(context)
-    hisim_main.main(str(SETUPS / setup_file), params)
+    source = ENERGY_SYSTEMS / energy_system_file
+    with CalculationScope.open(label=str(source), run_directory=str(result_directory)):
+        simulate_energy_system(source, params)
 
 
 @pytest.fixture(name="tracker")
@@ -73,19 +83,34 @@ def fixture_tracker() -> Iterator[DatabaseReadTracker]:
         yield tracker
 
 
-def test_the_german_example(tracker):
+def test_the_german_example(tracker, tmp_path):
     """The heat pump and envelope retrofit under the BEG catalogue, every perspective and the scenario cube."""
     example = _example("economic_example_heatpump")
     parameters = EconomicParameters(country="DE", price_basis_year=example.PRICE_BASIS_YEAR, subsidy_catalog_path=example.SubsidyCatalog.DEFAULT_PATH)
-    _one_day("household_heatpump_building_sizer.py", parameters, example.build_economic_context())
+    _one_day(
+        "household_heatpump_building_sizer.composed.energy_system.yaml",
+        parameters,
+        example.build_economic_context(),
+        tmp_path / "german",
+    )
     assert _problems(tracker) == []
 
 
-def test_the_irish_example(tracker):
+def test_the_irish_example(tracker, tmp_path):
     """The gas reference and the heat pump variant, under the Irish data."""
     example = _example("economic_example_ireland_gas_to_heatpump")
-    _one_day("household_gas_building_sizer.py", example.irish_parameters(), example.reference_context())
-    _one_day("household_heatpump_building_sizer.py", example.irish_parameters(), example.variant_context())
+    _one_day(
+        "household_gas_building_sizer.composed.energy_system.yaml",
+        example.irish_parameters(),
+        example.reference_context(),
+        tmp_path / "ireland_gas",
+    )
+    _one_day(
+        "household_heatpump_building_sizer.composed.energy_system.yaml",
+        example.irish_parameters(),
+        example.variant_context(),
+        tmp_path / "ireland_heatpump",
+    )
     assert _problems(tracker) == []
 
 

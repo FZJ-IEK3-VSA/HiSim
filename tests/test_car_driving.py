@@ -15,11 +15,9 @@ from pylpg.lpgdata import Households
 from hisim import component as cp
 from hisim.components import car_driving
 from hisim.components.car_driving import CarDriving, CarDrivingConfig, CarDrivingSeries, CarDrivingStep, CarNotFoundError
-from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
 from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.energy_system.executor import build_energy_system
-from hisim.loadtypes import ComponentType, InandOutputType
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
 from hisim.lpg.store import LpgProfileStore
@@ -28,8 +26,6 @@ from hisim.preparation.plan import PreparationPlanError
 from hisim.preparation.step import PreparedKind, PreparedResult
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters
-from hisim.simulator import Simulator
-from system_setups import household_heatpump_car_building_sizer
 from tests import functions_for_testing as fft
 
 __authors__ = "Noah Pflugradt"
@@ -292,20 +288,3 @@ def test_two_cars_of_one_household_drive_and_charge_on_their_own(tmp_path: Path,
         assert results[f"CarDriving_{number} - DrivenDistanceInMeter"].sum() == distance_in_meter
         assert results[f"Car_{number} - ElectricityOutput"].iloc[40] == pytest.approx(power_in_watt)
         assert results[f"CarBattery_{number} - AcBatteryDischargingPower"].iloc[40] == pytest.approx(power_in_watt)
-
-
-def test_the_energy_manager_steers_each_car_of_the_setup_at_a_rank_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches two cars of the Python setup at one rank of the energy manager, or a car at the home battery's rank 6."""
-    fft.LocalLpgStandIn.install(monkeypatch, 4_658.0)
-    parameters = House.parameters(tmp_path / "cache")
-    parameters.result_directory = str(tmp_path / "results")
-    simulator = Simulator(module_directory=str(tmp_path), module_filename="car_setup", my_simulation_parameters=parameters)
-    household_heatpump_car_building_sizer.setup_function(simulator, parameters)
-
-    [manager] = [wrapped.my_component for wrapped in simulator.wrapped_components if isinstance(wrapped.my_component, L2GenericEnergyManagementSystem)]
-    ranks = [
-        connection.source_weight
-        for connection in manager.my_component_outputs
-        if ComponentType.CAR_BATTERY in connection.source_tags and InandOutputType.ELECTRICITY_TARGET in connection.source_tags
-    ]
-    assert ranks == [5, 7]

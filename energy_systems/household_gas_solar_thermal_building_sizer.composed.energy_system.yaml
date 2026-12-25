@@ -1,18 +1,11 @@
-# The composed file of the gas-plus-solar-thermal twin (assemblies_spec.md §8, §13 step 5): the site with the twin's
-# site values plus the eight imports from energy_systems/assemblies/ that reproduce
-# household_gas_solar_thermal_building_sizer.energy_system.yaml, the recorded twin of
-# system_setups/household_gas_solar_thermal_building_sizer.py.
-# tests/assemblies/test_twin_gates.py expands it, renames the members to the twin's names and asserts the twin
-# outside the intended differences, and runs both for one day: every result column equal.
+# A house with a condensing gas boiler and a solar collector for hot water, composed from the assemblies of energy_systems/assemblies/ (README.md, "Assemblies"):
+# the site's own components plus the imports. Its golden references keep the plain component names of
+# hisim/energy_system/assemblies/twins.py.
 #
-# Site component names are the twin's; a site entry carries a `ports:` block only where an import binds to it, and
-# `{$port: <port>}` in its inputs marks where the bound port's items land. `order:` is the evaluation order within a
-# time step (spec §2.3): Building 1, RoomThermostat 2, Household 3, Weather 4, pv 5, HeatDistributionController 6,
-# HeatingCurveController 7, heating 8 (Boiler, Controller, Buffer), HeatDistributionSystem 11, solar 12 (Collector,
-# Controller), dhw 14, gas 15, grid 16, battery 17, control 19: the twin evaluates the solar collector and its
-# controller between its distribution system and its cylinder, its gas meter after the cylinder and before the
-# electricity meter. The gas connection is the one provider of natural gas, so the boiler's fuel need binds it by
-# default; the solar collector's solar_coil need binds the cylinder's optional solar_dhw end by default.
+# A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
+# bound port's items land. `order:` is the evaluation order within a time step.
+# The gas connection is the one provider of natural gas, so the boiler's fuel need binds it by default; the solar
+# collector's solar_coil need binds the cylinder's optional solar_dhw end by default.
 
 schema_version: 5
 name: household_gas_solar_thermal_building_sizer

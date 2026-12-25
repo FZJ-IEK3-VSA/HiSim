@@ -1,19 +1,13 @@
-# The composed file of the electric heating twin (assemblies_spec.md §8, §13 step 5): the site with the twin's site
-# values plus the six imports from energy_systems/assemblies/ that reproduce
-# household_electric_heating_building_sizer.energy_system.yaml, the recorded twin of
-# system_setups/household_electric_heating_building_sizer.py. tests/assemblies/test_twin_gates.py expands it, renames the
-# members to the twin's names and asserts the twin outside the intended differences, and runs both for one day: every
-# result column equal.
+# A house with direct electric heating, composed from the assemblies of energy_systems/assemblies/ (README.md, "Assemblies"):
+# the site's own components plus the imports. Its golden references keep the plain component names of
+# hisim/energy_system/assemblies/twins.py.
 #
-# Site component names are the twin's; a site entry carries a `ports:` block only where an import binds to it, and
-# `{$port: <port>}` in its inputs marks where the bound port's items land. Direct electric heating has no water circuit
-# (#854): the site has no heat distribution and no heat-distribution controller, and the Building reads the heater's
-# space-heating heat through its `heating` need, which binds the one ElectricHeating of the file. `order:` is the
-# evaluation order within a time step (spec §2.3): Building 1, RoomThermostat 2, Household 3, Weather 4, pv 5, HeatingCurveController 6,
-# heating 7 (Controller, Heater), dhw 8, grid 9, battery 10, control 11, the twin's sequence with no swap: there is no
-# buffer. The heating curve owns the heating threshold; the house has no water circuit, so it is built with the preset
-# direct_room_heating. Electricity has no link (§4.3): the heater's electricity need checks the one grid connection,
-# and the energy manager observes its two electricity outputs by its class's declarations.
+# A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
+# bound port's items land. `order:` is the evaluation order within a time step.
+# Direct electric heating has no water circuit: the site has no heat distribution and no heat-distribution controller, and
+# the Building reads the heater's space-heating heat through its `heating` need, which binds the one ElectricHeating of the
+# file. The heating curve owns the heating threshold, so it is built with the preset direct_room_heating. The energy manager
+# reads the heater's two electricity outputs by its class's declarations.
 
 schema_version: 5
 name: household_electric_heating_building_sizer

@@ -1500,7 +1500,8 @@ The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.
   face no record names is taken down. Condition and remaining performance count as a difference like any other field:
   the contract's note of 2026-12-14 on `remaining_performance_in_percent` (a restated face carries its figure unchanged,
   "or it would read as the face's modules replaced") replaced the sentence of 2026-12-11 that a changed remaining
-  performance keeps the array. Two records on one face are refused. Each instance is its own cost subject, bound to its register entry; a bought
+  performance keeps the array. Two records on one face are refused. Each instance is its own cost subject; a kept
+  one and one that replaces modules answer for the register entry of the building's array, a new one and an extension have none; a bought
   array is priced at the package's per-kWp band times its kWp; the Irish `IE_SEAI_SOLAR_PV` grant is aggregated per
   dwelling (§10.4). Rejected on 2026-12-24: the keys by order of 2026-12-11 (`pv_system_2`, `pv_added`), which name
   another array as soon as a stage adds or removes one, so that a plan buys the same array twice.

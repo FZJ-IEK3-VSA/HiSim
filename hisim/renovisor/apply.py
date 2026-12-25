@@ -1052,7 +1052,10 @@ class MeasureRegistry:
 
     @classmethod
     def _defer_record_fields(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]], read: Tuple[str, ...]) -> None:
-        """Defer every face-record field the translator does not read to the list, one item per field name.
+        """Defer every face-record field that is not simulated to the list, one item per field name.
+
+        Some of them still decide something, as the notes of the list say: the condition of a solar array is compared to
+        tell a kept array from a new one.
 
         The building's records keep their year, which dates the asset, so a stage-0 ``installation_year``
         is read rather than deferred.

@@ -931,13 +931,15 @@ class GenericBoiler(PhysicsComponent):
     pumps its design flow and the boiler, configured not to pump its space-heating loop (``pumps_space_heating_loop``
     false) and reading that flow through ``WaterInputMassFlowSh``, is a heater on that flow, like a district-heating
     substation without a pump (``roadmap/hydronic_coupling_spec.md``, D25 as amended on 2026-10-22).
-    It then holds the commanded power instead of the controller's lift: the supply is the return plus the rise that
-    power's heat gives at the flow it reads, throttled at the maximal flow temperature, and it books the heat with that
-    flow, so both ends of the circuit book the same water. With no flow it does not fire, like a boiler's flow switch.
-    The space-heating circuit then publishes the flow it reads in every step, firing or not
-    (:meth:`fired_on_distribution_flow`). Pumping its loop, the default, the boiler moves its own flow and reads the
-    flow that returns through ``WaterInputMassFlowSh`` without using it: each of its two water loops is a fluid loop
-    with a flow in, a flow out and two temperatures (``roadmap/fluid_loops_spec.md``).
+    It then follows the flow: while the controller names space heating it heats the flow it reads to the controller's
+    supply set temperature (``SupplyTemperatureSetForShInCelsius``, mandatory in this position), as far as its maximal
+    power reaches, and burns what that heat needs (:meth:`BurnerModulation.fired_on_distribution_flow_to_setpoint`).
+    The controller's control signal and lift do not set the heat there. It books the heat with the flow it reads, so
+    both ends of the circuit book the same water. With no flow it does not fire, like a boiler's flow switch, and it
+    publishes the flow it reads in every step, firing or not. Only a burner its minimum firing time holds lit burns at
+    the commanded power into that flow instead (:meth:`fired_on_distribution_flow`). Pumping its loop, the default, the
+    boiler moves its own flow and reads the flow that returns through ``WaterInputMassFlowSh`` without using it: each of
+    its two water loops is a fluid loop with a flow in, a flow out and two temperatures (``roadmap/fluid_loops_spec.md``).
 
     A pellet or wood-chip burner keeps its minimum firing time and minimum pause (:class:`BurnerTimes`), the device's
     protection against short cycling: lit, it burns on although its controller asks it to stop, sending the heat to the
@@ -955,7 +957,8 @@ class GenericBoiler(PhysicsComponent):
     TemperatureDelta = "TemperatureDelta"
     #: The hot-water supply temperature the controller aims at: the boiler's hot-water supply never exceeds it.
     SupplyTemperatureSetForDHWInCelsius = "SupplyTemperatureSetForDHWInCelsius"
-    #: The space-heating supply set point the controller aims at, used when firing on the distribution flow without a buffer.
+    #: The space-heating supply set temperature the controller aims at: read, and then mandatory, only where the boiler
+    #: heats the distribution system's flow.
     SupplyTemperatureSetForShInCelsius = "SupplyTemperatureSetForShInCelsius"
     #: The requested part-load ratio of a hot-water charge: the fraction of the step the controller commands it to run.
     RequestedPartLoadRatioDhw = "RequestedPartLoadRatioDhw"
@@ -1044,7 +1047,11 @@ class GenericBoiler(PhysicsComponent):
             self.component_name, GenericBoiler.SupplyTemperatureSetForDHWInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
         )
         self.supply_temperature_set_for_sh_in_celsius_channel: ComponentInput = self.add_input(
-            self.component_name, GenericBoiler.SupplyTemperatureSetForShInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False
+            self.component_name,
+            GenericBoiler.SupplyTemperatureSetForShInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            not self.config.pumps_space_heating_loop,
         )
         self.dhw_part_load_command = PartLoadCommand(
             self,
@@ -1435,7 +1442,8 @@ class GenericBoiler(PhysicsComponent):
         """Fire the circuit the controller asks for, within the burner's minimum times, and publish both circuits.
 
         The controller sends a control signal, an operating mode and a lift. In space-heating or hot-water mode with
-        a positive lift the boiler fires that mode's circuit (:meth:`commanded_firing`). In space-heating mode the
+        a positive lift the boiler fires that mode's circuit (:meth:`commanded_firing`); a space-heating circuit on the
+        distribution system's flow needs no lift, since it follows the flow it reads. In space-heating mode the
         hot-water circuit idles. In hot-water mode the rest of the step may fire the space-heating circuit as well,
         when the controller commands it a space-heating ratio, signal and lift (:meth:`space_heating_remainder_firing`);
         otherwise the space-heating circuit idles. Off, or without a lift, the controller asks for no fire.
@@ -1447,9 +1455,8 @@ class GenericBoiler(PhysicsComponent):
         off burns at its minimal power, a twelfth of its maximal one, and one whose controller still names space heating
         with the buffer above its set temperature burns at full power. A burner out for less than its minimum pause
         stays out. Out, no circuit moves water and no fuel is burnt, except that a space-heating circuit on the
-        distribution system's flow (``pumps_space_heating_loop`` false) carries that flow at its return. On that flow the
-        space-heating circuit fires on the flow it reads, not on the lift, and a burner held lit sends its heat into
-        that flow; with no flow it does not fire (:meth:`fired_on_distribution_flow`). The decision reads only this
+        distribution system's flow (``pumps_space_heating_loop`` false) carries that flow at its return, and a burner
+        held lit sends its heat into that flow; with no flow it does not fire (:meth:`fired_on_distribution_flow`). The decision reads only this
         step's inputs and the burner's state committed at the end of the previous step, so every pass of a step decides
         the same way on the same inputs.
 
@@ -1500,19 +1507,20 @@ class GenericBoiler(PhysicsComponent):
         requested_ratios: Dict[str, float] = {}
         # the control signal of each circuit the controller has fired, keyed like the firings
         commanded_signals: Dict[str, float] = {}
-        # a circuit without a lift moves no water, except a bufferless space-heating circuit wired to the heating curve
-        bufferless_setpoint_wired = (
-            fired is self.space_heating_circuit
-            and not self.space_heating_loop.pumps
-            and self.supply_temperature_set_for_sh_in_celsius_channel.source_output is not None
-        )
+        # a circuit without a lift moves no water, except one the distribution system pumps
+        bufferless_setpoint_wired = fired is self.space_heating_circuit and not self.space_heating_loop.pumps
         if fired is not None and (lift_in_kelvin > 0 or bufferless_setpoint_wired):
             firing, requested_ratio = self.commanded_firing(
                 stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin, is_modulating=is_modulating
             )
             circuit_name = "hot_water" if fired is self.hot_water_circuit else "space_heating"
             firings[circuit_name], requested_ratios[circuit_name] = firing, requested_ratio
-            commanded_signals[circuit_name] = control_signal
+            if not bufferless_setpoint_wired:
+                commanded_signals[circuit_name] = control_signal
+            elif firing.fuel_power_in_watt > 0.0:
+                # the flow and the set temperature, not the control signal, set the power a modulating burner ran at
+                burnt_share = firing.fuel_power_in_watt / (requested_ratio * self.burner.maximal_power_in_watt)
+                commanded_signals[circuit_name] = min(1.0, burnt_share) if is_modulating else control_signal
         if fired is self.hot_water_circuit:
             hot_water_run_fraction = 0.0
             if "hot_water" in firings:
@@ -1741,15 +1749,16 @@ class GenericBoiler(PhysicsComponent):
         part-load power is derived from the whole-step firing's actual mean burner power, so a throttled whole step's
         lower mean power is not treated as full commanded power. An on/off burner keeps its commanded power during
         the run, so its efficiency does not move with the ratio. A space-heating circuit on the distribution system's
-        flow keeps that flow (:meth:`part_loaded_firing_on_distribution_flow`). The requested ratio must fit within
+        flow is heated to the controller's supply set temperature instead, whatever the control signal and the lift
+        (:meth:`BurnerModulation.fired_on_distribution_flow_to_setpoint`), and keeps that flow at a ratio below 1
+        (:meth:`part_loaded_firing_on_distribution_flow`). The requested ratio must fit within
         ``available_fraction`` of the step; the remainder of a hot-water step passes what the hot-water charge left.
 
         Args:
-            stsv: The step's values, read for the circuit's return, the hot-water set temperature and the requested
-                ratio.
+            stsv: The step's values, read for the circuit's return, the set temperatures and the requested ratio.
             fired: The circuit the controller's mode names.
             control_signal: The share of the maximal burner power the controller commands, 0 to 1.
-            lift_in_kelvin: The lift the controller asks for, in K, above 0.
+            lift_in_kelvin: The lift the controller asks for, in K, above 0 for a circuit the boiler pumps.
             is_modulating: Whether the controller modulates the burner's power rather than switching it on and off.
             available_fraction: The fraction of the step the circuit may run, in (0, 1].
 
@@ -1764,23 +1773,6 @@ class GenericBoiler(PhysicsComponent):
             raise ValueError(
                 f"Expected the available fraction of the step to lie in (0, 1], not {available_fraction!r}"
             )
-        if fired is self.space_heating_circuit and not self.space_heating_loop.pumps and self.supply_temperature_set_for_sh_in_celsius_channel.source_output is not None:
-            supply_limit_c = min(
-                self.maximal_flow_temperature_in_celsius,
-                stsv.get_input_value(self.supply_temperature_set_for_sh_in_celsius_channel),
-            )
-            firing = self.burner.fired_on_distribution_flow_to_setpoint(
-                mass_flow_in_kg_per_second=stsv.get_input_value(self.water_input_mass_flow_sh_channel),
-                return_temperature_in_celsius=stsv.get_input_value(fired.return_temperature),
-                supply_limit_in_celsius=supply_limit_c,
-                is_modulating=is_modulating,
-            )
-            requested_ratio = min(self.space_heating_part_load_command.requested_ratio(stsv), available_fraction)
-            part_loaded = self.part_loaded_firing_on_distribution_flow(
-                firing, part_load_ratio=requested_ratio, return_temperature_in_celsius=stsv.get_input_value(fired.return_temperature)
-            )
-            return part_loaded, requested_ratio
-        firing = self.whole_step_firing(stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin)
         return_temperature_in_celsius = stsv.get_input_value(fired.return_temperature)
         command = (
             self.dhw_part_load_command if fired is self.hot_water_circuit else self.space_heating_part_load_command
@@ -1792,6 +1784,23 @@ class GenericBoiler(PhysicsComponent):
                 "the step left to it: the hot-water and remainder firings would together run longer than the step."
             )
         requested_ratio = min(requested_ratio, available_fraction)
+        if fired is self.space_heating_circuit and not self.space_heating_loop.pumps:
+            full_load = self.burner.fired_on_distribution_flow_to_setpoint(
+                mass_flow_in_kg_per_second=stsv.get_input_value(self.water_input_mass_flow_sh_channel),
+                return_temperature_in_celsius=return_temperature_in_celsius,
+                # the set temperature first: min() then passes a NaN on instead of hiding it behind the limit
+                supply_limit_in_celsius=min(
+                    stsv.get_input_value(self.supply_temperature_set_for_sh_in_celsius_channel), self.maximal_flow_temperature_in_celsius
+                ),
+                is_modulating=is_modulating,
+            )
+            return (
+                self.part_loaded_firing_on_distribution_flow(
+                    full_load, part_load_ratio=requested_ratio, return_temperature_in_celsius=return_temperature_in_celsius
+                ),
+                requested_ratio,
+            )
+        firing = self.whole_step_firing(stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin)
         commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal)
         # The step keeps its heat and step-mean flow, but a modulating burner burns at the part-load power's
         # efficiency: fuel is the whole-step fuel's share at the commanded power's efficiency moved to the part-load
@@ -1810,17 +1819,6 @@ class GenericBoiler(PhysicsComponent):
                 fuel_efficiency_factor = self.burner.efficiency_at(
                     commanded_power_in_watt, return_temperature_in_celsius
                 ) / self.burner.efficiency_at(part_load_power_in_watt, return_temperature_in_celsius)
-        if fired is self.space_heating_circuit and not self.space_heating_loop.pumps:
-            part_loaded = self.part_loaded_firing_on_distribution_flow(
-                firing, part_load_ratio=requested_ratio, return_temperature_in_celsius=return_temperature_in_celsius
-            )
-            return (
-                BoilerFiring(
-                    fuel_power_in_watt=part_loaded.fuel_power_in_watt * fuel_efficiency_factor,
-                    stream=part_loaded.stream,
-                ),
-                requested_ratio,
-            )
         part_loaded = BoilerFiring(
             fuel_power_in_watt=requested_ratio * firing.fuel_power_in_watt * fuel_efficiency_factor,
             stream=firing.stream.at_part_load(part_load_ratio=requested_ratio, t_return_c=return_temperature_in_celsius),
@@ -1842,9 +1840,10 @@ class GenericBoiler(PhysicsComponent):
         the maximal flow temperature. A burner its minimum firing time holds lit although no fire is asked for fires
         the space-heating circuit this way with a lift of 0 K, so it runs at the pump's largest flow for the whole
         step: it is not part-loaded, since the controller that asked it to stop may command a space-heating ratio of
-        0 above 600 s, and the burner would then go out before its minimum firing time. A space-heating circuit on the
-        distribution system's flow (``pumps_space_heating_loop`` false) ignores the lift and fires on the flow it reads
-        (:meth:`fired_on_distribution_flow`).
+        0 above 600 s, and the burner would then go out before its minimum firing time. On the distribution system's
+        flow (``pumps_space_heating_loop`` false) a burner held lit sends its commanded heat into the flow the boiler
+        reads (:meth:`fired_on_distribution_flow`); a space-heating circuit asked to fire there does not come here
+        (:meth:`commanded_firing`).
 
         Args:
             stsv: The step's values, read for the circuit's return, the hot-water set temperature and, on the
@@ -1901,9 +1900,10 @@ class GenericBoiler(PhysicsComponent):
         return_temperature_in_celsius: float,
         maximal_supply_temperature_in_celsius: float,
     ) -> "BoilerFiring":
-        """Return the fuel, heat and supply of a space-heating circuit that heats a flow another component pumps.
+        """Return the fuel, heat and supply of a burner that sends a commanded power into a flow another component pumps.
 
-        The heat distribution system pumps the circuit, so the boiler holds a power, not a lift: the burner burns at
+        This is the firing of a burner its minimum firing time holds lit: the heat distribution system pumps the
+        circuit, and the burner holds its power, whatever supply temperature that gives. The burner burns at
         the power the control signal commands, and its heat raises the flow it reads by ``P_th / (m c)``. The supply
         is the return plus that rise, throttled at the maximal supply temperature
         (:func:`hydronics.throttled_supply_temperature_c`). The heat is what the flow carries,
@@ -2057,7 +2057,7 @@ class GenericBoiler(PhysicsComponent):
         without a buffer, so a ratio below 1 reaches this law only from a controller wired to a buffer.
 
         Args:
-            full_load: The circuit's firing over the whole step (:meth:`fired_on_distribution_flow`).
+            full_load: The circuit's firing over the whole step (:meth:`BurnerModulation.fired_on_distribution_flow_to_setpoint`).
             part_load_ratio: The fraction of the step the burner runs, from 0 to 1.
             return_temperature_in_celsius: The circuit's return temperature, in °C.
 
@@ -2380,8 +2380,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     it decides the mode on the tank's start-of-step temperature as before, and commands the requested part-load ratio
     ``RequestedPartLoadRatioDhw`` with it. At and below the part-load threshold the requested ratio is 1 whenever the
     charge runs. Above it the requested ratio follows :class:`hisim.part_load.PartLoadRule` from the actual ratio the
-    boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's start and end temperatures, so that the tank
-    ends the step at the warm-water aim, the temperature at which the controller ends the charge
+    boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's end temperatures with and without the boiler,
+    so that the tank ends the step at the warm-water aim, the temperature at which the controller ends the charge
     (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it, except on a step the
     simulator forces to converge, which ends wherever its last pass left it.
 
@@ -2411,8 +2411,9 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     # Inputs
     WaterTemperatureInputFromWaterStorage = "WaterTemperatureInputFromWaterStorage"
     WaterTemperatureInputFromDHWStorage = "WaterTemperatureInputFromDHWStorage"
-    #: The hot-water tank's temperature at the end of the step, and without the boiler's circuit, for part-load control.
+    #: The hot-water tank's temperature at the end of the step, which the requested part-load ratio is set against.
     WaterTemperatureAtEndOfStepFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"
+    #: The temperature the hot-water tank would have at the end of the step without the boiler's circuit.
     WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius"
     #: The actual part-load ratio of the boiler's hot-water charge: the fraction of the step it ran, as the boiler reports it.
     ActualPartLoadRatioDhw = "ActualPartLoadRatioDhw"
@@ -2705,6 +2706,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Get default connections from DHW storage."""
         storage_classname = "SimpleDHWStorage"
         return [
+            # the tank's start-of-step temperature T0: the controller decides on a value the step's iteration does not move
             ComponentConnection(GenericBoilerController.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(
@@ -2839,7 +2841,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         lift to the 70 °C supply set temperature. Space heating aims at the buffer's set temperature, the heating
         curve's supply temperature plus the configured
         :attr:`~GenericBoilerControllerConfig.buffer_charge_offset_above_heating_curve_in_kelvin` with hot-water
-        preparation, and the curve's supply temperature alone without it. Every space-heating decision below (the
+        preparation, and the curve's supply temperature alone without it or without a buffer. Every space-heating decision below (the
         mode, the lift, the modulation, the part-load target) reads that set temperature. So the offset moves the whole
         space-heating band, the supply the emitters see, and the space-heating request that decides when a hot-water
         charge yields to space heating; the heating curve and the hot-water set temperature stay as they are. The
@@ -2859,10 +2861,10 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         if self.config.with_domestic_hot_water_preparation:
             tank_start_temperature_in_celsius = stsv.get_input_value(self.water_temperature_dhw_input_channel)
         # the buffer's set temperature: the heating curve's supply temperature plus the buffer's charge offset, which is
-        # 0 K without hot-water preparation
-        supply_temperature_set_in_celsius = (
-            stsv.get_input_value(self.supply_temperature_set_channel) + self.buffer_charge_offset_above_heating_curve_in_kelvin
-        )
+        # 0 K without hot-water preparation; without a buffer the emitters get the curve's supply temperature
+        supply_temperature_set_in_celsius = stsv.get_input_value(self.supply_temperature_set_channel)
+        if self.space_heating_part_load.store_is_wired():
+            supply_temperature_set_in_celsius += self.buffer_charge_offset_above_heating_curve_in_kelvin
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
 
         mode, timer = self.determine_operating_mode(

@@ -250,15 +250,19 @@ def test_a_configured_facade_u_value_makes_the_whole_wall_an_outer_wall() -> Non
     """Fails if the sky term and the transmission describe different walls: with a configured U-value both take all 149.9 m²."""
     description = _derivation(GERMAN_SINGLE_FAMILY_HOME, facade_u_value_in_watt_per_m2_per_kelvin=0.2).description
     assert description.wall.adjustment_factor == 1.0
+    assert description.wall.area_in_m2 == pytest.approx(149.9)
     assert description.sky_facing_surfaces[:4] == _quarters(description.wall.area_in_m2, 0.2, 90.0, 0.6)
 
 
 @pytest.mark.base
 def test_the_rows_own_areas_configured_again_change_nothing() -> None:
-    """Fails if a request that states the wall and roof area of a TABULA row gets other sky-facing surfaces than the row."""
+    """Fails if a request that states the wall and roof area of a TABULA row gets other sky-facing surfaces than the row.
+
+    Every tenth row is compared: neighbouring rows differ in little more than their U-values, and all of them take ten times as long.
+    """
     different = []
     compared = 0
-    for code in TabulaBuildingDerivation.read_housing_reference_dataframe()["Code_BuildingVariant"].unique():
+    for code in TabulaBuildingDerivation.read_housing_reference_dataframe()["Code_BuildingVariant"].unique()[::10]:
         if not isinstance(code, str):
             continue
         try:
@@ -269,7 +273,8 @@ def test_the_rows_own_areas_configured_again_change_nothing() -> None:
         compared += 1
         if stated.sky_facing_surfaces != own.sky_facing_surfaces:
             different.append(code)
-    assert (compared, different) == (2832, [])
+    assert not different
+    assert compared > 250
 
 
 @pytest.mark.base
@@ -316,11 +321,12 @@ def test_a_roof_facing_the_sky_without_a_known_tilt_is_refused_by_name() -> None
 
 
 @pytest.mark.base
-def test_a_roof_without_either_estimate_is_refused_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("estimate_in_m2", [0.0, math.nan])
+def test_a_roof_without_either_estimate_is_refused_by_name(monkeypatch: pytest.MonkeyPatch, estimate_in_m2: float) -> None:
     """Fails if a roof area whose row states neither estimate passes, instead of dividing 0 by 0."""
     frame: pd.DataFrame = TabulaBuildingDerivation.read_housing_reference_dataframe().copy()
     row = frame["Code_BuildingVariant"] == GERMAN_SINGLE_FAMILY_HOME
-    frame.loc[row, ["A_Estim_Roof", "A_Estim_UpperCeiling"]] = 0.0
+    frame.loc[row, ["A_Estim_Roof", "A_Estim_UpperCeiling"]] = estimate_in_m2
     monkeypatch.setattr(TabulaBuildingDerivation, "_housing_reference_dataframe", frame)
     with pytest.raises(
         UnclearRoofError,

@@ -404,6 +404,7 @@
             "room_heat",
             "driving",
             "vehicle_electricity",
+            "vehicle_diesel",
             "wind_electricity"
           ]
         },

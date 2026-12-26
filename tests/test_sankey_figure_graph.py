@@ -219,6 +219,7 @@ def test_build_gives_roles_chain_and_trees(house: DrawnGraph) -> None:
         ([("g", 5.0, "natural_gas", FlowKind.BOUNDARY, "supply")], "meter", Role.FUEL_METER),
         ([("v", -5.0, "vehicle_electricity", FlowKind.LINK, "Car")], "component", Role.VEHICLE_STORAGE),
         ([("v", 5.0, "vehicle_electricity", FlowKind.LINK, "CB")], "component", Role.VEHICLE),
+        ([("d", 5.0, "vehicle_diesel", FlowKind.BOUNDARY, "diesel supply"), ("o", -5.0, "driving", FlowKind.BOUNDARY, "driving")], "component", Role.VEHICLE),
         ([("c", 5.0, "cooling", FlowKind.LINK, "B"), ("a", -6.0, "ambient_heat", FlowKind.BOUNDARY, "sink")], "component", Role.COOLER),
         ([("t", -5.0, "domestic_hot_water_heat", FlowKind.BOUNDARY, "taps")], "component", Role.HOT_WATER_TANK),
         ([("i", 5.0, "space_heating_heat", FlowKind.LINK, "A"), ("o", -5.0, "space_heating_heat", FlowKind.LINK, "B")], "undeclared", Role.DISTRIBUTION),

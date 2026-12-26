@@ -80,6 +80,7 @@ python_tests(
         "test_dhw_chain_time_resolution.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_dhw_chain_twins.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_dhw_storage_node.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_diesel_car_ports.py": {"dependencies": ["simulation_parameters:files"]},
         "test_dual_circuit_system.py": {"dependencies": ["simulation_parameters:files"]},
         "test_duplicate_component_feeds.py": {"dependencies": ["simulation_parameters:files"]},
         "test_economics_adapter_contract.py": {"dependencies": ["hisim/components:all_components"]},

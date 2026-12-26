@@ -6247,6 +6247,7 @@
                       "ROOM_HEAT",
                       "DRIVING",
                       "VEHICLE_ELECTRICITY",
+                      "VEHICLE_DIESEL",
                       "WIND_ELECTRICITY"
                     ]
                   }
@@ -6609,6 +6610,7 @@
             "room_heat",
             "driving",
             "vehicle_electricity",
+            "vehicle_diesel",
             "wind_electricity"
           ]
         },
@@ -6701,6 +6703,7 @@
             "room_heat",
             "driving",
             "vehicle_electricity",
+            "vehicle_diesel",
             "wind_electricity"
           ]
         },

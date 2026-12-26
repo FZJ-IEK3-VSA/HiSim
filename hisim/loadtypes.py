@@ -416,6 +416,10 @@ class EnergyBalanceCarrier(str, enum.Enum):
     ``DRIVING`` environment node. ``VEHICLE_ELECTRICITY`` is the electricity a car battery gives its car's drive: it
     flows from one component straight into the other, past every meter, so it is a carrier of its own, which no meter
     reads and the KPIs do not count; the battery takes its charge as ``ELECTRICITY`` through the meter.
+    ``VEHICLE_DIESEL`` is the diesel a diesel car buys at a filling station and burns while driving: bought off-site
+    past every meter of the house, so it is a carrier of its own that no meter reads and whose ``CONSUMPTION`` port
+    comes from the ``diesel supply`` boundary node (owner decision Q1, Option A of 2026-12-26 on bead
+    hisim-diesel-car-ports-q3v8).
     ``WIND_ELECTRICITY`` is the electricity a wind turbine that the run does not model delivers at its terminals, read
     from a series: like the sun of a PV system it enters at a boundary node, ``WIND_TURBINE``, which the port of the
     component that reads the series names, and it is a carrier of its own because no meter reads it; the component
@@ -441,6 +445,7 @@ class EnergyBalanceCarrier(str, enum.Enum):
     ROOM_HEAT = "room_heat"
     DRIVING = "driving"
     VEHICLE_ELECTRICITY = "vehicle_electricity"
+    VEHICLE_DIESEL = "vehicle_diesel"
     WIND_ELECTRICITY = "wind_electricity"
 
 

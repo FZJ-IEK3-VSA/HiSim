@@ -84,13 +84,47 @@ def test_an_electric_car_takes_its_electricity_from_its_battery_and_turns_it_int
 
 
 @pytest.mark.base
-def test_a_diesel_car_reads_no_battery_and_declares_no_port_yet():
-    """A diesel car has no battery to read; its fuel in litres cannot carry an energy port, so it declares none yet.
+def test_a_diesel_car_reads_no_battery_and_declares_vehicle_diesel_and_driving_ports() -> None:
+    """A diesel car has no battery to read, declares unmetered vehicle diesel in and driving out, and computes power.
 
-    Catches the battery input made mandatory for a car that has no battery, which would fail every diesel run.
+    One 900 s step with 5000 m driven at 0.06 l/km burns 0.3 l of diesel; at 9.8 kWh/l that is 2.94 kWh, or 11760 W.
+    Catches a mandatory battery input on a diesel car, a metered carrier that would fail runs without a FuelMeter, or
+    a wrong power conversion.
     """
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     car = Car(my_simulation_parameters=parameters, config=CarConfig.preset_diesel("DieselCar"))
     assert [channel.field_name for channel in car.inputs] == [Car.DrivenDistanceInMeter]
     assert list(car.default_connections) == ["CarDriving"]
-    assert all(output.energy_port is None for output in car.outputs)
+
+    ports = {output.field_name: output.energy_port for output in car.outputs if output.energy_port is not None}
+    assert list(ports) == [Car.DieselPowerInWatt, Car.DrivingPowerInWatt]
+    diesel_in = ports[Car.DieselPowerInWatt]
+    assert diesel_in is not None
+    assert (diesel_in.role, diesel_in.carrier, diesel_in.is_metered, diesel_in.default_boundary()) == (
+        lt.EnergyRole.CONSUMPTION,
+        lt.EnergyBalanceCarrier.VEHICLE_DIESEL,
+        False,
+        "diesel supply",
+    )
+    driving_out = ports[Car.DrivingPowerInWatt]
+    assert driving_out is not None
+    assert (driving_out.role, driving_out.carrier, driving_out.default_boundary()) == (
+        lt.EnergyRole.PRODUCTION,
+        lt.EnergyBalanceCarrier.DRIVING,
+        "driving",
+    )
+    assert car.fuel_consumption.energy_port is None
+    assert car.diesel_power_channel.aggregation == lt.OutputAggregation.MEAN
+    assert car.driving_power_channel.aggregation == lt.OutputAggregation.MEAN
+
+    distance = cp.ComponentOutput("CarDriving", CarDriving.DrivenDistanceInMeter, lt.LoadTypes.ANY, lt.Units.METER, component_id=ComponentID("CarDriving"))
+    car.driven_distance_channel.source_output = distance
+    fft.add_global_index_of_components([car, distance])
+    stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([car, distance]))
+    stsv.values[distance.global_index] = 5000.0
+    car.i_simulate(0, stsv, False)
+    values = {output.field_name: stsv.values[output.global_index] for output in car.outputs}
+    assert values[Car.FuelConsumption] == pytest.approx(0.3, rel=1e-12)
+    expected_watt = 0.3 * Car.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER * 3600.0 * 1000.0 / 900.0
+    assert values[Car.DieselPowerInWatt] == pytest.approx(expected_watt, rel=1e-12)
+    assert values[Car.DrivingPowerInWatt] == pytest.approx(expected_watt, rel=1e-12)

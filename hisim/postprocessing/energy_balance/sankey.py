@@ -33,8 +33,8 @@ the ambient-heat rejection links and the explicitly marked cooling electricity o
 device's seasonal EER is readable from the flow widths without repurposing a carrier key. Likewise, ``hydrogen``
 stays the pure ``HYDROGEN``-carrier filter while ``hydrogen_subsystem`` (bead hisim-svh4) isolates hydrogen and CHP
 devices with their electricity, fuel, storage, heat and losses, and a run with any ``VEHICLE_ELECTRICITY``,
-``DRIVING`` or ``DIESEL`` link gets ``mobility`` (bead hisim-cw22) isolating charging electricity or diesel, losses,
-traction battery storage and driving energy. Links are coloured by
+``VEHICLE_DIESEL``, ``DRIVING`` or ``DIESEL`` link gets ``mobility`` (bead hisim-cw22) isolating charging electricity
+or diesel, losses, traction battery storage and driving energy. Links are coloured by
 carrier with the colour-blind-safe Okabe-Ito palette; the renderer is plotly (D4).
 
 ``energy_sankey.json`` keeps every edge of every view. :class:`SankeyDrawing` decides what a view's HTML draws
@@ -318,8 +318,9 @@ class SankeyDiagram:
     #: The colour of each carrier's links, from the colour-blind-safe Okabe-Ito palette (hisim-energy-sankeys-9uoo.18). The
     #: bought fuels and district heat share one colour: their supply nodes tell them apart. Okabe-Ito has eight colours, so
     #: the carriers beyond them take colours of Paul Tol's colour-blind-safe muted palette: driving olive, the vehicle
-    #: electricity a car battery gives its car indigo, a darker blue than the electricity it was charged with, and the
-    #: electricity of a wind turbine the run does not model teal.
+    #: electricity a car battery gives its car indigo, a darker blue than the electricity it was charged with, vehicle
+    #: diesel wine, a darker reddish purple than bought fuels, and the electricity of a wind turbine the run does not
+    #: model teal.
     CARRIER_COLOURS: ClassVar[Mapping[lt.EnergyBalanceCarrier, str]] = {
         lt.EnergyBalanceCarrier.ELECTRICITY: "#0072B2",
         lt.EnergyBalanceCarrier.NATURAL_GAS: "#CC79A7",
@@ -337,6 +338,7 @@ class SankeyDiagram:
         lt.EnergyBalanceCarrier.SOLAR: "#F0E442",
         lt.EnergyBalanceCarrier.DRIVING: "#999933",
         lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY: "#332288",
+        lt.EnergyBalanceCarrier.VEHICLE_DIESEL: "#882255",
         lt.EnergyBalanceCarrier.WIND_ELECTRICITY: "#44AA99",
     }
     #: The colour of a link without a carrier: a converter's residual.
@@ -362,10 +364,11 @@ class SankeyDiagram:
     )
     #: The name of the explicit multi-carrier mobility view, beside the pure per-carrier filters.
     MOBILITY: ClassVar[str] = "mobility"
-    #: The carriers whose presence triggers the mobility view (electric car battery discharge, driving, diesel).
+    #: The carriers whose presence triggers the mobility view (electric car battery discharge, vehicle diesel, driving, diesel).
     MOBILITY_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
         {
             lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value,
+            lt.EnergyBalanceCarrier.VEHICLE_DIESEL.value,
             lt.EnergyBalanceCarrier.DRIVING.value,
             lt.EnergyBalanceCarrier.DIESEL.value,
         }
@@ -590,8 +593,8 @@ class SankeyDiagram:
     def mobility_links(cls, links: Sequence[SankeyLink], kinds: Optional[Mapping[str, NodeKind]] = None) -> List[SankeyLink]:
         """The edges of the mobility subsystem: charging electricity or diesel, losses, storage and driving energy.
 
-        A run has a mobility subsystem whenever it contains any ``VEHICLE_ELECTRICITY``, ``DRIVING`` or ``DIESEL``
-        link (bead hisim-cw22). The mobility devices are the components participating in those links (for example the
+        A run has a mobility subsystem whenever it contains any ``VEHICLE_ELECTRICITY``, ``VEHICLE_DIESEL``,
+        ``DRIVING`` or ``DIESEL`` link (bead hisim-cw22). The mobility devices are the components participating in those links (for example the
         car and its traction battery, or a diesel car and its fuel tank) plus any dedicated upstream electric
         charger/wallbox transferring electricity exclusively to mobility devices whose own non-storage inputs are all
         electricity. Beside the seed links themselves, the view keeps:
@@ -696,7 +699,7 @@ class SankeyDiagram:
         :meth:`cooling_links` when the run has a ``COOLING`` link (owner decision of 2026-12-17, bead hisim-i7yq).
         Likewise, ``hydrogen_subsystem`` is emitted by :meth:`hydrogen_links` whenever the run has hydrogen or CHP
         links (bead hisim-svh4), and ``mobility`` is emitted by :meth:`mobility_links` whenever the run has any
-        ``VEHICLE_ELECTRICITY``, ``DRIVING`` or ``DIESEL`` link (bead hisim-cw22).
+        ``VEHICLE_ELECTRICITY``, ``VEHICLE_DIESEL``, ``DRIVING`` or ``DIESEL`` link (bead hisim-cw22).
 
         Args:
             links: Every edge of the run.

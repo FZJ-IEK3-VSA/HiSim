@@ -111,11 +111,23 @@ class Car(cp.PhysicsComponent):
     (``EnergyBalanceCarrier.VEHICLE_ELECTRICITY``), the electricity that flows from the car battery into the car's
     drive past every meter, so that no electricity meter reads it. Its ``ElectricityOutput``, the electricity it uses
     to drive, is its ``PRODUCTION`` port of driving energy, which leaves the system at the ``driving`` node. The
-    energy balance then checks in every step that the battery gave the car what it used. A diesel car declares no
-    energy port yet.
+    energy balance then checks in every step that the battery gave the car what it used.
+
+    A diesel car buys its fuel at a filling station, past every meter of the house: its output ``DieselPowerInWatt``
+    converts ``FuelConsumption`` (in litres) via :attr:`DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER` and carries the
+    car's unmetered ``CONSUMPTION`` port of vehicle diesel (``EnergyBalanceCarrier.VEHICLE_DIESEL``) from the
+    ``diesel supply`` boundary node (owner decision Q1, Option A of 2026-12-26 on bead
+    ``hisim-diesel-car-ports-q3v8``). Its ``DrivingPowerInWatt`` is its ``PRODUCTION`` port of driving energy,
+    leaving the system at the ``driving`` node.
     """
 
     cost_relevance = CostRelevance.PRICED
+
+    #: Lower heating value (net calorific value, NCV / Hi) of road diesel (DIN EN 590) in kWh/l:
+    #: Umweltbundesamt / AG Energiebilanzen (42.6 MJ/kg at ~0.83 kg/l ≈ 35.3 MJ/l ≈ 9.8 kWh/l);
+    #: matches ``CalorificBasis.reported_for(LoadTypes.DIESEL) == CalorificBasis.NET`` and
+    #: ``CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER``.
+    DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER: ClassVar[float] = 9.8
 
     # Inputs
     #: The distance the car drives in the step, in m.
@@ -126,6 +138,10 @@ class Car(cp.PhysicsComponent):
     # Outputs
     FuelConsumption = "FuelConsumption"
     ElectricityOutput = "ElectricityOutput"
+    #: The diesel power the car consumes while driving, in W (diesel car only).
+    DieselPowerInWatt = "DieselPowerInWatt"
+    #: The driving power the diesel car delivers while driving, in W (diesel car only).
+    DrivingPowerInWatt = "DrivingPowerInWatt"
 
     def __init__(
         self,
@@ -194,6 +210,35 @@ class Car(cp.PhysicsComponent):
                 ],
                 output_description="Diesel Consumption of the car while driving [l].",
             )
+            self.diesel_power_channel: cp.ComponentOutput = self.add_output(
+                object_name=self.component_name,
+                field_name=self.DieselPowerInWatt,
+                load_type=lt.LoadTypes.DIESEL,
+                unit=lt.Units.WATT,
+                postprocessing_flag=[lt.ComponentType.CAR],
+                output_description=(
+                    "The diesel power the car consumes while driving, in W: FuelConsumption in litres times "
+                    "the lower heating value of diesel per step duration."
+                ),
+                aggregation=lt.OutputAggregation.MEAN,
+                # bought at a filling station past every meter of the house, from 'diesel supply'
+                energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.VEHICLE_DIESEL),
+            )
+            self.driving_power_channel: cp.ComponentOutput = self.add_output(
+                object_name=self.component_name,
+                field_name=self.DrivingPowerInWatt,
+                load_type=lt.LoadTypes.DIESEL,
+                unit=lt.Units.WATT,
+                postprocessing_flag=[lt.ComponentType.CAR],
+                output_description=(
+                    "The driving power the diesel car delivers while driving, in W: equal to DieselPowerInWatt, "
+                    "leaving the system at the driving node."
+                ),
+                aggregation=lt.OutputAggregation.MEAN,
+                energy_port=EnergyPort(
+                    lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.DRIVING, environment=lt.EnvironmentNode.DRIVING
+                ),
+            )
         self.add_default_connections(self.get_default_connections_from_car_driving())
         if self.config.fuel == lt.LoadTypes.ELECTRICITY:
             self.add_default_connections(self.get_default_connections_from_car_battery())
@@ -252,7 +297,16 @@ class Car(cp.PhysicsComponent):
             liters_used = (
                 driven_distance_in_meter * self.config.consumption_per_km * 1e-3
             )  # conversion meter to kilometer
+            diesel_power_in_watt = (
+                liters_used
+                * self.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER
+                * 3600.0
+                * 1000.0
+                / self.my_simulation_parameters.seconds_per_timestep
+            )
             stsv.set_output_value(self.fuel_consumption, liters_used)
+            stsv.set_output_value(self.diesel_power_channel, diesel_power_in_watt)
+            stsv.set_output_value(self.driving_power_channel, diesel_power_in_watt)
 
     def get_component_kpi_entries(
         self,
@@ -291,9 +345,7 @@ class Car(cp.PhysicsComponent):
                 and output.unit == lt.Units.LITER
             ):
                 consumption_in_liter = round(sum(postprocessing_results.iloc[:, index]), 1)
-                # heating value: https://nachhaltigmobil.schule/leistung-energie-verbrauch/#:~:text=Benzin%20hat%20einen%20Heizwert%20von,9%2C8%20kWh%20pro%20Liter.
-                heating_value_of_diesel_in_kwh_per_liter = 9.8
-                consumption_in_kwh = round((heating_value_of_diesel_in_kwh_per_liter * consumption_in_liter), 1)
+                consumption_in_kwh = round((self.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER * consumption_in_liter), 1)
 
                 diesel_demand_in_liter_kpi_entry = KpiEntry(
                     name="Diesel demand for driving",

@@ -224,6 +224,7 @@ class StratifiedLayers:
             tap_temperature_c: Warm tap temperature ``T_warm``, in °C.
             mains_water_temperature_c: Cold mains water temperature ``T_cold``, in °C.
             dt_s: Simulation step duration ``dt``, in s, > 0.
+            allow_upward_circuits: Whether a circuit may leave the tank above the height it enters, as one that draws heat does.
 
         Returns:
             A validated :class:`StratifiedLayers` instance.
@@ -542,7 +543,7 @@ class StratifiedLayers:
                 coil_flows_kg_per_s=coil_flows_kg_per_s,
                 tap_draw_kg_per_s=demand_kg_per_s,
             )
-            max_outflow = max(max(outflows_no_tap), max(outflows_full_tap))
+            max_outflow = max(*outflows_no_tap, *outflows_full_tap)
         return max_outflow * self.dt_s / self.layer_mass_kg
 
     def number_of_substeps(

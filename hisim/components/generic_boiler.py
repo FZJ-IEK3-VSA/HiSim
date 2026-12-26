@@ -10,7 +10,6 @@ The Generic boiler controller can be set as modulating controller (which is ofte
 and as non-modulating on_off controller (which is used especially for pellet and wood chip heating).
 """
 
-# Owned
 import math
 from dataclasses import dataclass, field
 from enum import Enum, unique
@@ -36,11 +35,11 @@ from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-i
 from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import HeatingMode
 from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
-from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint
 
@@ -226,7 +225,6 @@ class GenericBoilerConfig(ConfigBase):
     #: through ``WaterInputMassFlowSh`` and passes it on. The build refuses a loop with no or two pump owners, so a
     #: wrong value is named there.
     pumps_space_heating_loop: bool = True
-    consumption_in_kilowatt_hour: float = 0.0
 
     def __post_init__(self) -> None:
         """Refuse an impossible seasonal efficiency or installation year, and an unusable maximum flow or lift.
@@ -1165,7 +1163,9 @@ class GenericBoiler(PhysicsComponent):
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, fuel_carrier),
         )
         rated_boiler_w = float(concrete(self.config.maximal_thermal_power_in_watt))
-        boiler_stat = StatisticTag(lt.StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=rated_boiler_w) if math.isfinite(rated_boiler_w) and rated_boiler_w > 0.0 else None
+        boiler_stat = (
+            StatisticTag(lt.StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=rated_boiler_w) if math.isfinite(rated_boiler_w) and rated_boiler_w > 0.0 else None
+        )
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
             self.component_name, self.ThermalPowerGenerationSh, lt.LoadTypes.HEATING, lt.Units.WATT,
             output_description=f"here a description for {self.ThermalPowerGenerationSh} will follow.", statistic=boiler_stat,
@@ -2652,7 +2652,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         return [
             ComponentConnection(GenericBoilerController.WaterTemperatureInputFromWaterStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
-            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromWaterStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
+            ComponentConnection(
+                GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromWaterStorageInCelsius,
+                storage_classname,
+                "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
+            ),
         ]
 
     def get_default_connections_from_stratified_hot_water_storage(self) -> List[ComponentConnection]:
@@ -2663,8 +2667,14 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Get default connections from DHW storage."""
         return [
             ComponentConnection(GenericBoilerController.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
-            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"),
-            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
+            ComponentConnection(
+                GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"
+            ),
+            ComponentConnection(
+                GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius,
+                storage_classname,
+                "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
+            ),
         ]
 
     def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:

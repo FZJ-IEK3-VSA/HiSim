@@ -299,7 +299,7 @@ by the class path; nothing else in the file changes:
 ```yaml
 components:
   DHWStorage:
-    class: hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage   # was hisim.components.simple_water_storage.SimpleDHWStorage
+    class: hisim.components.stratified_dhw_storage.StratifiedDHWStorage   # was hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard
 ```
 
@@ -631,7 +631,7 @@ change to the controllers' set points or an L2 signal, never to the tank.
 
 ### 4.7 Configuration, presets, sizing
 
-`StratifiedDHWStorageConfig` (`MAIN_CLASS = "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage"`)
+`StratifiedDHWStorageConfig` (`MAIN_CLASS = "hisim.components.stratified_dhw_storage.StratifiedDHWStorage"`)
 has the fields of `SimpleDHWStorageConfig` (§4.1, with the same sizing laws) and these plain fields, which nothing in
 the surrounding system decides:
 
@@ -725,7 +725,7 @@ output names; the import of the stratified module that this needs is one more wi
 stratified class declares its own `get_default_connections_from_*` for the same six partners, with the same lists as
 the mixed class. T12 checks both directions.
 
-**The rest of the system.** `hisim energy-system describe hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage`
+**The rest of the system.** `hisim energy-system describe hisim.components.stratified_dhw_storage.StratifiedDHWStorage`
 works from the dotted path, as for every class; `hisim energy-system schema` finds the class by walking the package
 (`schema_classes.py`); the energy-system loader imports the class path a file states (`classes.py`); the recorder
 writes the class of the instance a Python setup built, so a setup that builds `StratifiedDHWStorage` records it.

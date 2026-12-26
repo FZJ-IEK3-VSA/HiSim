@@ -16,7 +16,9 @@ import pytest
 from hisim import component as cp, loadtypes as lt
 from hisim.cli_setup_rules import SetupRuleCommands
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort
+from hisim.energy_system.rules import ALL_RULES
 from hisim.postprocessing.energy_balance.ports import LoopFault
 from hisim.setup_rules.energy_ports import (
     EnergyPortRule,
@@ -28,8 +30,6 @@ from hisim.setup_rules.energy_ports import (
     ReceiverUnambiguous,
     RoomHeatNeedsReceiver,
 )
-from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_system.rules import ALL_RULES
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, Skip
 from hisim.setup_rules.subjects import BuiltSystem

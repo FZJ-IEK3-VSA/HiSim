@@ -14,6 +14,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.component import FluidLoopPortSet
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import FluidLoop, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.fluid_loops import FluidLoopWalk
 from hisim.setup_rules.energy_ports import EnergyPortRule
@@ -29,7 +30,6 @@ from hisim.setup_rules.fluid_loops import (
     TemperatureFollowsFlow,
     WiredWhole,
 )
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.setup_rules.subjects import BuiltSystem

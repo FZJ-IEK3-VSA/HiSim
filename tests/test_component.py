@@ -791,8 +791,8 @@ def test_component_input_allow_unconnected_mandatory_default() -> None:
 def test_connect_inputs_raises_for_unconnected_mandatory() -> None:
     """Test that the build refuses an unconnected mandatory input with a ValueError (the setup rule CB-06)."""
     from hisim.component_wrapper import ComponentWrapper
-    from hisim.setup_rules.components import MandatoryInputConnected
     from hisim.contracts.setup_kind import SetupKind
+    from hisim.setup_rules.components import MandatoryInputConnected
     from hisim.setup_rules.rule import RuleStage
     from hisim.setup_rules.subjects import BuiltSystem
 

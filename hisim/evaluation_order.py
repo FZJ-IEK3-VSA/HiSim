@@ -11,29 +11,9 @@ a kind base class of :mod:`hisim.component`, such as :class:`~hisim.component.Ph
 """
 
 from dataclasses import dataclass
-from typing import AbstractSet, Dict, FrozenSet, List, Sequence, Set, Tuple, Type
+from typing import AbstractSet, ClassVar, Dict, FrozenSet, List, Sequence, Set, Tuple, Type
 
-from hisim.component import (
-    Component,
-    ComponentKinds,
-    DataSourceComponent,
-    L1ControllerComponent,
-    L2ControllerComponent,
-    MeterComponent,
-    PhysicsComponent,
-)
-
-#: The order in which the kinds of components are evaluated within a pass (:func:`evaluation_positions`): what
-#: reads nothing first, then the controllers from the coordinating level down, so that a command reaches its
-#: device in the same pass, then the devices, and the meters, which nothing reads, last. Each kind is a kind base
-#: class of :mod:`hisim.component` (:class:`hisim.component.ComponentKinds`).
-EVALUATION_ORDER_OF_KINDS: Tuple[Type[Component], ...] = (
-    DataSourceComponent,
-    L2ControllerComponent,
-    L1ControllerComponent,
-    PhysicsComponent,
-    MeterComponent,
-)
+from hisim.component import Component, ComponentKinds, DataSourceComponent, L1ControllerComponent, L2ControllerComponent, MeterComponent, PhysicsComponent
 
 
 @dataclass(frozen=True)
@@ -46,6 +26,18 @@ class EvaluationOrder:
     (:meth:`hisim.simulator.Simulator.evaluation_positions`) and the order of one kind alone
     (:meth:`PhysicsOrder.ordered`, :meth:`L2Order.ordered`).
     """
+
+    #: The order in which the kinds of components are evaluated within a pass (:func:`evaluation_positions`): what
+    #: reads nothing first, then the controllers from the coordinating level down, so that a command reaches its
+    #: device in the same pass, then the devices, and the meters, which nothing reads, last. Each kind is a kind base
+    #: class of :mod:`hisim.component` (:class:`hisim.component.ComponentKinds`).
+    KINDS: ClassVar[Tuple[Type[Component], ...]] = (
+        DataSourceComponent,
+        L2ControllerComponent,
+        L1ControllerComponent,
+        PhysicsComponent,
+        MeterComponent,
+    )
 
     #: The positions of the components the order covers, in the order a pass evaluates them: all components for a
     #: pass, the physics or L2 positions alone for the order of one kind.
@@ -265,7 +257,7 @@ def evaluation_positions(
 ) -> EvaluationOrder:
     """Return the positions of components in the order a pass evaluates them, from their kinds and their wiring.
 
-    The components are evaluated kind by kind, in :data:`EVALUATION_ORDER_OF_KINDS`. Components of one kind keep
+    The components are evaluated kind by kind, in :attr:`EvaluationOrder.KINDS`. Components of one kind keep
     the order they were added in, with two exceptions. An L2 controller that reads another L2 controller's output
     comes after it (:class:`L2Order`). Among the physics, every device an L1 controller commands goes before the
     other physics the controller reads (:class:`PhysicsOrder`). For example, the kinds (physics, L1 controller,
@@ -285,7 +277,7 @@ def evaluation_positions(
     Raises:
         ValueError: If ``kinds`` and ``sources`` differ in length.
     """
-    rank_of_kind = {kind: rank for rank, kind in enumerate(EVALUATION_ORDER_OF_KINDS)}
+    rank_of_kind = {kind: rank for rank, kind in enumerate(EvaluationOrder.KINDS)}
     by_kind = sorted(range(len(kinds)), key=lambda position: rank_of_kind[kinds[position]])
     l2 = L2Order.ordered(kinds, sources)
     ordered_l2 = iter(l2.positions)

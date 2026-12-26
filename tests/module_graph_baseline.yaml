@@ -6,7 +6,7 @@
 # imports: import statements (module level or in a function); type_checking_imports: under TYPE_CHECKING only;
 # string_imports: importlib.import_module, __import__ or a module name passed to a call, outside a registry.
 imports:
-- {importer: "hisim.config.context", imported: "hisim.components.building.information", name: "BuildingInformation", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
+- {importer: "hisim.config.context", imported: "hisim.components.building.model_parameters", name: "BuildingModelParameters", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
 - {importer: "hisim.economics.adapter", imported: "hisim.config", name: "concrete", count: 1, bead: "hisim-seam-economics-input-5d07"}
 - {importer: "hisim.postprocessing.chart_selection", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.energy_balance.export", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}

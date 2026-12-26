@@ -24,7 +24,7 @@ import contextlib
 import time
 from enum import IntEnum
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Iterator
 
 from hisim import log
 
@@ -45,12 +45,11 @@ class VerifyExitCode(IntEnum):
 LOG_DIRECTORY = "logs"
 
 
-def verify(out: Path, base_files_directory: Optional[Path] = None) -> VerifyExitCode:
+def verify(out: Path) -> VerifyExitCode:
     """Run tier 1 over the whole probe set, write the report into *out*, and print a summary.
 
     Args:
         out: The report directory.
-        base_files_directory: Where the recorded twins live; ``energy_systems/`` when omitted.
 
     Returns:
         :attr:`VerifyExitCode.FAILED` when the report lists a failure, else
@@ -61,7 +60,7 @@ def verify(out: Path, base_files_directory: Optional[Path] = None) -> VerifyExit
 
     started = time.perf_counter()
     with hisim_log_in(out / LOG_DIRECTORY):
-        report = VerificationRunner(base_files_directory).run()
+        report = VerificationRunner().run()
     document = ReportWriter.write(report, out)
     elapsed = time.perf_counter() - started
     summary = document["summary"]

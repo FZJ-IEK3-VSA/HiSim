@@ -51,11 +51,14 @@ from referencing.jsonschema import DRAFT202012
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.cooling_unit import CoolingUnit
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.planned_condition import PlannedCondition
+from hisim.renovisor.pv_arrays import as_float as _as_float
 from hisim.renovisor.request_bounds import (
     Bound,
     BoundsTable,
-    as_float as _as_float,
     derived_collector_area_violations,
     is_number as _is_number,
     photovoltaic_extension_violations,
@@ -1390,13 +1393,14 @@ class Building:
 class Occupancy:
     """Who lives in the dwelling, and how they use it.
 
-    In the MVP none of it reaches the simulation: every household is the predefined CHR01 couple
-    (decision D-C). ``pv_self_consumption_optimised`` is written by a measure only: the inventory
-    has no key for it (calculation-request.md §5, item 3).
+    The number of residents does not choose the household that is simulated, which is always the predefined CHR01 couple.
+    ``pv_self_consumption_optimised`` is what the measure ``optimize_behaviour_for_self_consumption_of_pv`` says, planned or
+    performed already.
 
     Args:
         number_of_residents: How many people live there, the inventory's ``residents_count``.
-        pv_self_consumption_optimised: Whether the household shifts loads into the sunshine.
+        pv_self_consumption_optimised: Whether the household has the measure. An energy manager then runs its heat pump on
+            surplus solar power, if it has a heat pump and photovoltaics.
     """
 
     number_of_residents: int
@@ -1420,7 +1424,7 @@ class Heating:
     writes the ratings it states for the new one.
 
     Args:
-        type_of_system: The generator, which selects the base file.
+        type_of_system: The generator, which selects the starting energy system.
         flow_temperature_in_celsius: The heating circuit's design flow temperature, the inventory's
             ``heat_distribution_system.design_flow_temperature_in_celsius``.
         heatpump_scop_en14825_w35: The heat pump's rated SCOP for the low-temperature application.
@@ -1487,24 +1491,6 @@ class HotWater:
             volume_heating_water_storage_in_liter=None if volume is None else float(volume),
             tank_and_pipe_insulated=_boolean(raw.get("tank_and_pipe_insulated")),
         )
-
-
-@dataclass(frozen=True)
-class PvSystem:
-    """A photovoltaic installation as its face records describe it.
-
-    :class:`~hisim.renovisor.pv_arrays.PvInstallation` turns the records into the arrays that are simulated.
-
-    Args:
-        faces: One record per face of the roof; empty for a building that has an installation nobody has described.
-    """
-
-    faces: Tuple[Mapping[str, Any], ...] = ()
-
-    @classmethod
-    def from_dict(cls, raw: Mapping[str, Any]) -> "PvSystem":
-        """Build the photovoltaic block from the renovated house."""
-        return cls(faces=tuple(raw.get("faces") or ()))
 
 
 @dataclass(frozen=True)
@@ -1596,8 +1582,9 @@ class House:
         hot_water: How hot water is made; ``None`` means the translator's own default applies.
         ventilation, temperature_control, appliances: The three optional blocks that carry one or
             two fields each; the inventory states the ventilation type, a measure writes the rest.
-        pv_system, battery, solar_thermal_system: The three optional devices. The household's cars
-            (``vehicles``) reach no part of the house model: HiSim simulates no car yet.
+        battery, solar_thermal_system: The two optional devices. The solar arrays are not among them:
+            :class:`~hisim.renovisor.pv_arrays.PvInstallation` reads them from the request. The household's
+            cars (``vehicles``) reach no part of the house model: HiSim simulates no car yet.
     """
 
     building: Building
@@ -1609,7 +1596,6 @@ class House:
     air_tightness: Optional[AirTightness] = None
     temperature_control: Optional[TemperatureControl] = None
     white_appliances: Optional[WhiteAppliances] = None
-    pv_system: Optional[PvSystem] = None
     battery: Optional[Battery] = None
     solar_thermal_system: Optional[SolarThermal] = None
 
@@ -1639,7 +1625,6 @@ class House:
             air_tightness=_member(AirTightness, ventilation.get("air_tightness")),
             temperature_control=_member(TemperatureControl, control.get("type_of_system")),
             white_appliances=_member(WhiteAppliances, appliances.get("white_appliances")),
-            pv_system=cls._block(PvSystem, raw.get("pv_system")),
             battery=cls._block(Battery, raw.get("battery")),
             solar_thermal_system=cls._block(SolarThermal, raw.get("solar_thermal_system")),
         )
@@ -1906,6 +1891,8 @@ class FaceRecords:
     face a record names to be one face it can find. Of the contract's refusals on faces this class implements the
     ones that make that lookup fail or the collector's area unknowable; the rest are left to the
     backend's contract validation (calculation-request.md §6, where each is listed with its reason).
+    Two refusals follow from giving every solar array the name of its face: two photovoltaic records on one face, and an
+    angle above 0 that is too small to stand in a name.
     Example: a plan's ``faces: [{azimuth_in_degree: 90, tilt_in_degree: 30, ...}]`` on a roof whose
     only face is ``{azimuth_in_degree: 180, tilt_in_degree: 30}`` is ``inventory.contradiction``.
     """
@@ -1993,7 +1980,8 @@ class FaceRecords:
         is ``inventory.contradiction``. The collector's known areas are summed as the translator sums
         them and refused with ``range.exceeded`` when the total leaves :attr:`Bounds.COLLECTOR_AREA_IN_M2`.
         For a photovoltaic system a second record on one face, or a second one naming no face, is
-        ``inventory.contradiction``: every face is one array, so one of the two would be lost.
+        ``inventory.contradiction``: every face is one array, so one of the two would be lost. An azimuth or a tilt of its
+        records above 0 and below :attr:`~hisim.renovisor.pv_arrays.PvArray.SMALLEST_NAMED_ANGLE_IN_DEGREE` is ``range.exceeded``.
 
         Args:
             inventory: The request's ``home_inventory``.
@@ -2076,35 +2064,6 @@ class InventoryRules:
     generator heats, whatever the generator.
     """
 
-    #: An insulation measure on the building -> (the inventory path the building states, the values
-    #: that contradict it, the phrase the message uses). Contract: "A measure also has to fit the
-    #: building as stated".
-    FITS: ClassVar[Dict[str, Tuple[str, Tuple[Any, ...], str]]] = {
-        "rafter_insulation": ("building_config.envelope_details.roof.shape", ("flat",), "a roof that is not flat"),
-        "rolled_out_attic_insulation": (
-            "building_config.general.attic", ("none", "conditioned"), "an attic that is unconditioned",
-        ),
-        "top_floor_ceiling_insulation": ("building_config.general.attic", ("conditioned",), "an attic that is not conditioned"),
-        "basement_ceiling_insulation": (
-            "building_config.general.basement", ("none", "conditioned"), "a basement that is unconditioned",
-        ),
-        "basement_internal_insulation": (
-            "building_config.general.basement", ("none", "unconditioned"), "a basement that is conditioned",
-        ),
-        "basement_external_insulation": (
-            "building_config.general.basement", ("none", "unconditioned"), "a basement that is conditioned",
-        ),
-        "external_foundation_insulation": (
-            "building_config.general.basement", ("unconditioned", "conditioned"), "no basement",
-        ),
-        "suspended_ground_floor_insulation": (
-            "building_config.envelope_details.floor.suspended", (False,), "a floor that is not stated as solid",
-        ),
-        "solid_ground_floor_insulation": (
-            "building_config.envelope_details.floor.suspended", (True,), "a floor that is not stated as suspended",
-        ),
-    }
-
     #: The measures whose ``installation_year`` may not precede the construction year (contract:
     #: "of an insulation measure, of the shading and of the window covers").
     DATED_AFTER_CONSTRUCTION: ClassVar[Tuple[str, ...]] = (*Bounds.INSULATION_MEASURES, "window_shading", "window_thermal_covers")
@@ -2165,20 +2124,11 @@ class InventoryRules:
     @classmethod
     def _fits(cls, inventory: Mapping[str, Any], measures: Mapping[str, Any]) -> List[Problem]:
         """Refuse an insulation occurrence the stated building contradicts."""
-        problems: List[Problem] = []
-        for measure_id, (where, contradicting, needs) in cls.FITS.items():
-            if not isinstance(measures.get(measure_id), Mapping):
-                continue
-            stated = _read(inventory, where)
-            if stated is not None and stated in contradicting:
-                problems.append(
-                    cls._problem(
-                        InventoryPaths.occurrence(measure_id),
-                        f"{InventoryPaths.ROOT}.{where} = {stated!r}",
-                        f"{measure_id} needs {needs}",
-                    )
-                )
-        return problems
+        return [
+            Problem(InventoryPaths.occurrence(measure_id), ProblemCode.INVENTORY_CONTRADICTION, why)
+            for measure_id in HouseNeeds.BY_MEASURE
+            if isinstance(measures.get(measure_id), Mapping) and (why := HouseNeeds.contradiction(inventory, measure_id)) is not None
+        ]
 
     @classmethod
     def _cavity(cls, inventory: Mapping[str, Any], measures: Mapping[str, Any]) -> List[Problem]:
@@ -2282,29 +2232,16 @@ class InventoryRules:
         if not isinstance(unit, Mapping):
             return []
         problems: List[Problem] = []
-        for option in ("cooling_rating_points", "heating_rating_points"):
-            seen: Dict[Any, int] = {}
+        for option in CoolingUnit.RATING_POINTS:
             for index, point in enumerate(unit.get(option) or []):
                 where = f"{InventoryPaths.occurrence_option('air_conditioners', option)}[{index}]"
                 problems.extend(
-                    Problem(
-                        path=f"{where}.{name}",
-                        code=ProblemCode.MEASURE_OPTION_MISSING,
-                        message=f"every record of '{option}' of 'air_conditioners' states '{name}'",
-                    )
+                    Problem(f"{where}.{name}", ProblemCode.MEASURE_OPTION_MISSING, f"every record of '{option}' of 'air_conditioners' states '{name}'")
                     for name in CatalogueTable.required_fields("air_conditioners", option)
                     if isinstance(point, Mapping) and name not in point
                 )
-                temperature = point.get("outdoor_temperature_in_celsius") if isinstance(point, Mapping) else None
-                if temperature is None:
-                    continue
-                path = f"{where}.outdoor_temperature_in_celsius"
-                if temperature in seen:
-                    problems.append(
-                        cls._problem(path, f"{option}[{seen[temperature]}]", f"two {option} at {temperature} °C")
-                    )
-                seen.setdefault(temperature, index)
-        return problems
+        repeated = CoolingUnit.repeated_temperatures(unit, InventoryPaths.occurrence("air_conditioners"))
+        return problems + [Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in repeated]
 
 
 def emitter_type_written_by_plan(planned_emitter: Any, house_emitter: Any) -> Any:
@@ -2346,7 +2283,7 @@ class SemanticChecks:
     )
 
     #: The fuel and the boiler type of the ``GenericBoiler`` each boiler generator runs: the
-    #: twin's preset (``BaseFiles.BY_GENERATOR``) with the re-typing of ``BaseFiles.BOILER_TYPE``.
+    #: twin's preset (``GeneratorBlueprints.BY_GENERATOR``) with the re-typing of ``GeneratorBlueprints.BOILER_TYPE``.
     #: ``tests/renovisor/test_translate.py`` pins this table to the translated twins;
     #: ``translate._boiler_installation_year`` reads the fuel.
     BOILER_FUEL_AND_TYPE: ClassVar[Dict[HeatGenerator, Tuple[lt.LoadTypes, BoilerType]]] = {
@@ -2466,17 +2403,19 @@ class SemanticChecks:
         """
         inventory = document[InventoryPaths.ROOT]
         measures = document[InventoryPaths.PACKAGE]["measures"]
-        problems: List[Problem] = []
-        problems.extend(cls._required(inventory))
-        problems.extend(Bounds.problems(document))
+        problems: List[Problem] = [*cls._required(inventory), *Bounds.problems(document)]
         problems.extend(cls._country(inventory))
         problems.extend(cls._states(inventory))
         problems.extend(cls._unsupported(inventory, measures))
         problems.extend(cls._heat_pump_ratings(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
+        problems.extend(Problem(path, ProblemCode.MEASURE_OPTION_MISSING, why) for path, why in PlannedCondition.refusals(measures))
+        problems.extend(Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in HouseNeeds.refusals(inventory, measures))
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
+        problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, why) for path, why in CoolingUnit.refusals(inventory, measures))
+        problems.extend(Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in CoolingUnit.repeated_in_plan(measures))
         problems.extend(cls._cost_bands(measures))
         problems.extend(cls._set_point_below_emitter_return(inventory, measures))
         problems.extend(cls._emitters_without_water_circuit(inventory, measures))
@@ -2703,7 +2642,7 @@ class SemanticChecks:
     def _required(cls, inventory: Mapping[str, Any]) -> List[Problem]:
         """Refuse an inventory without one of HiSim's required leaves, or without the type of its heat generator.
 
-        The generator selects the base file and no typology supplies one, so the building's
+        The generator selects the starting energy system and no typology supplies one, so the building's
         ``heating_system`` must be stated with its ``type_of_system``. Since contract ``7df3b02`` the
         key may be left out (the same statement as null) and an occurrence may be ``{}``; HiSim
         refuses both, at the key and at ``type_of_system``. ``none`` is refused as a state HiSim has
@@ -2724,7 +2663,7 @@ class SemanticChecks:
                 Problem(
                     path=InventoryPaths.occurrence(cls.HEATING_MEASURE[0]),
                     code=ProblemCode.REQUIRED_MISSING,
-                    message="the heat generator has to be stated: the base file is selected by it, and no typology default stands in",
+                    message="the heat generator has to be stated: it selects the starting energy system, and no typology default stands in",
                 )
             )
         elif isinstance(heating, Mapping) and heating.get(cls.HEATING_MEASURE[1]) is None:
@@ -2732,7 +2671,7 @@ class SemanticChecks:
                 Problem(
                     path=InventoryPaths.occurrence_option(*cls.HEATING_MEASURE),
                     code=ProblemCode.REQUIRED_MISSING,
-                    message="the heat generator's type has to be stated: the base file is selected by it, and no typology default stands in",
+                    message="the heat generator's type has to be stated: it selects the starting energy system, and no typology default stands in",
                 )
             )
         return problems
@@ -2740,7 +2679,7 @@ class SemanticChecks:
     #: The countries HiSim has houses and weather for and still refuses, each with the reason its refusal gives.
     #: Deleting a row accepts the country: a request then has to state its region, if it has any, and the capability
     #: document lists it, provided its probe states a region (``ProbeSet.VALUE_PRELUDE``).
-    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"}
+    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed roller shutters in a Spanish summer yet"}
 
     @classmethod
     def accepted_countries(cls) -> Tuple[str, ...]:
@@ -3243,7 +3182,7 @@ class SemanticChecks:
         The frontend copies two prices out of the contract's material table into the measure (§3.4):
         euro per square metre, or euro per kWp for the array. A minimum above the maximum, a negative
         price or a value that is not finite is a request problem and not something to price around:
-        an inverted band is refused by :class:`~hisim.economics.uncertainty.UncertainValue` in the
+        an inverted band is refused by :class:`~hisim.contracts.uncertainty.UncertainValue` in the
         middle of a build, and a negative one would publish a renovation that pays the owner. Every
         measure is checked, so a request with two bad blocks reports two problems.
 
@@ -3309,22 +3248,22 @@ class SemanticChecks:
 
     @classmethod
     def _tabula(cls, inventory: Mapping[str, Any]) -> List[Problem]:
-        """Refuse a dwelling the TABULA index cannot place: a typology the country has no rows of.
+        """Refuse a dwelling TABULA has no usable row for: a typology the country lacks, or a row whose roof is unclear.
 
         It runs only on a request with no other problem, since it reads the required leaves and the
         country as valid.
         """
-        from hisim.renovisor.tabula import BuildingCodeSelector, TabulaUnresolvable  # pylint: disable=import-outside-toplevel
+        from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCodeSelector, TabulaUnresolvable  # pylint: disable=import-outside-toplevel
 
         general = _read(inventory, "building_config.general") or {}
-        status = general.get("retrofit_status")
         try:
-            BuildingCodeSelector.select(
+            code = BuildingCodeSelector.select(
                 country=str(_read(inventory, "location.country_code")),
                 tabula_building_type=TabulaBuildingType(general["tabula_building_type"]),
                 construction_year=int(general["construction_year"]),
-                retrofit_status=None if status is None else RetrofitStatus(status),
+                retrofit_status=None if general.get("retrofit_status") is None else RetrofitStatus(general["retrofit_status"]),
             )
+            ArchetypeEnvelope.for_code(code, float(general["conditioned_floor_area_in_m2"]))
         except TabulaUnresolvable as error:
             return [Problem(path=InventoryPaths.TABULA_BUILDING_TYPE, code=ProblemCode.TABULA_UNRESOLVABLE, message=str(error))]
         return []

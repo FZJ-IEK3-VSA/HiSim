@@ -295,9 +295,9 @@ class StartUpProfile:
         Raises:
             ValueError: If ``elapsed_seconds`` is negative/non-finite or ``duration_in_seconds`` is not positive.
         """
-        if not (math.isfinite(elapsed_seconds) and elapsed_seconds >= 0.0):
+        if not elapsed_seconds >= 0.0:
             raise ValueError(f"Elapsed start-up time must be a finite duration of 0 s or more, got {elapsed_seconds!r} s.")
-        if not (math.isfinite(duration_in_seconds) and duration_in_seconds > 0.0):
+        if not duration_in_seconds > 0.0:
             raise ValueError(f"Step duration must be a finite duration above 0 s, got {duration_in_seconds!r} s.")
         tau = cls.THERMAL_TIME_CONSTANT_IN_SECONDS
         return 1.0 - (tau / duration_in_seconds) * math.exp(-elapsed_seconds / tau) * (
@@ -344,11 +344,11 @@ class StartUpProfile:
         *, elapsed_seconds: float, duration_in_seconds: float, hold_duration_in_seconds: float
     ) -> float:
         """Return the overlap of ``[elapsed_seconds, elapsed_seconds + duration_in_seconds]`` with ``[0, hold_duration]``, in s."""
-        if not (math.isfinite(elapsed_seconds) and elapsed_seconds >= 0.0):
+        if not elapsed_seconds >= 0.0:
             raise ValueError(f"Elapsed start-up time must be 0 s or more, got {elapsed_seconds!r} s.")
-        if not (math.isfinite(duration_in_seconds) and duration_in_seconds > 0.0):
+        if not duration_in_seconds > 0.0:
             raise ValueError(f"Duration must be above 0 s, got {duration_in_seconds!r} s.")
-        if not (math.isfinite(hold_duration_in_seconds) and hold_duration_in_seconds >= 0.0):
+        if not hold_duration_in_seconds >= 0.0:
             raise ValueError(f"Hold duration must be 0 s or more, got {hold_duration_in_seconds!r} s.")
         return max(0.0, min(elapsed_seconds + duration_in_seconds, hold_duration_in_seconds) - elapsed_seconds)
 
@@ -383,15 +383,15 @@ class StartUpProfile:
         Returns:
             Start-up excess electrical energy in J, 0 or more.
         """
-        if not (math.isfinite(elapsed_seconds) and elapsed_seconds >= 0.0):
+        if not elapsed_seconds >= 0.0:
             raise ValueError(f"Elapsed start-up time must be 0 s or more, got {elapsed_seconds!r} s.")
-        if not (math.isfinite(run_duration_in_seconds) and run_duration_in_seconds >= 0.0):
+        if not run_duration_in_seconds >= 0.0:
             raise ValueError(f"Active run duration must be 0 s or more, got {run_duration_in_seconds!r} s.")
-        if not (math.isfinite(commanded_electrical_power_in_watt) and commanded_electrical_power_in_watt >= 0.0):
+        if not commanded_electrical_power_in_watt >= 0.0:
             raise ValueError(
                 f"Commanded electrical power must be 0 W or more, got {commanded_electrical_power_in_watt!r} W."
             )
-        if not (math.isfinite(full_load_electrical_power_in_watt) and full_load_electrical_power_in_watt >= 0.0):
+        if not full_load_electrical_power_in_watt >= 0.0:
             raise ValueError(
                 f"Full-load electrical power must be 0 W or more, got {full_load_electrical_power_in_watt!r} W."
             )
@@ -482,19 +482,19 @@ class StartUpPhaseState:
                 f"Invalid start counts: starts_in_step={starts_in_step!r}, "
                 f"estimated_starts_in_step={estimated_starts_in_step!r}."
             )
-        if not (math.isfinite(full_load_electrical_power_in_watt) and full_load_electrical_power_in_watt >= 0.0):
+        if not full_load_electrical_power_in_watt >= 0.0:
             raise ValueError(
                 f"Full-load electrical power must be 0 W or more, got {full_load_electrical_power_in_watt!r} W."
             )
-        if not (math.isfinite(steady_state_electrical_power_in_watt) and steady_state_electrical_power_in_watt >= 0.0):
+        if not steady_state_electrical_power_in_watt >= 0.0:
             raise ValueError(
                 f"Steady-state electrical power must be 0 W or more, got {steady_state_electrical_power_in_watt!r} W."
             )
-        if not (math.isfinite(compressor_running_share) and 0.0 <= compressor_running_share <= 1.0):
+        if not 0.0 <= compressor_running_share <= 1.0:
             raise ValueError(f"Compressor running share must lie in [0, 1], got {compressor_running_share!r}.")
-        if not (math.isfinite(thermal_ramp_share_applied) and 0.0 < thermal_ramp_share_applied <= 1.0):
+        if not 0.0 < thermal_ramp_share_applied <= 1.0:
             raise ValueError(f"Applied thermal ramp share must lie in (0, 1], got {thermal_ramp_share_applied!r}.")
-        if not (math.isfinite(seconds_per_timestep) and seconds_per_timestep > 0.0):
+        if not seconds_per_timestep > 0.0:
             raise ValueError(f"Step length must be above 0 s, got {seconds_per_timestep!r} s.")
 
         # Compressor off (or passive cooling): reset start-up phase immediately with zero carry-over.

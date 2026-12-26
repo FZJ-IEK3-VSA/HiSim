@@ -18,12 +18,12 @@ import enum
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import Perspective, SubsidyMode, SubsidyModeKind
 from hisim.economics.results import RateOrigin
-from hisim.contracts.uncertainty import UncertainValue
 
 
 class ParameterKeys:

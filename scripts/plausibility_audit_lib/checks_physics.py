@@ -8,12 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from scripts.plausibility_audit_lib.models import (
-    DEFAULT_PV_POWER_DENSITY_IN_WATT_PER_M2,
-    REFRIGERANT_MAX_SUPPLY_IN_CELSIUS,
-    Finding,
-    find_first_column,
-)
+from scripts.plausibility_audit_lib.models import DEFAULT_PV_POWER_DENSITY_IN_WATT_PER_M2, REFRIGERANT_MAX_SUPPLY_IN_CELSIUS, Finding, find_first_column
 
 
 def _extract_roof_area_in_m2(
@@ -72,7 +67,9 @@ def check_sizing_plausibility(
         if isinstance(power_w, (int, float)) and power_w > 0:
             az = float(cfg.get("azimuth", 180.0) or 180.0)
             tilt = float(cfg.get("tilt", 30.0) or 30.0)
-            area_m2 = float(cfg["module_area_in_m2"]) if isinstance(cfg.get("module_area_in_m2"), (int, float)) else float(power_w) / DEFAULT_PV_POWER_DENSITY_IN_WATT_PER_M2
+            area_m2 = (
+                float(cfg["module_area_in_m2"]) if isinstance(cfg.get("module_area_in_m2"), (int, float)) else float(power_w) / DEFAULT_PV_POWER_DENSITY_IN_WATT_PER_M2
+            )
             pv_orientations[(az, tilt)] = pv_orientations.get((az, tilt), 0.0) + area_m2
 
     roof_area_m2 = _extract_roof_area_in_m2(realized_yaml, realized_audit)
@@ -107,7 +104,9 @@ def check_sizing_plausibility(
                     break
 
     bat_dis_kwh = next((v for _, (v, u, _, n) in flat_kpis.items() if v is not None and u.lower() == "kwh" and "battery discharging energy" in n.lower()), None)
-    hh_el_kwh = next((v for _, (v, u, _, n) in flat_kpis.items() if v is not None and u.lower() == "kwh" and "residents' total electricity consumption" in n.lower()), None)
+    hh_el_kwh = next(
+        (v for _, (v, u, _, n) in flat_kpis.items() if v is not None and u.lower() == "kwh" and "residents' total electricity consumption" in n.lower()), None
+    )
 
     if bat_cap_kwh is not None and bat_cap_kwh > 0:
         if bat_dis_kwh is not None and period_fraction > 0:
@@ -164,7 +163,14 @@ def check_sizing_plausibility(
                     )
 
     if balance:
-        buf_comp = next((c for c in balance.get("components") or [] if isinstance(c, dict) and "buffer" in str(c.get("component", "")).lower() and "dhw" not in str(c.get("component", "")).lower()), None)
+        buf_comp = next(
+            (
+                c
+                for c in balance.get("components") or []
+                if isinstance(c, dict) and "buffer" in str(c.get("component", "")).lower() and "dhw" not in str(c.get("component", "")).lower()
+            ),
+            None,
+        )
         hds_comp = next((c for c in balance.get("components") or [] if isinstance(c, dict) and "heatdistributionsystem" in str(c.get("component", "")).lower()), None)
         if buf_comp and hds_comp:
             buf_loss = float(buf_comp.get("loss_kwh", 0.0) or 0.0)
@@ -505,7 +511,15 @@ def check_thermal_hydronic_comfort(
             )
 
     hp_starts = next(
-        (v for _, (v, _, _, n) in flat_kpis.items() if v is not None and "heat pump" in n.lower() and ("number of cycles" in n.lower() or "starts" in n.lower()) and "sh" not in n.lower() and "dhw" not in n.lower()),
+        (
+            v
+            for _, (v, _, _, n) in flat_kpis.items()
+            if v is not None
+            and "heat pump" in n.lower()
+            and ("number of cycles" in n.lower() or "starts" in n.lower())
+            and "sh" not in n.lower()
+            and "dhw" not in n.lower()
+        ),
         None,
     )
     if hp_starts is not None and period_fraction > 0:

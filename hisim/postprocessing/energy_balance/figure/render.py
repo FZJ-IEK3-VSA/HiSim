@@ -215,12 +215,16 @@ class SankeyFigure:
                     y -= step * 0.6
 
         if warnings:
-            w_ax = figure.add_axes((1.0 - SankeyFigure.WARNING_BOX_WIDTH_FRACTION - 0.005, y_bottom_frac + 0.005, SankeyFigure.WARNING_BOX_WIDTH_FRACTION, max(height_frac - 0.01, 0.01)))
+            w_ax = figure.add_axes(
+                (1.0 - SankeyFigure.WARNING_BOX_WIDTH_FRACTION - 0.005, y_bottom_frac + 0.005, SankeyFigure.WARNING_BOX_WIDTH_FRACTION, max(height_frac - 0.01, 0.01))
+            )
             w_ax.set_xlim(0.0, 1.0)
             w_ax.set_ylim(0.0, 1.0)
             w_ax.axis("off")
             w_ax.add_patch(
-                FancyBboxPatch((0.005, 0.01), 0.99, 0.98, boxstyle="round,pad=0.01", facecolor=SankeyFigure.WARNING_BG, edgecolor=SankeyFigure.WARNING_BORDER, linewidth=1.2)
+                FancyBboxPatch(
+                    (0.005, 0.01), 0.99, 0.98, boxstyle="round,pad=0.01", facecolor=SankeyFigure.WARNING_BG, edgecolor=SankeyFigure.WARNING_BORDER, linewidth=1.2
+                )
             )
             header = f"Warnings ({len(warnings)}) — by component, errors (red) before plausibility warnings (orange)"
             w_ax.text(0.02, 0.96, header, fontsize=9.0, fontweight="bold", color=FigureTexts.TEXT, va="top", ha="left")

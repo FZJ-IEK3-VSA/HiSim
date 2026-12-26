@@ -14,6 +14,7 @@ import datetime
 import os
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.input_audit import InputAuditReport
 from hisim.economics.plausibility import PlausibilityReport
@@ -88,7 +89,6 @@ from hisim.economics.reporting.summary import (
 )
 from hisim.economics.results import EvaluationMatrix, HeatCostNaming, LifecycleCostResult, VariantComparison
 from hisim.economics.timeline import Actor
-from hisim.contracts.uncertainty import UncertainValue
 
 
 def _perspective_section_html(matrix: EvaluationMatrix, context: _ChapterContext) -> str:

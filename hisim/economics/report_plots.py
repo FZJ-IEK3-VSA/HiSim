@@ -27,20 +27,20 @@ matplotlib.use("Agg")  # postprocessing runs headless
 # The backend has to be chosen before pyplot is imported, which is exactly what both linters
 # read as a misplaced import; every import below this line is in that position on purpose.
 # pylint: disable=wrong-import-position
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt  # backend must be set before pyplot
 from matplotlib.axes import Axes
 from matplotlib.colors import SymLogNorm
 from matplotlib.figure import Figure
 from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path as MplPath
 
+from hisim.contracts.chartbase import SavedChartResolution
+from hisim.contracts.uncertainty import PerSlot
 from hisim.economics import views
 from hisim.economics.presentation_style import ChromeColors, PresentationStyle, SankeyLayout, SequentialRamp, group_name, group_of, sankey_node_boxes, squarified_layout
 from hisim.economics.report_prose import ReportProse, payback_interval_sentence, treemap_disclosure
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison, compare, cumulative_discounted_savings
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import PerSlot
-from hisim.contracts.chartbase import SavedChartResolution
 
 # pylint: enable=wrong-import-position
 

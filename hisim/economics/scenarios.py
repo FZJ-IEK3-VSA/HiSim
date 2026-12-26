@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
 from hisim import log
+from hisim.contracts.uncertainty import Slot
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs
@@ -27,7 +28,6 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.subsidies import SubsidyCatalog
-from hisim.contracts.uncertainty import Slot
 from hisim.loadtypes import ComponentType
 
 

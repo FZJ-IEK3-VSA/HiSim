@@ -17,6 +17,9 @@ from typing import List, Optional, Set, Union
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import DE2024Ruleset, TenancyFact
 from hisim.economics.calculators.aggregation import DeliveredHeatRecords
 from hisim.economics.calculators.context_resolution import RegisterCostField, RegisterStatement
@@ -28,16 +31,13 @@ from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.facts import ExistingAsset
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.input_labels import InputLabelError, InputLabels, InputNames, LabelTemplate, NameTable, SubjectNaming
 from hisim.economics.perspectives import Accounting, InstallationContext, Perspective, SubsidyMode
-from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.subsidies.assessment import SubsidyContext
 from hisim.economics.tariffs import load_tariff_contract
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES
 from tests.test_economics_stated_provenance import _flat_contract

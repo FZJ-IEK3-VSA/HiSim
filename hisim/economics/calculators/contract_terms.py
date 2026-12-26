@@ -13,9 +13,9 @@ from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.tariffs import CapacityChargeKind, ControllabilityKind, FeedInKind, SupplyKind, TariffContract
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 
 
 class ContractTerm(NamedTuple):

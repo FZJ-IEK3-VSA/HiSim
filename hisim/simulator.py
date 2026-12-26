@@ -6,7 +6,7 @@ import datetime
 import math
 import os
 import time
-from typing import AbstractSet, Any, Callable, ClassVar, Dict, FrozenSet, List, Optional, Sequence, Tuple, Type, Union
+from typing import AbstractSet, Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, Union
 
 import numpy as np
 import pandas as pd
@@ -19,12 +19,7 @@ from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
 from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
 from hisim.contracts.setup_kind import SetupKind
-from hisim.evaluation_order import (
-    EVALUATION_ORDER_OF_KINDS,
-    EvaluationOrder,
-    evaluation_order_of as _evaluation_order_of,
-    evaluation_positions as _evaluation_positions,
-)
+from hisim.evaluation_order import EvaluationOrder, evaluation_order_of as _evaluation_order_of, evaluation_positions as _evaluation_positions
 from hisim.loadtypes import OutputAggregation
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.preparation.phase import PreparationPhase
@@ -32,7 +27,6 @@ from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
-
 
 #: What :meth:`Simulator.add_progress_callback` accepts: anything that takes one progress report.
 ProgressCallback = Callable[[SimulationProgress], None]
@@ -58,7 +52,7 @@ class Simulator:
     #: reads nothing first, then the controllers from the coordinating level down, so that a command reaches its
     #: device in the same pass, then the devices, and the meters, which nothing reads, last. Each kind is a kind base
     #: class of :mod:`hisim.component` (:class:`hisim.component.ComponentKinds`).
-    EVALUATION_ORDER_OF_KINDS: ClassVar[Tuple[Type[cp.Component], ...]] = EVALUATION_ORDER_OF_KINDS
+    EVALUATION_ORDER_OF_KINDS: ClassVar[Tuple[Type[cp.Component], ...]] = EvaluationOrder.KINDS
 
     #: How many passes one time step may take per 60 s of step length before the simulator gives up on it. It is
     #: also the smallest limit: steps of 60 s and shorter get 100 passes, a 900 s step 1500, a 3600 s step 6000.
@@ -94,6 +88,7 @@ class Simulator:
             prepared_series: The calculation's prepared series, which every added component shares
                 (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
                 ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
+            hooks: What other layers do before and after the run, such as the post-processing; ``None`` takes the usual ones.
         """
 
         # When set, the simulation parameters used for this run always log component

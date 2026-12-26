@@ -30,7 +30,7 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Tuple
 
 import pandas as pd
 import pytest
@@ -38,18 +38,8 @@ import pytest
 from hisim import hydronics, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.simple_water_storage import (
-    CoilWiredByHalfError,
-    SimpleDHWStorage,
-    SimpleDHWStorageConfig,
-    SimpleWaterStorage,
-)
-from hisim.components.solar_thermal_system import (
-    SolarThermalSystem,
-    SolarThermalSystemConfig,
-    SolarThermalSystemController,
-    SolarThermalSystemControllerConfig,
-)
+from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig, SimpleWaterStorage
+from hisim.components.solar_thermal_system import SolarThermalSystem, SolarThermalSystemConfig, SolarThermalSystemController, SolarThermalSystemControllerConfig
 from hisim.components.stratified_dhw_storage import (
     ConductionStabilityError,
     InvalidNumberOfLayersError,
@@ -83,6 +73,7 @@ class ClassOverrideExecutor(EnergySystemExecutor):
     """Builds an energy-system file with chosen expanded components' class paths replaced."""
 
     def __init__(self, class_overrides: Mapping[str, str], **arguments: Any) -> None:
+        """Take the class path that replaces the one of each named component."""
         super().__init__(**arguments)
         self.class_overrides = class_overrides
 
@@ -111,6 +102,7 @@ class ClassOverrideExecutor(EnergySystemExecutor):
         return built
 
     def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
+        """Expand the file and replace the class paths."""
         expanded, expansion, imports = super().expand()
         components = dict(expanded.components)
         for name, class_path in self.class_overrides.items():

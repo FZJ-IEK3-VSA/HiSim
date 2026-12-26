@@ -33,12 +33,13 @@ import re
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.exports import build_lifecycle_kpi_entries
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
@@ -48,7 +49,6 @@ from hisim.economics.reporting.assembly import _levelized_heat_cost_caption, _sw
 from hisim.economics.reporting.sections import _anyway_credit_cell, _anyway_share_caption, _timeline_detail_table
 from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, HeatCostNaming
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base

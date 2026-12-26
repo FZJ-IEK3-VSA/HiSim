@@ -22,7 +22,6 @@ from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple, Union
 
 import pandas as pd
 import pytest
-import yaml
 
 from hisim import loadtypes as lt
 from hisim.components.building.building import Building
@@ -40,6 +39,7 @@ from hisim.energy_port import EnergyPort
 from hisim.energy_system.recording.observe import SystemObserver
 from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_building_one_day_snapshot import OneDaySnapshot
+from tests.test_energy_balance_generators import ConfigOverrideExecutor
 
 #: Either tank class.
 TankClass = Union[type[SimpleHotWaterStorage], type[SimpleDHWStorage]]
@@ -332,7 +332,7 @@ class PinnedTwin:
     START: ClassVar[str] = "2021-01-10"
     END: ClassVar[str] = "2021-01-13"
     #: The tanks of every building-sizer twin.
-    TANKS: ClassVar[Tuple[str, str]] = ("SimpleHotWaterStorage", "DHWStorage")
+    TANKS: ClassVar[Tuple[str, str]] = ("heating-Buffer", "dhw-DHWStorage")
     #: The components :meth:`run` pins to the location it is given.
     PINNED: ClassVar[Tuple[str, ...]] = TANKS
     #: A single-family house of 2002 to 2009 without a cellar (cellar code ``-``), whose technical room is in the
@@ -358,18 +358,16 @@ class PinnedTwin:
         Returns:
             The built system after the run, and the result directory.
         """
-        from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel
-
         root = Path(__file__).resolve().parent.parent
-        text = (root / "energy_systems" / f"{twin}.energy_system.yaml").read_text(encoding="utf-8")
-        document = yaml.safe_load(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"))
+        text = (root / "energy_systems" / f"{twin}.composed.energy_system.yaml").read_text(encoding="utf-8")
+        energy_system = directory / "pinned.energy_system.yaml"
+        energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+        overrides: Dict[str, Dict[str, Any]] = {}
         if location is not None:
             for pinned in cls.PINNED:
-                document["components"][pinned].setdefault("config", {})["installation_location"] = location.name
+                overrides[pinned] = {"installation_location": location.name}
         if building_code is not None:
-            document["components"]["Building"].setdefault("config", {})["building_code"] = building_code
-        energy_system = directory / "pinned.energy_system.yaml"
-        energy_system.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+            overrides["Building"] = {"building_code": building_code}
         parameters = directory / "period.simulation.yaml"
         parameters.write_text(
             f"start_date: '{cls.START}T00:00:00'\n"
@@ -381,7 +379,7 @@ class PinnedTwin:
             encoding="utf-8",
         )
         results = directory / "results"
-        built = run_energy_system(energy_system, parameters, result_directory=str(results))
+        built = ConfigOverrideExecutor.run_file(energy_system, parameters, results, overrides)
         return built, results
 
     @staticmethod
@@ -435,8 +433,8 @@ class PinnedTwin:
         )
         losses_in_watt = []
         for tank_name, tank_temperature_output in (
-            ("SimpleHotWaterStorage", SimpleHotWaterStorage.WaterTemperatureAtStartOfStepInCelsius),
-            ("DHWStorage", SimpleDHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius),
+            ("heating-Buffer", SimpleHotWaterStorage.WaterTemperatureAtStartOfStepInCelsius),
+            ("dhw-DHWStorage", SimpleDHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius),
         ):
             tank = cls.component(built, tank_name)
             ua_in_watt_per_kelvin = (
@@ -539,5 +537,5 @@ def test_the_gas_sizer_twin_closes_its_balance_in_every_step(tmp_path: Path) -> 
     """The gas twin's tanks, in the unheated cellar its TABULA row gives, must close as the heat-pump twin's do."""
     _, results = PinnedTwin.run(tmp_path, "household_gas_building_sizer", None)
     entries = PinnedTwin.balance_entries(results)
-    for name in (*PinnedTwin.TANKS, "Building", "CondensingGasBoiler"):
+    for name in (*PinnedTwin.TANKS, "Building", "heating-Boiler"):
         assert entries[name]["verdict"] == "closes" and entries[name]["failing_steps"] == 0, entries[name]

@@ -39,14 +39,14 @@ class Expected:
 
     #: The ports of the three electricity devices as ``component -> output -> (role, carrier)``.
     PORTS: ClassVar[Dict[str, Dict[str, Tuple[str, str]]]] = {
-        "PVSystem": {
+        "pv-pv_system-PVSystem": {
             "ElectricityOutput": ("production", "electricity"),
             "SolarPowerOnModulesInWatt": ("consumption", "solar"),
             "ModuleLossInWatt": ("loss", "solar"),
             "HeatToHeatedZoneInWatt": ("production", "room_heat"),
             "HeatLossInWatt": ("loss", "electricity"),
         },
-        "Battery": {
+        "battery-battery-Battery": {
             "ChargingPower": ("consumption", "electricity"),
             "DischargingPower": ("production", "electricity"),
             "StoredEnergyIncreaseInWattHour": ("stored_change", "electricity"),
@@ -65,31 +65,31 @@ class Expected:
     #: The heat pump's electricity ports the meter reads, its cooling and its brine pump included, which no energy
     #: manager reads and which were unmetered until hisim-component-physics-4g9.39.
     HEAT_PUMP_READS: ClassVar[Set[Tuple[str, str]]] = {
-        ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerSH"),
-        ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerDHW"),
-        ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerForCooling"),
-        ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerBrinePump"),
-        ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerHeatingRod"),
+        ("heating-HeatPump", "ElectricalInputPowerSH"),
+        ("heating-HeatPump", "ElectricalInputPowerDHW"),
+        ("heating-HeatPump", "ElectricalInputPowerForCooling"),
+        ("heating-HeatPump", "ElectricalInputPowerBrinePump"),
+        ("heating-HeatPump", "ElectricalInputPowerHeatingRod"),
     }
 
     #: Links of the connected diagram as (carrier, source, target), in both households.
     LINKS: ClassVar[Set[Tuple[str, str, str]]] = {
-        ("solar", "sun", "PVSystem"),
-        ("electricity", "PVSystem", "ElectricityMeter"),
-        ("solar", "PVSystem", "PVSystem · ModuleLossInWatt"),
-        ("solar", "PVSystem · ModuleLossInWatt", "unconverted sunlight"),
-        ("electricity", "PVSystem", "PVSystem · HeatLossInWatt"),
-        ("electricity", "PVSystem · HeatLossInWatt", "heat loss to outdoors"),
-        ("electricity", "ElectricityMeter", "Battery"),
-        ("electricity", "Battery", "ElectricityMeter"),
-        ("electricity", "Battery", "Battery · HeatLossInWatt"),
-        ("electricity", "Battery · HeatLossInWatt", "heat loss to outdoors"),
-        ("electricity", "ElectricityMeter", "Household"),
+        ("solar", "sun", "pv-pv_system-PVSystem"),
+        ("electricity", "pv-pv_system-PVSystem", "grid-ElectricityMeter"),
+        ("solar", "pv-pv_system-PVSystem", "pv-pv_system-PVSystem · ModuleLossInWatt"),
+        ("solar", "pv-pv_system-PVSystem · ModuleLossInWatt", "unconverted sunlight"),
+        ("electricity", "pv-pv_system-PVSystem", "pv-pv_system-PVSystem · HeatLossInWatt"),
+        ("electricity", "pv-pv_system-PVSystem · HeatLossInWatt", "heat loss to outdoors"),
+        ("electricity", "grid-ElectricityMeter", "battery-battery-Battery"),
+        ("electricity", "battery-battery-Battery", "grid-ElectricityMeter"),
+        ("electricity", "battery-battery-Battery", "battery-battery-Battery · HeatLossInWatt"),
+        ("electricity", "battery-battery-Battery · HeatLossInWatt", "heat loss to outdoors"),
+        ("electricity", "grid-ElectricityMeter", "Household"),
         ("room_heat", "residents' body heat", "Household"),
         ("room_heat", "Household", "Building"),
         ("electricity", "Household", "Household · ApplianceElectricityNotReleasedIndoorsInWatt"),
-        ("electricity", "grid import", "ElectricityMeter"),
-        ("electricity", "ElectricityMeter", "grid export"),
+        ("electricity", "grid import", "grid-ElectricityMeter"),
+        ("electricity", "grid-ElectricityMeter", "grid export"),
     }
 
 
@@ -132,9 +132,9 @@ def test_the_flows_of_the_electricity_devices_are_physical(twin: Tuple[str, Path
     through the occupancy unchanged.
     """
     _, results = twin
-    pv = balance_entry(results, "PVSystem")["carriers"]
+    pv = balance_entry(results, "pv-pv_system-PVSystem")["carriers"]
     assert 4.0 < pv["solar"]["consumption_kwh"] / pv["electricity"]["production_kwh"] < 8.0
-    battery = {port["output"]: port["total_kwh"] for port in balance_entry(results, "Battery")["ports"]}
+    battery = {port["output"]: port["total_kwh"] for port in balance_entry(results, "battery-battery-Battery")["ports"]}
     # in the unheated cellar of the twins' TABULA row the losses leave the house, and the heated zone gets none
     assert battery["HeatLossInWatt"] > 0.0 and battery["HeatToHeatedZoneInWatt"] == 0.0
     assert battery["ChargingPower"] > battery["DischargingPower"] > 0.0
@@ -154,15 +154,15 @@ def test_the_electricity_meter_publishes_what_it_reads_in_every_step(twin: Tuple
     setup, results = twin
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
     meters = {meter["meter"]: meter for meter in report["meters"]}
-    meter = meters["ElectricityMeter"]
+    meter = meters["grid-ElectricityMeter"]
     reads = {(read["component"], read["output"]) for read in meter["reads"]}
     assert {
-        ("PVSystem", "ElectricityOutput"),
-        ("Battery", "ChargingPower"),
-        ("Battery", "DischargingPower"),
+        ("pv-pv_system-PVSystem", "ElectricityOutput"),
+        ("battery-battery-Battery", "ChargingPower"),
+        ("battery-battery-Battery", "DischargingPower"),
         ("Household", "ElectricalPowerConsumption"),
     } <= reads
-    heat_pump_reads = {(component, output) for component, output in reads if component == "MoreAdvancedHeatPumpHPLib"}
+    heat_pump_reads = {(component, output) for component, output in reads if component == "heating-HeatPump"}
     assert heat_pump_reads == (Expected.HEAT_PUMP_READS if setup == "household_heatpump_building_sizer" else set())
     assert meter["verdict"] == "agrees" and meter["failing_steps"] == 0 and meter["worst_step"] is None
     assert meter["enforced"] is True and meter["not_enforced_because"] is None
@@ -181,7 +181,7 @@ def test_the_connected_diagram_draws_the_electricity_devices(twin: Tuple[str, Pa
     links = overall_links(results)
     assert Expected.LINKS <= links
     nodes = {node for _, source, target in links for node in (source, target)}
-    assert not {"undeclared: PVSystem", "undeclared: Battery", "undeclared: Household"} & nodes
+    assert not {"undeclared: pv-pv_system-PVSystem", "undeclared: battery-battery-Battery", "undeclared: Household"} & nodes
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
     assert not report["unlinked"], "every port finds its peer"
 
@@ -201,10 +201,10 @@ def test_the_drawn_overall_view_starts_the_pv_at_its_electricity_and_merges_its_
     diagrams: Dict[str, Any] = json.loads((results / "energy_sankeys" / "energy_sankey.json").read_text("utf-8"))
     drawing = SankeyDrawing.of(diagrams["overall"], "overall")
     drawn = {(link.source, link.target): link for link in drawing.links}
-    assert "PVSystem · ModuleLossInWatt" not in {node.name for node in drawing.nodes}
-    pv_ports = {port["output"]: port["total_kwh"] for port in balance_entry(results, "PVSystem")["ports"]}
+    assert "pv-pv_system-PVSystem · ModuleLossInWatt" not in {node.name for node in drawing.nodes}
+    pv_ports = {port["output"]: port["total_kwh"] for port in balance_entry(results, "pv-pv_system-PVSystem")["ports"]}
     pv_dc = pv_ports["ElectricityOutput"] + pv_ports["HeatLossInWatt"] + pv_ports["HeatToHeatedZoneInWatt"]
-    assert drawn[("sun", "PVSystem")].kilowatt_hours == pytest.approx(pv_dc, rel=1e-9)
+    assert drawn[("sun", "pv-pv_system-PVSystem")].kilowatt_hours == pytest.approx(pv_dc, rel=1e-9)
     assert (results / "energy_sankeys" / "overall.html").exists()
 
     kinds = {node["name"]: NodeKind(node["kind"]) for node in diagrams["overall"]["nodes"]}

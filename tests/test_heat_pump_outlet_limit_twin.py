@@ -1,6 +1,6 @@
 """A heat pump capped at its configured supply temperature on undersized emitters leaves the room below its set point.
 
-The recorded ``household_heatpump_building_sizer`` twin is simulated over 2 to 4 January 2021 at 900 s, with its
+The composed ``household_heatpump_building_sizer`` house is simulated over 2 to 4 January 2021 at 900 s, with its
 radiators rated at :attr:`HeatPumpOutletLimitTwin.UNDERSIZED_SHARE_OF_THE_LOAD` times the house's load, a configured
 maximal space-heating supply of 60 °C and no backup rod. With the emitters rated below the load, the heat pump stops
 at its 60 °C limit while the emitters still fall short of the building's demand, so the room air falls below its set
@@ -20,7 +20,8 @@ from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import EmitterDesign, HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.room_thermostat import RoomThermostat
-from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from hisim.energy_system.executor import SimulationParametersReader
+from tests.test_energy_balance_generators import ConfigOverrideExecutor
 
 
 class HeatPumpOutletLimitTwin:
@@ -29,7 +30,7 @@ class HeatPumpOutletLimitTwin:
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The recorded heat-pump twin the case changes.
+    #: The composed heat-pump house the case changes.
     TWIN: ClassVar[str] = "household_heatpump_building_sizer"
 
     #: The simulated days, 2 to 4 January 2021.
@@ -68,7 +69,9 @@ class HeatPumpOutletLimitTwin:
         Returns:
             The room air temperature, emitters' shortfall, heat-pump space-heating outlet and flow, and rod power.
         """
-        model = yaml.safe_load((cls.ROOT / "energy_systems" / f"{cls.TWIN}.energy_system.yaml").read_text(encoding="utf-8"))
+        model = yaml.safe_load(
+            (cls.ROOT / "energy_systems" / f"{cls.TWIN}.composed.energy_system.yaml").read_text(encoding="utf-8")
+        )
         components = model["components"]
         matched_households = 0
         for entry in components.values():
@@ -84,12 +87,8 @@ class HeatPumpOutletLimitTwin:
         components["HeatingCurveController"].setdefault("config", {})["emitter_design_load_in_watt"] = (
             EmitterDesign.EMITTER_SIZING_MARGIN * cls.HEATING_LOAD_IN_WATT
         )
-        heat_pump_config = components["MoreAdvancedHeatPumpHPLib"].setdefault("config", {})
-        heat_pump_config["maximal_space_heating_supply_temperature_in_celsius"] = (
-            cls.MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_IN_CELSIUS
-        )
-        heat_pump_config["heating_rod_rated_electrical_power_in_watt"] = 0.0
-        energy_system = directory / f"{cls.TWIN}.energy_system.yaml"
+        model["imports"]["heating"].setdefault("parameters", {})["heating_rod_power_in_watt"] = 0.0
+        energy_system = directory / f"{cls.TWIN}.composed.energy_system.yaml"
         energy_system.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")
         parameters_path = directory / "cold_days.simulation.yaml"
         start, end = cls.COLD_DAYS
@@ -111,7 +110,10 @@ class HeatPumpOutletLimitTwin:
         with CalculationScope.open(label=str(energy_system), run_directory=str(results_directory)):
             parameters = SimulationParametersReader.read(parameters_path)
             parameters.result_directory = str(results_directory)
-            simulator = build_energy_system(energy_system, parameters, assembly_resolver=None).simulator
+            supply_limit = {
+                "maximal_space_heating_supply_temperature_in_celsius": cls.MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_IN_CELSIUS
+            }
+            simulator = ConfigOverrideExecutor.build_file(energy_system, parameters, {"heating-HeatPump": supply_limit}).simulator
             # read before the run: the simulator releases its components when it has finished
             components_built = [wrapped.my_component for wrapped in simulator.wrapped_components]
             (building,) = [component for component in components_built if isinstance(component, Building)]

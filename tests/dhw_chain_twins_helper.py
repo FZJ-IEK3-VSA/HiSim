@@ -29,62 +29,48 @@ class DhwTwins:
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The recorded twins, one per setup with a hot-water tank (run in ``extendedbase2``).
+    #: The energy-system files with a hot-water tank (run in ``extendedbase2``).
     TWINS: ClassVar[Tuple[str, ...]] = (
         "automatic_default_connections",
-        "household_district_heating_building_sizer",
-        "household_electric_heating_building_sizer",
-        "household_gas_building_sizer",
+        "household_district_heating_building_sizer.composed",
+        "household_electric_heating_building_sizer.composed",
+        "household_gas_building_sizer.composed",
         "household_gas_solar_thermal",
-        "household_gas_solar_thermal_building_sizer",
-        "household_heatpump_building_sizer",
-        "household_heatpump_car_building_sizer",
-        "household_heatpump_solar_thermal_building_sizer",
-        "household_hydrogen_boiler_building_sizer",
-        "household_oil_building_sizer",
-        "household_pellets_building_sizer",
-        "household_wood_chips_building_sizer",
+        "household_gas_solar_thermal_building_sizer.composed",
+        "household_heatpump_building_sizer.composed",
+        "household_heatpump_car_building_sizer.composed",
+        "household_heatpump_solar_thermal_building_sizer.composed",
+        "household_hydrogen_boiler_building_sizer.composed",
+        "household_oil_building_sizer.composed",
+        "household_pellets_building_sizer.composed",
+        "household_wood_chips_building_sizer.composed",
     )
 
-    #: The kinds of derived file run beside the recorded twins: the composed files.
-    DERIVED_KINDS: ClassVar[Tuple[str, ...]] = ("composed",)
-
-    #: Partition of every recorded and derived DHW twin file across the split test modules.
+    #: Partition of :attr:`TWINS` across the split test modules.
     SPLIT_FILES: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "gas_solar_thermal": (
             "household_gas_solar_thermal",
-            "household_gas_solar_thermal_building_sizer",
             "household_gas_solar_thermal_building_sizer.composed",
         ),
         "heatpump_solar_thermal": (
-            "household_heatpump_solar_thermal_building_sizer",
             "household_heatpump_solar_thermal_building_sizer.composed",
         ),
         "heatpump": (
             "automatic_default_connections",
-            "household_heatpump_building_sizer",
             "household_heatpump_building_sizer.composed",
         ),
         "heatpump_car": (
-            "household_heatpump_car_building_sizer",
             "household_heatpump_car_building_sizer.composed",
         ),
         "boilers": (
-            "household_gas_building_sizer",
             "household_gas_building_sizer.composed",
-            "household_hydrogen_boiler_building_sizer",
             "household_hydrogen_boiler_building_sizer.composed",
-            "household_oil_building_sizer",
             "household_oil_building_sizer.composed",
-            "household_pellets_building_sizer",
             "household_pellets_building_sizer.composed",
-            "household_wood_chips_building_sizer",
             "household_wood_chips_building_sizer.composed",
         ),
         "direct_electric_and_district": (
-            "household_district_heating_building_sizer",
             "household_district_heating_building_sizer.composed",
-            "household_electric_heating_building_sizer",
             "household_electric_heating_building_sizer.composed",
         ),
     }
@@ -127,16 +113,6 @@ class DhwTwins:
 
     #: The largest share of a file's steps that may reach ``force_convergence`` in a file without a heat pump.
     MAXIMAL_FORCED_STEP_SHARE: ClassVar[float] = 0.005
-
-    @classmethod
-    def derived_files(cls) -> List[str]:
-        """The composed files of the recorded twins that exist."""
-        return [
-            f"{stem}.{kind}"
-            for stem in cls.TWINS
-            for kind in cls.DERIVED_KINDS
-            if (cls.ROOT / "energy_systems" / f"{stem}.{kind}.energy_system.yaml").exists()
-        ]
 
     @classmethod
     @lru_cache(maxsize=None)
@@ -243,8 +219,8 @@ class DhwTwins:
 
 
 def every_file_with_a_tank_is_listed() -> None:
-    """Fail when an energy-system file builds a hot-water tank and is neither a listed twin nor derived from one."""
-    listed = set(DhwTwins.TWINS) | set(DhwTwins.derived_files())
+    """Fail when an energy-system file builds a hot-water tank and is not listed."""
+    listed = set(DhwTwins.TWINS)
     found = set()
     for path in sorted((DhwTwins.ROOT / "energy_systems").glob("*.energy_system.yaml")):
         text = path.read_text(encoding="utf-8")

@@ -20,6 +20,10 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
 )
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers
 from hisim import loadtypes as lt
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
+from hisim.energy_system.emitter import EnergySystemEmitter
+from hisim.energy_system.loader import load_energy_system
 from hisim.simulator import Simulator
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, SizingContext
@@ -528,10 +532,9 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
     """Catches a heat pump whose COP or capacity input is wired to the daily mean instead of the hour's temperature.
 
     The defrost already reads Weather.TemperatureOutside; the COP and capacity laws read TemperatureInputPrimary and
-    TemperatureAmbient, which must carry the same hourly outdoor air in every recorded twin, every air-source assembly
-    and the class's default weather connections. A composed file names no input itself: it takes its heat pump from one of
-    those assemblies. The space-heating controller and heating curve keep the daily mean on
-    purpose, so only the heat pump's own inputs are checked.
+    TemperatureAmbient, which must carry the same hourly outdoor air in every composed heat-pump file, non-composed
+    heat-pump file, air-source assembly and the class's default weather connections. The space-heating controller and
+    heating curve keep the daily mean on purpose, so only the heat pump's own inputs are checked.
     """
     heat_pump = MoreAdvancedHeatPumpHPLib(
         config=_eight_kilowatt_heat_pump_config(),
@@ -553,16 +556,13 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
     )
 
     root = Path(__file__).resolve().parents[1]
-    energy_system_files = sorted(
-        path for path in (root / "energy_systems").glob("*heatpump*.energy_system.yaml") if ".composed." not in path.name
-    ) + [root / "energy_systems" / "automatic_default_connections.energy_system.yaml"]
+    energy_system_files = sorted((root / "energy_systems").glob("*heatpump*.energy_system.yaml")) + [
+        root / "energy_systems" / "automatic_default_connections.energy_system.yaml"
+    ]
     assembly_files = sorted((root / "energy_systems" / "assemblies" / "heating").glob("*heat_pump*.assembly.yaml"))
     partner_file = root / "energy_systems" / "assemblies" / "test_partners.yaml"
-    composed_files = sorted((root / "energy_systems").glob("*heatpump*.composed.energy_system.yaml"))
-    assert (len(energy_system_files), len(composed_files), len(assembly_files)) == (4, 3, 2)
-    assemblies = {f"heating/{path.name.removesuffix('.assembly.yaml')}" for path in assembly_files}
-    for path in composed_files:
-        assert yaml.safe_load(path.read_text(encoding="utf-8"))["imports"]["heating"]["assembly"] in assemblies, path
+    assert len(energy_system_files) == 4
+    assert len(assembly_files) == 2
 
     def check_mapping(path: Path, mapping: dict[str, str]) -> None:
         """Assert the heat pump's source and ambient inputs map to the hourly outdoor temperature."""
@@ -570,8 +570,10 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
         assert mapping.get("TemperatureInputPrimary") in ("TemperatureOutside", "Weather.TemperatureOutside"), path
         assert mapping.get("TemperatureOutsideInCelsius") in ("TemperatureOutside", "Weather.TemperatureOutside"), path
 
+    resolver = AssemblyResolver.default()
     for path in energy_system_files:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        expanded, _ = expand_imports(load_energy_system(path), resolver)
+        data = EnergySystemEmitter.to_document(expanded)
         pumps = [
             component
             for component in data["components"].values()
@@ -599,15 +601,7 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "module_name",
-    [
-        "automatic_default_connections",
-        "household_heatpump_building_sizer",
-        "household_heatpump_solar_thermal_building_sizer",
-        "household_heatpump_car_building_sizer",
-    ],
-)
+@pytest.mark.parametrize("module_name", ["automatic_default_connections"])
 def test_every_heat_pump_setup_wires_the_hourly_outdoor_temperature(module_name: str, tmp_path: Path) -> None:
     """Exercises each shipped setup and checks the resolved primary, ambient and defrost source output."""
     module = importlib.import_module(f"system_setups.{module_name}")

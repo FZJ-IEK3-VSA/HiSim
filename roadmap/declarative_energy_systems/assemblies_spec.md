@@ -1488,7 +1488,8 @@ The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.
   translator, the HPC harness, the recording tools and about ten test files, are retired after the switch: every
   reader moves off them and the files and their grouping decisions go. This takes up D7's "retiring them is
   revisited when no grouped twin is read". The owner chose this over keeping both and only stopping the translator
-  from reading them.
+  from reading them. On 2026-12-24 the owner decided to delete all Python setups. The twelve houses for the building
+  sizer go first, with their flat twins; their composed files are what the goldens are computed from.
 - **D38 — PV instance keys, kept arrays and the price (owner, 2026-12-11; recognised by roof side since 2026-12-24):**
   the owner decided on 2026-12-24 that a solar array is recognised by its roof side, without an ID: a roof side carries
   one array, and the contract's records have no id (none of §10.4's `id`, `replaces` or `mounted_on`). The instance key

@@ -333,7 +333,6 @@ class RecordedSystems:
                 "default_connections",
                 "dynamic_components",
                 "electrolyzer_with_renewables",
-                "simple_air_conditioner_household_building_sizer",
                 "simple_air_conditioner_household_building_sizer.composed",
                 "simple_system_setup_one",
                 "simple_system_setup_two",
@@ -345,6 +344,7 @@ class RecordedSystems:
                 "automatic_default_connections": heat_pump,
                 "basic_household_only_heating": cls.boiler_house("CondensingGasBoiler", hot_water=False),
                 "gas_boiler_household": ("hds.distribution",),
+                "household_gas_solar_thermal": (*cls.boiler_house("CondensingGasBoiler"), "SolarThermalSystem.solar_dhw"),
                 "energy_system_mockup_minimal": ("hds.distribution",),
                 "uc1.realized": ("hds.distribution",),
                 "household_district_heating_building_sizer.composed": (
@@ -366,24 +366,6 @@ class RecordedSystems:
                 ),
             }
         )
-        expected["household_district_heating_building_sizer"] = (
-            "HeatDistributionSystem.distribution",
-            "DistrictHeating.dhw",
-        )
-        expected["household_electric_heating_building_sizer"] = ("ElectricHeating.dhw",)
-        for stem in ("household_gas_solar_thermal", "household_gas_solar_thermal_building_sizer"):
-            expected[stem] = (*cls.boiler_house("CondensingGasBoiler"), "SolarThermalSystem.solar_dhw")
-        for stem in ("household_heatpump_building_sizer", "household_heatpump_car_building_sizer"):
-            expected[stem] = heat_pump
-        expected["household_heatpump_solar_thermal_building_sizer"] = (*heat_pump, "SolarThermalSystem.solar_dhw")
-        for stem, boiler in (
-            ("household_gas_building_sizer", "CondensingGasBoiler"),
-            ("household_hydrogen_boiler_building_sizer", "CondensingHydrogenBoiler"),
-            ("household_oil_building_sizer", "ConventionalOilBoiler"),
-            ("household_pellets_building_sizer", "ConventionalPelletBoiler"),
-            ("household_wood_chips_building_sizer", "ConventionalWoodChipBoiler"),
-        ):
-            expected[stem] = cls.boiler_house(boiler)
         for stem, generator in (
             ("household_gas_building_sizer", "Boiler"),
             ("household_hydrogen_boiler_building_sizer", "Boiler"),

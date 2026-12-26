@@ -35,7 +35,14 @@ class Expected:
     DEVICES: ClassVar[Dict[str, str]] = {
         "basic_household": "HeatPump",
         "air_conditioned_house": "AirConditioner",
-        "simple_air_conditioner_household_building_sizer": "SimpleAirConditioner",
+        "simple_air_conditioner_household_building_sizer": "cooling-SimpleAirConditioner",
+    }
+
+    #: The electricity meter's component name in each setup.
+    METERS: ClassVar[Dict[str, str]] = {
+        "basic_household": "ElectricityMeter",
+        "air_conditioned_house": "ElectricityMeter",
+        "simple_air_conditioner_household_building_sizer": "grid-ElectricityMeter",
     }
 
     #: The two weeks as ``name -> (first day, day after the last)``.
@@ -197,7 +204,7 @@ def test_the_electricity_meter_reads_the_device_and_the_building_reads_its_heat(
     assert {output: peers[output] for output in building_heat} == {output: "Building" for output in building_heat}
     assert "Building" not in {item["component"] for item in report["undeclared"]}
     assert not unlinked
-    assert peers[Expected.ELECTRICITY[setup]] == "ElectricityMeter"
+    assert peers[Expected.ELECTRICITY[setup]] == Expected.METERS[setup]
     if "HeatFromAmbientInWatt" in peers:
         assert peers["HeatFromAmbientInWatt"] == "ambient heat source"
     assert not unmetered["ports"]
@@ -227,7 +234,7 @@ def test_the_cooling_subsystem_view_closes_and_shows_cooling_electricity_and_eer
     totals = totals_of(balance_entry(results, device))
     view_flows = summed_flows(diagrams["cooling_subsystem"])
     cooling = view_flows[("Building", device)]
-    electricity = view_flows[("ElectricityMeter", device)]
+    electricity = view_flows[(Expected.METERS[setup], device)]
     rejected = view_flows[(device, "ambient heat sink")]
     assert cooling > 10.0
     assert rejected > cooling
@@ -262,7 +269,7 @@ def test_the_air_conditioner_s_cooling_view_uses_only_cooling_electricity_in_a_m
     diagrams = diagrams_of(results)
     view_flows = summed_flows(diagrams["cooling_subsystem"])
     cooling = view_flows[("Building", device)]
-    electricity = view_flows[("ElectricityMeter", device)]
+    electricity = view_flows[(Expected.METERS["air_conditioned_house"], device)]
     rejected = view_flows[(device, "ambient heat sink")]
     assert totals["HeatDeliveredInWatt"] > 0.0 and cooling > 0.0
     assert rejected - cooling == pytest.approx(electricity, rel=1e-9)

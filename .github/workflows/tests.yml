@@ -105,10 +105,9 @@ jobs:
             # 2.2 GB peak; seven modules, bounded by test_building_scalability_with_factor (62 s).
             workers: 4
           # extendedbase: about 900 s of tests, as three jobs of two workers each. 6.9 GB peak (~5.5 GB above
-          # idle) for one process; four could pass 16 GB, two cannot. The two ~185 s participant canaries
-          # (test_p3_parity_participants_*.py, a module each) set the floor: the split puts them in different
-          # jobs, and test_dhw_chain_time_resolution.py's four twins without a heat pump (60 to 95 s each, an
-          # xdist_group per twin) wherever they fit, beside test_p3_parity.py (~120 s).
+          # idle) for one process; four could pass 16 GB, two cannot. The split puts
+          # test_dhw_chain_time_resolution.py's four files without a heat pump (60 to 95 s each, an xdist_group
+          # per file) and test_p3_parity.py (~120 s) where they fit.
           - name: extendedbase-1
             marker: "extendedbase"
             group: "1/3"

@@ -846,9 +846,9 @@
     "unit": "kWh",
     "value": 1626.0296510596352
   },
-  "BUI1.Energy Management System.Priority for Input_Battery_AcBatteryPowerUsed_6 (L2EMSElectricityController)": {
+  "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery (L2EMSElectricityController)": {
     "building": "BUI1",
-    "name": "Priority for Input_Battery_AcBatteryPowerUsed_6",
+    "name": "Priority for AcBatteryPowerUsedFromBattery",
     "source": {
       "assembly": null,
       "import": null,
@@ -861,9 +861,9 @@
     "unit": "-",
     "value": 3.0
   },
-  "BUI1.Energy Management System.Priority for Input_ElectricHeating_ElectricOutputDhwPower_5 (L2EMSElectricityController)": {
+  "BUI1.Energy Management System.Priority for ElectricOutputDhwPowerFromElectricHeating (L2EMSElectricityController)": {
     "building": "BUI1",
-    "name": "Priority for Input_ElectricHeating_ElectricOutputDhwPower_5",
+    "name": "Priority for ElectricOutputDhwPowerFromElectricHeating",
     "source": {
       "assembly": null,
       "import": null,
@@ -876,9 +876,9 @@
     "unit": "-",
     "value": 2.0
   },
-  "BUI1.Energy Management System.Priority for Input_ElectricHeating_ElectricOutputShPower_4 (L2EMSElectricityController)": {
+  "BUI1.Energy Management System.Priority for ElectricOutputShPowerFromElectricHeating (L2EMSElectricityController)": {
     "building": "BUI1",
-    "name": "Priority for Input_ElectricHeating_ElectricOutputShPower_4",
+    "name": "Priority for ElectricOutputShPowerFromElectricHeating",
     "source": {
       "assembly": null,
       "import": null,
@@ -891,9 +891,9 @@
     "unit": "-",
     "value": 1.0
   },
-  "BUI1.Energy Management System.Priority for Input_Household_ElectricalPowerConsumption_2 (L2EMSElectricityController)": {
+  "BUI1.Energy Management System.Priority for ElectricalPowerConsumptionFromHousehold (L2EMSElectricityController)": {
     "building": "BUI1",
-    "name": "Priority for Input_Household_ElectricalPowerConsumption_2",
+    "name": "Priority for ElectricalPowerConsumptionFromHousehold",
     "source": {
       "assembly": null,
       "import": null,

@@ -159,11 +159,11 @@ def test_a_twin_with_a_buffer_is_refused_when_it_is_built(tmp_path: Path) -> Non
     Fails if the energy-system build swallowed the buffer's refusal or reported it without the threshold.
     """
     with pytest.raises(EnergySystemWiringError, match="part_load_above_seconds = 900 s"):
-        BufferBuild.twin("household_gas_building_sizer", tmp_path, 900, 900)
+        BufferBuild.twin("household_gas_building_sizer.composed", tmp_path, 900, 900)
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("twin", ["household_district_heating_building_sizer", "gas_boiler_household"])
+@pytest.mark.parametrize("twin", ["household_district_heating_building_sizer.composed", "gas_boiler_household"])
 def test_a_system_without_a_space_heating_buffer_is_never_refused(twin: str, tmp_path: Path) -> None:
     """A system without a space-heating buffer builds at 900 s with the threshold at 900 s.
 

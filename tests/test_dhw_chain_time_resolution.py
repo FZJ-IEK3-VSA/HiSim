@@ -97,8 +97,8 @@ class ResolutionRuns:
     @classmethod
     def run(cls, twin: str, seconds_per_timestep: int, work: Path) -> Dict[str, float]:
         """Run one twin over :attr:`WINDOW` at one resolution in ``work`` and sum its tank's heat flows."""
-        text = (cls.ROOT / "energy_systems" / f"{twin}.energy_system.yaml").read_text(encoding="utf-8")
-        energy_system = work / f"{twin}.energy_system.yaml"
+        text = (cls.ROOT / "energy_systems" / f"{twin}.composed.energy_system.yaml").read_text(encoding="utf-8")
+        energy_system = work / f"{twin}.composed.energy_system.yaml"
         energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         parameters = work / "window.simulation.yaml"
         start, end = cls.WINDOW
@@ -121,7 +121,7 @@ class ResolutionRuns:
 
         def total_in_kilowatt_hour(field: str) -> float:
             """Return the sum of the tank's energy output ``field``, given in Wh per step, over the window, in kWh."""
-            matches = [name for name in results.columns if f" - {field} [" in name and name.startswith("DHW")]
+            matches = [name for name in results.columns if name.startswith(f"dhw-DHWStorage - {field} [")]
             assert len(matches) == 1, (field, matches)
             return float(results[matches[0]].sum()) / 1000.0
 

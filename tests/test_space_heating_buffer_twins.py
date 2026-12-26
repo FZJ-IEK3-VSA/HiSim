@@ -26,7 +26,7 @@ __all__ = [
 @pytest.mark.base
 def test_every_energy_system_file_with_a_buffer_is_checked() -> None:
     """A new file with a space-heating buffer cannot escape the per-step checks."""
-    listed = set(BufferTwins.TWINS) | set(BufferTwins.derived_files())
+    listed = set(BufferTwins.TWINS)
     found = set()
     for path in sorted((BufferTwins.ROOT / "energy_systems").glob("*.energy_system.yaml")):
         text = path.read_text(encoding="utf-8")
@@ -50,8 +50,8 @@ def test_every_energy_system_file_with_a_buffer_is_checked() -> None:
 
 @pytest.mark.base
 def test_every_buffer_twin_belongs_to_exactly_one_split_module() -> None:
-    """The split modules partition every recorded and derived buffer file without omission or overlap."""
-    expected = set(BufferTwins.TWINS) | set(BufferTwins.derived_files())
+    """The split modules partition every buffer file without omission or overlap."""
+    expected = set(BufferTwins.TWINS)
     assigned = [name for names in BufferTwins.SPLIT_FILES.values() for name in names]
     assert len(assigned) == len(set(assigned)), "duplicate buffer file in BufferTwins.SPLIT_FILES"
     assert set(assigned) == expected, (sorted(expected - set(assigned)), sorted(set(assigned) - expected))

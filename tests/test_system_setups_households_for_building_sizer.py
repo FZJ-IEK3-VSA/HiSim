@@ -1,26 +1,22 @@
-"""Tests for the household building-sizer system setups.
+"""Tests for the household building-sizer composed energy systems.
 
-Each setup is run for a single day with the post-processing options the building
-sizer relies on (OpEx/CapEx/KPI computation and writing the KPIs to JSON). Beyond
-confirming that the simulation does not raise, every test also asserts that the
-run actually produced its result artefacts in the result directory: the
-``finished.flag`` completion marker and the ``all_kpis.json`` file written by
-``PostProcessingOptions.WRITE_KPIS_TO_JSON``.  The ``all_kpis.json`` is then
-loaded and checked to contain finite numeric KPI values, including the
-``Total electricity consumption`` KPI that every household setup produces, so the
-tests verify real post-processing output rather than only that the run did not
-crash.
+Each canonical composed building-sizer energy system is run for a single day with
+the post-processing options the building sizer relies on (OpEx/CapEx/KPI
+computation and writing the KPIs to JSON). Beyond confirming that the simulation
+does not raise, every test also asserts that the run actually produced its result
+artefacts in the result directory: the ``finished.flag`` completion marker and
+the ``all_kpis.json`` file written by ``PostProcessingOptions.WRITE_KPIS_TO_JSON``.
+The ``all_kpis.json`` is then loaded and checked to contain finite numeric KPI
+values, including the ``Total electricity consumption`` KPI that every household
+setup produces, so the tests verify real post-processing output rather than only
+that the run did not crash.
 
-Five base-marked test families in this file run no simulation at all. Every building-sizer setup
-refuses a zero rooftop photovoltaic share while the energy manager is switched on, every one of them
-refuses an LPG household name the profile registry does not define instead of quietly dropping it,
-the custom-weather setups route a custom weather file through ``WeatherConfig.for_data_file``, and
-one setup also stands in for the fleet in refusing a module-config path it cannot read. Another
-family scans the source trees to ensure none names a cluster cache path or private cache
-variable and verifies that ``SimulationParameters.cache_locations()`` routes occupancy entries into
-the run's declared cache directory.
+Base-marked tests in this file run no simulation timesteps: every building-sizer
+composed file sizes its battery from the local-LPG household fact, a Python setup
+refuses a module-config path it cannot read, no source tree names a cluster cache
+path or private cache variable, and ``SimulationParameters.cache_locations()``
+routes occupancy entries into the run's declared cache directory.
 """
-import importlib
 import json
 import math
 import re
@@ -28,25 +24,22 @@ import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from hisim import hisim_main
 from hisim import log
 from hisim import utils
-from hisim.building_sizer_utils.interface_configs.modular_household_config import (
-    ModularHouseholdConfig,
-    read_in_configs,
-)
+from hisim.calculation_scope import CalculationScope
 from hisim.caching import CacheSettings
-from hisim.components import advanced_battery_bslib
+from hisim.energy_system.executor import build_energy_system, simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.preparation.phase import PreparationPhase
-from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
 from tests.functions_for_testing import LocalLpgStandIn
 from tests.testing_utils import TestingUtils
+
+#: Directory holding the canonical composed building-sizer energy-system files.
+ENERGY_SYSTEMS_DIR: Path = Path(__file__).resolve().parents[1] / "energy_systems"
 
 
 def _make_building_sizer_simulation_parameters(result_directory: str) -> SimulationParameters:
@@ -192,461 +185,136 @@ def fixture_building_sizer_result_directory() -> Iterator[str]:
         shutil.rmtree(result_directory, ignore_errors=True)
 
 
+def _run_composed_building_sizer(stem: str, result_directory: str) -> None:
+    """Run one canonical composed building-sizer file for a day and verify its KPI artefacts."""
+    path = ENERGY_SYSTEMS_DIR / f"{stem}.composed.energy_system.yaml"
+    parameters = _make_building_sizer_simulation_parameters(result_directory)
+    with CalculationScope.open(label=str(path), run_directory=result_directory):
+        simulate_energy_system(path, parameters)
+    log.information(os.getcwd())
+    _assert_kpi_artefacts_written(result_directory, str(path))
+
+
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_gas(building_sizer_result_directory: str) -> None:
-    """Test household gas building sizer setup for a single day."""
-    path = "../system_setups/household_gas_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household gas building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_gas_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_oil(building_sizer_result_directory: str) -> None:
-    """Test household oil building sizer setup for a single day."""
-    path = "../system_setups/household_oil_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household oil building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_oil_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_heatpump(building_sizer_result_directory: str) -> None:
-    """Test household heat pump building sizer setup for a single day."""
-    path = "../system_setups/household_heatpump_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household heat pump building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_heatpump_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_pellet_heating(building_sizer_result_directory: str) -> None:
-    """Test household pellet heating building sizer setup for a single day."""
-    path = "../system_setups/household_pellets_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household pellet heating building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_pellets_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_district_heating(building_sizer_result_directory: str) -> None:
-    """Test household district heating building sizer setup for a single day."""
-    path = "../system_setups/household_district_heating_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household district heating building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_district_heating_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_wood_chips_heating(building_sizer_result_directory: str) -> None:
-    """Test household wood chips heating building sizer setup for a single day."""
-    path = "../system_setups/household_wood_chips_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household wood chips heating building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_wood_chips_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_hydrogen_heating(building_sizer_result_directory: str) -> None:
-    """Test household hydrogen boiler building sizer setup for a single day."""
-    path = "../system_setups/household_hydrogen_boiler_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household hydrogen boiler building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_hydrogen_boiler_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_electric_heating(building_sizer_result_directory: str) -> None:
-    """Test household electric heating building sizer setup for a single day."""
-    path = "../system_setups/household_electric_heating_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household electric heating building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_electric_heating_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_gas_solar_thermal_heating(building_sizer_result_directory: str) -> None:
-    """Test household gas with solar thermal building sizer setup for a single day."""
-    path = "../system_setups/household_gas_solar_thermal_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household gas with solar thermal building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_gas_solar_thermal_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_heatpump_solar_thermal_heating(building_sizer_result_directory: str) -> None:
-    """Test household heat pump with solar thermal building sizer setup for a single day."""
-    path = "../system_setups/household_heatpump_solar_thermal_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household heat pump with solar thermal building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_heatpump_solar_thermal_building_sizer", building_sizer_result_directory)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_household_heatpump_car(building_sizer_result_directory: str) -> None:
-    """Test household heat pump with EV building sizer setup for a single day."""
-    path = "../system_setups/household_heatpump_car_building_sizer.py"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(building_sizer_result_directory))
-    log.information(os.getcwd())
-    _assert_kpi_artefacts_written(building_sizer_result_directory, path)
+    """Test household heat pump with EV building sizer composed file for a single day."""
+    _run_composed_building_sizer("household_heatpump_car_building_sizer", building_sizer_result_directory)
 
 
-#: The eleven building-sizer setups paired with the ``ModularHouseholdConfig`` factory whose
-#: heating system each one accepts. Every setup refuses a heating system other than its own before
-#: it reaches anything else, so a test that wants to drive a setup past that check has to start
-#: from this setup's own default configuration. Shared by the configuration-refusal and
-#: module-config tests below so a new setup is added to all of them at once.
-BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS: list[tuple[str, str]] = [
-    ("household_district_heating_building_sizer.py", "get_default_config_for_household_district_heating"),
-    ("household_electric_heating_building_sizer.py", "get_default_config_for_household_electric_heating"),
-    ("household_gas_building_sizer.py", "get_default_config_for_household_gas"),
-    ("household_gas_solar_thermal_building_sizer.py", "get_default_config_for_household_gas_solar_thermal"),
-    ("household_heatpump_building_sizer.py", "get_default_config_for_household_heatpump"),
-    ("household_heatpump_car_building_sizer.py", "get_default_config_for_household_heatpump"),
-    (
-        "household_heatpump_solar_thermal_building_sizer.py",
-        "get_default_config_for_household_heatpump_solar_thermal",
-    ),
-    ("household_hydrogen_boiler_building_sizer.py", "get_default_config_for_household_hydrogen"),
-    ("household_oil_building_sizer.py", "get_default_config_for_household_oil"),
-    ("household_pellets_building_sizer.py", "get_default_config_for_household_pellet"),
-    ("household_wood_chips_building_sizer.py", "get_default_config_for_household_wood_chips"),
-]
-
-
-class _StopAfterConfigResolution(Exception):
-    """Signal that a setup resolved its config and reached the first simulator mutation."""
-
-
-class _ConfigOnlySimulator:
-    """Minimal simulator stub covering setup kind declaration, config resolution and parameter setup."""
-
-    def __init__(self, my_module_config: str | None) -> None:
-        self.my_module_config = my_module_config
-
-    def declare_setup_kind(self, setup_kind: object) -> None:
-        """Accept the setup kind without recording it on this config-only stub."""
-        del setup_kind
-
-    def set_simulation_parameters(self, simulation_parameters: object) -> None:
-        """Stop the setup before it builds a component."""
-        del simulation_parameters
-        raise _StopAfterConfigResolution
-
-
-def _load_setup_function(setup_file_name: str):
-    """Import a setup module from ``system_setups`` and return its ``setup_function``."""
-    module = importlib.import_module(f"system_setups.{setup_file_name.removesuffix('.py')}")
-    return module.setup_function
-
-
-class _BatteryCaptured(Exception):
-    """Signal that a setup resolved its battery configuration."""
-
-    def __init__(self, config: Any) -> None:
-        """Stores the battery configuration captured at construction."""
-        super().__init__()
-        self.config = config
-
-
-class _BatteryCaptureSimulator:
-    """Minimal simulator stub that adds components nowhere and prepares series as the simulator does."""
-
-    def __init__(self) -> None:
-        """Creates an empty store of prepared series the setup's occupancy fact can reach."""
-        self.my_module_config = None
-        self.prepared_series = PreparedSeriesStore()
-        self.simulation_parameters: SimulationParameters | None = None
-
-    def prepare_series(self, configurations: list) -> None:
-        """Runs the preparation phase over the configurations, as ``Simulator.prepare_series`` does."""
-        PreparationPhase.run(configurations, self.simulation_parameters, self.prepared_series)
-
-    def declare_setup_kind(self, setup_kind: object) -> None:
-        """Accept the setup kind."""
-        del setup_kind
-
-    def set_simulation_parameters(self, simulation_parameters: SimulationParameters) -> None:
-        """Store the run parameters the setup works with."""
-        self.simulation_parameters = simulation_parameters
-
-    def add_component(self, component: Any, connect_automatically: bool = False) -> None:
-        """Hand the component the store, as the simulator does, without building the simulator's wiring."""
-        del connect_automatically
-        component.set_prepared_series(self.prepared_series)
+#: The eleven canonical composed building-sizer household files that include a house battery.
+BUILDING_SIZER_COMPOSED_FILES: tuple[str, ...] = (
+    "household_district_heating_building_sizer.composed.energy_system.yaml",
+    "household_electric_heating_building_sizer.composed.energy_system.yaml",
+    "household_gas_building_sizer.composed.energy_system.yaml",
+    "household_gas_solar_thermal_building_sizer.composed.energy_system.yaml",
+    "household_heatpump_building_sizer.composed.energy_system.yaml",
+    "household_heatpump_car_building_sizer.composed.energy_system.yaml",
+    "household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml",
+    "household_hydrogen_boiler_building_sizer.composed.energy_system.yaml",
+    "household_oil_building_sizer.composed.energy_system.yaml",
+    "household_pellets_building_sizer.composed.energy_system.yaml",
+    "household_wood_chips_building_sizer.composed.energy_system.yaml",
+)
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "setup_file_name, default_config_getter_name",
-    BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
-    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS],
-)
+@pytest.mark.parametrize("file_name", BUILDING_SIZER_COMPOSED_FILES)
 def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
-    setup_file_name: str,
-    default_config_getter_name: str,
+    file_name: str,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Catches any of the eleven setups dropping the local-LPG household fact from its battery sizing.
+    """Catches any of the eleven composed building-sizer files dropping the local-LPG household fact from its battery sizing.
 
     The local-LPG CHR01 profile uses 4,658 kWh/a, which sizes the battery at 25.5 kWh with a
     12.75 kW inverter; the shipped profile's 2,972 kWh/a would land at 16.5 kWh (8.25 kW). The
     occupancy's profile generator is answered here (``LocalLpgStandIn``) so the test stays fast and
-    offline, while recording the calcspecs, household and year, the setup's preparation asks for. Every setup must resolve its battery to
-    the local-LPG size and pass the run's year to the occupancy fact.
+    offline, while recording the calcspecs, household and year, the build's preparation asks for. Every
+    composed file must resolve its battery to the local-LPG size and pass the run's year to the occupancy fact.
     """
-    del default_config_getter_name
     seen = LocalLpgStandIn.install(monkeypatch, 4_658.0)
-
-    def capture_battery(
-        self: object,
-        my_simulation_parameters: SimulationParameters | None = None,
-        config: Any = None,
-        **_options: object,
-    ) -> None:
-        """Stops at the battery's construction and keeps its resolved configuration."""
-        del self, my_simulation_parameters, _options
-        raise _BatteryCaptured(config)
-
-    monkeypatch.setattr(advanced_battery_bslib.Battery, "__init__", capture_battery)
-    setup_function = _load_setup_function(setup_file_name)
+    path = ENERGY_SYSTEMS_DIR / file_name
     parameters = SimulationParameters.one_day_only(2021, 60 * 15)
+    parameters.result_directory = str(tmp_path / "results")
 
-    with pytest.raises(_BatteryCaptured) as captured:
-        setup_function(_BatteryCaptureSimulator(), parameters)
+    with CalculationScope.open(label=str(path), run_directory=parameters.result_directory):
+        built = build_energy_system(path, parameters)
 
-    battery = captured.value.config
+    battery = built.configured.config_of("battery-battery-Battery")
     assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 25.5
     assert battery.custom_pv_inverter_power_generic_in_watt == 12_750.0
     assert [(calcspec.household.name, calcspec.first_day) for calcspec in seen] == [("CHR01 Couple both at Work", "2021-01-01")]
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    "setup_file_name, default_config_getter_name",
-    BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
-    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS],
-)
-def test_building_sizer_setup_keeps_module_config_a_path_string_or_none(
-    setup_file_name: str, default_config_getter_name: str, tmp_path: Path
-) -> None:
-    """All eleven household building-sizer setups leave ``my_module_config`` a path string or ``None``.
-
-    Nine setups used to overwrite ``my_sim.my_module_config`` with the decoded default config
-    dict on the fallback path while ``household_heatpump_building_sizer.py`` and
-    ``household_heatpump_car_building_sizer.py`` left it alone, so downstream readers saw a
-    different type depending on the sibling. The attribute holds only the caller's path string
-    or ``None``: on the fallback it stays ``None`` and with a config file it stays the same path
-    string. The stub stops each setup as soon as its config is resolved, before any component is
-    built, so the test stays fast while exercising the real setup code.
-    """
-    setup_function = _load_setup_function(setup_file_name)
-    one_day_parameters = SimulationParameters.one_day_only(2021, 60 * 15)
-
-    fallback_simulator = _ConfigOnlySimulator(my_module_config=None)
-    with pytest.raises(_StopAfterConfigResolution):
-        setup_function(fallback_simulator, one_day_parameters)
-    assert fallback_simulator.my_module_config is None
-
-    household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
-    config_path = tmp_path / "configured_household.json"
-    config_path.write_text(json.dumps(household_config.to_dict()), encoding="utf8")
-    configured_simulator = _ConfigOnlySimulator(my_module_config=str(config_path))
-    with pytest.raises(_StopAfterConfigResolution):
-        setup_function(configured_simulator, one_day_parameters)
-    assert configured_simulator.my_module_config == str(config_path)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    "setup_file_name, default_config_getter_name",
-    BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
-    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS],
-)
-def test_building_sizer_setup_refuses_zero_pv_share_with_energy_manager(
-    setup_file_name: str, default_config_getter_name: str, tmp_path: Path
-) -> None:
-    """Test that a zero rooftop share combined with the energy manager is refused up front.
-
-    ``share_of_maximum_pv_potential = 0`` used to switch off the battery and the energy management
-    system as a side effect, so the run quietly became the metered household while the module
-    configuration still asked for the managed one. Every building-sizer setup now refuses the
-    combination before it builds a single component, which is why this test needs no simulation: for
-    each setup it takes that setup's own default ``ModularHouseholdConfig`` (named by
-    ``default_config_getter_name``), sets the zero share and leaves the manager on, hands the written
-    file to ``initialize_from_python`` and asserts that the refusal arrives and names both fields the
-    caller has to decide between.
-    """
-    household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
-    assert household_config.energy_system_config_ is not None
-    household_config.energy_system_config_.share_of_maximum_pv_potential = 0.0
-    household_config.energy_system_config_.use_battery_and_ems = True
-    config_path = tmp_path / "zero_pv_share_with_ems.json"
-    config_path.write_text(json.dumps(household_config.to_dict()), encoding="utf8")
-
-    # read_in_configs now refuses a config it cannot read instead of answering None, but a config it
-    # reads only partially would still leave the setup with different values than this test wrote.
-    # Reading the file back confirms the two fields under test really reach the setup.
-    written_config = read_in_configs(str(config_path))
-    assert written_config is not None and written_config.energy_system_config_ is not None
-    assert written_config.energy_system_config_.share_of_maximum_pv_potential == 0.0
-    assert written_config.energy_system_config_.use_battery_and_ems is True
-
-    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / setup_file_name
-    with pytest.raises(ValueError) as refusal:
-        hisim_main.initialize_from_python(
-            str(setup_path),
-            my_simulation_parameters=SimulationParameters.one_day_only(2021, 60 * 15),
-            my_module_config=str(config_path),
-        )
-    message = str(refusal.value)
-    assert "share_of_maximum_pv_potential" in message
-    assert "use_battery_and_ems" in message
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    "setup_file_name, default_config_getter_name",
-    BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
-    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS],
-)
-def test_building_sizer_setup_refuses_an_unknown_lpg_household(
-    setup_file_name: str, default_config_getter_name: str, tmp_path: Path
-) -> None:
-    """Test that a misspelled LPG household name is refused instead of quietly dropped.
-
-    The occupancy block of every building-sizer setup used to skip any name the LPG household
-    registry did not define, so a config asking for two households and misspelling one of them
-    built a one-household building without a word about it. The name is now resolved by
-    ``ArcheTypeConfig.resolve_lpg_households`` for all eleven setups, which refuses the unknown
-    name. The refusal is raised before any component is built, so this test needs no simulation:
-    it takes each setup's own default config (its heating system is checked first, and a foreign
-    one would be refused before the households are read), adds a misspelled household beside a
-    real one, and asserts the refusal names the typo and the registry the legal names live in.
-    """
-    household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
-    assert household_config.archetype_config_ is not None
-    household_config.archetype_config_.lpg_households = [
-        "CHR01_Couple_both_at_Work",
-        "CHR01_Couple_both_at_Wrok",
-    ]
-    config_path = tmp_path / "unknown_lpg_household.json"
-    config_path.write_text(json.dumps(household_config.to_dict()), encoding="utf8")
-
-    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / setup_file_name
-    with pytest.raises(ValueError) as refusal:
-        hisim_main.initialize_from_python(
-            str(setup_path),
-            my_simulation_parameters=SimulationParameters.one_day_only(2021, 60 * 15),
-            my_module_config=str(config_path),
-        )
-    message = str(refusal.value)
-    assert "CHR01_Couple_both_at_Wrok" in message
-    assert "pylpg.lpgdata.Households" in message
-
-
-#: Every building-sizer setup, paired with the ``ModularHouseholdConfig`` factory whose heating
-#: system it accepts. All twelve go through the shared weather helper, so every one must route a
-#: custom weather file to ``WeatherConfig.for_data_file``.
-BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER: list[tuple[str, str]] = [
-    *BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
-    ("simple_air_conditioner_household_building_sizer.py", "get_default_config_for_household_heatpump"),
-]
-
-
-class _ReachedBuildingConstruction(Exception):
-    """Sentinel raised where the setup starts building components, after its weather config."""
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    "setup_file_name, default_config_getter_name",
-    BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER,
-    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER],
-)
-def test_building_sizer_setup_reads_a_custom_weather_file(
-    setup_file_name: str,
-    default_config_getter_name: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A custom weather file must reach ``WeatherConfig.for_data_file`` in every building-sizer setup.
-
-    The setups used to duplicate the weather-selection block; some indexed ``LocationEnum`` directly
-    without a custom-file fallback, and one parsed ``weather_datasource`` after the weather config
-    had already looked for a fallback file. All twelve now call the shared ``weather_config`` helper.
-    Each setup is stopped at the building-config preset, after its weather config is created, so this
-    test stays fast and proves the weather selection rather than only that a later component was reached.
-    """
-    from hisim.components import building, weather
-
-    weather_file = tmp_path / "mro.epw"
-    weather_file.write_text("custom weather placeholder", encoding="utf8")
-    household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
-    assert household_config.archetype_config_ is not None
-    household_config.archetype_config_.weather_location = None
-    household_config.archetype_config_.weather_try_region = None
-    household_config.archetype_config_.weather_filepath = str(weather_file)
-    household_config.archetype_config_.weather_datasource = weather.WeatherDataSourceEnum.EPW.name
-    config_path = tmp_path / "custom_weather.json"
-    config_path.write_text(json.dumps(household_config.to_dict()), encoding="utf8")
-
-    recorded_configs: list[weather.WeatherConfig] = []
-    original_for_data_file = weather.WeatherConfig.for_data_file
-
-    def record_for_data_file(
-        cls: type[weather.WeatherConfig],
-        name: str,
-        path: str,
-        data_source: weather.WeatherDataSourceEnum,
-        heating_reference_temperature_in_celsius: float,
-    ) -> weather.WeatherConfig:
-        del cls
-        config = original_for_data_file(
-            name, path, data_source, heating_reference_temperature_in_celsius
-        )
-        recorded_configs.append(config)
-        return config
-
-    def stop_at_building_construction(*args: object, **kwargs: object) -> None:
-        raise _ReachedBuildingConstruction()
-
-    monkeypatch.setattr(
-        weather.WeatherConfig, "for_data_file", classmethod(record_for_data_file)
-    )
-    monkeypatch.setattr(
-        building.BuildingConfig,
-        "preset_german_single_family_home",
-        stop_at_building_construction,
-    )
-
-    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / setup_file_name
-    simulation_parameters = SimulationParameters.one_day_only(2021, 60 * 15)
-    simulation_parameters.result_directory = str(tmp_path / "results")
-    with pytest.raises(_ReachedBuildingConstruction):
-        hisim_main.initialize_from_python(
-            str(setup_path),
-            my_simulation_parameters=simulation_parameters,
-            my_module_config=str(config_path),
-        )
-
-    assert len(recorded_configs) == 1
-    weather_config = recorded_configs[0]
-    assert weather_config.data_source is weather.WeatherDataSourceEnum.EPW
-    assert weather_config.source_path == str(weather_file)
-    assert weather_config.location == "mro"
-    assert weather_config.heating_reference_temperature_in_celsius == -7.0
 
 
 @pytest.mark.base
@@ -659,14 +327,13 @@ def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(tmp_pa
     plausible result for a configuration that had never been read. The refusal happens on the
     first statement of the setup, before any component is built, so no simulation runs here.
 
-    The heat-pump sizer stands in for all thirteen callers: the reading is done by the shared
-    ``read_in_configs``, not per setup, and the per-reason messages are covered directly in
-    ``tests/building_sizer_utils/test_modular_household_config.py``.
+    ``household_gas_solar_thermal.py`` exercises ``read_in_configs`` directly, and the per-reason
+    messages are covered in ``tests/building_sizer_utils/test_modular_household_config.py``.
     """
     missing_config_path = tmp_path / "typo_in_the_path.json"
     assert not missing_config_path.exists()
 
-    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / "household_heatpump_building_sizer.py"
+    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / "household_gas_solar_thermal.py"
     with pytest.raises(ValueError) as refusal:
         hisim_main.initialize_from_python(
             str(setup_path),
@@ -682,11 +349,12 @@ def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(tmp_pa
 def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() -> None:
     """Catch a setup, component or twin naming a cluster cache path or a second cache variable again.
 
-    Eleven building-sizer setups used to probe two absolute paths of one cluster and redirect the
+    Building-sizer setups used to probe two absolute paths of one cluster and redirect the
     run's caches there when the paths existed. Such a path makes a recording and a cold cache behave
     differently on that machine, and the two private variables the original bead proposed would split
-    the cache directories again. The setups must name no cache path and read no environment variable
-    of their own: ``SimulationParameters.cache_locations()`` resolves the run's directories alone.
+    the cache directories again. The setups and composed files must name no cache path and read no
+    environment variable of their own: ``SimulationParameters.cache_locations()`` resolves the run's
+    directories alone.
     """
     root = Path(__file__).resolve().parents[1]
     forbidden = re.compile(r"benchtop|hisim_inputs_cache_dir", re.IGNORECASE)
@@ -711,13 +379,20 @@ def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() 
                     hits.append(f"{candidate.relative_to(root)}:{line_number}:{line}")
     assert not hits, "cluster cache paths or private cache variables found:\n" + "\n".join(hits)
 
-    setups = sorted((root / "system_setups").glob("*_building_sizer.py"))
+    setups = sorted(path for path in (root / "system_setups").glob("*.py") if path.name != "__init__.py")
     assert setups
     for setup in setups:
         source = setup.read_text(encoding="utf-8")
         assert "cache_dir_path" not in source, setup.name
         assert "cache_directories" not in source, setup.name
         assert not any(reader in source for reader in ("os.environ", "getenv")), setup.name
+
+    composed_files = sorted((root / "energy_systems").glob("*_building_sizer.composed.energy_system.yaml"))
+    assert composed_files
+    for composed in composed_files:
+        source = composed.read_text(encoding="utf-8")
+        assert "cache_dir_path" not in source, composed.name
+        assert "cache_directories" not in source, composed.name
 
 
 @pytest.mark.base

@@ -1341,8 +1341,8 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="gate.composed_twin_gates", nature=RuleNature.GATE, when="CI", enforcement="E",
-            checks="every composed file equals its twin outside the neutral swaps", lives="tests/assemblies/test_twin_gates.py, test_composed_twins.py",
-            note="every kind",
+            checks="every composed file runs one day, and builds without its battery and energy manager",
+            lives="tests/assemblies/test_twin_gates.py, test_composed_twins.py, test_metered_directly_gates.py", note="every kind",
         ),
         RuleRecord(
             rule_id="gate.layering_lints", nature=RuleNature.GATE, when="CI", enforcement="E",

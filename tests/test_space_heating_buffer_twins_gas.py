@@ -25,7 +25,7 @@ def test_at_60_s_the_gas_twin_closes_its_iterated_buffer_and_agrees_on_both_circ
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     """The gas twin at 60 s, where the buffer is an iterated mixed node."""
-    check_file("household_gas_building_sizer", tmp_path_factory, BufferTwins.ITERATED_SECONDS_PER_TIMESTEP)
+    check_file("household_gas_building_sizer.composed", tmp_path_factory, BufferTwins.ITERATED_SECONDS_PER_TIMESTEP)
 
 
 @pytest.mark.extendedbase2
@@ -34,8 +34,8 @@ def test_at_the_threshold_every_part_load_ratio_is_0_or_1_for_the_gas_twin(
 ) -> None:
     """At 600 s every part-load ratio of the gas twin is 0 or 1, and 1 while the boiler heats its buffer."""
     check_threshold_part_load_ratios(
-        "household_gas_building_sizer",
-        f"CondensingGasBoiler - {GenericBoiler.WaterOutputMassFlowSh}",
+        "household_gas_building_sizer.composed",
+        f"heating-Boiler - {GenericBoiler.WaterOutputMassFlowSh}",
         tmp_path_factory,
     )
 

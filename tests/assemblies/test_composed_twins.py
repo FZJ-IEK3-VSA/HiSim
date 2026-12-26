@@ -1,4 +1,4 @@
-"""The composed-twin table (``hisim/energy_system/assemblies/twins.py``) and the renaming of a KPI address."""
+"""The table of the composed houses (``hisim/energy_system/assemblies/twins.py``) and the renaming of a KPI address."""
 
 from __future__ import annotations
 
@@ -26,15 +26,13 @@ HEATPUMP = COMPOSED_TWINS["household_heatpump_building_sizer"]
 
 @pytest.mark.assemblies
 def test_the_table_lists_exactly_the_committed_composed_files() -> None:
-    """Catches a composed file the golden gate never runs, or an entry whose files are missing.
+    """Catches a composed file without the names of its golden reference, or an entry whose file is missing.
 
-    ``golden_matrix.py --with-composed`` counts a composed run wherever the file exists, and ``golden_check.py``
-    runs one wherever the table has an entry: the two agree only while the table lists exactly the files.
+    The golden check runs each composed file once, as an entry of ``golden_config.json``, and reads its KPIs through
+    the table. A file the table does not know would be compared under its own component names.
     """
     committed = {path.name for path in ENERGY_SYSTEMS.glob("*.composed.energy_system.yaml")}
     assert {twin.composed for twin in COMPOSED_TWINS.values()} == committed
-    for twin in COMPOSED_TWINS.values():
-        assert (ENERGY_SYSTEMS / twin.twin).exists(), f"{twin.stem}: no twin {twin.twin}"
 
 
 @pytest.mark.assemblies
@@ -64,7 +62,7 @@ def member_source(name: str, member: str, import_key: str) -> KpiSource:
 
 
 @pytest.mark.assemblies
-def test_a_member_kpi_is_addressed_as_the_twins_site_component() -> None:
+def test_a_member_kpi_gets_the_plain_name_of_its_golden_reference() -> None:
     """Catches a renamed KPI keeping the member's import, path or assembly, which the golden's leaf does not carry."""
     address = KpiAddress("BUI1", "Heat Pump For Space Heating", "Heating hours of SH heat pump",
                          member_source("heating-HeatPump", "HeatPump", "heating"))

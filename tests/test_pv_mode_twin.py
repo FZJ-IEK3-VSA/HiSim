@@ -52,8 +52,8 @@ class SpringWeek:
     @classmethod
     def run(cls, seconds_per_timestep: int, work: Path) -> pd.DataFrame:
         """Run the twin over :attr:`WINDOW` at one step length in ``work`` and return its results, one column per output."""
-        text = (cls.ROOT / "energy_systems" / f"{cls.TWIN}.energy_system.yaml").read_text(encoding="utf-8")
-        energy_system = work / f"{cls.TWIN}.energy_system.yaml"
+        text = (cls.ROOT / "energy_systems" / f"{cls.TWIN}.composed.energy_system.yaml").read_text(encoding="utf-8")
+        energy_system = work / f"{cls.TWIN}.composed.energy_system.yaml"
         energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         parameters = work / "spring.simulation.yaml"
         start, end = cls.WINDOW
@@ -87,14 +87,14 @@ class SpringWeek:
 def test_pv_mode_runs_on_pv_electricity_within_the_heat_pump_s_range(seconds_per_timestep: int, tmp_path: Path) -> None:
     """Catches PV mode that never comes on, a raise without a target, a target outside the range, or PV mode on the grid."""
     results = SpringWeek.run(seconds_per_timestep, tmp_path)
-    manager = "L2EMSElectricityController"
-    heat_pump = "MoreAdvancedHeatPumpHPLib"
+    manager = "control-EMS"
+    heat_pump = "heating-HeatPump"
     target_in_watt = SpringWeek.column(results, manager, L2GenericEnergyManagementSystem.HeatPumpElectricalPowerTargetInWatt)
     raise_in_kelvin = SpringWeek.column(results, manager, L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin)
     minimum_in_watt = SpringWeek.column(results, heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt)
     full_in_watt = SpringWeek.column(results, heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt)
     heat_pump_in_watt = SpringWeek.column(results, heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal)
-    grid_in_watt = SpringWeek.column(results, "ElectricityMeter", ElectricityMeter.ElectricityFromGridInWatt)
+    grid_in_watt = SpringWeek.column(results, "grid-ElectricityMeter", ElectricityMeter.ElectricityFromGridInWatt)
 
     pv_mode = target_in_watt > 0.0
     hours_per_step = seconds_per_timestep / 3600.0

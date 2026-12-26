@@ -19,4 +19,4 @@ def test_at_60_s_the_pellets_twin_closes_its_iterated_buffer_and_agrees_on_both_
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     """The pellet-boiler twin at 60 s, where the buffer is an iterated mixed node."""
-    check_file("household_pellets_building_sizer", tmp_path_factory, BufferTwins.ITERATED_SECONDS_PER_TIMESTEP)
+    check_file("household_pellets_building_sizer.composed", tmp_path_factory, BufferTwins.ITERATED_SECONDS_PER_TIMESTEP)

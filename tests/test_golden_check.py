@@ -15,17 +15,16 @@ import pytest
 
 from hisim.loadtypes import LpgSourceKind
 from scripts.golden_check import (
+    DECLARATIVE_PRIMARY_SETUP,
     PORT_NAMED_KPIS,
     _parse_args,
     check_modes,
-    declarative_port_names,
     expand_modes,
     golden_filename,
     main,
 )
-from scripts.golden_kpis import leaf_address
 from scripts.runner import GoldenConfig, RunResult, run_all, select_pairs
-from tests.golden_leaf_factory import component, derived, general, leaf_map
+from tests.golden_leaf_factory import derived, general, leaf_map
 
 pytestmark = pytest.mark.base
 
@@ -630,45 +629,24 @@ def test_the_composed_mode_lists_a_setup_without_a_composed_file_as_skipped(tmp_
     assert [p["status"] for p in python["pairs"]] == ["pass", "pass"]
 
 
-def _composed_runs(runs: list, _config: GoldenConfig, _root: Path, _repo: Path, _subdirs: dict, _jobs: int) -> dict:
-    """A ``run_modes`` stand-in for ``composed`` mode alone, returning the given runs."""
-    return {"composed": runs}
-
-
-def test_the_composed_mode_compares_the_priority_kpis_under_the_declarative_port_names(tmp_path: Path) -> None:
-    """Catches the port-named family being excluded in composed mode, or compared without the declared translation.
-
-    The golden names the energy manager's priority after the legacy port; the composed run, renamed to the twin's
-    names, after the declarative one. Read through the parity rig's table they are one KPI, so a changed value
-    fails the pair, and an equal one passes it.
-    """
-    config_path = _composed_config(tmp_path)
+def test_the_yaml_mode_lists_a_setup_that_is_a_yaml_file_as_skipped(tmp_path: Path) -> None:
+    """Catches a setup that has no recorded twin failing the YAML report, or being reported there as checked."""
+    config = _config_dict()
+    config["setups"] = [{"id": "gas", "path": "energy_systems/gas.composed.energy_system.yaml"}]
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config))
     golden_dir = tmp_path / "golden_references"
     golden_dir.mkdir()
-    ems, controller = "Energy Management System", "L2EMSElectricityController"
-    legacy = component("Priority for Input_Battery_AcBatteryPowerUsed_6", controller, 6.0, tag=ems)
-    for setup_id in ("household_heatpump_building_sizer", "setup_a"):
-        (golden_dir / golden_filename(setup_id, "one_week_60s")).write_text(json.dumps(leaf_map(legacy)))
-    verdicts = {}
-    for value in (6.0, 7.0):
-        declarative = leaf_map(component("Priority for AcBatteryPowerUsedFromBattery", controller, value, tag=ems))
-        run = RunResult("household_heatpump_building_sizer", "one_week_60s", "rd", kpis=declarative)
-        verdicts[value] = check_modes(
-            ["composed"], config_path=config_path, golden_dir=golden_dir, results_root=tmp_path,
-            repo_root=tmp_path, run_modes_fn=functools.partial(_composed_runs, [run]),
-        )
+    (golden_dir / golden_filename("gas", "one_week_60s")).write_text(json.dumps(general({"a": 1.0})))
 
-    assert verdicts == {6.0: 0, 7.0: 1}
+    rc = check_modes(
+        ["yaml"], config_path=config_path, golden_dir=golden_dir, results_root=tmp_path, repo_root=tmp_path,
+        run_modes_fn=lambda *_: {"yaml": []},
+    )
 
-
-def test_a_legacy_port_the_table_does_not_declare_keeps_its_name() -> None:
-    """Catches the translation guessing: an undeclared port, or a KPI without a source, is read as it is stored."""
-    ems = "Energy Management System"
-    undeclared = component("Priority for Input_Nothing_Declared_9", "L2EMSElectricityController", 1.0, tag=ems)
-    no_source = derived("Priority for Input_Battery_AcBatteryPowerUsed_6", 1.0, tag=ems)
-    for key, leaf in (undeclared, no_source):
-        address = leaf_address(key, leaf, "test")
-        assert declarative_port_names(address) == address
+    assert rc == 0
+    [pair] = json.loads((tmp_path / "golden-ref-check-yaml" / "report.json").read_text())["pairs"]
+    assert (pair["setup_id"], pair["status"], pair["deviations"]) == ("gas", "skipped", [DECLARATIVE_PRIMARY_SETUP])
 
 
 # --------------------------------------------------------------------------- #

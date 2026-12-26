@@ -551,7 +551,7 @@ def test_a_setup_counting_its_cars_before_the_run_loads_the_profile_once(
 ) -> None:
     """Catches the cars read empty before the run's preparation, or the profile loaded again by the sizing or the run.
 
-    A setup counts its cars while it builds them (``household_heatpump_car_building_sizer``): after it prepared the
+    A Python setup may count its cars while it builds them: after it prepared the
     occupancy's series (``Simulator.prepare_series``), before the run prepares the occupancy. That read, the sizing and
     the preparation all take the profile from the prepared series and load nothing.
     """

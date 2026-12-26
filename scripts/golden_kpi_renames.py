@@ -63,8 +63,9 @@ two measurements rather than two spellings of one.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, Mapping, Optional, Pattern, Tuple
 
 #: Marker for the pair-independent section of :data:`KPI_RENAMES`.
 FLEET_WIDE = "*"
@@ -134,6 +135,10 @@ class MemberRename:
 class MemberRenames:
     """The renamed components of the leaf-form goldens, and how a leaf is known today."""
 
+    #: The energy manager's rank of a device under the input's old name, ``Priority for Input_<source>_<output>_<position>``.
+    #: A source may hold an underscore, an output holds none.
+    NUMBERED_INPUT: ClassVar[Pattern[str]] = re.compile(r"Priority for Input_(?P<source>.+)_(?P<output>[A-Za-z0-9]+)_\d+")
+
     DECLARED: ClassVar[Tuple[MemberRename, ...]] = (
         MemberRename(
             old="Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0",
@@ -152,9 +157,10 @@ class MemberRenames:
     def today(cls, member: str, kpi: str) -> Tuple[str, str]:
         """Return the member name and the KPI name a leaf has today.
 
-        The energy manager names a KPI after the input it reads, so the old name is replaced inside a KPI name too.
+        The energy manager names a KPI after the input it reads, so the old name is replaced inside a KPI name too, and
+        an input numbered by its position gets the name an energy-system file gives it.
         Example: ``("L2EMSElectricityController", "Priority for Input_UTSPConnector_ElectricalPowerConsumption_2")`` gives
-        the same member and ``"Priority for Input_Household_ElectricalPowerConsumption_2"``.
+        the same member and ``"Priority for ElectricalPowerConsumptionFromHousehold"``.
 
         Args:
             member: The member name a golden carries.
@@ -168,6 +174,9 @@ class MemberRenames:
                 kpi = kpi.replace(rename.old, rename.new)
             if member == rename.old and rename.kpi in (None, kpi):
                 member = rename.new
+        numbered = cls.NUMBERED_INPUT.fullmatch(kpi)
+        if numbered is not None:
+            kpi = f"Priority for {numbered['output']}From{numbered['source']}"
         return member, kpi
 
 

@@ -1,6 +1,10 @@
-# The composed file of the simple air-conditioner household twin: the site with the twin's site values plus the
-# cooling/simple_air_conditioner and supply/electricity_grid imports reproducing
-# simple_air_conditioner_household_building_sizer.energy_system.yaml.
+# A house that is only cooled, by a split air conditioner, composed from the assemblies of energy_systems/assemblies/ (README.md, "Assemblies"):
+# the site's own components plus the imports. Its golden references keep the plain component names of
+# hisim/energy_system/assemblies/twins.py.
+#
+# A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
+# bound port's items land. `order:` is the evaluation order within a time step.
+# It has no heating, no hot water, no PV system and no battery.
 
 schema_version: 5
 name: simple_air_conditioner_household_building_sizer

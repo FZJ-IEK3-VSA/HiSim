@@ -62,8 +62,8 @@ hash, list of golden files). The checker does **not** read it.
 hand-maintained source of truth for **which** setups and parameter sets are in the
 gate. Edit it to add or remove a setup; everything downstream (runner, check,
 update, CI matrix) follows. An entry's `path` names a Python setup (`system_setups/<file>.py`)
-or an energy system written in YAML alone (`energy_systems/<file>.energy_system.yaml`, such as
-`gas_boiler_household`), which runs the way `hisim energy-system run` runs it. Every parameter
+or an energy-system file (`energy_systems/<file>.energy_system.yaml`, such as `gas_boiler_household`, or a composed
+house, `<file>.composed.energy_system.yaml`), which runs the way `hisim energy-system run` runs it. Every parameter
 set must enable the cost stages plus the
 KPIs — `["COMPUTE_OPEX", "COMPUTE_CAPEX", "COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"]`, so
 the building-level cost KPIs are pinned — and every setup must be **offline-runnable**
@@ -116,7 +116,7 @@ python scripts/golden_check.py                              # all pairs
 python scripts/golden_check.py --setup <id> --param <id>    # one pair
 python scripts/golden_check.py --pairs <id>:<id> ... --jobs 4 # a CI shard, four pairs at once
 python scripts/golden_check.py --mode yaml ...               # the recorded YAML twins
-python scripts/golden_check.py --mode composed ...           # the composed files
+python scripts/golden_check.py --mode composed ...           # the composed files of Python setups
 python scripts/golden_check.py --mode both ...               # python and yaml, side by side, one report each
 python scripts/golden_check.py --mode all ...                # the three, side by side, one report each
 python scripts/golden_check.py --mode python composed ...    # any modes, side by side
@@ -130,32 +130,30 @@ unit change, missing or unusable golden, or run failure. Missing and unusable go
 
 ### The three modes
 
-Every mode compares with the same goldens, which are blessed from the Python runs; none ever
+Every mode compares with the same goldens, which are blessed from the `python` runs; none ever
 compares with an earlier run of its own.
 
-- **`python`** runs the `.py` setup: *the reference*. A divergence here is a change of the
-  simulation itself.
+- **`python`** runs what the entry names: *the reference*. That is a `.py` setup or an energy-system file.
+  A divergence here is a change of the simulation itself. The twelve houses for the building sizer are composed
+  files (the site plus imports of `energy_systems/assemblies/`). A run of one names its KPIs after the members of
+  its imports (`heating-HeatPump`), and its goldens have plain names (`MoreAdvancedHeatPumpHPLib`); the entry of the
+  house in `hisim/energy_system/assemblies/twins.py` maps the one to the other (`rename_address`), and a member the
+  map does not name fails the run.
 - **`yaml`** runs the setup's recorded twin, `energy_systems/<stem>.energy_system.yaml`, through
   the declarative executor: *the recorded twin reproduces the reference*. The energy manager's
   `Priority for <port>` KPIs quote an aggregator port, which the two paths name differently
   (C-P3.2), so this mode excludes that family from both sides (`PORT_NAMED_KPIS`, printed per pair).
-  An entry that is an energy-system file has no twin; this mode runs that file itself.
-- **`composed`** runs the setup's composed file, `energy_systems/<stem>.composed.energy_system.yaml`
-  (the site plus imports of `energy_systems/assemblies/`): *the assemblies reproduce the reference*.
-  Its KPIs carry the members' addresses (`heating-HeatPump`, with an import, a path and an assembly),
-  so each is renamed to the twin's site component through the rename map of the setup's entry in
-  `hisim/energy_system/assemblies/twins.py` (`rename_address`; a member the map does not name fails
-  the run). Nothing is excluded: the golden's `Priority for <legacy port>` KPIs are read under the
-  declarative port names through the parity rig's declared table (`scripts/p3_parity_renamings.py`,
-  printed per pair), and a port the table does not declare fails as a missing and a new KPI. A setup
-  without an entry in that table is listed as `SKIPPED` in the composed report and does not fail it.
+  An entry that is an energy-system file has no twin and is listed as `SKIPPED`.
+- **`composed`** runs the composed file beside a Python setup, `energy_systems/<stem>.composed.energy_system.yaml`:
+  *the assemblies reproduce the reference*. Its KPIs get the plain names in the same way, and a setup without an
+  entry in that table is listed as `SKIPPED`. No Python setup has a composed file at present.
 
 In CI this runs as two tiers (see `.github/workflows/`):
 
 - **`golden-check.yml`** — the pairs of the January week (`one_week_60s`, `one_week_900s`), the July week
   (`july_week_60s`) and the October week (`october_week_60s`, `october_week_900s`), on simulation-relevant
-  PRs to `main` (and stacked `bot/**` PRs labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), each pair's Python
-  setup, its recorded YAML twin and, where it has one, its composed file side by side
+  PRs to `main` (and stacked `bot/**` PRs labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), each pair's own
+  run and, for a Python setup, its recorded YAML twin side by side
   (`golden_check.py --mode all`, one report per mode), in four shards per week
   (`scripts/golden_matrix.py --horizon week july_week october_week --shards 4 --with-yaml --with-composed`) that run four simulations at
   once each. A diverging YAML twin or composed file fails it. The shards are
@@ -168,10 +166,9 @@ In CI this runs as two tiers (see `.github/workflows/`):
   `full_year_900s`), every night on main (`nightly-main.yml`, on Mondays `weekly-cold-cache.yml`) and by hand
   on any branch, but on no pull request. One job per 60 s run
   (`golden_matrix.py --runs --with-composed`, `golden_check.py --jobs 1 --mode <mode> --pairs
-  <pair>`): each Python setup's full-year pair and, separately, where the setup has one, its
-  composed file's, so the tier takes as long as its slowest run. The 900 s years run in about a
+  <pair>`): each setup's full-year pair, so the tier takes as long as its slowest run. The 900 s years run in about a
   minute each, too short to be worth a job each, so they are packed into four shards instead
-  (`golden_check.py --mode python composed --jobs 2 --pairs <its pairs>`), 35 jobs in all; see
+  (`golden_check.py --mode python composed --jobs 2 --pairs <its pairs>`), 27 jobs in all; see
   "Packed parameter sets" below. Every setup of the config runs the full year (owner
   decision 2026-10-11), because the first week of January never runs a solar collector's pump;
   only a setup that cannot finish a year yet carries `"horizons": ["week"]`, named with its bead
@@ -194,8 +191,7 @@ to twelve minutes. A parameter set whose runs are short opts out of that explici
 its pairs a job, they go into N shards of their own instead, packed by their `"seconds"` with the same
 rule as golden-check's week shards (`PackedParameterSets` and `_pack` in `scripts/golden_matrix.py`).
 Today only `full_year_900s` carries it, with 4 (owner decision 2026-10-26). In golden-year each shard
-runs the Python setups and the composed files of its pairs side by side, two runs at once; in the
-bless, two pairs at once. A shard runs its pairs in child processes, each killed after three times
+runs two of its pairs at once, as in the bless. A shard runs its pairs in child processes, each killed after three times
 its recorded seconds (at least ten minutes), and fails before running anything when one of its pairs
 has no golden. Elsewhere the key changes nothing: golden-check cuts the week into shards anyway. The
 key is explicit rather than a threshold on the measured seconds, so that refreshing a weight never

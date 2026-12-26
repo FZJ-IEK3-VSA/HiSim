@@ -1,8 +1,8 @@
 """Ireland example: switching an example house from a gas boiler to a heat pump.
 
 Two full-year simulations of the same assumed house — the *reference* keeps the existing gas
-system (`household_gas_building_sizer` setup), the *variant* installs the heat-pump retrofit
-(`household_heatpump_building_sizer` setup) — evaluated with **Irish** cost data
+system (the composed file `household_gas_building_sizer`), the *variant* installs the heat-pump retrofit
+(the composed file `household_heatpump_building_sizer`) — evaluated with **Irish** cost data
 (price basis 2026: banded AI estimates, IE carbon-tax/ETS2 CO2 path, high Irish standing
 charges; Ireland has no subsidy catalog yet, so no subsidies are booked and ``*_net`` matches
 ``*_gross``, see roadmap/cost_module_issues.md #25).
@@ -24,12 +24,11 @@ country `IE` selects Irish price bands, the Irish CO2 path and Irish standing ch
 because no subsidy catalog ships for IE no subsidies are booked (the retired flat legacy shim was
 removed in ``hisim-orsv``); (b) the *comparison* machinery — a retrofit only has a payback
 against a counterfactual, so the reference run (keep the working gas boiler) is a full second
-simulation, not an assumption. The two runs differ in exactly two places: the physics setup they
-call and the `EconomicContext` they attach.
+simulation, not an assumption. The two runs differ in exactly two places: the energy-system file they
+run and the `EconomicContext` they attach.
 
-Like its German sibling this module defines no `setup_function`: it drives the existing
-`household_gas_building_sizer.py` / `household_heatpump_building_sizer.py` setups through
-`initialize_from_python` and only supplies the economics on top.
+Like its German sibling this module wires no house of its own: `simulate_energy_system` runs the two
+committed files, and this module only adds the economics.
 """
 
 import json
@@ -49,7 +48,7 @@ from hisim.economics.__main__ import main as economics_cli  # noqa: E402
 from hisim.economics.bridge import EconomicContext  # noqa: E402
 from hisim.economics.carriers import EnergyCarrier  # noqa: E402
 from hisim.economics.scenarios import ScenarioSet  # noqa: E402
-from hisim.hisim_main import initialize_from_python  # noqa: E402
+from hisim.energy_system.executor import simulate_energy_system  # noqa: E402
 from hisim.loadtypes import ComponentType, Units  # noqa: E402
 from hisim.postprocessingoptions import PostProcessingOptions  # noqa: E402
 from hisim.simulationparameters import SimulationParameters  # noqa: E402
@@ -57,7 +56,7 @@ from hisim.simulationparameters import SimulationParameters  # noqa: E402
 WEATHER_YEAR = 2021  # simulated physics
 PRICE_BASIS_YEAR = 2026  # economic "today": IE banded data, IE CO2 path
 
-SETUPS_DIR = Path(__file__).resolve().parents[1]
+ENERGY_SYSTEMS_DIR = Path(__file__).resolve().parents[2] / "energy_systems"
 
 #: The existing 20 kW gas boiler of the assumed house (installed 2012, still functional).
 OLD_GAS_BOILER: Dict[str, Any] = {
@@ -151,7 +150,7 @@ def variant_context() -> EconomicContext:
             assets=[ExistingAsset(**OLD_GAS_BOILER, replaced_by_asset_classes=[ComponentType.HEAT_PUMP])]
         ),
         technical_attributes_by_subject={
-            "MoreAdvancedHeatPumpHPLib": {"scop": 4.0, "refrigerant": "R290", "heat_source": "air"},
+            "heating-HeatPump": {"scop": 4.0, "refrigerant": "R290", "heat_source": "air"},
         },
         building_specific_emissions_in_kg_per_m2_a=9.0,  # after the switch: lowest tier
         scenario_set=ScenarioSet.from_json(
@@ -177,18 +176,18 @@ def variant_context() -> EconomicContext:
     )
 
 
-def run_simulation(setup_file: str, context: EconomicContext) -> str:
+def run_simulation(energy_system_file: str, context: EconomicContext) -> str:
     """One full-year run with the lifecycle report; returns the result directory.
 
     Both halves of the comparison go through this one function, so reference and variant provably
     share weather year, timestep length, logging and economic parameters — the only two things
     that vary are its arguments. It builds the simulation parameters, attaches the economics,
-    lets `initialize_from_python` import and wire the named setup module, and runs every timestep;
-    postprocessing then writes the lifecycle artifacts because of the appended option.
+    runs the composed energy-system file through the declarative executor, and returns the result
+    directory; postprocessing writes the lifecycle artifacts because of the appended option.
 
     Args:
-        setup_file: File name of a system setup in `system_setups/`, e.g.
-            `household_gas_building_sizer.py`. Its `setup_function` builds the component graph.
+        energy_system_file: File name under ``energy_systems/``, e.g.
+            ``household_gas_building_sizer.composed.energy_system.yaml``.
         context: The economic context describing this variant's decision situation.
 
     Returns:
@@ -200,11 +199,8 @@ def run_simulation(setup_file: str, context: EconomicContext) -> str:
     params.logging_level = 3
     params.set_economic_parameters(irish_parameters())
     params.set_economic_context(context)
-    my_sim = initialize_from_python(
-        path_to_module=str(SETUPS_DIR / setup_file), my_simulation_parameters=params
-    )
-    my_sim.run_all_timesteps()
-    return my_sim.simulation_parameters.result_directory
+    simulate_energy_system(ENERGY_SYSTEMS_DIR / energy_system_file, params)
+    return params.result_directory
 
 
 def main() -> None:
@@ -223,9 +219,9 @@ def main() -> None:
     """
     start = time.time()
     print("=== 1/3: reference simulation (keep the gas system) ===")
-    reference_dir = run_simulation("household_gas_building_sizer.py", reference_context())
+    reference_dir = run_simulation("household_gas_building_sizer.composed.energy_system.yaml", reference_context())
     print("=== 2/3: variant simulation (switch to the heat pump) ===")
-    variant_dir = run_simulation("household_heatpump_building_sizer.py", variant_context())
+    variant_dir = run_simulation("household_heatpump_building_sizer.composed.energy_system.yaml", variant_context())
 
     print("=== 3/3: variant-vs-reference comparison report ===")
     parameters_path = Path(variant_dir) / "economic_parameters_IE.json"

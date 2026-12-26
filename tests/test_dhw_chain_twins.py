@@ -36,8 +36,8 @@ def test_every_energy_system_file_with_a_tank_is_checked() -> None:
 
 @pytest.mark.base
 def test_every_dhw_twin_belongs_to_exactly_one_split_module() -> None:
-    """The split modules partition every recorded and derived DHW file without omission or overlap."""
-    expected = set(DhwTwins.TWINS) | set(DhwTwins.derived_files())
+    """The split modules partition every DHW file without omission or overlap."""
+    expected = set(DhwTwins.TWINS)
     assigned = [name for names in DhwTwins.SPLIT_FILES.values() for name in names]
     assert len(assigned) == len(set(assigned)), "duplicate DHW file in DhwTwins.SPLIT_FILES"
     assert set(assigned) == expected, (sorted(expected - set(assigned)), sorted(set(assigned) - expected))

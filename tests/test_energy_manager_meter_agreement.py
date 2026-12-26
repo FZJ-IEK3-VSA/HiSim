@@ -66,7 +66,7 @@ def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_pa
     The run is one winter day at 900 s from the recorded twin, offline. ``manager - (export - import)`` is checked in
     every step; a difference beyond the convergence tolerance names the twin and the largest step.
     """
-    twin_text = (Agreement.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
+    twin_text = (Agreement.ROOT / "energy_systems" / f"{setup}.composed.energy_system.yaml").read_text(encoding="utf-8")
     twin = tmp_path / "household.energy_system.yaml"
     twin.write_text(twin_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
     parameters = tmp_path / "period.simulation.yaml"
@@ -82,8 +82,8 @@ def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_pa
     built = run_energy_system(twin, parameters, result_directory=str(tmp_path / "results"))
     frame = built.simulator.results_data_frame
 
-    manager = column(frame, "L2EMSElectricityController", Agreement.MANAGER_BALANCE)
-    meter = column(frame, "ElectricityMeter", Agreement.METER_EXPORT) - column(frame, "ElectricityMeter", Agreement.METER_IMPORT)
+    manager = column(frame, "control-EMS", Agreement.MANAGER_BALANCE)
+    meter = column(frame, "grid-ElectricityMeter", Agreement.METER_EXPORT) - column(frame, "grid-ElectricityMeter", Agreement.METER_IMPORT)
     difference = manager - meter
 
     assert len(manager) == len(meter) == 96

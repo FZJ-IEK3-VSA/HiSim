@@ -24,7 +24,7 @@ def test_at_60_s_the_heatpump_twin_closes_its_iterated_buffer_and_agrees_on_both
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     """The heat-pump twin at 60 s, where the buffer is an iterated mixed node."""
-    check_file("household_heatpump_building_sizer", tmp_path_factory, BufferTwins.ITERATED_SECONDS_PER_TIMESTEP)
+    check_file("household_heatpump_building_sizer.composed", tmp_path_factory, BufferTwins.ITERATED_SECONDS_PER_TIMESTEP)
 
 
 @pytest.mark.extendedbase2
@@ -33,7 +33,7 @@ def test_at_the_threshold_every_part_load_ratio_is_0_or_1_for_the_heatpump_twin(
 ) -> None:
     """At 600 s every non-PV-mode part-load ratio of the heat-pump twin is 0 or 1."""
     check_threshold_part_load_ratios(
-        "household_heatpump_building_sizer",
-        f"MoreAdvancedHeatPumpHPLib - {MoreAdvancedHeatPumpHPLib.MassFlowOutputSH}",
+        "household_heatpump_building_sizer.composed",
+        f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.MassFlowOutputSH}",
         tmp_path_factory,
     )

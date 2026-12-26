@@ -469,7 +469,7 @@ def test_the_shipped_config_gives_golden_year_one_job_per_run() -> None:
     """The year tier's call: a job per 60 s full-year run, Python and composed, and the 900 s years packed into four shards.
 
     Catches a 60 s run dropped or doubled, a 900 s pair missing from the shards or in two of them, and a shard that
-    would not run the composed files of its pairs. 23 + 8 run jobs and 4 shards: 35 jobs.
+    would not run the composed files of its pairs. 23 run jobs and 4 shards: 27 jobs.
     """
     config = json.loads(REAL_CONFIG.read_text())
     composed = composed_setups(config, REPO_ROOT)
@@ -481,7 +481,8 @@ def test_the_shipped_config_gives_golden_year_one_job_per_run() -> None:
     assert {cell["setup"] for cell in runs if cell["mode"] == "composed"} == set(composed)
     assert all(cell["param"] == "full_year_60s" and cell["jobs"] == 1 for cell in runs)
     assert len(shards) == 4
-    assert all(cell["modes"] == "python composed" and cell["jobs"] == PAIRS_AT_ONCE["year"] for cell in shards)
+    expected_shard_modes = "python composed" if composed else "python"
+    assert all(cell["modes"] == expected_shard_modes and cell["jobs"] == PAIRS_AT_ONCE["year"] for cell in shards)
     in_shards = sorted(pair for cell in shards for pair in _pairs_of(cell))
     assert in_shards == sorted((setup["id"], "full_year_900s") for setup in config["setups"])
     assert len(cells) == 23 + len(composed) + 4
@@ -491,7 +492,7 @@ def test_the_shipped_config_packs_the_900_s_years_and_nothing_else() -> None:
     """``full_year_900s`` is the one parameter set packed into shards, into four (owner decision 2026-10-26).
 
     Catches the key slipping onto a 60 s set, whose year runs take up to twelve minutes and keep a job each, and
-    the 900 s years falling back to one job per run, 31 jobs that each simulate about a minute.
+    the 900 s years falling back to one job per run, 23 jobs that each simulate about a minute.
     """
     config = json.loads(REAL_CONFIG.read_text())
     assert PackedParameterSets.shard_counts(config) == {"full_year_900s": 4}
@@ -634,12 +635,11 @@ def test_with_composed_counts_a_third_run_for_a_setup_with_a_composed_file() -> 
 
 
 def test_the_composed_setups_are_the_ones_with_a_composed_file_beside_the_config() -> None:
-    """The shipped config's composed setups, read from ``energy_systems/``, are the setups of the library table.
-
-    Catches the matrix (stdlib only, reading files) and the gate (reading the table) disagreeing on which pairs run a
-    composed file.
-    """
+    """Every row of COMPOSED_TWINS is a canonical composed setup in ``golden_config.json`` with no duplicate composed run."""
     config = json.loads(REAL_CONFIG.read_text())
-    in_table = {setup["id"] for setup in config["setups"] if Path(setup["path"]).stem in COMPOSED_TWINS}
-    assert "household_heatpump_building_sizer" in in_table
-    assert composed_setups(config, REPO_ROOT) == frozenset(in_table)
+    canonical_composed = {
+        setup["id"] for setup in config["setups"] if setup["path"].endswith(".composed.energy_system.yaml")
+    }
+    assert canonical_composed == set(COMPOSED_TWINS)
+    assert "household_heatpump_building_sizer" in canonical_composed
+    assert composed_setups(config, REPO_ROOT) == frozenset()

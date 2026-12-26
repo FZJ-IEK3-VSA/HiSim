@@ -56,7 +56,7 @@ class Expected:
     #: occupants keep the windows shut, as in every house with a cooling device.
     SETUP: ClassVar[str] = "household_heatpump_building_sizer"
     OVERRIDES: ClassVar[Mapping[str, Mapping[str, Any]]] = {
-        "MoreAdvancedHeatPumpHPLibControllerSH": {"mode": 2},
+        "heating-ControllerSH": {"mode": 2},
         "HeatDistributionController": {"cooling_enabled": True},
         "Building": {"enable_opening_windows": False},
     }
@@ -221,7 +221,7 @@ def electricity_read_by_the_meter(report: Dict[str, Any], *, output: str) -> flo
         read["total_kwh"]
         for meter in report["meters"]
         for read in meter["reads"]
-        if read["component"] == "MoreAdvancedHeatPumpHPLib" and read["output"] == output
+        if read["component"] == "heating-HeatPump" and read["output"] == output
     ]
     assert len(reads) == 1, report["meters"]
     return float(reads[0])
@@ -578,14 +578,14 @@ def test_the_cooling_charge_is_booked_and_metered_and_every_balance_closes(
     for meter in report["meters"]:
         assert meter["verdict"] == "agrees", meter
 
-    drawn = cooling_link(report, sender="SimpleHotWaterStorage", receiver="MoreAdvancedHeatPumpHPLib")
+    drawn = cooling_link(report, sender="heating-Buffer", receiver="heating-HeatPump")
     assert drawn["sent_kwh"] > 0.0 and drawn["sent_kwh"] == drawn["received_kwh"]
     assert drawn["verdict"] == "closes"
     assert energy_in_kilowatt_hour(
-        results, "MoreAdvancedHeatPumpHPLib", "ThermalPowerDrawnForCooling", seconds_per_timestep
+        results, "heating-HeatPump", "ThermalPowerDrawnForCooling", seconds_per_timestep
     ) > 0.0
     cooling_electricity_in_kilowatt_hour = energy_in_kilowatt_hour(
-        results, "MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerForCooling", seconds_per_timestep
+        results, "heating-HeatPump", "ElectricalInputPowerForCooling", seconds_per_timestep
     )
     assert cooling_electricity_in_kilowatt_hour > 0.0
     assert electricity_read_by_the_meter(
@@ -604,7 +604,7 @@ def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_cond
     floor_in_celsius = np.asarray(
         result_column(
             results,
-            "MoreAdvancedHeatPumpHPLibControllerSH",
+            "heating-ControllerSH",
             MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CoolingSupplyTemperatureFloorInCelsius,
         )
     )
@@ -616,10 +616,10 @@ def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_cond
         set_temperature_in_celsius - Expected.LOWER_OFFSET_IN_KELVIN, Expected.FLOOR_IN_CELSIUS
     )
     buffer_end_in_celsius = result_column(
-        results, "SimpleHotWaterStorage", "WaterTemperatureAtEndOfStepInCelsius"
+        results, "heating-Buffer", "WaterTemperatureAtEndOfStepInCelsius"
     )
-    cooling = result_column(results, "MoreAdvancedHeatPumpHPLib", "ThermalPowerDrawnForCooling") > 0.0
-    outlet_in_celsius = result_column(results, "MoreAdvancedHeatPumpHPLib", "TemperatureOutputSH")
+    cooling = result_column(results, "heating-HeatPump", "ThermalPowerDrawnForCooling") > 0.0
+    outlet_in_celsius = result_column(results, "heating-HeatPump", "TemperatureOutputSH")
     distribution_supply_in_celsius = result_column(results, "HeatDistributionSystem", "WaterTemperatureInlet")
     assert cooling.any()
     assert buffer_end_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
@@ -653,7 +653,7 @@ def test_the_cooling_subsystem_view_closes_and_shows_the_cooling_electricity_and
         (names[link["source"]], names[link["target"]], link["carrier"], link["value_kwh"])
         for link in diagrams["cooling_subsystem"]["links"]
     ]
-    component = "MoreAdvancedHeatPumpHPLib"
+    component = "heating-HeatPump"
     inflow = sum(value for source, target, _, value in links if target == component)
     outflow = sum(value for source, _, _, value in links if source == component)
     throughput = inflow + outflow
@@ -661,12 +661,12 @@ def test_the_cooling_subsystem_view_closes_and_shows_the_cooling_electricity_and
     cooling = sum(
         value
         for source, target, carrier, value in links
-        if carrier == "cooling" and target == component and source == "SimpleHotWaterStorage"
+        if carrier == "cooling" and target == component and source == "heating-Buffer"
     )
     electricity = sum(
         value
         for source, target, carrier, value in links
-        if carrier == "electricity" and target == component and source == "ElectricityMeter"
+        if carrier == "electricity" and target == component and source == "grid-ElectricityMeter"
     )
     rejected = sum(
         value

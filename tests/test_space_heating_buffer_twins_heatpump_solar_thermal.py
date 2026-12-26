@@ -20,7 +20,7 @@ def test_at_60_s_the_heatpump_solar_thermal_twin_closes_its_iterated_buffer_and_
 ) -> None:
     """The heat-pump + solar-thermal twin at 60 s, where the buffer is an iterated mixed node."""
     check_file(
-        "household_heatpump_solar_thermal_building_sizer",
+        "household_heatpump_solar_thermal_building_sizer.composed",
         tmp_path_factory,
         BufferTwins.ITERATED_SECONDS_PER_TIMESTEP,
     )

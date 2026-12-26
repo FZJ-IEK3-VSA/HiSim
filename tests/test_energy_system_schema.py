@@ -15,6 +15,7 @@ ones fail only on entries whose classes are not converted yet — the same gap t
 validator pins, seen from the other side.
 """
 
+import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, cast
@@ -26,6 +27,9 @@ from dataclasses_json import LetterCase, config as dataclasses_json_config, data
 
 from hisim.components.building import Building
 from hisim.config import ComponentID, ConfigBase
+from hisim.energy_system import EnergySystemEmitter, load_energy_system
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
 from hisim.energy_system.schema_classes import ComponentClassScan
 from hisim.energy_system.schema_export import (
@@ -167,11 +171,11 @@ class Twins:
     DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent.parent / "energy_systems"
 
     #: A recorded twin whose building entry carries a sparse ``config`` block.
-    WITH_BUILDING_CONFIG: ClassVar[Path] = DIRECTORY / "household_gas_building_sizer.energy_system.yaml"
+    WITH_BUILDING_CONFIG: ClassVar[Path] = DIRECTORY / "household_gas_solar_thermal.energy_system.yaml"
 
-    #: A recorded twin whose car charge controller carries a nested ``JsonReference``.
+    #: A composed file whose expanded car charge controller carries a nested ``JsonReference``.
     WITH_CAR_CHARGING_STATION: ClassVar[Path] = (
-        DIRECTORY / "household_heatpump_car_building_sizer.energy_system.yaml"
+        DIRECTORY / "household_heatpump_car_building_sizer.composed.energy_system.yaml"
     )
 
     #: The class path the recorder writes for the building: its package path.
@@ -207,6 +211,19 @@ class Twins:
             The document.
         """
         return cast(Dict[str, Any], yaml.safe_load(path.read_text(encoding="utf-8")))
+
+    @classmethod
+    def load_expanded(cls, path: Path) -> Dict[str, Any]:
+        """Reads one composed document, expands its imports, and returns the flat schema-v3 mapping.
+
+        Args:
+            path: The composed energy-system file.
+
+        Returns:
+            The expanded flat document as plain data.
+        """
+        expanded, _ = expand_imports(load_energy_system(path), AssemblyResolver.default())
+        return EnergySystemEmitter.to_document(expanded)
 
 
 @pytest.fixture(name="schema", scope="module")
@@ -479,20 +496,24 @@ def test_component_id_is_omitted_from_config_properties_and_refused_by_the_schem
 @pytest.mark.base
 def test_car_twin_charging_station_set_and_json_reference_fields_are_validated(validator: Any) -> None:
     """Catches ``JsonReference`` fields accepting unknown keys or scalar shorthands on real components."""
-    twin = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
-    assert errors_of(validator, twin) == []
+    expanded_entry = Twins.load_expanded(Twins.WITH_CAR_CHARGING_STATION)["components"]["car-L1EVChargeControl"]
+    base_entry: Dict[str, Any] = {
+        "class": expanded_entry["class"],
+        "config": copy.deepcopy(expanded_entry["config"]),
+    }
+    assert errors_of(validator, Documents.with_entry(base_entry)) == []
 
-    bad_outer = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
-    bad_outer["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"]["UnknownKey"] = "bad"
-    assert errors_of(validator, bad_outer)
+    bad_outer = copy.deepcopy(base_entry)
+    bad_outer["config"]["charging_station_set"]["UnknownKey"] = "bad"
+    assert errors_of(validator, Documents.with_entry(bad_outer))
 
-    bad_guid = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
-    bad_guid["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"]["Guid"]["BadKey"] = "bad"
-    assert errors_of(validator, bad_guid)
+    bad_guid = copy.deepcopy(base_entry)
+    bad_guid["config"]["charging_station_set"]["Guid"]["BadKey"] = "bad"
+    assert errors_of(validator, Documents.with_entry(bad_guid))
 
-    shorthand = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
-    shorthand["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"] = "Charging At Home with 11 kW"
-    assert errors_of(validator, shorthand)
+    shorthand = copy.deepcopy(base_entry)
+    shorthand["config"]["charging_station_set"] = "Charging At Home with 11 kW"
+    assert errors_of(validator, Documents.with_entry(shorthand))
 
     occupancy_class = "hisim.components.lpg_household.LpgHousehold"
     valid_list = Documents.with_entry(

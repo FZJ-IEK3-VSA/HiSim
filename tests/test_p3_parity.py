@@ -19,11 +19,10 @@ Each test states the failure mode it catches.
 
 from __future__ import annotations
 
-import importlib
 import json
 import math
 from pathlib import Path
-from typing import ClassVar, FrozenSet, Mapping, NamedTuple, Optional, Set, Tuple
+from typing import ClassVar, FrozenSet, NamedTuple, Optional, Set, Tuple
 
 import pandas as pd
 import pytest
@@ -158,28 +157,50 @@ class Rig:
         "ElectricityTarget4",
     )
 
-    #: The setups the participant canary drives, and the legacy dispatch port each of them grows
-    #: for a controlled load it steers. The canary above cannot vouch for these: ``dynamic_components``
-    #: steers batteries and fuel cells, whose dispatch another component reads, and it has no
-    #: occupancy dispatch target, heat pump, resistive heater or solar-thermal collector at all — so the six
-    #: participant rows of the table went unbuilt by any test and stale for the whole fleet at once
-    #: when F-1 changed how they are named. These two sizers grow all six between them: the
-    #: heat-pump-plus-solar-thermal house has the occupancy, both heat pump draws and the collector
-    #: pump; the electric-heating house has the occupancy and both resistive draws, and it is the
-    #: only setup in the fleet that grows those two.
-    PARTICIPANT_CANARIES: ClassVar[Mapping[str, Tuple[str, ...]]] = {
-        "household_heatpump_solar_thermal_building_sizer": (
-            "ElectricityToOrFromGridOfLpgHousehold_1",
-            "ElectricityToOrFromGridOfSHMoreAdvancedHeatPumpHPLib_2",
-            "ElectricityToOrFromGridOfDHWMoreAdvancedHeatPumpHPLib_3",
-            "ElectricityToOrFromGridOfSolarThermalSystem_4",
-        ),
-        "household_electric_heating_building_sizer": (
-            "ElectricityToOrFromGridOfLpgHousehold_1",
-            "ElectricityToOrFromGridOfSHElectricHeating_2",
-            "ElectricityToOrFromGridOfDHWElectricHeating_3",
-        ),
-    }
+    #: Declarative port spellings in ``DeclaredPortRenamings`` that belonged exclusively to the
+    #: twelve retired building-sizer flat twins (retained in ``scripts/p3_parity_renamings.py``
+    #: until the parity rig is deleted in ``b3b.22``).
+    RETIRED_BUILDING_SIZER_PORTS: ClassVar[FrozenSet[Tuple[str, str]]] = frozenset(
+        {
+            ("Building", "HeatToHeatedZoneInWattFromBattery"),
+            ("ElectricityMeter", "ChargingPowerFromBattery"),
+            ("ElectricityMeter", "DischargingPowerFromBattery"),
+            ("ElectricityMeter", "ElectricOutputDhwPowerFromElectricHeating"),
+            ("ElectricityMeter", "ElectricOutputShPowerFromElectricHeating"),
+            ("ElectricityMeter", "ElectricalPowerConsumptionFromSimpleAirConditioner"),
+            ("FuelMeter", "EnergyDemandDhwFromConventionalOilBoiler"),
+            ("FuelMeter", "EnergyDemandDhwFromConventionalPelletBoiler"),
+            ("FuelMeter", "EnergyDemandDhwFromConventionalWoodChipBoiler"),
+            ("FuelMeter", "EnergyDemandShFromConventionalOilBoiler"),
+            ("FuelMeter", "EnergyDemandShFromConventionalPelletBoiler"),
+            ("FuelMeter", "EnergyDemandShFromConventionalWoodChipBoiler"),
+            ("FuelMeter", "ThermalOutputDhwEnergyFromDistrictHeating"),
+            ("FuelMeter", "ThermalOutputShEnergyFromDistrictHeating"),
+            ("GasMeter", "EnergyDemandDhwFromCondensingHydrogenBoiler"),
+            ("GasMeter", "EnergyDemandShFromCondensingHydrogenBoiler"),
+            ("L2EMSElectricityController", "AcBatteryPowerUsedFromBattery"),
+            ("L2EMSElectricityController", "BatteryChargingPowerToEMSFromL1EVChargeControl_1"),
+            ("L2EMSElectricityController", "ChargesWithoutRaiseFromHeatPumpControllerDHW"),
+            ("L2EMSElectricityController", "DispatchForElectricHeating_ElectricOutputDhwPower"),
+            ("L2EMSElectricityController", "DispatchForElectricHeating_ElectricOutputShPower"),
+            ("L2EMSElectricityController", "DispatchForHousehold_ElectricalPowerConsumption"),
+            ("L2EMSElectricityController", "DispatchForMoreAdvancedHeatPumpHPLib_ElectricalInputPowerDHW"),
+            ("L2EMSElectricityController", "DispatchForMoreAdvancedHeatPumpHPLib_ElectricalInputPowerSH"),
+            ("L2EMSElectricityController", "DispatchForSolarThermalSystem_ElectricityConsumptionOutput"),
+            ("L2EMSElectricityController", "DispatchToBattery_ElectricityOfferFromEMSInWatt"),
+            ("L2EMSElectricityController", "DispatchToL1EVChargeControl_1_ElectricityTargetFromEMS"),
+            ("L2EMSElectricityController", "ElectricOutputDhwPowerFromElectricHeating"),
+            ("L2EMSElectricityController", "ElectricOutputShPowerFromElectricHeating"),
+            ("L2EMSElectricityController", "ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib"),
+            ("L2EMSElectricityController", "ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib"),
+            ("L2EMSElectricityController", "ElectricalPowerAtFullLoadSpaceHeatingInWattFromMoreAdvancedHeatPumpHPLib"),
+            ("L2EMSElectricityController", "ElectricalPowerAtMinimumLoadSpaceHeatingInWattFromMoreAdvancedHeatPumpHPLib"),
+            ("L2EMSElectricityController", "ElectricityConsumptionOutputFromSolarThermalSystem"),
+            ("L2EMSElectricityController", "MaximumChargingPowerInWattFromBattery"),
+            ("L2EMSElectricityController", "MinimumChargingPowerInWattFromBattery"),
+            ("L2EMSElectricityController", "OwnNeedElectricalPowerInWattFromMoreAdvancedHeatPumpHPLibControllerSH"),
+        }
+    )
 
     @classmethod
     def triple(cls, work: Path, energy_system: Optional[Path] = None) -> TripleInputs:
@@ -505,7 +526,7 @@ def test_the_table_still_spells_the_ports_the_dynamic_components_setup_actually_
     fleet-wide.
 
     What this setup cannot vouch for are the participant targets, the dispatch outputs nothing
-    reads; it grows none, and :func:`check_participant_targets` builds two sizers that do.
+    reads: it grows none, and no Python setup is left that does.
     """
     build = Rig.canary_wiring(tmp_path)
     declared = DeclaredPortRenamings.pairs()
@@ -520,82 +541,6 @@ def test_the_table_still_spells_the_ports_the_dynamic_components_setup_actually_
         DeclaredPortRenamings.port_renaming().apply_to(build.legacy), build.declarative
     )
     assert diff.is_identical(), diff.describe()
-
-
-#: The modules that run :func:`check_participant_targets`, one per participant canary, named
-#: ``test_p3_parity_participants_<short name>.py`` and each stating the setup it builds as ``STEM``.
-PARTICIPANT_MODULE_PATTERN = "test_p3_parity_participants_*.py"
-
-
-def check_participant_targets(stem: str, tmp_path: Path) -> None:
-    """Catches a table missing, or misspelling, a row for a dispatch output nothing reads.
-
-    Not a test itself: each participant canary runs it from its own module,
-    ``test_p3_parity_participants_<short name>.py``, because each builds a building sizer for real
-    (load profile and all, minutes in CI when the profile is not cached) and ``--dist loadfile`` keeps one module on one
-    worker. Two cases in one module bounded the extendedbase shard at twice that; one module each
-    lets the workers take them side by side (hisim-ci-speed-60sv.10). The modules are deleted with this one
-    when P6 retires the rig (hisim-declarative-systems-b3b.22), and
-    :func:`test_every_participant_canary_has_its_own_module` keeps their set equal to
-    :attr:`Rig.PARTICIPANT_CANARIES`.
-
-    An energy manager grows two kinds of dispatch output. One steers a participant that reads it —
-    the battery's loading power, the car's charge target — and the other is published for the
-    result file alone: the electricity the manager granted the occupancy, each heat pump draw, each
-    resistive heater draw, the solar-thermal pump. Nothing consumes the second kind, so it appears
-    in no wire, and a wiring comparison passes whatever the two paths call it. Only the result
-    comparison sees it, and it sees it as a whole column.
-
-    That is why the ``dynamic_components`` canary above missed the failure F-1 caused here. Its
-    four targets are all of the first kind, and it has none of these four target ports; when F-1
-    stopped the manager publishing a target port per participant class from its constructor — which
-    had made both paths spell these ports identically, because both got them from the same
-    constructor — nothing in the table said what the two paths now call them instead, and all
-    eleven EMS sizers failed the result comparison on names alone while every test stayed green.
-
-    The two sizers of :attr:`Rig.PARTICIPANT_CANARIES` grow all six participant rows between them,
-    and the assertion covers both halves of each against a live build: the legacy name is a port the
-    Python build's manager really has, the declarative name is a port the twin's build really has,
-    and translating one wiring through the table yields the other.
-
-    Args:
-        stem: The participant canary to build, a key of :attr:`Rig.PARTICIPANT_CANARIES`.
-        tmp_path: Where the two builds may write; the calling test's own temporary directory.
-    """
-    build = Rig.canary_wiring(tmp_path, stem)
-    declared = DeclaredPortRenamings.pairs()
-
-    for port in Rig.PARTICIPANT_CANARIES[stem]:
-        assert port in build.legacy_ports, (
-            f"'{stem}' no longer grows '{port}', so the table declares a name nobody uses"
-        )
-        key = (Rig.CANARY_AGGREGATOR, port)
-        assert key in declared, f"the table stopped declaring '{port}', so its column fails literally again"
-        assert declared[key] in build.declarative_ports, (
-            f"the table claims '{port}' is '{declared[key]}', but the twin of '{stem}' grows no such port"
-        )
-
-    diff = WiringParityHarness.compare(
-        DeclaredPortRenamings.port_renaming().apply_to(build.legacy), build.declarative
-    )
-    assert diff.is_identical(), diff.describe()
-
-
-@pytest.mark.base
-def test_every_participant_canary_has_its_own_module() -> None:
-    """Catches a participant canary that no module runs, or a module running a setup no longer listed.
-
-    The canaries run from one module each (see :func:`check_participant_targets`), so a setup added
-    to :attr:`Rig.PARTICIPANT_CANARIES` without a module would silently go unbuilt.
-    """
-    stems = []
-    for path in sorted(Path(__file__).parent.glob(PARTICIPANT_MODULE_PATTERN)):
-        module = importlib.import_module(f"{__package__}.{path.stem}")
-        stems.append(module.STEM)
-    assert len(stems) == len(set(stems)), f"two modules run the same canary: {sorted(stems)}"
-    assert set(stems) == set(Rig.PARTICIPANT_CANARIES), (
-        f"the canary modules run {sorted(stems)}, but the rig lists {sorted(Rig.PARTICIPANT_CANARIES)}"
-    )
 
 
 @pytest.mark.base
@@ -619,6 +564,8 @@ def test_every_declared_declarative_port_is_implied_by_a_committed_twin() -> Non
     # a bare item spells no port; an entry naming its source ("...From<source>") counts when a twin writes that item
     bare = Rig.twin_bare_feeds()
     for key, declarative in DeclaredPortRenamings.pairs().items():
+        if (key[0], declarative) in Rig.RETIRED_BUILDING_SIZER_PORTS:
+            continue
         from_bare_item = any(declarative.endswith(f"From{source}") for aggregator, source in bare if aggregator == key[0])
         assert (key[0], declarative) in implied or from_bare_item, (
             f"the table claims '{key[0]}.{key[1]}' is '{key[0]}.{declarative}', but no committed twin "

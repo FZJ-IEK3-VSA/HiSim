@@ -41,8 +41,8 @@ Another paper using the 5R1C model from EN ISO 13790:
 Note on the package layout:
     This module was split mechanically (zero behavior change) from a single 3,000-line
     ``building.py`` into a package: ``config.py`` holds ``BuildingConfig``,
-    ``information.py`` holds ``BuildingInformation``, ``window.py`` holds ``Window`` and
-    ``building.py`` holds ``Building`` together with its ``BuildingState``.
+    ``information.py`` holds ``BuildingInformation``, ``window.py`` holds ``Window``,
+    ``state.py`` holds ``BuildingState`` and ``building.py`` holds ``Building``.
     ``solar_gains.py`` joined them later: the static producer of the gains-through-windows
     series, whose cache key carries a fingerprint of its own source and of the window optics
     (``roadmap/cache_service_spec.md`` §3). It is not re-exported here -- a producer is
@@ -63,9 +63,10 @@ import importlib
 from typing import TYPE_CHECKING, Any, Dict, List
 
 if TYPE_CHECKING:
-    from hisim.components.building.building import Building, BuildingState
+    from hisim.components.building.building import Building
     from hisim.components.building.config import BuildingConfig
     from hisim.components.building.information import BuildingInformation, CellarCondition, ZeroReferenceWindowAreaError
+    from hisim.components.building.state import BuildingState
     from hisim.components.building.window import Window
 
 #: Public names re-exported from one of the package's submodules, and where each lives.
@@ -73,7 +74,7 @@ _MODULE_PER_NAME: Dict[str, str] = {
     "Building": "hisim.components.building.building",
     "BuildingConfig": "hisim.components.building.config",
     "BuildingInformation": "hisim.components.building.information",
-    "BuildingState": "hisim.components.building.building",
+    "BuildingState": "hisim.components.building.state",
     "CellarCondition": "hisim.components.building.information",
     "Window": "hisim.components.building.window",
     "ZeroReferenceWindowAreaError": "hisim.components.building.information",

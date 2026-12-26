@@ -10,7 +10,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Sequence, Set
 
 import pytest
 
-from scripts import check_branch as command
+from scripts import check_branch as module
 from scripts.check_branch import Branch, Checkout, Checks, PullRequestText, TextRules, Tools, check_branch, main
 
 pytestmark = pytest.mark.base
@@ -290,7 +290,7 @@ class TestRunning:
             Path(command[command.index("--target") + 1]).mkdir()
             return subprocess.CompletedProcess(command, exit_codes.pop(0), "", "no network")
 
-        monkeypatch.setattr(command.subprocess, "run", pip)
+        monkeypatch.setattr(module.subprocess, "run", pip)
         (tmp_path / Tools.PINS).write_text("pylint==1\n", encoding="utf-8")
         tools = Tools(tmp_path / "tools", tmp_path)
         with pytest.raises(RuntimeError, match="no network"):
@@ -313,7 +313,7 @@ class TestRunning:
             (tmp_path / "tools" / unfinished.name / "pylint").touch()
             return subprocess.CompletedProcess(command, 0, "", "")
 
-        monkeypatch.setattr(command.subprocess, "run", pip)
+        monkeypatch.setattr(module.subprocess, "run", pip)
         assert [file.name for file in tools.linters().iterdir()] == ["pylint"]
 
 
@@ -389,7 +389,7 @@ class TestTheCommandLine:
                 return run(program, **options)
             return subprocess.CompletedProcess(program, 0 if program[3] == "7" else 1, answer, "no such pull request")
 
-        monkeypatch.setattr(command.subprocess, "run", answered)
+        monkeypatch.setattr(module.subprocess, "run", answered)
         code, printed = self._run(repository, monkeypatch, capsys, "--pr", "7")
         assert code == 1 and printed["base"] == "main"
         assert printed["faults"] == {"pull request text": ["the section 'Result' is missing"]}

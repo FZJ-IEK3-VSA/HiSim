@@ -266,7 +266,7 @@ coded attached); with an explicit `attached_neighbours` the stated value wins ov
 
 ## 14. Draft: one module for all dimensions of a house (2026-12-24, for discussion)
 
-Status: a proposal for the owner and Nicolai Gölz, nothing is built. The decisions of §1 to §13 stay valid; this section widens
+Status: a proposal for the owner and Nicolai Gölz; only the rules of §14.3 are built (`HouseNeeds`). The decisions of §1 to §13 stay valid; this section widens
 them from the five element areas to every dimension HiSim works out. The field names of §5 are out of date: the contract has
 `building_config.general.attic` and `.basement` by now, with `none`, `unconditioned` and `conditioned`. "Heated in part" counts as
 `conditioned` there, so `partly_heated` has no value of its own. Decided so far are only the two points marked "(owner, 2026-12-24)".

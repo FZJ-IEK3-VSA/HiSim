@@ -218,7 +218,8 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
    rules since contract `7df3b02`; the translator models every combi as a cylinder its generator heats.
    A **planned** insulation measure has to fit the stated house too (`HouseNeeds`): the insulation of a basement ceiling beside
    `basement: none` is refused at `package.measures[i].id`, and so is the fill of a cavity wall beside `cavity_wall_exists: false`,
-   a `wall_type` without a cavity (unless `cavity_wall_exists` is true) or a `cavity_width_in_mm` of 0. Where the request says nothing
+   a `wall_type` without a cavity (unless `cavity_wall_exists` is true) or a `cavity_width_in_mm` of 0. A house whose roof is stated as
+   flat has no attic, so the insulation of an attic floor is refused there. Where the request says nothing
    about the basement, the attic, the shape of the roof, the kind of ground floor or the cavity wall, or states null, HiSim assumes what
    the measure needs, and the mapping report has a `defaulted` line that names the assumed value and the measure. Unlike for a planned
    fill, silence is not enough for a cavity fill the house already has: its cavity wall has to be stated. Two measures that need

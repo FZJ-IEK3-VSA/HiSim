@@ -139,9 +139,9 @@ def test_a_branch_without_the_workflow_file_gets_it_from_main(stack: Stack) -> N
 
     result = look_once(stack)
 
-    assert (result["started"], len(result["workflows"])) == (1, 2)
+    assert (result["started"], result["workflows"]) == (1, list(PANTS_WORKFLOWS.values()))
     assert stack.git("log", "-1", "--format=%s", stack.head(1)) == "Merge main into the pull request [skip ci]"
-    assert [line.split()[1] for line in stack.started] == [stack.head(1)] * 2
+    assert [line.split()[1] for line in stack.started] == [stack.head(1)] * len(PANTS_WORKFLOWS)
 
 
 def test_a_correction_below_is_tested_with_the_one_that_failed(stack: Stack) -> None:

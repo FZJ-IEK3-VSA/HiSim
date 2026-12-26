@@ -335,7 +335,7 @@ def test_what_a_person_has_to_settle_is_printed_once(stack: Stack, capsys: pytes
 
 
 def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -> None:
-    """#2 was tested before they existed. It gets the files of #1 without another CI run, then only these two run."""
+    """#2 was tested before they existed. It gets the files of #1 without another CI run, then only they run."""
     stack.commit("branch-1", 4, "late", file="other")
     ready_to_test(stack, 1, 2)
     stack.pull_requests[2]["statusCheckRollup"] = ci_checks()[:len(CI_WORKFLOWS)]
@@ -348,7 +348,7 @@ def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -
     tested = stack.head(2)
     assert (result["started"], result["merged_in"]) == (2, 1)
     assert stack.git("log", "-1", "--format=%s", tested) == "Merge #1 into the pull request above it [skip ci]"
-    assert stack.started == [f"tests-pants.yml {tested}", f"golden-year-in-pants.yml {tested}"] and not stack.label_changes
+    assert stack.started == [f"tests-pants.yml {tested}"] and not stack.label_changes
 
     stack.pull_requests[2]["statusCheckRollup"] = []
     stack.by_hand[tested] = list(PANTS_WORKFLOWS)
@@ -720,3 +720,34 @@ def test_a_pull_request_without_a_commit_is_left_alone() -> None:
     client = FollowClient(repo="o/r", runner=lambda cmd: pytest.fail(f"asked {cmd}"))
     raw = {"number": 1, "headRefName": "a", "baseRefName": "main"}
     assert not client.carried_checks.fill_in(parse_pr_snapshot(raw)).checks
+
+
+@pytest.mark.parametrize("where", ["the look at the lowest one", "a later step"])
+def test_after_too_many_questions_it_asks_none_for_ten_minutes(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    """Who goes on asking may be shut out by GitHub. However often it refuses, the command does not end."""
+    refusals = [RuntimeError("gh: API rate limit exceeded for user (HTTP 403)")] * (Follower.MAXIMAL_FAILURES + 1)
+    pauses: List[float] = []
+    follower = stack.follower()
+    client, name = (follower.client, "fetch_pr") if where == "the look at the lowest one" else (follower, "label_for_the_panel")
+    as_before = getattr(client, name)
+
+    def refuse(*arguments: Any) -> Any:
+        """Refuse as often as planned, then answer."""
+        if refusals:
+            raise refusals.pop()
+        return as_before(*arguments)
+
+    def pause(seconds: float) -> None:
+        """Note the pause and end the wait once GitHub answers again."""
+        pauses.append(seconds)
+        if not refusals and seconds < Follower.MAXIMAL_SECONDS_BETWEEN_LOOKS:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(client, name, refuse)
+    _replace_pauses(monkeypatch, pause)
+    with pytest.raises(KeyboardInterrupt):
+        follower.until_all_are_merged([1, 2], 1.0)
+    assert pauses == [Follower.MAXIMAL_SECONDS_BETWEEN_LOOKS] * (Follower.MAXIMAL_FAILURES + 1) + [1.0]
+    assert capsys.readouterr().out.count("no_answer") == Follower.MAXIMAL_FAILURES + 1

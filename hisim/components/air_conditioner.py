@@ -101,7 +101,8 @@ class AirConditionerConfig(ConfigBase):
     #: The unit's cooling at full power at one or more outdoor temperatures, in rising order of the temperature.
     cooling_points: List[AirConditionerRatingPoint]
     #: The smallest share of its full power at which the compressor runs without stopping, above 0 and at most 1. The same
-    #: share holds for cooling and heating. A unit whose data sheet states none takes :meth:`minimum_power_share_of_size`.
+    #: share holds for cooling and heating. For a unit whose data sheet states none, whoever builds the configuration takes
+    #: that of :meth:`minimum_power_share_of_size`; the field has no default.
     minimum_power_share: float = field(metadata={"unit": Units.FRACTION})
     #: The unit's heating at full power at one or more outdoor temperatures, in rising order; empty for a unit that only cools.
     heating_points: List[AirConditionerRatingPoint] = field(default_factory=list)
@@ -193,8 +194,8 @@ class AirConditionerConfig(ConfigBase):
         """Return the minimum power share of a common split unit of the nearest size, for a unit whose own is not known.
 
         For example, a 3.4 kW unit takes that of the 3.5 kW size, 1300 W / 3500 W = 0.37, and one of 12 kW that of the
-        largest size, 0.32. Several units simulated as one run down to the minimum of one of them, so the caller passes
-        the size of the largest single unit, not their sum. Between two sizes equally near, the smaller one counts.
+        largest size, 0.32. Several units simulated as one all run at the same share, so the caller passes the size of the
+        largest single unit, not their sum. Between two sizes equally near, the smaller one counts.
 
         Args:
             nominal_cooling_power_in_watt: The nominal cooling power of one unit, in W.
@@ -294,6 +295,9 @@ class AirConditionerConfig(ConfigBase):
             name: Instance name of the air conditioner; its ``ComponentID`` is built from it.
             entry: The row, with its outdoor temperatures in °C, capacities in W and efficiencies in W/W.
             scale_factor: Multiplier on every capacity.
+
+        Raises:
+            ValueError: If the temperatures, capacities and efficiencies of a direction are not equally many.
         """
 
         def points(direction: str, efficiency_name: str) -> List[AirConditionerRatingPoint]:
@@ -301,9 +305,7 @@ class AirConditionerConfig(ConfigBase):
             return [
                 AirConditionerRatingPoint(float(temperature), float(scale_factor * capacity), float(efficiency))
                 for temperature, capacity, efficiency in zip(
-                    entry[f"Outdoor temperature range - {direction}"],
-                    entry[f"{direction.capitalize()} capacity W"],
-                    entry[efficiency_name],
+                    entry[f"Outdoor temperature range - {direction}"], entry[f"{direction.capitalize()} capacity W"], entry[efficiency_name], strict=True
                 )
             ]
 
@@ -667,15 +669,15 @@ class AirConditioner(cp.PhysicsComponent):
             evaporator_approach_in_kelvin=self.config.evaporator_approach_in_kelvin,
             condenser_approach_in_kelvin=self.config.condenser_approach_in_kelvin,
         )
-        if lift_in_kelvin >= self.config.minimal_refrigerant_lift_in_kelvin:
-            return
-        log.warning(
-            f"{self.component_name}: pumping heat from {cooled_air_temperature_in_celsius:.1f} °C to "
-            f"{heated_air_temperature_in_celsius:.1f} °C gives a refrigerant lift of {lift_in_kelvin:.2f} K, below the model's "
-            f"minimum of {self.config.minimal_refrigerant_lift_in_kelvin} K, so the efficiency is that at the minimum. The "
-            "minimum is a limit of the model, not of the device; this warning is logged once per run."
-        )
-        self.minimal_refrigerant_lift_warning_logged = True
+        # false for a lift that is not a number, which the efficiency carries into the results
+        if lift_in_kelvin < self.config.minimal_refrigerant_lift_in_kelvin:
+            log.warning(
+                f"{self.component_name}: pumping heat from {cooled_air_temperature_in_celsius:.1f} °C to "
+                f"{heated_air_temperature_in_celsius:.1f} °C gives a refrigerant lift of {lift_in_kelvin:.2f} K, below the model's "
+                f"minimum of {self.config.minimal_refrigerant_lift_in_kelvin} K, so the efficiency is that at the minimum. The "
+                "minimum is a limit of the model, not of the device; this warning is logged once per run."
+            )
+            self.minimal_refrigerant_lift_warning_logged = True
 
     def write_to_report(self) -> List[str]:
         """Output relevant info to final simulation report."""
@@ -811,9 +813,10 @@ class AirConditionerControllerConfig(ConfigBase):
     starts below the effective heating set temperature and stops as far above it. With a band of 20 to 24 °C and a hysteresis
     of 1 K, cooling stops at 23 °C and heating at 21 °C.
 
-    The ramp and the two times act in steps of up to
-    :attr:`hisim.simulationparameters.SimulationParameters.part_load_above_seconds`; a longer step is about as long as they
-    are. The named default is :meth:`preset_standard`::
+    The unit starts and stops like this, ramps and keeps the two times in steps of up to
+    :attr:`hisim.simulationparameters.SimulationParameters.part_load_above_seconds`. A longer step is about as long as the
+    times are: it ignores them and the ramp, and lands the air where the starts and stops hold it on average
+    (:meth:`AirConditionerController.part_load_signal_and_ratio`). The named default is :meth:`preset_standard`::
 
         AirConditionerControllerConfig.preset_standard("AirConditionerController")
     """
@@ -885,9 +888,12 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
     With these it knows in advance what every power share would do, so its decision does not depend on whether the unit
     already runs in the pass, and the passes of a step agree on one result.
 
-    The unit cools only outside the heating season and heats only inside it; when the season changes, it stops at once. Both
-    directions follow the same two rules, stated in the *excess*, how far the air without the unit lies on the wrong side of
-    the set temperature:
+    The unit cools only outside the heating season and heats only inside it, at every step length, so a unit that cools when
+    the season starts stops cooling at once. In a short step it then rests for its idle time before it heats; a long step has
+    no idle time and heats at once if the room needs it.
+
+    Both directions follow the same two rules, stated in the *excess*, how far the air without the unit lies on the wrong side
+    of the set temperature:
 
     * in steps of up to ``part_load_above_seconds`` the unit runs like a real one, with a minimum power, a ramp, a minimum run
       time and a minimum idle time (:meth:`next_power_share`);
@@ -1051,7 +1057,8 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
         share = (power_share_before + share_change_per_kelvin * excess_without_unit_in_kelvin) / (
             1.0 + share_change_per_kelvin * full_power_effect_in_kelvin
         )
-        return min(1.0, max(minimum_power_share, share))
+        # the share comes first in both, so one that is not a number stays visible instead of becoming a limit
+        return min(max(share, minimum_power_share), 1.0)
 
     @staticmethod
     def part_load_signal_and_ratio(
@@ -1070,8 +1077,8 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
           the set temperature.
         * Below it the unit cycles at its minimum share. The air swings between the set temperature, where the unit starts, and
           the point where it stops: the hysteresis beyond the set temperature, or further if the minimum power alone takes the
-          room further, because the unit has to run for its minimum time. The step ends in the middle of that swing, and runs
-          at most the minimum share.
+          room further, because the unit has to run for its minimum time. The step ends in the middle of that swing, or short of
+          it if the minimum share for the whole step does not reach it.
 
         For example, with a hysteresis of 1 K, 1.66 K at full power and a minimum share of 0.35, an excess of 0.83 K gives a
         share of 0.5 and the air ends at the set temperature. An excess of -0.2 K asks for (-0.2 + 0.5) / 1.66 = 0.18 of full
@@ -1121,7 +1128,7 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
 
         share, ratio = 0.0, 0.0
         # No effect: the unit does not work in this direction, or no pass of the run has told its power and the room yet.
-        if full_power_effect_in_kelvin > 0.0:
+        if full_power_effect_in_kelvin != 0.0:
             if self.my_simulation_parameters.runs_part_load():
                 share, ratio = self.part_load_signal_and_ratio(
                     excess_without_unit_in_kelvin=excess_in_kelvin,

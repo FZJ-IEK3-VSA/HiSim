@@ -99,8 +99,8 @@ class TabulaHousingCatalogue:
         """Return the housing CSV as a DataFrame, reading it at most once per process.
 
         The frame is shared with the production class through the memoizing fixture below.
-        That is safe because ``BuildingModelParameters`` selects its row with ``.loc[...]`` and
-        immediately ``.copy()``s it before any of the in-place TABULA corrections happen.
+        That is safe because ``TabulaCorrections.applied_to`` returns a corrected copy, and
+        ``TabulaBuildingDerivation`` copies the row it selects before it changes anything.
         """
         if cls._cached_dataframe is None:
             cls._cached_dataframe = pandas.read_csv(cls.housing_csv_path(), **cls.CSV_READ_OPTIONS)
@@ -394,11 +394,10 @@ class BuildingModelParametersCharacterization:
 def fixture_memoized_housing_csv_read():
     """Memoize the housing-CSV read for the duration of this module.
 
-    ``BuildingModelParameters`` re-reads the 3281-row TABULA CSV on every instantiation, which
-    would turn a 2974-code sweep into minutes of file parsing. Caching that read inside the
-    production class is a phase-3 concern and this harness must not change production code,
-    so the read is memoized here instead -- for the housing path only, and undone at module
-    teardown so no other test module sees a patched ``pandas.read_csv``.
+    ``TabulaBuildingDerivation`` keeps the corrected table for the process, but this module also reads
+    the published one, and a cleared calculation state reads the file again. The memoized read holds
+    for the housing path only and is undone at module teardown, so no other test module sees a
+    patched ``pandas.read_csv``.
     """
     housing_dataframe = TabulaHousingCatalogue.dataframe()
     housing_csv_path = TabulaHousingCatalogue.housing_csv_path()

@@ -250,6 +250,15 @@ def test_r7_refuses_opaque_u_value_overrides_that_leave_the_interval(u_value: fl
 
 
 @pytest.mark.base
+def test_the_internal_surface_never_gets_a_negative_share_of_the_gains() -> None:
+    """Fails if sunshine could cool the internal surface, or if a share of exactly nothing is refused."""
+    refuse = BuildingModelParameters.refuse_gains_that_leave_nothing_for_the_internal_surface
+    refuse(mass_share_of_the_internal_surface=0.75, share_lost_through_windows=0.25, source="a house")
+    with pytest.raises(ValueError, match=r"negative share; .*; building: a house$"):
+        refuse(mass_share_of_the_internal_surface=0.998, share_lost_through_windows=0.007, source="a house")
+
+
+@pytest.mark.base
 def test_the_azimuths_of_the_window_directions_cannot_be_changed() -> None:
     """Fails if a direction's azimuth can be replaced at run time, which would turn the windows of every TABULA building."""
     with pytest.raises(TypeError):

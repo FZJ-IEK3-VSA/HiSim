@@ -84,6 +84,8 @@ port_names:
   WaterMassFlowOutput: "Solar heat"
   AcBatteryChargingPower: "Car charging"
   ElectricityFromCarBatteryInWatt: "Car battery to motor"
+  DieselPowerInWatt: "Diesel supply"
+  DrivingPowerInWatt: "Driving"
   HeatDrawnForCoolingInWatt: "Heat removed by cooling"
   HeatToAmbientInWatt: "Heat to outdoors"
 

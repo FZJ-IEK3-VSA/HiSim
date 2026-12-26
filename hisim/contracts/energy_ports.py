@@ -251,6 +251,8 @@ class EnergyPort:
             return sink.value
         if self.role == lt.EnergyRole.CONSUMPTION and self.carrier in self.SUPPLIED_CARRIERS:
             return self.supply_node_name(self.carrier)
+        if self.role == lt.EnergyRole.CONSUMPTION and self.carrier == lt.EnergyBalanceCarrier.VEHICLE_DIESEL:
+            return self.supply_node_name(lt.EnergyBalanceCarrier.DIESEL)
         if self.carrier == lt.EnergyBalanceCarrier.AMBIENT_HEAT and self.role in self.AMBIENT_HEAT_NODES:
             return self.AMBIENT_HEAT_NODES[self.role].value
         if self.carrier == lt.EnergyBalanceCarrier.SOLAR and self.role == lt.EnergyRole.CONSUMPTION:

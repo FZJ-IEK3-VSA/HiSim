@@ -2,7 +2,7 @@
 """Emit a GitHub Actions matrix from ``golden_config.json``.
 
 Without ``--shards`` it prints ``{"include": [{"setup": <id>, "param": <id>}, ...]}`` — one
-entry per (setup, parameter_set) pair the setup's own ``horizons`` restriction permits.
+entry per (setup, parameter_set) pair the setup's own ``parameter_sets`` restriction permits.
 ``--horizon week|july_week|october_week|year|day`` restricts to the parameter sets built by the matching
 ``SimulationParameters`` factory, so each CI tier fans out only its own pairs. It takes several horizons:
 ``--horizon week july_week october_week`` emits the cells of the three, one horizon after the other.
@@ -115,30 +115,20 @@ PAIRS_AT_ONCE: dict[str, int] = {"day": 4, "week": 4, "july_week": 4, "october_w
 DEFAULT_PAIR_SECONDS = 120
 
 
-def setup_runs_factory(setup: dict, factory: str) -> bool:
-    """Whether a config setup entry participates in parameter sets built by ``factory``.
-
-    A setup without a ``horizons`` key runs everything; every setup of the shipped config is
-    one (owner decision 2026-10-11: every system setup has a full-year golden). A setup with
-    one runs only the horizons it names. The rule itself lives in :class:`HorizonVocabulary`,
-    shared with the runner.
-    """
-    return bool(HorizonVocabulary.runs_factory(setup.get("horizons"), factory))
-
-
 def build_matrix(config: dict, horizon: Optional[str] = None) -> dict:
     """Return a GitHub matrix dict for the config's permitted pairs, optionally filtered.
 
-    The config is validated before anything is emitted: a malformed ``horizons`` value or an
+    The config is validated before anything is emitted: a malformed ``parameter_sets`` value or an
     unmapped factory fails the discover job loudly instead of silently shrinking the matrix —
     a gate that quietly covers less is the one failure a matrix emitter must never allow.
 
     Raises:
         ValueError: if ``horizon`` is not one of :data:`HORIZON_FACTORIES`, a setup's
-            ``horizons`` is malformed, or a parameter set's factory maps to no horizon.
+            ``parameter_sets`` is malformed, or a parameter set's factory maps to no horizon.
     """
+    known = [param["id"] for param in config["parameter_sets"]]
     for setup in config["setups"]:
-        HorizonVocabulary.check_horizons(setup.get("horizons"), f"setup {setup.get('id')!r}")
+        HorizonVocabulary.check_parameter_sets(setup.get("parameter_sets"), known, f"setup {setup.get('id')!r}")
     for param in config["parameter_sets"]:
         HorizonVocabulary.check_factory(param["factory"], f"parameter set {param.get('id')!r}")
 
@@ -153,7 +143,7 @@ def build_matrix(config: dict, horizon: Optional[str] = None) -> dict:
         {"setup": setup["id"], "param": param["id"]}
         for setup in config["setups"]
         for param in param_sets
-        if setup_runs_factory(setup, param["factory"])
+        if HorizonVocabulary.runs_parameter_set(setup.get("parameter_sets"), param["id"])
     ]
     return {"include": include}
 

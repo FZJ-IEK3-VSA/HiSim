@@ -18,20 +18,44 @@ from typing import Any, ClassVar, Dict, Optional
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import subsidies
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.facts import ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.subsidies import (
-    ApplicantActor, ApplicantProfile, BenefitKind, Condition, EligibleCostSpec, LoanTermsBenefit, LumpSumBenefit, MeasureForSubsidy, PayoutKind, PerUnitBenefit,
-    ShareBenefit, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext, SubsidyContextFields, SubsidyDataError, SubsidyPackageContext, SubsidyScheme, TaxCreditBenefit,
-    Tier, TieredPerUnitBenefit, evaluate_condition, failed_condition_descriptions, ineligibility_reason, parse_condition, question_targets, scheme_context_fields,
+    ApplicantActor,
+    ApplicantProfile,
+    BenefitKind,
+    Condition,
+    EligibleCostSpec,
+    LoanTermsBenefit,
+    LumpSumBenefit,
+    MeasureForSubsidy,
+    PayoutKind,
+    PerUnitBenefit,
+    ShareBenefit,
+    SubsidyBuildingContext,
+    SubsidyCatalog,
+    SubsidyContext,
+    SubsidyContextFields,
+    SubsidyDataError,
+    SubsidyPackageContext,
+    SubsidyScheme,
+    TaxCreditBenefit,
+    Tier,
+    TieredPerUnitBenefit,
+    evaluate_condition,
+    failed_condition_descriptions,
+    ineligibility_reason,
+    parse_condition,
+    question_targets,
+    scheme_context_fields,
     solve_cumulation,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -501,7 +525,7 @@ class TestPerUnitSizeUnit:
     )
     def test_a_measure_sized_in_another_unit_is_refused_by_name(self, kind, benefit):
         """An amount per m² is never multiplied by a heat pump's kilowatts."""
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme("PER_M2_SCHEME", ALWAYS_ELIGIBLE, kind, benefit)
         with pytest.raises(SubsidyDataError) as refusal:
@@ -511,7 +535,7 @@ class TestPerUnitSizeUnit:
 
     def test_validate_checks_the_unit_against_the_cost_database(self, tmp_path):
         """The shipped kW passes; an amount per m² on PV, which the database prices per kW, is an error."""
-        from hisim.economics.validation import validate_subsidy_catalog
+        from hisim.economics.validation import validate_subsidy_catalog  # one test needs it
 
         database = CostDatabase()
         assert validate_subsidy_catalog("IE", cost_database=database).errors == []
@@ -543,7 +567,7 @@ class TestOnePerUnitSolverPath:
     )
     def test_the_amounts_are_the_benefits_own_and_clamped_to_the_basis(self, kind, benefit, expected):
         """10 kW: 150 x 10 = 1,500; 2 x 700 + 2 x 200 + 6 x 50 = 2,100. A 1,000 EUR measure caps both."""
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme("PER_KW_SCHEME", ALWAYS_ELIGIBLE, kind, benefit)
         award = _combination_awards([scheme], make_measure(cost=30000.0), full_context(), None)[0]
@@ -562,7 +586,7 @@ class TestOnePerUnitSolverPath:
     )
     def test_a_scheme_with_no_eligible_cost_categories_is_not_clamped(self, kind, benefit):
         """The lump sum's rule: no categories means the amount is unconditional, and no basis is stated."""
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme(
             "UNCONDITIONAL", ALWAYS_ELIGIBLE, kind, benefit, eligible_cost=EligibleCostSpec(categories=[])
@@ -909,7 +933,7 @@ class TestConfiguredCatalogPathResolution:
         `postprocessing_main` propagates exactly that type, so the bridge's refusal fails the run
         rather than being logged and worked around.
         """
-        from hisim.economics.catalog_entries import CostDataError
+        from hisim.contracts.cost_errors import CostDataError
 
         monkeypatch.chdir(tmp_path)
         with pytest.raises(CostDataError, match="does not resolve to a directory"):
@@ -926,7 +950,7 @@ class TestConfiguredCatalogPathResolution:
         nobody had chosen, with nothing in the output saying which one it read. The error has to
         name both places, because the reader's next question is which of the two they meant.
         """
-        from hisim.economics.catalog_entries import CostDataError
+        from hisim.contracts.cost_errors import CostDataError
 
         shadow = tmp_path / "subsidy_catalog"
         shadow.mkdir()

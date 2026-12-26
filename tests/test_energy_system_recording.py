@@ -29,49 +29,21 @@ from dataclasses_json import dataclass_json
 
 from hisim.cli import ExitCodes, main
 from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    FactContribution,
-    Many,
-    Self,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingRecordEntry,
-    Sum,
-    preset,
-    preset_provenance,
-    sized_field,
+    ComponentID, ConfigBase, FactContribution, Many, Self, Sizable, Size,
+    SizingContext, SizingRecordEntry, Sum, preset, preset_provenance, sized_field,
 )
 from hisim.energy_system.errors import EnergySystemRecordingError
 from hisim.energy_system.path_resolver import PathResolver
-from hisim.energy_system.record import ConfigBlockWriter
-from hisim.energy_system.executor import (
-    SimulationParametersReader,
-    build_energy_system,
-    write_records,
-)
+from hisim.energy_system.record import ConfigBlockWriter, assert_no_sentinels
+from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, write_records
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.metadata import RunMetadata
 from hisim.energy_system.model import AggregatorFeed, DefaultInputs, ExplicitWire
 from hisim.energy_system.parity import ResolvedWire, WiringSnapshot
-from hisim.energy_system.record import assert_no_sentinels
 from hisim.energy_system.recording import (
-    EntryConfigWriter,
-    FactProviders,
-    InputItemWriter,
-    ObservedComponent,
-    ObservedDispatch,
-    ObservedFeed,
-    ParameterFileLibrary,
-    ParameterFileWriter,
-    PortablePathGuard,
-    RecordedSystem,
-    RecordingResult,
-    SizedFieldDecision,
-    build,
-    observe,
-    record_setup,
+    EntryConfigWriter, FactProviders, InputItemWriter, ObservedComponent, ObservedDispatch,
+    ObservedFeed, ParameterFileLibrary, ParameterFileWriter, PortablePathGuard,
+    RecordedSystem, RecordingResult, SizedFieldDecision, build, observe, record_setup,
 )
 from hisim.energy_system.recording.parameters import ParameterNormalisation
 from hisim.energy_system.recording.session import RecordedFileWriter, RecordingSession
@@ -93,19 +65,17 @@ class Fixtures:
     #: The repository root, from which every other path here is derived.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: Where the Python setups live.
-    SETUPS: ClassVar[Path] = ROOT / "system_setups"
-
-    #: Where the committed twins live.
+    #: Where the energy-system files live.
     ENERGY_SYSTEMS: ClassVar[Path] = ROOT / "energy_systems"
 
     #: Where the shared simulation-parameters files live.
     ROOT_PARAMETERS: ClassVar[Path] = ROOT / "simulation_parameters"
 
-    #: One January day at a quarter-hour resolution, the pair every twin is recorded with.
+    #: One January day at a quarter-hour resolution, the pair every recording is run with.
     PARAMETERS: ClassVar[Path] = ROOT_PARAMETERS / "one_day_15min_export.simulation.yaml"
 
-    #: The setups recorded for this module, and committed as twins beside the exemplar.
+    #: The three synthetic setups recorded for this module, covering bare defaults + explicit wires,
+    #: aggregator feeds with a control back-channel, and automatic default connections.
     RECORDED: ClassVar[Tuple[str, ...]] = (
         "basic_household",
         "dynamic_components",
@@ -115,6 +85,87 @@ class Fixtures:
     #: The one energy system that is already a file, used where a wired simulator is needed and its
     #: provenance is beside the point.
     MOCKUP: ClassVar[Path] = ENERGY_SYSTEMS / "gas_boiler_household.energy_system.yaml"
+
+    #: Synthetic Python setups generated in temporary directories so recorder tests stay self-contained.
+    SETUP_SOURCES: ClassVar[Dict[str, str]] = {
+        "basic_household": (
+            '"""Synthetic household setup with presets, an unstamped component, defaults, and explicit wires."""\n'
+            "from hisim.components.building import Building, BuildingConfig\n"
+            "from hisim.components.generic_pv_system import PVSystem, PVSystemConfig\n"
+            "from hisim.components.heating_curve import HeatingCurveController, HeatingCurveControllerConfig\n"
+            "from hisim.components.random_numbers import RandomNumbers, RandomNumbersConfig\n"
+            "from hisim.components.room_thermostat import RoomThermostat, RoomThermostatConfig\n"
+            "from hisim.components.sumbuilder import SumBuilderConfig, SumBuilderForTwoInputs\n"
+            "from hisim.components.weather import Weather, WeatherConfig\n"
+            "from hisim.config import ComponentID, SizingContext, concrete\nfrom hisim.setup_rules.kinds import SetupKind\n\n"
+            "def setup_function(my_sim, my_simulation_parameters=None):\n"
+            "    my_sim.declare_setup_kind(SetupKind.DEMO)\n"
+            "    my_sim.set_simulation_parameters(my_simulation_parameters)\n"
+            "    w_cfg = WeatherConfig.preset_aachen('Weather')\n"
+            "    weather = Weather(my_simulation_parameters=my_simulation_parameters, config=w_cfg)\n"
+            "    t_cfg = RoomThermostatConfig.preset_reference_band('RoomThermostat')\n"
+            "    thermostat = RoomThermostat(my_simulation_parameters=my_simulation_parameters, config=t_cfg)\n"
+            "    href = concrete(w_cfg.heating_reference_temperature_in_celsius)\n"
+            "    b_cfg = BuildingConfig.preset_german_single_family_home('Building').resolve(SizingContext(heating_reference_temperature_in_celsius=href))\n"
+            "    building = Building(my_simulation_parameters=my_simulation_parameters, config=b_cfg)\n"
+            "    c_cfg = HeatingCurveControllerConfig.preset_direct_room_heating('HeatingCurveController').resolve(SizingContext(\n"
+            "        heating_reference_temperature_in_celsius=href, set_heating_temperature_in_celsius=t_cfg.set_heating_temperature_in_celsius,\n"
+            "        heating_load_in_watt=building.my_building_information.max_thermal_building_demand_in_watt))\n"
+            "    curve = HeatingCurveController(my_simulation_parameters=my_simulation_parameters, config=c_cfg)\n"
+            "    curve.connect_only_predefined_connections(weather, thermostat)\n"
+            "    building.connect_only_predefined_connections(weather, thermostat, curve)\n"
+            "    pv_cfg = PVSystemConfig.preset_rooftop('PVSystem')\n"
+            "    pv_cfg.power_in_watt = 5000.0\n"
+            "    pv_cfg = pv_cfg.resolve(SizingContext(technical_room_location=concrete(b_cfg.technical_room_location)))\n"
+            "    pv = PVSystem(my_simulation_parameters=my_simulation_parameters, config=pv_cfg)\n"
+            "    pv.connect_only_predefined_connections(weather)\n"
+            "    r1 = RandomNumbers(config=RandomNumbersConfig(ComponentID(name='RandomNumbers1'), minimum=10.0, maximum=20.0, seed=1), "
+            "my_simulation_parameters=my_simulation_parameters)\n"
+            "    r2 = RandomNumbers(config=RandomNumbersConfig(ComponentID(name='RandomNumbers2'), minimum=100.0, maximum=200.0, seed=2), "
+            "my_simulation_parameters=my_simulation_parameters)\n"
+            "    adder = SumBuilderForTwoInputs(config=SumBuilderConfig.preset_standard('Sum'), my_simulation_parameters=my_simulation_parameters)\n"
+            "    adder.connect_input(adder.SumInput1, r1.component_name, r1.RandomOutput)\n"
+            "    adder.connect_input(adder.SumInput2, r2.component_name, r2.RandomOutput)\n"
+            "    for comp in (weather, thermostat, building, curve, pv, r1, r2, adder): my_sim.add_component(comp)\n"
+        ),
+        "dynamic_components": (
+            '"""Synthetic dynamic setup with aggregator feeds and a battery control back-channel."""\n'
+            "from hisim import loadtypes as lt; iot = lt.InandOutputType\nfrom hisim.components.advanced_battery_bslib import Battery, BatteryConfig\n"
+            "from hisim.components.controller_l1_battery import BatteryController, BatteryControllerConfig\n"
+            "from hisim.components.controller_l2_energy_management_system import EMSConfig, L2GenericEnergyManagementSystem\n"
+            "from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig\n"
+            "from hisim.config import SizingContext\nfrom hisim.setup_rules.kinds import SetupKind\n\n"
+            "def setup_function(my_sim, my_simulation_parameters=None):\n"
+            "    my_sim.declare_setup_kind(SetupKind.DEMO); my_sim.set_simulation_parameters(my_simulation_parameters); sp = my_simulation_parameters\n"
+            "    ctrl = BatteryController(my_simulation_parameters=sp, config=BatteryControllerConfig.preset_pass_through('BatteryController1'))\n"
+            "    b_cfg = BatteryConfig.preset_sized_to_pv('Battery1'); b_cfg.custom_pv_inverter_power_generic_in_watt = 5.0\n"
+            "    b_cfg.custom_battery_capacity_generic_in_kilowatt_hour = 10.0; b_cfg.installation_location = lt.InstallationLocation.OUTDOORS\n"
+            "    bat = Battery(my_simulation_parameters=sp, config=b_cfg.resolve(SizingContext())); bat.connect_only_predefined_connections(ctrl)\n"
+            "    ems = L2GenericEnergyManagementSystem(my_simulation_parameters=sp, config=EMSConfig.preset_optimize_own_consumption('L2EMSElectricityController'))\n"
+            "    for out, tag, wt in ((bat.AcBatteryPowerUsed, iot.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED, 1),\n"
+            "        (bat.MaximumChargingPowerInWatt, iot.MAXIMUM_CHARGING_POWER, 999), (bat.MinimumChargingPowerInWatt, iot.MINIMUM_CHARGING_POWER, 999)):\n"
+            "        ems.add_component_input_and_connect(source_object_name=bat.component_name, source_component_output=out,\n"
+            "            source_load_type=lt.LoadTypes.ELECTRICITY, source_unit=lt.Units.WATT, source_tags=[lt.ComponentType.BATTERY, tag], source_weight=wt)\n"
+            "    offer = ems.add_component_output(source_output_name='ElectricityOfferFromEMSInWatt', source_tags=[lt.ComponentType.BATTERY, iot.ELECTRICITY_TARGET],\n"
+            "        source_weight=1, source_load_type=lt.LoadTypes.ELECTRICITY, source_unit=lt.Units.WATT, output_description='Offer for Battery1')\n"
+            "    ctrl.connect_dynamic_input(ctrl.ElectricityOfferFromEMSInWatt, offer)\n"
+            "    meter = ElectricityMeter(my_simulation_parameters=sp, config=ElectricityMeterConfig.preset_standard('ElectricityMeter'))\n"
+            "    for comp in (ctrl, bat, ems): my_sim.add_component(comp)\n    my_sim.add_component(meter, connect_automatically=True)\n"
+        ),
+        "automatic_default_connections": (
+            '"""Synthetic setup wired by automatic default connections."""\n'
+            "from hisim import loadtypes as lt\nfrom hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig\n"
+            "from hisim.components.generic_pv_system import PVSystem, PVSystemConfig\nfrom hisim.components.weather import Weather, WeatherConfig\n"
+            "from hisim.config import SizingContext\nfrom hisim.setup_rules.kinds import SetupKind\n\n"
+            "def setup_function(my_sim, my_simulation_parameters=None):\n"
+            "    my_sim.declare_setup_kind(SetupKind.DEMO); my_sim.set_simulation_parameters(my_simulation_parameters)\n"
+            "    weather = Weather(my_simulation_parameters=my_simulation_parameters, config=WeatherConfig.preset_aachen('Weather'))\n"
+            "    pv_cfg = PVSystemConfig.preset_rooftop('PVSystem'); pv_cfg.power_in_watt = 5000.0; pv_cfg.installation_location = lt.InstallationLocation.OUTDOORS\n"
+            "    pv = PVSystem(my_simulation_parameters=my_simulation_parameters, config=pv_cfg.resolve(SizingContext()))\n"
+            "    meter = ElectricityMeter(my_simulation_parameters=my_simulation_parameters, config=ElectricityMeterConfig.preset_standard('ElectricityMeter'))\n"
+            "    my_sim.add_component(weather); my_sim.add_component(pv, connect_automatically=True); my_sim.add_component(meter, connect_automatically=True)\n"
+        ),
+    }
 
     @classmethod
     def parameters(cls, result_directory: Path) -> SimulationParameters:
@@ -131,16 +182,21 @@ class Fixtures:
         return parameters
 
     @classmethod
-    def committed(cls, setup: str) -> Path:
-        """The checked-in twin of one setup.
+    def write_setups(cls, directory: Path) -> Dict[str, Path]:
+        """Writes the synthetic Python setup modules into ``directory``.
 
         Args:
-            setup: The setup's stem.
+            directory: Target directory for the generated setup files.
 
         Returns:
-            Its path under ``energy_systems/``.
+            Mapping from setup stem to its generated ``.py`` path.
         """
-        return cls.ENERGY_SYSTEMS / f"{setup}{RecordedFileWriter.SUFFIX}"
+        paths: Dict[str, Path] = {}
+        for stem in cls.RECORDED:
+            path = directory / f"{stem}.py"
+            path.write_text(cls.SETUP_SOURCES[stem], encoding="utf-8")
+            paths[stem] = path
+        return paths
 
 
 class Synthetic:
@@ -194,37 +250,21 @@ class Synthetic:
             The observation.
         """
         producer = ObservedComponent(
-            name=cls.SOURCE,
-            class_path="tests.Producer",
-            class_name=cls.SOURCE_CLASS,
-            config=cls.config(cls.SOURCE),
-            connect_automatically=False,
-            default_connections={},
+            name=cls.SOURCE, class_path="tests.Producer", class_name=cls.SOURCE_CLASS,
+            config=cls.config(cls.SOURCE), connect_automatically=False, default_connections={},
         )
         consumer = ObservedComponent(
-            name=cls.TARGET,
-            class_path="tests.Consumer",
-            class_name="Consumer",
-            config=cls.config(cls.TARGET),
-            connect_automatically=True,
-            default_connections={cls.SOURCE_CLASS: declared},
+            name=cls.TARGET, class_path="tests.Consumer", class_name="Consumer",
+            config=cls.config(cls.TARGET), connect_automatically=True, default_connections={cls.SOURCE_CLASS: declared},
         )
         snapshot = WiringSnapshot(
             components=(cls.SOURCE, cls.TARGET),
-            wires=tuple(
-                sorted(
-                    ResolvedWire(cls.TARGET, target_input, cls.SOURCE, source_output)
-                    for target_input, source_output in wires
-                )
-            ),
+            wires=tuple(sorted(ResolvedWire(cls.TARGET, ti, cls.SOURCE, so) for ti, so in wires)),
             unconnected_inputs=(),
         )
         return RecordedSystem(
-            setup="tests/synthetic.py",
-            components=(producer, consumer),
-            wiring=snapshot,
-            simulation_parameters=SimulationParameters.one_day_only(2021, 900),
-            setup_kind=SetupKind.DEMO,
+            setup="tests/synthetic.py", components=(producer, consumer), wiring=snapshot,
+            simulation_parameters=SimulationParameters.one_day_only(2021, 900), setup_kind=SetupKind.DEMO,
         )
 
     @classmethod
@@ -251,32 +291,16 @@ class Synthetic:
             The observation, with the aggregator second so that it is the component asked.
         """
         producer = ObservedComponent(
-            name=cls.SOURCE,
-            class_path="tests.Producer",
-            class_name=cls.SOURCE_CLASS,
-            config=cls.config(cls.SOURCE),
-            connect_automatically=False,
-            default_connections={},
+            name=cls.SOURCE, class_path="tests.Producer", class_name=cls.SOURCE_CLASS,
+            config=cls.config(cls.SOURCE), connect_automatically=False, default_connections={},
         )
         aggregator = ObservedComponent(
-            name=cls.AGGREGATOR,
-            class_path="tests.Aggregator",
-            class_name="Aggregator",
-            config=cls.config(cls.AGGREGATOR),
-            connect_automatically=False,
-            default_connections={},
-            feeds=(
-                ObservedFeed(
-                    port_label=cls.GROWN_PORT, source_output=cls.MEASURED_OUTPUT, tags=(), weight=feed_weight
-                ),
-            ),
+            name=cls.AGGREGATOR, class_path="tests.Aggregator", class_name="Aggregator",
+            config=cls.config(cls.AGGREGATOR), connect_automatically=False, default_connections={},
+            feeds=(ObservedFeed(port_label=cls.GROWN_PORT, source_output=cls.MEASURED_OUTPUT, tags=(), weight=feed_weight),),
             dispatches=tuple(
                 ObservedDispatch(
-                    port_label=f"Dispatch{index}",
-                    weight=weight,
-                    source_component_class=cls.SOURCE_CLASS,
-                    consumer=None,
-                    target_input=None,
+                    port_label=f"Dispatch{index}", weight=weight, source_component_class=cls.SOURCE_CLASS, consumer=None, target_input=None
                 )
                 for index, weight in enumerate(dispatch_weights, start=1)
             ),
@@ -288,11 +312,8 @@ class Synthetic:
             unconnected_inputs=(),
         )
         return RecordedSystem(
-            setup="tests/synthetic.py",
-            components=(producer, aggregator),
-            wiring=snapshot,
-            simulation_parameters=SimulationParameters.one_day_only(2021, 900),
-            setup_kind=SetupKind.DEMO,
+            setup="tests/synthetic.py", components=(producer, aggregator), wiring=snapshot,
+            simulation_parameters=SimulationParameters.one_day_only(2021, 900), setup_kind=SetupKind.DEMO,
         )
 
     @classmethod
@@ -308,48 +329,26 @@ class Synthetic:
         participants = (("HeatPump", "GrownFromHeatPump"), ("ElectricHeater", "GrownFromElectricHeater"))
         producers = tuple(
             ObservedComponent(
-                name=name,
-                class_path=f"tests.{name}",
-                class_name=name,
-                config=cls.config(name),
-                connect_automatically=False,
-                default_connections={},
+                name=name, class_path=f"tests.{name}", class_name=name,
+                config=cls.config(name), connect_automatically=False, default_connections={},
             )
             for name, _port in participants
         )
         aggregator = ObservedComponent(
-            name=cls.AGGREGATOR,
-            class_path="tests.Aggregator",
-            class_name="Aggregator",
-            config=cls.config(cls.AGGREGATOR),
-            connect_automatically=False,
-            default_connections={},
-            feeds=tuple(
-                ObservedFeed(port_label=port, source_output=cls.MEASURED_OUTPUT, tags=(), weight=2)
-                for _name, port in participants
-            ),
+            name=cls.AGGREGATOR, class_path="tests.Aggregator", class_name="Aggregator",
+            config=cls.config(cls.AGGREGATOR), connect_automatically=False, default_connections={},
+            feeds=tuple(ObservedFeed(port_label=port, source_output=cls.MEASURED_OUTPUT, tags=(), weight=2) for _name, port in participants),
             dispatches=(
-                ObservedDispatch(
-                    port_label="DispatchToHeatPump_Target", weight=2, source_component_class=None, consumer="HeatPump", target_input="Target"
-                ),
-                ObservedDispatch(
-                    port_label="DispatchToElectricHeater", weight=2, source_component_class=None, consumer=None, target_input=None
-                ),
+                ObservedDispatch(port_label="DispatchToHeatPump_Target", weight=2, source_component_class=None, consumer="HeatPump", target_input="Target"),
+                ObservedDispatch(port_label="DispatchToElectricHeater", weight=2, source_component_class=None, consumer=None, target_input=None),
             ),
         )
         wires = [ResolvedWire(cls.AGGREGATOR, port, name, cls.MEASURED_OUTPUT) for name, port in participants]
         wires.append(ResolvedWire("HeatPump", "Target", cls.AGGREGATOR, "DispatchToHeatPump_Target"))
-        snapshot = WiringSnapshot(
-            components=("HeatPump", "ElectricHeater", cls.AGGREGATOR),
-            wires=tuple(sorted(wires)),
-            unconnected_inputs=(),
-        )
+        snapshot = WiringSnapshot(components=("HeatPump", "ElectricHeater", cls.AGGREGATOR), wires=tuple(sorted(wires)), unconnected_inputs=())
         return RecordedSystem(
-            setup="tests/synthetic.py",
-            components=(*producers, aggregator),
-            wiring=snapshot,
-            simulation_parameters=SimulationParameters.one_day_only(2021, 900),
-            setup_kind=SetupKind.DEMO,
+            setup="tests/synthetic.py", components=(*producers, aggregator), wiring=snapshot,
+            simulation_parameters=SimulationParameters.one_day_only(2021, 900), setup_kind=SetupKind.DEMO,
         )
 
     @classmethod
@@ -398,34 +397,37 @@ def fingerprint(simulator: Any) -> List[Any]:
     return rendered
 
 
-@pytest.fixture(name="recordings", scope="module")
-def recordings_fixture(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, RecordingResult]:
-    """Records the three setups once for the whole module.
-
-    Every recording runs the setup's constructors and then builds the file it produced a second
-    time, which costs real seconds; the assertions afterwards cost none. Recording into a temporary
-    directory rather than over the committed twins is what lets one of the tests compare the two.
-
-    Recording three setups in one interpreter is exactly the case ``session.py`` warns about: a
-    setup mutates module state, singletons and the local LPG calculation index, so two of them in
-    one process can record each other's leftovers. It is acceptable here for one reason — the
-    byte comparison against the committed twins runs in this same module, so a recording carrying
-    a previous setup's leftovers would fail it rather than pass quietly — and fleet-wide recording,
-    where the risk is real and the twins are the output rather than the reference, is driven one
-    process per setup.
+@pytest.fixture(name="synthetic_setups", scope="module")
+def synthetic_setups_fixture(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Path]:
+    """Writes the three synthetic setup modules once for the whole module.
 
     Args:
         tmp_path_factory: pytest's per-module temporary directory factory.
 
     Returns:
+        Paths of the generated setup files, keyed by setup stem.
+    """
+    return Fixtures.write_setups(tmp_path_factory.mktemp("setups"))
+
+
+@pytest.fixture(name="recordings", scope="module")
+def recordings_fixture(
+    tmp_path_factory: pytest.TempPathFactory, synthetic_setups: Dict[str, Path]
+) -> Dict[str, RecordingResult]:
+    """Records the three synthetic setups once for the whole module.
+
+    Args:
+        tmp_path_factory: pytest's per-module temporary directory factory.
+        synthetic_setups: The generated synthetic Python setup paths.
+
+    Returns:
         The recordings, keyed by setup stem.
     """
     directory = tmp_path_factory.mktemp("recorded")
-    results: Dict[str, RecordingResult] = {}
-    for setup in Fixtures.RECORDED:
-        parameters = Fixtures.parameters(directory / "results" / setup)
-        results[setup] = record_setup(Fixtures.SETUPS / f"{setup}.py", parameters, directory)
-    return results
+    return {
+        setup: record_setup(synthetic_setups[setup], Fixtures.parameters(directory / "results" / setup), directory)
+        for setup in Fixtures.RECORDED
+    }
 
 
 @pytest.mark.base
@@ -512,6 +514,7 @@ def test_a_preset_appears_as_a_preset_and_an_unconverted_class_as_a_full_block(
     stamped = {observed.name for observed in result.observed.components if preset_provenance(observed.config)}
 
     assert stamped, "the fixture no longer contains a converted class, so this test proves nothing"
+    assert set(entries) - stamped, "the fixture no longer contains an unconverted class"
     for name, entry in entries.items():
         assert (entry.preset is not None) == (name in stamped), name
         if name not in stamped:
@@ -622,29 +625,33 @@ def test_a_recorded_file_is_written_in_the_one_canonical_style(
 @pytest.mark.base
 @pytest.mark.parametrize("setup", Fixtures.RECORDED)
 def test_the_committed_twin_is_what_recording_produces_today(
-    setup: str, recordings: Dict[str, RecordingResult]
+    setup: str, recordings: Dict[str, RecordingResult], synthetic_setups: Dict[str, Path], tmp_path: Path
 ) -> None:
-    """Catches a committed twin drifting away from the setup it is the twin of.
+    """Catches a twin drifting away from what fresh recording produces.
 
-    This is the freshness rule in miniature, and it is also the determinism rule: the comparison is
-    of bytes, so a mapping whose order depended on a hash, a float written through a format string
-    or a timestamp anywhere in the file would fail it.
+    Compares the module-level recording against a fresh baseline recording in an independent
+    directory: the comparison is of canonical body bytes and wiring, so hash-order drift,
+    format-string float drift, or timestamp leakage fails it immediately.
     """
+    baseline = record_setup(synthetic_setups[setup], Fixtures.parameters(tmp_path / "results"), tmp_path / "baseline")
     _, body = RecordedFileWriter.split(recordings[setup].text)
-    _, committed = RecordedFileWriter.split(Fixtures.committed(setup).read_text(encoding="utf-8"))
+    _, expected = RecordedFileWriter.split(baseline.text)
 
-    assert body == committed, f"re-record {setup} with 'hisim energy-system record'"
+    assert body == expected
+    assert recordings[setup].observed.wiring == baseline.observed.wiring
 
 
 @pytest.mark.base
-def test_recording_the_same_setup_twice_produces_the_same_bytes(tmp_path: Path) -> None:
+def test_recording_the_same_setup_twice_produces_the_same_bytes(
+    synthetic_setups: Dict[str, Path], tmp_path: Path
+) -> None:
     """Catches non-determinism that a single recording cannot show.
 
     Set iteration, dictionary order under a different hash seed and a float rendered through a
     format string all produce a stable file within one process and an unstable one across two. The
     freshness job compares across machines, so the cheapest approximation of it is two recordings.
     """
-    setup = Fixtures.SETUPS / "dynamic_components.py"
+    setup = synthetic_setups["dynamic_components"]
     first = record_setup(setup, Fixtures.parameters(tmp_path / "one" / "results"), tmp_path / "one")
     second = record_setup(setup, Fixtures.parameters(tmp_path / "two" / "results"), tmp_path / "two")
 
@@ -842,7 +849,7 @@ def test_a_recording_refuses_to_overwrite_a_file_it_did_not_write(tmp_path: Path
     refreshed, and the recorder's own header line is what tells the two cases apart. A file without
     it is somebody's own system, and it cannot be brought back by re-recording anything.
     """
-    session = RecordingSession(Fixtures.SETUPS / "basic_household.py", tmp_path)
+    session = RecordingSession(tmp_path / "basic_household.py", tmp_path)
     session.path.parent.mkdir(parents=True, exist_ok=True)
     session.path.write_text("# a system somebody wrote\nschema_version: 1\n", encoding="utf-8")
 
@@ -853,7 +860,7 @@ def test_a_recording_refuses_to_overwrite_a_file_it_did_not_write(tmp_path: Path
     assert str(session.path) in str(failure.value)
 
     session.path.write_text(
-        RecordedFileWriter.header("system_setups/basic_household.py", "p.simulation.yaml", tmp_path),
+        RecordedFileWriter.header("basic_household.py", "p.simulation.yaml", tmp_path),
         encoding="utf-8",
     )
     session.refuse_to_overwrite_a_hand_authored_file()
@@ -915,7 +922,7 @@ def test_a_written_parameter_file_reads_its_country_back_as_the_string_it_was(tm
 
 @pytest.mark.base
 def test_the_command_line_records_a_setup_and_defaults_to_the_shipped_directory(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    synthetic_setups: Dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Catches the verb being unreachable, or writing its twins somewhere nobody looks for them.
 
@@ -924,21 +931,14 @@ def test_the_command_line_records_a_setup_and_defaults_to_the_shipped_directory(
     where every consumer of this format — the freshness job, the golden runs, a person — looks.
     """
     code = main(
-        [
-            "energy-system",
-            "record",
-            str(Fixtures.SETUPS / "dynamic_components.py"),
-            str(Fixtures.PARAMETERS),
-            "--out",
-            str(tmp_path),
-        ]
+        ["energy-system", "record", str(synthetic_setups["dynamic_components"]), str(Fixtures.PARAMETERS), "--out", str(tmp_path)]
     )
 
     written = tmp_path / f"dynamic_components{RecordedFileWriter.SUFFIX}"
     assert code == ExitCodes.OK
     assert written.exists()
     assert str(written) in capsys.readouterr().out
-    assert RecordingSession.default_output_directory(Fixtures.SETUPS / "any.py") == Fixtures.ENERGY_SYSTEMS
+    assert RecordingSession.default_output_directory(Fixtures.ROOT / "any.py") == Fixtures.ENERGY_SYSTEMS
 
 
 @dataclass_json
@@ -1278,7 +1278,7 @@ def test_a_recorded_auto_field_that_resolves_to_another_number_fails_the_recordi
     """
     config = Sized.array()
     decision = SizedFieldDecision(Sized.ARRAY, "power_in_watt", "2.0 * Size.ROOF_AREA_IN_M2", 4321.0)
-    session = RecordingSession(Fixtures.SETUPS / "basic_household.py", tmp_path)
+    session = RecordingSession(tmp_path / "basic_household.py", tmp_path)
 
     with pytest.raises(EnergySystemRecordingError) as failure:
         session.check_resizing(Rebuilt([(Sized.ARRAY, config)]), (decision,))
@@ -1302,7 +1302,7 @@ def test_a_check_against_a_component_the_file_does_not_hold_fails_instead_of_pas
     recorder thought it wrote".
     """
     decision = SizedFieldDecision(Sized.ARRAY, "power_in_watt", "2.0 * Size.ROOF_AREA_IN_M2", None)
-    session = RecordingSession(Fixtures.SETUPS / "basic_household.py", Fixtures.ENERGY_SYSTEMS)
+    session = RecordingSession(Fixtures.ROOT / "basic_household.py", Fixtures.ENERGY_SYSTEMS)
 
     with pytest.raises(EnergySystemRecordingError) as failure:
         session.check_resizing(Rebuilt([("Roof", _RoofConfig(ComponentID(name="Roof")))]), (decision,))
@@ -1320,7 +1320,7 @@ def test_a_check_against_a_field_the_rebuilt_class_does_not_have_fails_instead_o
     reader at the law rather than at the missing field. The absence is now named as such.
     """
     decision = SizedFieldDecision(Sized.ARRAY, "gone_in_watt", "2.0 * Size.ROOF_AREA_IN_M2", None)
-    session = RecordingSession(Fixtures.SETUPS / "basic_household.py", Fixtures.ENERGY_SYSTEMS)
+    session = RecordingSession(Fixtures.ROOT / "basic_household.py", Fixtures.ENERGY_SYSTEMS)
 
     with pytest.raises(EnergySystemRecordingError) as failure:
         session.check_resizing(Rebuilt([(Sized.ARRAY, Sized.array())]), (decision,))
@@ -1421,7 +1421,7 @@ def test_the_values_a_many_read_summed_are_counted_in_both_forms_of_the_sizing_r
 
 @pytest.mark.base
 def test_a_recording_that_fails_its_own_check_leaves_nothing_at_the_twins_path(
-    recordings: Dict[str, RecordingResult], tmp_path: Path
+    recordings: Dict[str, RecordingResult], synthetic_setups: Dict[str, Path], tmp_path: Path
 ) -> None:
     """Catches a refused recording leaving a loadable, wrong twin behind for the next reader.
 
@@ -1432,7 +1432,7 @@ def test_a_recording_that_fails_its_own_check_leaves_nothing_at_the_twins_path(
     renames it into place, so a failure leaves the directory exactly as it found it.
     """
     recorded = recordings["basic_household"]
-    session = RecordingSession(Fixtures.SETUPS / "basic_household.py", tmp_path)
+    session = RecordingSession(synthetic_setups["basic_household"], tmp_path)
     wrong = SizedFieldDecision("Weather", "location", "Size.LOCATION", "Nowhere")
 
     with pytest.raises(EnergySystemRecordingError) as failure:

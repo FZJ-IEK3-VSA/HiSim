@@ -40,7 +40,7 @@ runs the same markers on demand only, one job per marker and none split, and has
 |---|---|---|
 | `base` | Unit-scale tests: a pure function, a component stepped by hand, a config check, a file format. No full simulation of a system setup; a few seconds at most (§3). | `pytest (base)`, 4 workers |
 | `extendedbase`, `extendedbase2` | Tests that run a full simulation: a setup, an energy-system file, a twin. `extendedbase` runs two processes per job, each under 8 GB; `extendedbase2` holds the tests of which one needs most of a 16 GB runner, and runs them serially. | `pytest (extendedbase-1)` to `-3`, `pytest (extendedbase2-1)` and `-2` |
-| `system_setups` | Tests that run one of the Python setup files under `system_setups/` end to end. Nothing else. | `pytest (system-setups)` |
+| `system_setups` | Tests that run one of the demonstration houses of `energy_systems/` end to end (`tests/test_system_setups_*.py`). Nothing else. | `pytest (system-setups)` |
 | `buildingtest` | The systematic sweeps of the building component. | `pytest (buildingtest)` |
 | `assemblies` | Every test under `tests/assemblies/` except the nightly tier. `tests/assemblies/conftest.py` adds it and refuses `base`, `extendedbase` and `extendedbase2` there; never written by hand. Needs a household of the LoadProfileGenerator (below). | `pytest (assemblies)` |
 | `nightly` | The Latin hypercube tier of the assembly test contracts, their `monotone` sweeps except one per entry, which runs in `assemblies`, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
@@ -91,7 +91,7 @@ Rules:
   (`scripts/ci_all_tests_ran.py`) compares pytest's list of all tests with the reports of the jobs, which Pants writes
   for cached results too. It fails for a test that is in no report, and for one that skipped itself unless the script
   names the file and the reason. Not in the list are the tests marked `nightly`, `verification` and `golden_year`.
-- **`system_setups` is only for the Python setup files.** A test that runs an energy-system file, a twin or a rig
+- **`system_setups` is only for the demonstration houses.** Any other test that runs an energy-system file or a rig
   of a few components is `extendedbase` or `extendedbase2`. Some older modules carry `system_setups` for other
   runs (for example `tests/test_water_storage_temperature_check.py`, which runs an energy-system file, and
   `tests/test_example_component.py`, which steps one component by hand); they move when next touched.

@@ -113,7 +113,7 @@ def test_the_command_line_reports_exact_locations_fails_on_empty_dir_and_works_u
 
     # Default no-arg scan uses REPO_ROOT and DEFAULT_PATHS.
     fake_root = tmp_path / "repo"
-    for name in ("hisim", "system_setups", "tests", "scripts", "tools"):
+    for name in ("hisim", "examples", "tests", "scripts", "tools"):
         (fake_root / name).mkdir(parents=True)
         (fake_root / name / "ok.py").write_text("x = 1\n", encoding="utf-8")
     (fake_root / "setup.py").write_text("x = 1\n", encoding="utf-8")

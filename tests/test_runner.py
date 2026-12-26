@@ -281,9 +281,9 @@ def test_build_simulation_parameters_invalid_factory_raises() -> None:
 # --------------------------------------------------------------------------- #
 def test_resolve_setup_path_finds_file() -> None:
     """``resolve_setup_path`` returns the existing file for a valid setup path."""
-    setup = SetupConfig("simple", "system_setups/simple_system_setup_one.py")
+    setup = SetupConfig("simple", "energy_systems/simple_system_setup_one.energy_system.yaml")
     resolved = resolve_setup_path(setup, REPO_ROOT)
-    assert resolved.exists() and resolved.name == "simple_system_setup_one.py"
+    assert resolved.exists() and resolved.name == "simple_system_setup_one.energy_system.yaml"
 
 
 def test_resolve_setup_path_missing_raises() -> None:
@@ -361,15 +361,18 @@ def test_python_mode_runs_an_energy_system_file_through_the_declarative_executor
     monkeypatch.setattr("scripts.runner.run_energy_system_file", fake_run_energy_system_file)
     monkeypatch.setattr("hisim.hisim_main.main", fake_hisim_main)
     week = ParameterSetConfig("p", "one_week_only", 2021, 60, ["COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"])
-    python_setup = SetupConfig("simple", "system_setups/simple_system_setup_one.py")
+    synthetic_py = tmp_path / "synthetic_setup.py"
+    synthetic_py.write_text("", encoding="utf-8")
+    python_setup = SetupConfig("simple", synthetic_py.name)
 
-    for setup in (GAS_BOILER_HOUSEHOLD, python_setup):
-        result = run_one(setup, week, str(tmp_path / setup.id), REPO_ROOT)
-        assert result.error is not None and "recorded" in result.error
+    result_yaml = run_one(GAS_BOILER_HOUSEHOLD, week, str(tmp_path / GAS_BOILER_HOUSEHOLD.id), REPO_ROOT)
+    assert result_yaml.error is not None and "recorded" in result_yaml.error
+    result_py = run_one(python_setup, week, str(tmp_path / python_setup.id), tmp_path)
+    assert result_py.error is not None and "recorded" in result_py.error
 
     assert called == [
         ("run_energy_system_file", "gas_boiler_household.energy_system.yaml"),
-        ("hisim_main.main", "simple_system_setup_one.py"),
+        ("hisim_main.main", "synthetic_setup.py"),
     ]
 
 
@@ -632,7 +635,7 @@ def test_a_local_lpg_week_pair_gets_the_lpg_year_allowance_on_top() -> None:
 
 def test_a_week_without_local_lpg_and_a_local_lpg_full_year_keep_their_limit() -> None:
     """A household from a shipped profile needs no LPG year, and a full year's recorded time already holds it."""
-    basic = SetupConfig("basic_household", "system_setups/basic_household.py", seconds={"one_week_60s": 17})
+    basic = SetupConfig("basic_household", "energy_systems/basic_household.energy_system.yaml", seconds={"one_week_60s": 17})
     gas = SetupConfig(
         "household_gas_building_sizer",
         "energy_systems/household_gas_building_sizer.composed.energy_system.yaml",

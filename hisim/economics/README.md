@@ -391,8 +391,8 @@ tenancy, envelope measures, scenario sets — attach a
 `hisim.economics.bridge.EconomicContext` via
 `simulation_parameters.set_economic_context(...)`. With a register present, the full
 brownfield/owner/landlord/tenant/macroeconomic bundle activates automatically. The complete
-worked example is **`system_setups/economic_example/`** (run it with
-`python system_setups/economic_example/economic_example_heatpump.py`).
+worked example is **`examples/economics/`** (run it with
+`python examples/economics/economic_example_heatpump.py`).
 
 Tests: `pytest tests/test_economics_*.py` (engine math against hand-computed examples,
 property tests, subsidy/tariff/scenario behavior, data-file CI, and one real end-to-end

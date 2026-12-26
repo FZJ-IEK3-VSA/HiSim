@@ -176,8 +176,7 @@ behaviour:
 
 5. **Declarative simulation** — an ``*.energy_system.yaml`` file in
    :file:`energy_systems/` describes a household with no Python involved and is
-   built by :py:mod:`hisim.energy_system`; every Python setup has a recorded
-   twin there.  This is the language-agnostic configuration seam for external
+   built by :py:mod:`hisim.energy_system`.  This is the language-agnostic configuration seam for external
    tools.  (The v1 ``*.scenario.json`` files and their reader retired on
    2026-09-12; :py:mod:`~hisim.json_generator` survives only as an *output*
    writer, serialising a finished run into the result directory for scenario

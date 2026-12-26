@@ -120,7 +120,7 @@ class TariffProvider(cp.DataSourceComponent):
     publication with no reader, and it was deleted with the other dead singleton keys. The four
     per-timestep outputs are available for ordinary input wiring and are recorded in the results
     frame, but no component in the shipped library takes a price input yet;
-    `system_setups/economic_example/economic_example_heatpump.py` wires the provider in and its
+    `examples/economics/economic_example_heatpump.py` wires the provider in and its
     README states which output is read by whom. A rule-based EMS reacting to
     `CapacityChargeMarginal` is the intended next consumer, not a claim about the present.
 

@@ -13,7 +13,7 @@ electricity price escalations, interest and a cheaper heat pump.
 
 Run it manually from the repository root:
 
-    python system_setups/economic_example/economic_example_ireland_gas_to_heatpump.py
+    python examples/economics/economic_example_ireland_gas_to_heatpump.py
 
 The last step re-evaluates both stored runs and writes the variant-vs-reference comparison
 (section 8 of `lifecycle_report.html`: NPV delta waterfall per subject, discounted payback

@@ -9,7 +9,9 @@ Python
 
 from pathlib import Path
 import argparse
+import textwrap
 import time
+from typing import List, Optional
 
 import numpy
 import pytest
@@ -20,14 +22,6 @@ from hisim.simulationparameters import SimulationParameters
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-PYTHON_SETUP = str(
-    REPO_ROOT / "system_setups" / "air_conditioned_house.py"
-)
-#: A setup whose occupancy reads the shipped predefined profile, so that a test of the run's
-#: metadata does not depend on the local load-profile generator running.
-HERMETIC_PYTHON_SETUP = str(
-    REPO_ROOT / "system_setups" / "basic_household.py"
-)
 MODULE_CONFIG = str(
     REPO_ROOT
     / "hisim"
@@ -37,37 +31,84 @@ MODULE_CONFIG = str(
 )
 SIMULATION_PARAMS_JSON = str(
     REPO_ROOT
-    / "system_setups"
+    / "energy_systems"
+    / "parameters"
     / "2021_15minutely_noplots_buildingsizer.simulation.json"
 )
 SIMULATION_PARAMS_OBJECT = SimulationParameters.one_day_only(2021, 60)
+
+SYNTHETIC_SETUP_STEM = "synthetic_household_for_hisim_main"
+SYNTHETIC_SETUP_DESCRIPTION = "Synthetic household setup. Tests initialize_from_python."
+
+
+@pytest.fixture(name="python_setup", scope="module")
+def fixture_python_setup(tmp_path_factory: pytest.TempPathFactory) -> str:
+    """Write a minimal synthetic Python setup module for exercising ``initialize_from_python``."""
+    setup_file = tmp_path_factory.mktemp("hisim_main_python") / f"{SYNTHETIC_SETUP_STEM}.py"
+    setup_file.write_text(
+        textwrap.dedent(
+            f'''\
+            """{SYNTHETIC_SETUP_DESCRIPTION}"""
+            from typing import Optional
+
+            from hisim.components import random_numbers
+            from hisim.config import ComponentID
+            from hisim.setup_rules.kinds import SetupKind
+            from hisim.simulator import SimulationParameters, Simulator
+
+
+            def setup_function(
+                my_sim: Simulator,
+                my_simulation_parameters: Optional[SimulationParameters] = None,
+            ) -> None:
+                """Build a minimal demo system with one RandomNumbers source."""
+                my_sim.declare_setup_kind(SetupKind.DEMO)
+                if my_simulation_parameters is None:
+                    my_simulation_parameters = SimulationParameters.one_day_only(
+                        year=2021, seconds_per_timestep=900
+                    )
+                my_sim.set_simulation_parameters(my_simulation_parameters)
+                my_sim.add_component(
+                    random_numbers.RandomNumbers(
+                        config=random_numbers.RandomNumbersConfig(
+                            component_id=ComponentID(name="RandomNumbers"),
+                            minimum=10.0,
+                            maximum=20.0,
+                            seed=1,
+                        ),
+                        my_simulation_parameters=my_simulation_parameters,
+                    )
+                )
+            '''
+        ),
+        encoding="utf-8",
+    )
+    return str(setup_file)
 
 
 # ---------------------------------------------------------------------------
 # initialize_from_python
 # ---------------------------------------------------------------------------
-# The five initialize_from_python tests below each build a whole system setup through the
-# entry point. They only initialize: no timestep runs and the occupancy profile is loaded on
-# demand, so the setup's full-year default parameters cost no simulated time and no shorter
-# period is needed. They stay in `extendedbase2` as whole-system-setup builds; the two
-# argument-validation tests further down touch none of that and stay `base`. See pytest.ini.
+# The six initialize_from_python tests below exercise the legacy Python entry point against a
+# minimal synthetic setup module. They stay in `extendedbase2` while the Python entry point
+# remains; the two argument-validation tests further down stay `base`. See pytest.ini.
 @pytest.mark.extendedbase2
-def test_initialize_from_python_without_optional_arguments():
+def test_initialize_from_python_without_optional_arguments(python_setup: str) -> None:
     """Initialize from python with only python module."""
-    simulator = hisim_main.initialize_from_python(PYTHON_SETUP)
+    simulator = hisim_main.initialize_from_python(python_setup)
 
     assert simulator is not None
 
 
-# Builds the whole basic household through the entry point like its neighbours, so it shares
-# their shard even though it never runs a timestep; see pytest.ini.
 @pytest.mark.extendedbase2
-def test_the_scenario_name_and_the_description_reach_post_processing(tmp_path):
+def test_the_scenario_name_and_the_description_reach_post_processing(
+    tmp_path: Path, python_setup: str
+) -> None:
     """The run's two pieces of metadata travel on the simulator, not through a global.
 
     The description is written by this entry point, from the first line of the setup file, and
     the scenario name by the setup function — the building-sizer setups hash their configuration
-    into one. ``basic_household`` names no scenario at all, which is the second thing pinned
+    into one. The synthetic setup names no scenario at all, which is the second thing pinned
     here: a run nobody named is named after its module file, so that its rows do not reach a
     scenario evaluation anonymous. Post-processing reads both off the transfer object: the
     scenario name becomes the pyam "scenario" column and the ``name`` of ``scenario.json``, the
@@ -78,9 +119,9 @@ def test_the_scenario_name_and_the_description_reach_post_processing(tmp_path):
     """
     parameters = SimulationParameters.one_day_only(2021, 60)
     parameters.result_directory = str(tmp_path / "results")
-    simulator = hisim_main.initialize_from_python(HERMETIC_PYTHON_SETUP, my_simulation_parameters=parameters)
+    simulator = hisim_main.initialize_from_python(python_setup, my_simulation_parameters=parameters)
 
-    assert simulator.description == "Basic household system setup. Shows how to set up a standard system."
+    assert simulator.description == SYNTHETIC_SETUP_DESCRIPTION
     assert simulator.scenario_name == "", "this setup is the one that names no scenario"
 
     empty_line = numpy.zeros(len(simulator.all_outputs))
@@ -89,20 +130,19 @@ def test_the_scenario_name_and_the_description_reach_post_processing(tmp_path):
         start_counter=time.perf_counter(),
     )
 
-    assert ppdt.scenario_name == "basic_household"
-    assert ppdt.description == "Basic household system setup. Shows how to set up a standard system."
+    assert ppdt.scenario_name == SYNTHETIC_SETUP_STEM
+    assert ppdt.description == SYNTHETIC_SETUP_DESCRIPTION
 
 
 @pytest.mark.extendedbase2
-def test_initialize_from_python_with_module_config():
+def test_initialize_from_python_with_module_config(python_setup: str) -> None:
     """Initialize from python with python module and module config.
 
     Catches initialization with a supplied module-config path failing to return a simulator;
-    initialization runs no timestep and reads no load profile, so the setup's full-year window
-    is not a cost here.
+    initialization runs no timestep and reads no load profile.
     """
     simulator = hisim_main.initialize_from_python(
-        PYTHON_SETUP,
+        python_setup,
         my_module_config=MODULE_CONFIG,
     )
 
@@ -110,10 +150,10 @@ def test_initialize_from_python_with_module_config():
 
 
 @pytest.mark.extendedbase2
-def test_initialize_from_python_with_simulation_parameters():
+def test_initialize_from_python_with_simulation_parameters(python_setup: str) -> None:
     """Initialize from python with python module and simulation parameters object."""
     simulator = hisim_main.initialize_from_python(
-        PYTHON_SETUP,
+        python_setup,
         my_simulation_parameters=SIMULATION_PARAMS_OBJECT,
     )
 
@@ -121,10 +161,10 @@ def test_initialize_from_python_with_simulation_parameters():
 
 
 @pytest.mark.extendedbase2
-def test_initialize_from_python_with_simulation_parameters_json():
+def test_initialize_from_python_with_simulation_parameters_json(python_setup: str) -> None:
     """Initialize from python with python module and simulation parameters json."""
     simulator = hisim_main.initialize_from_python(
-        PYTHON_SETUP,
+        python_setup,
         my_simulation_parameters=SIMULATION_PARAMS_JSON,
     )
 
@@ -135,10 +175,10 @@ def test_initialize_from_python_with_simulation_parameters_json():
 
 
 @pytest.mark.extendedbase2
-def test_initialize_from_python_with_all_inputs():
+def test_initialize_from_python_with_all_inputs(python_setup: str) -> None:
     """Initialize from python with all input arguments."""
     simulator = hisim_main.initialize_from_python(
-        path_to_module=PYTHON_SETUP,
+        path_to_module=python_setup,
         my_simulation_parameters=SIMULATION_PARAMS_JSON,
         my_module_config=MODULE_CONFIG,
     )
@@ -147,11 +187,11 @@ def test_initialize_from_python_with_all_inputs():
 
 
 @pytest.mark.base
-def test_initialize_from_python_rejects_invalid_simulation_parameters():
+def test_initialize_from_python_rejects_invalid_simulation_parameters(python_setup: str) -> None:
     """Initialize from python with invalid argument."""
     with pytest.raises(TypeError, match="not recognized"):
         hisim_main.initialize_from_python(
-            PYTHON_SETUP,
+            python_setup,
             my_simulation_parameters=123,  # type: ignore[arg-type]
         )
 
@@ -161,50 +201,37 @@ def test_initialize_from_python_rejects_invalid_simulation_parameters():
 # ---------------------------------------------------------------------------
 @pytest.mark.base
 @pytest.mark.parametrize(
-    "inputs, expected_config",
+    "extra_inputs, expected_module_config, expected_simulation_parameters",
     [
-        (
-            [PYTHON_SETUP],
-            {
-                "mode": "python",
-                "module_file": PYTHON_SETUP,
-                "module_config": None,
-                "my_simulation_parameters": None,
-            },
-        ),
-        (
-            [PYTHON_SETUP, MODULE_CONFIG],
-            {
-                "mode": "python",
-                "module_file": PYTHON_SETUP,
-                "module_config": MODULE_CONFIG,
-                "my_simulation_parameters": None,
-            },
-        ),
-        (
-            [PYTHON_SETUP, MODULE_CONFIG, SIMULATION_PARAMS_JSON],
-            {
-                "mode": "python",
-                "module_file": PYTHON_SETUP,
-                "module_config": MODULE_CONFIG,
-                "my_simulation_parameters": SIMULATION_PARAMS_JSON,
-            },
-        ),
+        ([], None, None),
+        ([MODULE_CONFIG], MODULE_CONFIG, None),
+        ([MODULE_CONFIG, SIMULATION_PARAMS_JSON], MODULE_CONFIG, SIMULATION_PARAMS_JSON),
     ],
+    ids=["the setup alone", "with a module configuration", "with simulation parameters too"],
 )
-def test_validate_python_arguments(inputs, expected_config):
+def test_validate_python_arguments(
+    python_setup: str,
+    extra_inputs: List[str],
+    expected_module_config: Optional[str],
+    expected_simulation_parameters: Optional[str],
+) -> None:
     """Validate python arguments."""
-    args = argparse.Namespace(inputs=inputs)
+    args = argparse.Namespace(inputs=[python_setup, *extra_inputs])
 
-    assert hisim_main.validate_args(args) == expected_config
+    assert hisim_main.validate_args(args) == {
+        "mode": "python",
+        "module_file": python_setup,
+        "module_config": expected_module_config,
+        "my_simulation_parameters": expected_simulation_parameters,
+    }
 
 
 @pytest.mark.base
-def test_validate_python_arguments_rejects_four_files():
+def test_validate_python_arguments_rejects_four_files(python_setup: str) -> None:
     """Validate four arguments rejection."""
     args = argparse.Namespace(
         inputs=[
-            PYTHON_SETUP,
+            python_setup,
             MODULE_CONFIG,
             SIMULATION_PARAMS_JSON,
             "another.json",

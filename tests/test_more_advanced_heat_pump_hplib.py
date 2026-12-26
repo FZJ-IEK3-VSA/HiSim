@@ -23,6 +23,7 @@ from hisim import loadtypes as lt
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.emitter import EnergySystemEmitter
+from hisim.energy_system.executor import build_energy_system
 from hisim.energy_system.loader import load_energy_system
 from hisim.simulator import Simulator
 from hisim.simulationparameters import SimulationParameters
@@ -603,16 +604,11 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
 @pytest.mark.base
 @pytest.mark.parametrize("module_name", ["automatic_default_connections"])
 def test_every_heat_pump_setup_wires_the_hourly_outdoor_temperature(module_name: str, tmp_path: Path) -> None:
-    """Exercises each shipped setup and checks the resolved primary, ambient and defrost source output."""
-    module = importlib.import_module(f"system_setups.{module_name}")
+    """Exercises each shipped energy-system setup and checks the resolved primary, ambient and defrost source output."""
+    energy_system_path = Path(__file__).resolve().parents[1] / "energy_systems" / f"{module_name}.energy_system.yaml"
     parameters = SimulationParameters.one_day_only(2021, 60 * 15)
     parameters.result_directory = str(tmp_path / "result")
-    simulator = Simulator(
-        module_directory=str(tmp_path),
-        module_filename=module_name,
-        my_simulation_parameters=parameters,
-    )
-    module.setup_function(simulator, parameters)
+    simulator = build_energy_system(energy_system_path, parameters).simulator
     simulator.prepare_calculation()
     simulator.connect_all_components()
     _assert_heat_pump_reads_hourly_outdoor_temperature(simulator, module_name)

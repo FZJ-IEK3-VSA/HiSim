@@ -91,9 +91,8 @@ class SetupConfig:
     def is_energy_system_file(self) -> bool:
         """Whether this entry names an energy-system file rather than a Python setup.
 
-        An entry is either a Python setup, ``system_setups/<stem>.py``, or an energy system written
-        in YAML alone, ``energy_systems/<stem>.energy_system.yaml``, a file with no Python setup
-        behind it. The second kind is recognised by the suffixes the ``hisim`` command line itself
+        An entry is either an energy system, ``energy_systems/<stem>.energy_system.yaml``, or a Python setup.
+        The first kind is recognised by the suffixes the ``hisim`` command line itself
         dispatches on (:class:`hisim.hisim_main.EnergySystemMode`), so the runner and the command
         line agree on what an energy-system file is.
 

@@ -50,7 +50,7 @@ tests that read RenoVisor's capability document, translation map or path-verific
 one process, so the whole probe set is translated once), `verification` (the building-model verification suite; skips unless
 `HISIM_VERIFICATION_DATA` names the private reference-data folder)
 
-### Run an energy system (declarative YAML — the declarative input)
+### Run an energy system
 ```bash
 python hisim/hisim_main.py energy_systems/gas_boiler_household.energy_system.yaml \
     simulation_parameters/one_day_15min_export.simulation.yaml
@@ -62,15 +62,9 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 See `energy_systems/README.md`. Related commands: `hisim energy-system describe <class>`,
 `hisim energy-system facts <file>`, `hisim energy-system schema`.
 
-### Run a simulation (imperative Python mode)
-```bash
-# From system_setups/ directory:
-python ../hisim/hisim_main.py simple_system_setup_one.py
-```
-
-The v1 `*.scenario.json` files and their reader retired on 2026-09-12: energy-system YAML
-files are HiSim's declarative input and Python setups its imperative one. The
-`system_setups/*.simulation.json` parameter files stay, and both modes still read them.
+The repository holds no Python setups. `hisim_main.py <file>.py` still runs one of your own, a module with a
+`setup_function(sim, sim_params)`. Simulation parameters are `*.simulation.yaml` in `simulation_parameters/` or
+`*.simulation.json` in `energy_systems/parameters/`.
 
 ### Linting / type checking
 How code is designed, written and documented, and the form of commit messages and PR descriptions:
@@ -172,8 +166,8 @@ Two ways to wire components together:
 1. **Explicit** — call `simulator.connect_input(target_component, "InputFieldName", source_component, "OutputFieldName")` in the setup function.
 2. **Default connections** — a component declares `add_default_connections(...)` listing which other component classes it expects inputs from, their class and output named by string (no import of the partner; `tests/test_default_connection_names.py` checks the names); `simulator.add_component(comp, connect_automatically=True)` wires these automatically.
 
-### System setups (`system_setups/`)
-Each `.py` file contains a `setup_function(sim, sim_params)` that instantiates components and connects them — the imperative input. Every setup has a recorded declarative twin in `energy_systems/<stem>.energy_system.yaml`. Simulation parameters (time range, resolution, post-processing options) live in separate `.simulation.json` files like `2021_minutely_plots.simulation.json`, which both modes read.
+### Houses (`energy_systems/`)
+Each `*.energy_system.yaml` describes one house or test rig: its components, what each reads, and its sizes. Flat files name every component; composed files (`*.composed.energy_system.yaml`) import tested assemblies from `energy_systems/assemblies/`. `examples/economics/` holds two worked cost calculations in Python. The period, the time step and the results to write live in separate simulation-parameter files.
 
 ### Post-processing (`hisim/postprocessing/`)
 `PostProcessor` is invoked after simulation. Behavior is controlled by `PostProcessingOptions` flags set on `SimulationParameters`. Key options: `COMPUTE_KPIS`, `PLOT_LINE`, `EXPORT_TO_CSV`, `GENERATE_PDF_REPORT`. KPI computation lives in `postprocessing/kpi_computation/`. Results land in a `results/` subdirectory next to the scenario file.

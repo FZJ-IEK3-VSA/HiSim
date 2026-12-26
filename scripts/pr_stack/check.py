@@ -162,7 +162,7 @@ class Checks:
 
     TRANSLATION_MAP = "roadmap/renovisor/translation_map.html"
     #: What the CI runs prospector on, and the files that change what the linters find in any file.
-    LINTED = ("hisim/", "tests/", "system_setups/", "docs/", "setup.py")
+    LINTED = ("hisim/", "tests/", "examples/", "docs/", "setup.py")
     PROSPECTOR_RULES = (".prospector.yml", ".pylintrc", Tools.PINS)
     PYLINT_RULES = ("pylintrc-critical-only", Tools.PINS)
     SEMGREP_RULES = ".semgrep/"
@@ -207,7 +207,7 @@ class Checks:
             for name in ("check_file_size", "check_config_attrs", "check_criteria"):
                 checks[name] = self._python(f"scripts/{name}.py")
             checks["mypy hisim"] = self._python("-m", "mypy", "-p", "hisim", "--config-file", "mypy.ini")
-            checks["mypy system_setups"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "system_setups/")
+            checks["mypy examples"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "examples/")
             # Whether an imported package has types depends on its installed version, not on the branch.
             checks["mypy tests"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "--disable-error-code", "import-untyped", "tests/")
         if any(name.endswith(".py") and name.startswith(("hisim/", "tests/")) for name in changed):
@@ -309,7 +309,7 @@ class WorkingFolder:
     """Whether the files the checks read are those a push would bring."""
 
     #: Where a file git does not know is a fault: the CI does not get it, while the linters here still read it.
-    CODE = ("hisim/", "tests/", "scripts/", "system_setups/", "energy_systems/", "simulation_parameters/", "docs/")
+    CODE = ("hisim/", "tests/", "scripts/", "examples/", "energy_systems/", "simulation_parameters/", "docs/")
 
     @classmethod
     def faults(cls, checkout: Checkout, branch: Optional[str]) -> List[str]:

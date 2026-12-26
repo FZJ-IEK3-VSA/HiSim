@@ -194,23 +194,20 @@ def test_every_step_length_runs_in_the_week_tier_and_the_year_tier() -> None:
 
 
 def test_every_system_setup_is_in_the_golden_config() -> None:
-    """Every ``system_setups/*.py`` that defines a ``setup_function`` is a setup of the shipped config.
+    """Every top-level ``energy_systems/*.energy_system.yaml`` (outside explicit examples) is in the shipped config.
 
-    Catches a new energy system joining ``system_setups/`` without a golden: the gate would never
-    notice a change to it. Drivers that call another setup's ``setup_function`` (the
-    ``economic_example/`` scripts) define none of their own and are not energy systems of their own.
-    An energy system written in YAML alone (``energy_systems/gas_boiler_household.energy_system.yaml``)
-    is an entry of its own and has no ``system_setups/`` file, so it is not checked here.
+    Catches a new energy system joining ``energy_systems/`` without a golden: the gate would never
+    notice a change to it.
     """
+    unconfigured_examples = frozenset({"energy_systems/two_electric_cars.energy_system.yaml"})
     config = json.loads(REAL_CONFIG.read_text())
     configured = {Path(s["path"]).as_posix() for s in config["setups"]}
-    with_setup_function = {
+    shipped = {
         path.relative_to(REPO_ROOT).as_posix()
-        for path in (REPO_ROOT / "system_setups").glob("*.py")
-        if "def setup_function(" in path.read_text(encoding="utf-8")
-    }
+        for path in (REPO_ROOT / "energy_systems").glob("*.energy_system.yaml")
+    } - unconfigured_examples
 
-    assert with_setup_function - configured == set()
+    assert shipped - configured == set()
 
 
 def test_a_malformed_horizons_value_fails_the_matrix_loudly() -> None:

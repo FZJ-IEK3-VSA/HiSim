@@ -1,20 +1,26 @@
-"""Test for the basic_household_only_heating system setup.
+"""Test for the basic_household_only_heating energy system.
 
 This module contains a single integration test that loads the
-basic_household_only_heating.py setup, runs it for one day with the KPI and
-cost post-processing switched on, and verifies that a complete KPI collection
-comes out the other side.
+basic_household_only_heating.energy_system.yaml setup, runs it for one day with
+the KPI and cost post-processing switched on, and verifies that a complete KPI
+collection comes out the other side.
 """
 
 import json
 from pathlib import Path
 import pytest
-from hisim import hisim_main
+from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.simulationparameters import SimulationParameters
 from hisim import log
 from hisim import utils
+
+
+ENERGY_SYSTEM_YAML: Path = (
+    Path(__file__).resolve().parents[1] / "energy_systems" / "basic_household_only_heating.energy_system.yaml"
+)
 
 
 class ExpectedKpis:
@@ -47,10 +53,10 @@ class ExpectedKpis:
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
-def test_basic_household_only_heating() -> None:
+def test_basic_household_only_heating(tmp_path: Path) -> None:
     """Run the basic household only heating setup for one day and check its KPIs.
 
-    Loads the system setup from ../system_setups/basic_household_only_heating.py
+    Loads the energy system from ``energy_systems/basic_household_only_heating.energy_system.yaml``
     and executes a one-day simulation at 60-second timesteps with
     ``COMPUTE_KPIS``, ``WRITE_KPIS_TO_JSON``, ``COMPUTE_CAPEX`` and
     ``COMPUTE_OPEX`` enabled.
@@ -66,18 +72,19 @@ def test_basic_household_only_heating() -> None:
     silent no-op, and ``all_kpis.json`` must then agree with
     :class:`ExpectedKpis` about which figures exist and which cannot.
     """
-    path = Path("../system_setups/basic_household_only_heating.py")
-
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    sim_params.result_directory = str(tmp_path / "results")
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
         PostProcessingOptions.COMPUTE_CAPEX,
         PostProcessingOptions.COMPUTE_OPEX,
     ]
-    result_directory = hisim_main.main(str(path), sim_params)
+    with CalculationScope.open(label=str(ENERGY_SYSTEM_YAML), run_directory=sim_params.result_directory):
+        built = simulate_energy_system(ENERGY_SYSTEM_YAML, sim_params)
     log.information(str(Path.cwd()))
 
+    result_directory = built.simulator.get_simulation_parameters().result_directory
     result_path = Path(result_directory)
     assert result_directory, "no result directory was configured for the run"
     assert result_path.is_dir(), f"result directory does not exist: {result_directory}"

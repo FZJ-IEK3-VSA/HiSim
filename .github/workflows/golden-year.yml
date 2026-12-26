@@ -11,9 +11,8 @@
 # Mondays without a cache (weekly-cold-cache.yml) and by hand on any branch. The conditions on pull
 # requests below therefore never apply at present; they stay so that the trigger alone brings it back.
 #
-# THE FULL-YEAR PAIRS run every entry of golden_config.json once: a Python setup, a composed house for
-# the building sizer or gas_boiler_household. A Python setup with a composed file beside it would run
-# that file too (golden_matrix.py --with-composed); today none has one. Every setup of golden_config.json runs the full year
+# THE FULL-YEAR PAIRS run every entry of golden_config.json once: a composed house for the
+# building sizer or a flat energy-system file. Every setup of golden_config.json runs the full year
 # (owner decision 2026-10-11: the first week of January never runs a solar collector's pump,
 # so only a year exercises the solar systems); a setup that cannot finish a year would keep a
 # week-only 'horizons' entry until its bead is fixed.

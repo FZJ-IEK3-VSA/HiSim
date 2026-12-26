@@ -1,19 +1,25 @@
-"""Test for the air_conditioned_house system setup.
+"""Test for the air_conditioned_house energy system.
 
-This module checks that the setup names its location once and runs it for one day
-with the KPI and cost post-processing switched on, verifying that a complete KPI
-collection comes out the other side.
+This module checks that the weather and PV components agree on their location and runs
+the system for one day with the KPI and cost post-processing switched on, verifying that
+a complete KPI collection comes out the other side.
 """
 
-import ast
 import json
 from pathlib import Path
 import pytest
-from hisim import hisim_main
+from hisim.calculation_scope import CalculationScope
+from hisim.energy_system import load_energy_system
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.simulationparameters import SimulationParameters
 from hisim import utils
+
+
+ENERGY_SYSTEM_YAML: Path = (
+    Path(__file__).resolve().parents[1] / "energy_systems" / "air_conditioned_house.energy_system.yaml"
+)
 
 
 class ExpectedKpis:
@@ -36,39 +42,28 @@ class ExpectedKpis:
 
 
 @pytest.mark.base
-def test_the_setup_names_its_location_once() -> None:
-    """Catches a second, independent spelling of Seville that could drift from the weather station.
+def test_weather_and_pv_share_the_same_location() -> None:
+    """Catches the weather station and PV system drifting onto different locations.
 
-    The setup must derive the PV system's location from the one weather configuration it names,
-    rather than repeating the place as a separate string or station member.
+    Both components must point at Seville so the PV irradiance geometry matches
+    the weather data read by the simulation.
     """
-    path = Path(__file__).resolve().parents[1] / "system_setups" / "air_conditioned_house.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    spellings = [
-        node
-        for node in ast.walk(tree)
-        if (
-            isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and node.value.casefold() == "seville"
-        )
-        or (isinstance(node, ast.Attribute) and node.attr == "SEVILLE")
-    ]
-
-    assert len(spellings) == 1, (
-        f"air_conditioned_house names its location {len(spellings)} times; "
-        "it must be named once and derived everywhere else"
-    )
-    assert isinstance(spellings[0], ast.Attribute) and spellings[0].attr == "SEVILLE"
+    model = load_energy_system(ENERGY_SYSTEM_YAML)
+    weather_config = model.components["Weather"].config
+    pv_config = model.components["PVSystem"].config
+    assert weather_config is not None
+    assert pv_config is not None
+    assert weather_config["location"] == "Seville"
+    assert pv_config["location"] == weather_config["location"]
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
-def test_air_conditioned_house() -> None:
+def test_air_conditioned_house(tmp_path: Path) -> None:
     """Run the air-conditioned house for one day and check its KPIs are complete.
 
-    Loads the system setup from ../system_setups/air_conditioned_house.py and
-    executes a one-day simulation at 60-second timesteps with ``COMPUTE_KPIS``,
+    Loads the energy system from ``energy_systems/air_conditioned_house.energy_system.yaml``
+    and executes a one-day simulation at 60-second timesteps with ``COMPUTE_KPIS``,
     ``WRITE_KPIS_TO_JSON``, ``COMPUTE_CAPEX`` and ``COMPUTE_OPEX`` enabled.
 
     The post-processing options matter more than the run itself. A setup can
@@ -83,17 +78,18 @@ def test_air_conditioned_house() -> None:
     silent no-op, and ``all_kpis.json`` must then contain a value for every KPI
     in :class:`ExpectedKpis`.
     """
-    path = Path("../system_setups/air_conditioned_house.py")
-
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    sim_params.result_directory = str(tmp_path / "results")
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
         PostProcessingOptions.COMPUTE_CAPEX,
         PostProcessingOptions.COMPUTE_OPEX,
     ]
-    result_directory = hisim_main.main(str(path), sim_params)
+    with CalculationScope.open(label=str(ENERGY_SYSTEM_YAML), run_directory=sim_params.result_directory):
+        built = simulate_energy_system(ENERGY_SYSTEM_YAML, sim_params)
 
+    result_directory = built.simulator.get_simulation_parameters().result_directory
     result_path = Path(result_directory)
     assert result_directory, "no result directory was configured for the run"
     assert result_path.is_dir(), f"result directory does not exist: {result_directory}"

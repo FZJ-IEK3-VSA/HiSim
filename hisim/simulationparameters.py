@@ -339,7 +339,7 @@ class SimulationParameters:
         self.economic_parameters: Optional[Any] = None
         # Optional hisim.economics.bridge.EconomicContext: existing assets, subsidy context,
         # envelope measures, tenancy data and scenario sets a system setup declares for the
-        # lifecycle cost engine (see system_setups/economic_example/).
+        # lifecycle cost engine (see examples/economics/).
         self.economic_context: Optional[Any] = None
         # Whether a failed lifecycle cost engine fails the run (see require_lifecycle_costs). A
         # plain attribute for the same round-trip reason as the two above.
@@ -707,7 +707,7 @@ class SimulationParameters:
 
         Without a context the run still produces lifecycle costs, but only greenfield ones — every
         device charged as a new purchase into an empty building. See
-        `system_setups/economic_example/` for a fully worked attachment.
+        `examples/economics/` for a fully worked attachment.
 
         Args:
             economic_context: A `hisim.economics.bridge.EconomicContext` instance.

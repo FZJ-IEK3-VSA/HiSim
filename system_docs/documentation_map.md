@@ -60,7 +60,7 @@ good is written into a guideline in `system_docs/`.
 ## Next to the code
 
 - **A `README.md` in a directory describes that directory**: `energy_systems/README.md`,
-  `system_setups/README.md`, `system_setups/economic_example/README.md`, `simulation_parameters/README.md`,
+  `examples/economics/README.md`, `energy_systems/parameters/README.md`, `simulation_parameters/README.md`,
   `golden_references/README.md`, `hisim/economics/README.md`, `hisim/cost_database/spot_series/README.md`,
   `hisim/cost_database/estimates/README.md` (the batch files of AI cost estimates and the two-agent procedure),
   `scripts/hpc_harness/README.md`, `roadmap/renovisor/README.md`, `hisim/renovisor/interface/README.md`, and the

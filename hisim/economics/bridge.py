@@ -153,7 +153,7 @@ class EconomicContext:
     grant, whether the building is rented, or which envelope measures belong to the package. Attach it with
     `simulation_parameters.set_economic_context(...)`; `_merge_context` adds it to the simulation-derived
     `EvaluationInputs` and never overwrites a simulated quantity. Every field is optional. See
-    system_setups/economic_example/ for a worked example.
+    examples/economics/ for a worked example.
 
     - `existing_assets`: an `ExistingAssetRegister` of the pre-measure system. Its presence switches the perspective
       bundle from greenfield to brownfield and status quo (`perspectives.select_applicable`) and enables kept assets,

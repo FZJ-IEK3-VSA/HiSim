@@ -1,18 +1,24 @@
-""" Tests for the basic household system setup. """
+"""Tests for all result-file exports on the basic_household energy system."""
 import os
 from pathlib import Path
 
 import pytest
 
-from hisim import hisim_main
+from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.simulationparameters import SimulationParameters
 from hisim import utils
 from hisim.postprocessingoptions import PostProcessingOptions
 
 
+ENERGY_SYSTEM_YAML: Path = (
+    Path(__file__).resolve().parents[1] / "energy_systems" / "basic_household.energy_system.yaml"
+)
+
+
 @pytest.mark.system_setups
 @utils.measure_execution_time
-def test_basic_household_with_all_resultfiles() -> None:
+def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
     """One day with representative result-file generating options.
 
     Runs a one-day simulation of the basic household setup with a broad set of
@@ -21,9 +27,8 @@ def test_basic_household_with_all_resultfiles() -> None:
     that the enabled options actually produce their expected result files.
     Without these assertions the test would only check that nothing raised.
     """
-    path = "../system_setups/basic_household.py"
-
     mysimpar = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)
+    mysimpar.result_directory = str(tmp_path / "results")
     mysimpar.post_processing_options.extend(
         [
             PostProcessingOptions.EXPORT_TO_CSV,
@@ -45,14 +50,10 @@ def test_basic_household_with_all_resultfiles() -> None:
         ]
     )
 
-    # main() returns the absolute path of the directory the simulation wrote
-    # its results to -- recorded on SimulationParameters.result_directory by
-    # Simulator.prepare_simulation_directory() during the run. Depending on this
-    # return value (the contract exposed by the system under test) instead of
-    # re-querying the mutable ResultPathProviderSingleton keeps the test coupled
-    # to main's interface rather than to shared global state.
-    result_directory = hisim_main.main(path, mysimpar)
-    assert result_directory, f"main() returned an empty result directory for {path}"
+    with CalculationScope.open(label=str(ENERGY_SYSTEM_YAML), run_directory=mysimpar.result_directory):
+        built = simulate_energy_system(ENERGY_SYSTEM_YAML, mysimpar)
+    result_directory = built.simulator.get_simulation_parameters().result_directory
+    assert result_directory, f"simulate_energy_system() left an empty result directory for {ENERGY_SYSTEM_YAML}"
     results_dir = Path(result_directory)
     assert results_dir.is_dir(), f"result directory does not exist: {results_dir}"
     assert os.listdir(result_directory), f"result directory is empty: {results_dir}"

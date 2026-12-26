@@ -115,7 +115,7 @@ prospector:
     - |
       rc=0
       prospector setup.py || rc=1
-      prospector system_setups/ || rc=1
+      prospector examples/ || rc=1
       PYTHONPATH=scripts prospector tests/ || rc=1
       prospector hisim/ || rc=1
       prospector docs/ || rc=1
@@ -144,14 +144,14 @@ mypy:
   #
   # All three targets ALWAYS run and the exit code is aggregated at the end. As plain
   # sequential script lines GitLab aborts the job at the first failure, so a type error in
-  # `hisim` hid every error in `system_setups/` and `tests/` -- and finding them would cost
+  # `hisim` hid every error in `examples/` and `tests/` -- and finding them would cost
   # one full pipeline each. This mirrors `if: always()` on the GitHub steps
   # (.github/workflows/quality.yml), which is why GitHub reported all three and this did not.
   script:
     - |
       rc=0
       mypy --no-color-output --show-error-codes -p hisim --config-file mypy.ini || rc=1
-      mypy --no-color-output --show-error-codes --config-file mypy_moderate.ini system_setups/ || rc=1
+      mypy --no-color-output --show-error-codes --config-file mypy_moderate.ini examples/ || rc=1
       mypy --no-color-output --show-error-codes --config-file mypy_moderate.ini tests/ || rc=1
       exit $rc
 

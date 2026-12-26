@@ -8,13 +8,14 @@ from typing import Iterator
 import pandas as pd
 import pytest
 
-from hisim import hisim_main
+from hisim.calculation_scope import CalculationScope
 from hisim import utils
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.advanced_fuel_cell import CHP
 from hisim.components.controller_l1_chp import CHPController
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
 from hisim.components.lpg_household import LpgHousehold
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProviderSingleton
 from hisim.simulationparameters import SimulationParameters
@@ -24,7 +25,7 @@ from tests.testing_utils import TestingUtils
 
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
-DYNAMIC_COMPONENTS_SETUP_PATH: str = str(REPO_ROOT / "system_setups" / "dynamic_components.py")
+DYNAMIC_COMPONENTS_SETUP_PATH: Path = REPO_ROOT / "energy_systems" / "dynamic_components.energy_system.yaml"
 #: The runtime names the setup gives its two CHPs, which are also how they are written into the
 #: "Component" column of both cost tables.
 CHP_COMPONENT_NAMES: tuple[str, ...] = ("CHP1", "CHP2")
@@ -123,7 +124,11 @@ def test_dynamic_components_system_setup(isolated_result_directory: str) -> None
     # after itself.
     sim_params.result_directory = isolated_result_directory
 
-    hisim_main.main(DYNAMIC_COMPONENTS_SETUP_PATH, sim_params)
+    with CalculationScope.open(
+        label=str(DYNAMIC_COMPONENTS_SETUP_PATH),
+        run_directory=isolated_result_directory,
+    ):
+        simulate_energy_system(DYNAMIC_COMPONENTS_SETUP_PATH, sim_params)
 
     # `finished.flag` is written at the very end of a successful simulation run (see
     # Simulator.run_all_timesteps), so it is a reliable signal that the setup ran to completion.
@@ -188,7 +193,11 @@ def test_dynamic_components_january_week_dispatches_both_chps(isolated_result_di
     )
     sim_params.result_directory = isolated_result_directory
 
-    hisim_main.main(DYNAMIC_COMPONENTS_SETUP_PATH, sim_params)
+    with CalculationScope.open(
+        label=str(DYNAMIC_COMPONENTS_SETUP_PATH),
+        run_directory=isolated_result_directory,
+    ):
+        simulate_energy_system(DYNAMIC_COMPONENTS_SETUP_PATH, sim_params)
 
     results_dir = Path(sim_params.result_directory)
     assert (results_dir / "finished.flag").is_file(), f"finished.flag missing in {results_dir}"

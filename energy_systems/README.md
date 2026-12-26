@@ -12,8 +12,9 @@ preset pins and every value the system computes for itself, follows from those d
 |---|---|
 | `gas_boiler_household.energy_system.yaml` | A single-family house with a condensing gas boiler, floor heating and grid electricity. The reference system of this directory, written by hand. |
 | `two_electric_cars.energy_system.yaml` | A household with two electric cars, each with its `CarDriving`, battery and charger, written by hand. Shows how a car names its driving: the occupancy's entry, the household's position in it and the car's name. |
-| `<setup>.energy_system.yaml` | The recorded twin of `system_setups/<setup>.py`, one per setup. Generated; see "Recording a Python setup" below. |
+| `basic_household.energy_system.yaml` and the other flat files | Demonstrations and test houses that name every component themselves; see "What a flat house file states" below. |
 | `<house>.composed.energy_system.yaml` | A household composed of the tested assemblies in `energy_systems/assemblies/`; see "Assemblies" below. |
+| `parameters/*.simulation.json` | Simulation-parameter files in JSON, read like the YAML files of `simulation_parameters/`. |
 
 Two kinds of file live side by side and are never mixed:
 
@@ -23,8 +24,7 @@ Two kinds of file live side by side and are never mixed:
 - `*.simulation.yaml` says what to **do** with it: the period, the time-step length, the logging
   level and which post-processing to run. Those live one directory up, in `simulation_parameters/`,
   because a parameter set belongs to no particular household — see the README there. A
-  `*.simulation.json` of the same shape is read as well, which is what the Python setups in
-  `system_setups/` already ship.
+  `*.simulation.json` of the same shape is read as well (see `energy_systems/parameters/`).
 
 Every energy-system file and every assembly file states the format it is written in, `schema_version: 5`.
 An older number is refused: fields and component names were renamed since, so the file has to be
@@ -211,32 +211,10 @@ west: {...}}`). `tests/energy_systems/two_pv_arrays.energy_system.yaml` (south 4
 and its composed twin are the worked example, and `tests/test_multiple_pv_arrays.py` checks that
 each array generates exactly what it generates alone and that everything downstream sees the sum.
 
-## Recording a Python setup
+## What a flat house file states and what it leaves out
 
-Every `<setup>.energy_system.yaml` here whose setup stands in `system_setups/` is generated. It was
-produced by running the Python setup and writing down what it built — one setup at a time:
-
-```bash
-hisim energy-system record system_setups/basic_household.py \
-    simulation_parameters/one_day_15min_export.simulation.yaml
-```
-
-or the whole fleet at once, which is what regenerates this directory:
-
-```bash
-python scripts/record_all_setups.py
-```
-
-The recorder observes the prepared, connected system the setup built — it never parses the setup's
-source and never runs the timesteps — so a twin states what the setup actually constructed rather
-than what its code appears to say. A class that carries a preset is written as that preset plus
-whatever the setup changed, and the file names no sizing sources, no groups and no variants: those
-are judgements about intent, and one run cannot be asked about intent.
-
-A twin is an **authored** energy-system file, not a transcript of one run. Where a sizing law
-computed a value and the recorded system itself contains a component that contributes the facts
-that law reads, the twin **writes no line for that field at all** — the preset's own `AUTO` already
-answers it:
+A flat file such as `automatic_default_connections.energy_system.yaml` names every component of the house itself. It is
+edited by hand. It leaves out what a preset already says:
 
 ```yaml
   PVSystem:
@@ -244,59 +222,27 @@ answers it:
     preset: rooftop
 ```
 
-`preset: rooftop` is what says the array is sized from the roof, so a `power_in_watt:` line
-restating that default in order to annotate it would add nothing a loader or a reader needs. The
-entry re-sizes: point the same file at a different building and the array follows it. The preset
-also names the generic PVWatts V5 inverter, sized from the array's peak power at a DC/AC ratio of
-1.1, so no `inverter_name:` line appears; the yield per kWp is the same for every array size. A run
-logs the inverter's AC rating. A database row named under `config:` instead is a microinverter, one per module (for example the
-Sandia setup of `air_conditioned_house.energy_system.yaml`, which explicitly pins `HEATED_ZONE`); a
-row rated at more than twice one module's peak power is refused, because a string inverter is the
-generic one. For roof-mounted microinverters pin `installation_location: OUTDOORS`, or their loss is
-booked in the technical room. That is what makes a recorded sizer usable as somebody else's base file rather
-than as one archetype's frozen numbers.
+`preset: rooftop` sizes the array from the roof, so there is no line for `power_in_watt`. Point the same file at another
+building and the array follows it. A field with a sizing rule needs a line in two cases only: the house shall have another
+value than the rule gives, or no component of the file provides what the rule reads. The second case carries a comment
+such as `# pinned: no provider of <fact> in this system yet`.
 
-The number that run produced is not lost, it just lives where it belongs: in the **realized
-record** every run writes beside its results (`realized.energy_system.yaml`), which states every
-field concretely with the law that computed it and the component that answered each fact in the
-margin. `hisim energy-system facts <file>` prints the same thing for a file without running it.
+The same preset names the generic PVWatts V5 inverter, sized from the array's peak power at a DC/AC ratio of 1.1; the
+yield per kWp is the same for every array size, and a run logs the inverter's AC rating. A database row named under
+`config:` instead is a microinverter, one per module (for example the Sandia setup of
+`air_conditioned_house.energy_system.yaml`, which pins `HEATED_ZONE`). A row rated at more than twice one module's peak
+power is refused, because a string inverter is the generic one. For microinverters on the roof set
+`installation_location: OUTDOORS`, or their loss is booked in the technical room.
 
-A line that *does* state a number states it for one of two reasons, and says which. Either the
-setup assigned the value itself, in which case it is an override like any other and carries no
-comment; or a law computed it from a fact that nothing in this system provides yet — the class that
-would contribute it has not been converted — and the line reads
-`# pinned: no provider of <fact> in this system yet`. Those lines disappear by themselves on the
-re-record that follows that class's conversion, so the twins get shorter as the conversion
-proceeds. One rarer pin names its own reason: a fact several components in the system declare, so
-the file would be ambiguous and a twin writes no `sizing_sources`. A law that sums its fact over
-every provider, the battery's `Sum(Many(Size.PV_PEAK_POWER_IN_WATT))`, is not ambiguous beside
-several arrays — the file sums all of them — so it is left to its preset when the setup summed every
-array, and pinned with `# pinned: pv_peak_power_in_watt: the law summed 1 value(s), 2 components
-declare it (…)` when the setup sized the battery to some of them only.
+A preset may have a rule of its own. The minimal power of the pellet boiler is a twelfth of its maximum, while the class
+rule is a fifth. Leave the line out to keep the preset's rule; a line `AUTO` would put the class rule in its place.
 
-A field whose *preset* pinned a law of its own — the pellet boiler's minimal power, a twelfth of
-its maximum instead of the class default of zero — needs no pin. Leaving the line out is exactly
-what keeps that law: the preset builds the field holding its own rule and the resolver evaluates
-it, whereas a written-out `AUTO` would replace it with the class rule.
+Every run writes the numbers it used beside its results, in `realized.energy_system.yaml`: every field with its value, the
+rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints
+without a run which component provides each fact and which ones read it, but no field values and no rules.
 
-Before the command returns, the file it wrote is loaded back through the executor, built and
-prepared, so a twin that does not work is reported as a failed recording rather than left behind.
-The same step checks every field the twin left to a preset: the resolved value is compared with the
-value the Python run produced, and a difference **fails the recording**, naming the setup, the
-component, the field, both numbers and the law. A mismatch means the laws and the declared
-contributions do not reproduce the context the setup built by hand, which is a finding about the
-setup or the component — the recorder never pins the number to make it go away.
-
-Recording is deterministic: the same setup and the same parameters produce the same bytes on any
-machine. A twin is therefore regenerated rather than edited — change the setup, re-record, and read
-the diff. `python scripts/record_all_setups.py --check` re-records every setup into a throwaway
-directory and fails on any difference, which is what the `energy-system-freshness` workflow runs on
-simulation-relevant pull requests selected by `scripts/ci_changes.py`, so a setup cannot change without
-its twin.
-
-There is no skip list. A setup that cannot be recorded is a defect in the setup or a gap in the
-format, and the driver names every one it could not record and exits non-zero. Every setup in the
-repository records today.
+A Python setup of your own can be written out as such a file with
+`hisim energy-system record my_setup.py simulation_parameters/one_day_15min_export.simulation.yaml`.
 
 ## Groups and variants
 
@@ -569,11 +515,6 @@ the meter counts every device itself. Such a house is a copy of the composed fil
 `control` and without the `optional-bind:` lines that name `control`. The golden check runs each house for its weeks and the full year
 (`golden_references/README.md`).
 
-## Relation to `system_setups/`
-
-`system_setups/` is untouched and still holds HiSim's Python setups and their JSON twins; those
-keep working as before. This directory is where new, declarative systems are written, and where the
-recorded twins of the setups land. The houses of the building sizer exist only here, as composed files.
 
 `gas_boiler_household.energy_system.yaml` has a second life as a design document:
 `roadmap/declarative_energy_systems/energy_system_mockup_minimal.yaml` is the normative mockup of

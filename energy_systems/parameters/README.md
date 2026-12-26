@@ -1,44 +1,14 @@
-# System Setups
+# Simulation-parameter files in JSON
 
-> **Note:** This README was generated with the assistance of Claude Code. The
-> content was reviewed and approved by Valentin Janser (v.janser@fz-juelich.de).
-
-This folder contains HiSim's **imperative** system setups: one `setup_function(my_sim,
-my_simulation_parameters)` per `.py` file, which instantiates components, configures them
-and wires them together. It also holds the shared `*.simulation.json` parameter files,
-which say how a setup is run rather than what it is.
-
-The **declarative** input lives one directory up, in
-[`energy_systems/`](../energy_systems/README.md): one `*.energy_system.yaml` per
-household, including a recorded twin of every setup here. The v1 `*.scenario.json` files
-that used to sit beside each setup retired on 2026-09-12 — every one of them had a
-recorded twin, and the twins are held current by the `energy-system-freshness` gate.
-
-## Running a simulation
-
-From the repository root (or any working directory), run:
+These files say how a simulation runs: the period, the time step and what to do with the results. They say nothing about
+the house. HiSim reads them like the YAML files of [`simulation_parameters/`](../../simulation_parameters/README.md):
 
 ```bash
-# Imperative Python setup
-python hisim/hisim_main.py system_setups/<setup>.py
-
-# Declarative energy system (the recorded twin of the same setup)
-python hisim/hisim_main.py energy_systems/<setup>.energy_system.yaml \
-    system_setups/<simulation>.simulation.json
+hisim energy-system run energy_systems/basic_household.energy_system.yaml \
+    energy_systems/parameters/2021_15minutely_plots.simulation.json
 ```
 
-A Python setup takes an optional module config and an optional parameters file as its
-second and third arguments; an energy system takes its parameters file as the second.
-Both read either spelling of a parameters file, the `*.simulation.yaml` files beside the
-energy systems and the `*.simulation.json` files here.
-
----
-
-# Format of the simulation-parameters file (`*.simulation.json`)
-
-Describes how the simulation should run, independently of which household is run.
-
-### Full structure
+## The fields
 
 ```json
 {
@@ -53,20 +23,18 @@ Describes how the simulation should run, independently of which household is run
 }
 ```
 
-### Field reference
-
 | Field                       | Type                     | Required | Default             | Description                                                                                       |
 | --------------------------- | ------------------------ | -------- | ------------------- | ------------------------------------------------------------------------------------------------- |
 | `start_date`              | ISO 8601 datetime string | yes      | —                  | First timestep of the simulation                                                                  |
 | `end_date`                | ISO 8601 datetime string | yes      | —                  | First timestep**after** the simulation ends                                                 |
 | `seconds_per_timestep`    | int                      | yes      | —                  | Duration of each timestep in seconds (e.g.`60` for 1-minute resolution)                         |
 | `post_processing_options` | array of strings         | no       | `[]`              | Post-processing tasks to run after the simulation (see below)                                     |
-| `logging_level`           | int                      | no       | `3` (Information) | Log verbosity:`1` Debug, `2` Profile, `3` Information, `4` Warning, `5` Error           |
+| `logging_level`           | int                      | no       | `3` (Information) | The log contains messages up to this level: `1` Error, `2` Warning, `3` Information, `4` Debug, `5` Profile, `6` Trace |
 | `result_directory`        | string                   | no       | `""`              | Output directory for results. Auto-generated from the input file name if empty                 |
 | `skip_finished_results`   | bool                     | no       | `false`           | If`true`, skip recomputation if a result directory already exists                               |
 | `log_connections`         | bool                     | no       | `false`           | If`true`, write component connections to `component_connections.json` in the result directory |
 
-### Post-processing options
+## Post-processing options
 
 The `post_processing_options` array accepts any combination of the following string values:
 
@@ -102,7 +70,7 @@ The `post_processing_options` array accepts any combination of the following str
 | `LIFECYCLE_COST_REPORT`                         | Also write the lifecycle reports (`cost_summary.md`, `lifecycle_report.html`, charts); implies `COMPUTE_LIFECYCLE_COSTS` |
 | `LIFECYCLE_COST_AUDIT_HEATMAP`                  | Also draw the ledger heatmap `cost_audit_timeline_heatmap.png` beside `cost_audit.csv`; implies `COMPUTE_LIFECYCLE_COSTS` |
 
-### Pre-defined simulation JSON files
+## The files here
 
 | File                                                      | Resolution | Post-processing                            |
 | --------------------------------------------------------- | ---------- | ------------------------------------------ |
@@ -110,6 +78,6 @@ The `post_processing_options` array accepts any combination of the following str
 | `2021_minutely_full.simulation.json`                    | 1 min      | All options enabled                        |
 | `2021_minutely_none.simulation.json`                    | 1 min      | None                                       |
 | `2021_15minutely_plots.simulation.json`                 | 15 min     | Line, carpet, single-day and monthly plots |
-| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs and CSV export only                   |
+| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs, costs, outputs to compare scenarios  |
 | `2021_15minutely_noplots_buildingsizer.simulation.json` | 15 min     | KPIs for building sizer                    |
 | `2021_hourly_report.simulation.json`                    | 60 min     | Full PDF report with KPIs                  |

@@ -139,7 +139,7 @@ class BatteryConfig(ConfigBase):
     #: Priority of the device in the energy management hierarchy: the higher the number, the lower the
     #: priority. Source: an implementation convention, not a physical quantity -- 1 is the default rank
     #: of ``BatteryConfig`` and the recorded fleet (a second instance shifts rank by ``+1``, as in
-    #: ``system_setups/dynamic_components.py``; the assembly layer assigns batteries EMS rank 6 under
+    #: ``energy_systems/dynamic_components.energy_system.yaml``; the assembly layer assigns batteries EMS rank 6 under
     #: the ``default + k`` rule of owner decision 2026-10-07).
     source_weight: int = 1
     #: The battery to look up in the bslib database, by that database's own identifier. SG1 is its generic

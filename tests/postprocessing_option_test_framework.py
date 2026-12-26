@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import datetime
 import fnmatch
-import importlib
 import os
 import stat as _stat
 import sys
@@ -16,6 +15,7 @@ from uuid import uuid4
 from hisim import component as cp
 from hisim import log
 from hisim.component_wrapper import ComponentWrapper
+from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -25,7 +25,7 @@ from hisim.simulator import Simulator
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SYSTEM_SETUPS = REPO_ROOT / "system_setups"
+ENERGY_SYSTEMS = REPO_ROOT / "energy_systems"
 SETUP_MODULE_NAME = "simple_system_setup_one"
 HOUSEHOLD_SETUP_MODULE_NAME = "basic_household"
 
@@ -230,8 +230,8 @@ def _prepare_case(
     """Run one system setup once, so that several option tests can post-process its results.
 
     Args:
-        setup_module_name: Module under ``system_setups`` whose ``setup_function`` builds
-            the run.
+        setup_module_name: Energy-system stem under ``energy_systems/`` whose
+            ``<stem>.energy_system.yaml`` builds the run.
         start_date: First moment of the simulated period.
         end_date: Moment the simulated period ends.
         seconds_per_timestep: Resolution of the run.
@@ -256,15 +256,10 @@ def _prepare_case(
         simulation_parameters.post_processing_options = list(post_processing_options)
     simulation_parameters.result_directory = _result_directory_for_prefix(test_name_prefix)
 
-    simulator = Simulator(
-        module_directory=str(SYSTEM_SETUPS),
-        module_filename=setup_module_name,
-        my_simulation_parameters=simulation_parameters,
-    )
+    energy_system_path = ENERGY_SYSTEMS / f"{setup_module_name}.energy_system.yaml"
+    simulator = build_energy_system(energy_system_path, simulation_parameters).simulator
     simulator.scenario_name = scenario_name
     simulator.description = description
-    setup_module = importlib.import_module(f"system_setups.{setup_module_name}")
-    setup_module.setup_function(simulator, simulation_parameters)
 
     simulator.prepare_simulation_directory()
     log.logger.reset()

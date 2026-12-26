@@ -56,8 +56,7 @@ supply side at every integration boundary of the modular-household framework:
   The :mod:`hisim.renovisor` translation layer used to build an
   :class:`EnergySystemConfig` this way too; it writes the house into a base file
   composed of assemblies instead.
-* **The system setup** ``system_setups/household_gas_solar_thermal.py`` -- the last
-  one that reads the config to wire its components. The houses for the building sizer
+  No house of this repository reads the config: the houses for the building sizer
   are composed energy-system files, which state their devices themselves.
 
 Inside a system setup the config is translated to live components: the

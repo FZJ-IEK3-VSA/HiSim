@@ -7,10 +7,10 @@ from typing import Any, Callable, Dict, List, Sequence, Tuple
 import pytest
 
 from hisim import component as cp
-from hisim import hisim_main
 from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.components import generic_heat_pump
+from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID
@@ -372,15 +372,15 @@ def _week_kpis(
     result_directory: Path,
     seconds_per_timestep: int = 60,
 ) -> Dict[str, Any]:
-    """Run one January week of a Python setup from a warm or all-zero step start; return its KPI leaves."""
+    """Run one January week of an energy system from a warm or all-zero step start; return its KPI leaves."""
     parameters = SimulationParameters.one_week_only(year=2021, seconds_per_timestep=seconds_per_timestep)
     parameters.result_directory = str(result_directory)
     parameters.post_processing_options.extend(
         [PostProcessingOptions.COMPUTE_KPIS, PostProcessingOptions.WRITE_KPIS_TO_JSON]
     )
-    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / f"{setup_stem}.py"
+    setup_path = Path(__file__).resolve().parents[1] / "energy_systems" / f"{setup_stem}.energy_system.yaml"
     with CalculationScope.open(label=str(setup_path), run_directory=str(result_directory)):
-        simulator = hisim_main.initialize_from_python(str(setup_path), parameters)
+        simulator = build_energy_system(setup_path, parameters).simulator
         if not warm_start:
             simulator.run_timestep_loop = _cold_started_timestep_loop(simulator)  # type: ignore[method-assign]
         simulator.run_all_timesteps()

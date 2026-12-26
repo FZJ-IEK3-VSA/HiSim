@@ -65,9 +65,9 @@ jobs:
         fi
     - name: mypy hisim
       run: mypy -p hisim --config-file mypy.ini
-    - name: mypy system_setups
+    - name: mypy examples
       if: always()
-      run: mypy --config-file mypy_moderate.ini system_setups/
+      run: mypy --config-file mypy_moderate.ini examples/
     - name: mypy tests
       if: always()
       run: mypy --config-file mypy_moderate.ini tests/
@@ -203,9 +203,9 @@ jobs:
       run: uv pip install --system -e .
     - name: Lint setup.py
       run: prospector setup.py
-    - name: Lint system_setups
+    - name: Lint examples
       if: always()
-      run: prospector system_setups/
+      run: prospector examples/
     - name: Lint tests
       if: always()
       # scripts/ on PYTHONPATH so the top-level hpc_harness package (imported by the

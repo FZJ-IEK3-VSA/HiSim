@@ -1,18 +1,24 @@
-"""Test for system setup automatic default connections."""
+"""Test for the automatic_default_connections energy system."""
 
 import os
 from pathlib import Path
 
 import pytest
 from tests import functions_for_testing as fft
-from hisim import hisim_main
+from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import simulate_energy_system
 from hisim import log
 from hisim import utils
 
 
+ENERGY_SYSTEM_YAML: Path = (
+    Path(__file__).resolve().parents[1] / "energy_systems" / "automatic_default_connections.energy_system.yaml"
+)
+
+
 @pytest.mark.system_setups
 @utils.measure_execution_time
-def test_basic_household_with_default_connections() -> None:
+def test_basic_household_with_default_connections(tmp_path: Path) -> None:
     """Test basic household with automatic default connections.
 
     Runs a one-day simulation of the automatic default connections household
@@ -22,10 +28,13 @@ def test_basic_household_with_default_connections() -> None:
     ``finished.flag`` file once all timesteps and post-processing are complete,
     so asserting on both confirms the run produced a valid result.
     """
-    path = "../system_setups/automatic_default_connections.py"
-
     simulation_parameters = fft.SetupTestParameters.one_day_with_kpis()
-    hisim_main.main(path, simulation_parameters)
+    simulation_parameters.result_directory = str(tmp_path / "results")
+    with CalculationScope.open(
+        label=str(ENERGY_SYSTEM_YAML),
+        run_directory=simulation_parameters.result_directory,
+    ):
+        simulate_energy_system(ENERGY_SYSTEM_YAML, simulation_parameters)
     log.information(os.getcwd())
 
     # The simulator populates ``result_directory`` while preparing the run and

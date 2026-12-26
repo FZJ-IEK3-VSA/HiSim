@@ -32,6 +32,9 @@ class ExplicitStateController(Component, typing.Generic[ControllerStateT]):
     * :attr:`state_of_last_free_pass`, the state the last unforced pass decided, which a forced pass republishes and
       the next step starts from.
 
+    A controller that learns from the passes of a step, such as how far its device moves a temperature, may read what the pass
+    before knew from :attr:`state_of_last_free_pass` in :meth:`decide`.
+
     A forced pass (``force_convergence``) does not decide: it publishes :attr:`state_of_last_free_pass` again, so the
     state a step commits is always the state whose outputs the controller published. Save and restore are reference
     assignments, so the convergence loop does no extra work.

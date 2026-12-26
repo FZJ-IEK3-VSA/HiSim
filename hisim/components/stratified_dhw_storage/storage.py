@@ -52,7 +52,7 @@ class StratifiedDHWStorageConfig(ConfigBase):
     IEA SHC Task 32 empirical range.
     """
 
-    MAIN_CLASS = "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage"
+    MAIN_CLASS = "hisim.components.stratified_dhw_storage.StratifiedDHWStorage"
 
     #: Litres of domestic hot water storage per apartment, matching :class:`SimpleDHWStorageConfig`.
     VOLUME_PER_APARTMENT_IN_LITER: ClassVar[float] = SimpleDHWStorageConfig.VOLUME_PER_APARTMENT_IN_LITER

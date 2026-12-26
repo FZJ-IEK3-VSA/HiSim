@@ -16,10 +16,10 @@ from typing import Any, ClassVar, Dict, List, Sequence, Set, Tuple
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EvaluationInputs
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective
 from hisim.economics.staged import Stage, StagedEvaluator, StagedResult

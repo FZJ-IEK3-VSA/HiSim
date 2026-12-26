@@ -9,11 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim.postprocessing.overview_charts.common import (
-    OverviewChartContext,
-    get_pv_output_in_kw,
-    humanize_component_name,
-)
+from hisim.postprocessing.overview_charts.common import OverviewChartContext, get_pv_output_in_kw, humanize_component_name
 from hisim.postprocessing.overview_charts.runner import generate_overview_charts
 from hisim.postprocessing.overview_charts.sync_carpets import CHART_STEM, render_sync_carpets
 from hisim.postprocessingoptions import PostProcessingOptions

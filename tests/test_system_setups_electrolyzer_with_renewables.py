@@ -21,46 +21,18 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 ELECTROLYZER_SETUP_PATH: Path = (
     REPO_ROOT / "energy_systems" / "electrolyzer_with_renewables.energy_system.yaml"
 )
-#: The runtime names the setup gives its two costed devices, which are also how they are written
-#: into the "Component" column of both cost tables.
-TRANSFORMER_COMPONENT_NAME: str = "StandardTransformerAndRectifier"
-ELECTROLYZER_COMPONENT_NAME: str = "Electrolyzer"
-
-
-def _cost_row(table: pd.DataFrame, component_name: str, table_name: str) -> pd.Series:
-    """Return the one row of a cost table that belongs to ``component_name``.
-
-    The cost tables carry the component's runtime name -- and nothing else -- in their leading
-    "Component" column, so the row is matched on equality rather than on a substring: this setup
-    also runs an ``L1ElectrolyzerController``, whose name contains "Electrolyzer", and a substring
-    match would accept its row instead. The separator and total rows the writer appends carry no
-    component name and simply do not match.
-
-    Args:
-        table: the parsed cost table.
-        component_name: the runtime component name whose row is wanted.
-        table_name: the file the table was read from, for the failure message.
-
-    Returns:
-        pd.Series: the single matching row, indexed by the table's column headers.
-    """
-    matching = table[table["Component"].astype(str).str.strip() == component_name]
-    assert len(matching) == 1, (
-        f"Expected exactly one {component_name} row in {table_name}, found {len(matching)}"
-    )
-    return matching.iloc[0]
 
 
 @pytest.fixture(name="isolated_result_directory")
 def fixture_isolated_result_directory() -> Iterator[str]:
     """Provide a clean, deterministic, test-scoped result directory and tear it down afterwards.
 
-    ``TestingUtils.get_result_directory`` configures the global
+    ``TestingUtils.get_result_directory`` configures the current
     :class:`ResultPathProvider` into ``RunMode.TEST`` and returns a path under
     ``<repo>/results/test/<test_name>`` (which is gitignored). The directory is removed
     before the test (so stale artefacts from a previous run cannot mask a regression) and
     again after the test -- also on failure -- so artefacts do not accumulate under
-    ``results/``. The singleton is reset to its default ``RunMode.SINGLE`` state on both
+    ``results/``. The provider is replaced by a new one in ``RunMode.SINGLE`` on both
     setup and teardown so the TEST-mode configuration cannot leak into sibling tests that
     rely on the provider's default behaviour.
 
@@ -70,7 +42,7 @@ def fixture_isolated_result_directory() -> Iterator[str]:
     directory = TestingUtils.get_result_directory()
     # The simulator consumes the explicit ``result_directory`` set on the SimulationParameters
     # directly, so the (TEST-mode) provider is not consulted during the run. Reset it so the
-    # global state does not leak while the test body runs.
+    # configuration does not leak while the test body runs.
     ResultPathProvider.reset_ambient()
     # Remove stale results from a previous run instead of silently inheriting them.
     if Path(directory).is_dir():
@@ -78,7 +50,7 @@ def fixture_isolated_result_directory() -> Iterator[str]:
     try:
         yield directory
     finally:
-        # Restore default global state and remove the directory even if the test failed.
+        # Replace the provider and remove the directory even if the test failed.
         ResultPathProvider.reset_ambient()
         if Path(directory).is_dir():
             shutil.rmtree(directory)

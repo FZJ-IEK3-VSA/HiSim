@@ -6,9 +6,9 @@ from dataclasses import replace
 
 import pytest
 
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics, PlausibilityTable
-from hisim.contracts.kpi_structure import KpiTagEnumClass
 from tests.sankey_test_systems import SankeySystems
 
 

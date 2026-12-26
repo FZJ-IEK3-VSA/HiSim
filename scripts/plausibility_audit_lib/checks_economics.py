@@ -56,7 +56,8 @@ def check_lifecycle_economics(
                                 "P1",
                                 "lifecycle_economics",
                                 "tank_unit_capex_high",
-                                f"Storage '{subj}' CAPEX ({capex:,.0f} EUR, {eur_per_l:.2f} EUR/L for {size:.0f} L) exceeds band (<= 8 EUR/L or < 4,000 EUR for <= 500 L)",
+                                f"Storage '{subj}' CAPEX ({capex:,.0f} EUR, {eur_per_l:.2f} EUR/L for {size:.0f} L) "
+                                "exceeds band (<= 8 EUR/L or < 4,000 EUR for <= 500 L)",
                                 f"size={size:.1f} {size_unit}, capex={capex:.2f} EUR.",
                                 lc_path,
                                 scenario_id,

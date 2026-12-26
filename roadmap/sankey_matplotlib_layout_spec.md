@@ -484,7 +484,7 @@ compass directions of the page.
 |---|---|---|---|---|---|---|---|---|
 | `ELECTRICITY_METER` | E | tail (W), from the largest source upstream (`PV`, a transformer) when there is one, a further source N (rule 10); else no tree connection and grid import takes the tail | storage discharge: S; other production (a CHP, a fuel cell): S | grid import: N (tail when nothing is upstream, or beside a source that is no `PV`, rule 10) | to the chain's next node (`GENERATOR`, `CONVERTER`, `HOUSEHOLD` on the chain): head (E), a second flow to the same node S, farthest from the trunk (rule 7); to `HOUSEHOLD`, `ELECTRIC_STORAGE`, `VEHICLE_STORAGE`: S; to `SOLAR_COLLECTOR` (pump) and `COOLER`: N (both sit above or after the chain; from the south the band would U-turn) | grid export: N when the meter is the chain root, else head (E) | – | – |
 | `FUEL_METER` | E | – (root): the supply boundary flow takes the tail (W) | – | tail (W) | to its generator: head (E), to a further consumer S (rule 11), a second flow to the same generator S, farthest from the trunk (rule 7) | – | – | – |
-| `PV` | E | – (root): the cut takes the tail (W), flat | – | tail (W) | to the meter: head (E), from above the meter S (rule 10); inverter heat to the rooms: S (rule 15) | – | (cut) | – |
+| `PV` | E | – (root): the cut takes the tail (W), flat | – | tail (W) | to the meter: head (E), from above the meter S (rule 10); inverter heat to the rooms: S, from above the meter N (rule 15) | – | (cut) | – |
 | `GENERATOR` | E | tail (W), N as a further consumer of a fuel meter (rule 11); a second input from the same source: S, farthest from the trunk (rule 7) | – | `AMBIENT_HEAT`, `SOLAR`: S | `SPACE_HEATING_HEAT` to the chain's next node: head (E); `DOMESTIC_HOT_WATER_HEAT`: N | – | S | S |
 | `BUFFER`, `DISTRIBUTION` | E | tail (W) | a second heat source (collector): S | – | chain successor: head (E) | – | N; residual: S | S |
 | `BUILDING` | E | tail (W) | `ROOM_HEAT` from `HOUSEHOLD`: S | `SOLAR`: N | `COOLING` to a `COOLER`: head (E) | – | by rank: largest head (E), second N, third and further S | S |
@@ -568,8 +568,9 @@ Context rules, applied after the table:
    from the parent's row: an exception to the order "links before terminal flows" below. Example: the electricity of a
    CHP that hangs below the hydrogen meter leaves below its unlinked heat. A node above the row (a hot-water tank)
    keeps the connector on top; below, its heat to the building would run around the whole figure.
-15. **A PV system's inverter heat to the rooms leaves to the south**, not at the head: there it would be enclosed between
-   the PV system and the meter in front of it and find no route (`Orientation.context_rule`).
+15. **The inverter heat to the rooms of the PV system in front of the meter leaves to the south**, not at the head: there
+   it would be enclosed between the PV system and the meter and find no route (`Orientation.context_rule`). A PV system
+   above the meter sends it north, as its losses, because the band to the meter takes its south side (rule 10).
 
 **Sides into orientations and list order.** A side becomes the library's orientation through the frame: for a
 sub-diagram with axis `a`, a flow on the tail or head has orientation 0; a flow on the page side `up(a)` has
@@ -948,7 +949,7 @@ feature.
 | systems without a building (`electrolyzer_with_renewables`, `dynamic_components`) | the fallback chain of §6.2 from the largest meter; every node a `CONVERTER` or a meter; acceptance requires 0 faults, not a reviewed picture. The first try laid `electrolyzer_with_renewables` out cleanly (meter → electrolyzer → hydrogen meter, the wind transformer upstream of the meter); `dynamic_components`, two CHPs, a PV system and two batteries at one meter, needs the rules 10 to 14 of §6.4 since its CHPs run |
 | several PV systems at one meter | the largest in front of the meter, the others above it (§6.4 rule 10) |
 | two batteries at one meter of very unequal size (one charged about a hundred times more than the other) | beside two CHPs not solved: faults remain; no energy-system file has them |
-| a CHP that heats the house beside two PV systems with waste heat | the smaller PV system's waste heat finds no route (reported as a fault); no energy-system file has it |
+| several PV systems at one meter that each warm the rooms | the waste heat of a PV system above the meter can find no route (reported as a fault), with or without a CHP; no energy-system file has them |
 | three or more consumers of one fuel meter | the bands to the further ones may lie on each other, which the overlap check does not see (it skips a parent and its child); no energy-system file has them |
 | a storage without a discharge link in the run's period | it is not an `ELECTRIC_STORAGE` by §6.2 and falls to `CONVERTER`; the picture is still correct, the role only steers placement |
 | systems with nothing declared (`simple_system_setup_one`, `_two`: verdict `nothing_declared`) | no figure; `export_sankeys` logs that there is nothing to draw; not a fault |

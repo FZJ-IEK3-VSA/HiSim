@@ -14,7 +14,7 @@ from scripts.pr_stack.next_up import NextClient, ReadyRule, next_pull_requests
 pytestmark = pytest.mark.base
 
 
-def _check(workflow: str = "tests", conclusion: str = "SUCCESS", status: str = "COMPLETED", run: int = 5) -> Dict[str, Any]:
+def _check(workflow: str = "quality", conclusion: str = "SUCCESS", status: str = "COMPLETED", run: int = 5) -> Dict[str, Any]:
     """One check of a pull request as ``gh pr view`` lists it."""
     url = f"https://github.com/o/r/actions/runs/{run}/job/2"
     return {"name": f"{workflow} job", "workflowName": workflow, "status": status, "conclusion": conclusion, "detailsUrl": url}
@@ -111,11 +111,14 @@ class FakeGitHub:
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "FAILURE")]}, ["CI failed: quality job"]),
         ({"statusCheckRollup": [*_green("quality"), _check("quality", "", "IN_PROGRESS")]}, ["CI is running"]),
         ({"statusCheckRollup": [_check(conclusion="SKIPPED")]}, ["CI is idle"]),
-        ({"statusCheckRollup": [*_green("tests"), _check(conclusion="SKIPPED")]}, ["did not run: tests"]),
+        ({"statusCheckRollup": [*_green("quality"), _check(conclusion="SKIPPED")]}, ["did not run: quality"]),
         ({"statusCheckRollup": _green("tests (pants)")}, ["did not run: tests (pants)"]),
+        ({"statusCheckRollup": [*_green(), _check("tests", "SKIPPED")]}, []),
+        ({"statusCheckRollup": [*_green(), _check("tests", "FAILURE")]}, ["CI failed: tests job"]),
+        ({"statusCheckRollup": [*_green(), _check("tests", "", "IN_PROGRESS")]}, ["CI is running"]),
         ({"statusCheckRollup": [*_green(), _check("nightly-status", "FAILURE")]}, []),
         ({"statusCheckRollup": [*_green(), _check(conclusion="FAILURE", run=4)]}, []),
-        ({"statusCheckRollup": [*_green(), _check(conclusion="FAILURE", run=6)]}, ["CI failed: tests job"]),
+        ({"statusCheckRollup": [*_green(), _check(conclusion="FAILURE", run=6)]}, ["CI failed: quality job"]),
         ({"statusCheckRollup": [*_green(), _check(conclusion="CANCELLED", run=6), _check(conclusion="SKIPPED", run=7)]}, []),
         ({"statusCheckRollup": [*_green(), {"__typename": "StatusContext", "context": "old", "state": "SUCCESS"}]}, []),
         ({"statusCheckRollup": [*_green(), {"__typename": "StatusContext", "context": "old", "state": "PENDING"}]}, ["CI is running"]),
@@ -125,7 +128,9 @@ class FakeGitHub:
         ({"title": "Texts [ci skip]"}, [ReadyRule.TEXT_STOPS_CI]),
         ({"mergeable": "UNKNOWN"}, ["GitHub has not worked out yet whether it conflicts"]),
     ],
-    ids=["ready", "draft", "not reviewed", "only the panel", "panel not done", "failed", "running", "skipped", "tests skipped", "no Pants tests", "nightly failed",
+    ids=["ready", "draft", "not reviewed", "only the panel", "panel not done", "failed", "running", "skipped", "quality skipped", "no Pants tests",
+         "without the old tests", "old tests failed", "old tests run",
+         "nightly failed",
          "older failure", "newer failure", "idle runs after it", "commit status", "waiting commit status", "commit status in error", "conflict",
          "marker in the text", "marker in the title", "unknown"],
 )
@@ -210,7 +215,7 @@ def test_what_main_changed_too_has_to_be_tested(both: Tuple[str, ...], missing: 
 
 
 def test_the_ci_result_is_shown_where_github_does_not_list_it() -> None:
-    """The Pants tests of #7 were started by hand. It carries the label already, since an earlier try to show the result failed."""
+    """The Pants tests of #7 were started by hand, and the link leads to them. It carries the label already, since an earlier try to show the result failed."""
     label = [{"name": "reviewed: opus"}, {"name": ReadyRule.LABEL}]
     github = FakeGitHub(_pull_request(7, labels=label, statusCheckRollup=_green("tests (pants)")))
     github.by_hand = [("tests (pants)", "success", 9)]
@@ -218,7 +223,7 @@ def test_the_ci_result_is_shown_where_github_does_not_list_it() -> None:
     next_pull_requests(github.client, Clone(), dry_run=True)
     assert not github.statuses
     next_pull_requests(github.client, Clone(), dry_run=False)
-    assert github.statuses == ["repos/FZJ-IEK3-VSA/HiSim/statuses/a state=success target_url=https://github.com/o/r/actions/runs/5/job/2"]
+    assert github.statuses == ["repos/FZJ-IEK3-VSA/HiSim/statuses/a state=success target_url=https://x"]
 
     github.pull_requests[7]["statusCheckRollup"].append({"__typename": "StatusContext", "context": "CI of this content", "state": "SUCCESS"})
     next_pull_requests(github.client, Clone(), dry_run=False)

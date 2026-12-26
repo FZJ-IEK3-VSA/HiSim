@@ -40,7 +40,9 @@ class PanelRule:
     DONE_LABEL = PullRequestSnapshot.PANEL_DONE_LABEL
     DONE_LABEL_DESCRIPTION = "The review panel's round is over and its findings are settled"
     #: More changed lines of ``hisim/**/*.py`` than this ask for the panel.
-    MAXIMAL_LINES_WITHOUT_PANEL = 100
+    MAXIMAL_LINES_WITHOUT_PANEL = 50
+    #: After a round, more changed lines than this ask for another one.
+    MAXIMAL_LINES_AFTER_A_ROUND = 100
     #: So many rounds the rule asks for. The second looks at the fixes of the first; what is changed after it are the fixes of
     #: the fixes, and each round would ask for the next. A person can still set the label.
     MAXIMAL_ROUNDS = 2
@@ -78,7 +80,7 @@ class PanelRule:
             files: What the pull request's own commits changed after the version the panel saw; a file may be listed twice.
         """
         lines, moved = cls._lines_of_code(files), cls._moved_results(files)
-        if lines > cls.MAXIMAL_LINES_WITHOUT_PANEL:
+        if lines > cls.MAXIMAL_LINES_AFTER_A_ROUND:
             return f"{lines} lines of Python in hisim/ changed after the panel's round"
         if moved and lines > cls.MAXIMAL_LINES_OF_A_SMALL_FIX:
             return f"{lines} lines of Python in hisim/ and {moved} golden references changed after the panel's round"

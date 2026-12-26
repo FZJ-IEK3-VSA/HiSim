@@ -20,9 +20,6 @@ parameters:
   air_conditioner_type:
     {type: enum, values: [SPLIT, MULTI_SPLIT, VRF], default: SPLIT,
      description: The kind of unit. It decides the price; every kind is simulated as one unit that cools the whole house.}
-  hysteresis_in_kelvin:
-    {type: float, unit: KELVIN, default: 1.0, range: {min: 0.1, max: 1.0},
-     description: How far below the cooling set point the air falls before a unit running at its minimum power stops.}
 
 components:
   AirConditioner:
@@ -39,10 +36,8 @@ components:
   AirConditionerController:
     class: hisim.components.air_conditioner.AirConditionerController
     preset: standard
-    config:
-      hysteresis_in_kelvin: {$param: hysteresis_in_kelvin}
     inputs:
-      - AirConditioner                                       # its heat, its greatest and its minimum power
+      - AirConditioner                                       # its smallest power share
       - {$port: building}
       - {$port: room_thermostat}                             # the cooling set point
       - {$port: heating_curve}                               # the heating season
@@ -77,8 +72,8 @@ tests:
     - {output: AirConditioner.ElectricalPowerConsumption, unit: WATT, min: 0, max: 2000}
     - {output: AirConditioner.ElectricalPowerConsumptionForCoolingInWatt, unit: WATT, min: 0, max: 2000}
     - {output: AirConditioner.ElectricalEnergyConsumption, unit: WATT_HOUR, min: 0, max: 500}
-    - {output: AirConditioner.GreatestCoolingPowerInWatt, unit: WATT, min: 0, max: 2000}
-    - {output: AirConditioner.GreatestHeatingPowerInWatt, unit: WATT, min: 0, max: 0}
+    - {output: AirConditioner.MinimumCoolingPowerShare, unit: FRACTION, min: 0.1, max: 1}
+    - {output: AirConditioner.MinimumHeatingPowerShare, unit: FRACTION, min: 0, max: 0}
     - {output: AirConditioner.EnergyEfficiencyRatio, unit: ANY, min: 0, max: 40}
     - {output: AirConditioner.ActualPartLoadRatio, unit: FRACTION, min: 0, max: 1}
     - {output: AirConditionerController.ModulatingPowerSignal, unit: PERCENT, min: -1, max: 0}

@@ -708,12 +708,6 @@
                   },
                   "minimum_idle_time_s": {
                     "type": "number"
-                  },
-                  "hysteresis_in_kelvin": {
-                    "type": "number"
-                  },
-                  "ramp_time_to_full_power_at_one_kelvin_s": {
-                    "type": "number"
                   }
                 }
               },

@@ -279,13 +279,9 @@ def test_the_unit_calculates_in_a_forced_pass_like_in_any_other(monkeypatch: pyt
 
 @pytest.mark.base
 def test_a_unit_without_heating_points_cannot_heat() -> None:
-    """It publishes 0 W as its greatest heating power, and its cooling power and minimum share also at rest; every other output is then 0."""
+    """It publishes 0 as its smallest heating share, and its smallest cooling share also at rest; every other output is then 0."""
     values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=30.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=0.0)
-    assert values[AirConditioner.GreatestHeatingPowerInWatt] == 0.0
-    assert values[AirConditioner.GreatestCoolingPowerInWatt] == 2000.0
-    assert values[AirConditioner.MinimumPowerShare] == 0.4
-    limits = (AirConditioner.GreatestCoolingPowerInWatt, AirConditioner.MinimumPowerShare)
-    assert {name: value for name, value in values.items() if value != 0.0 and name not in limits} == {}
+    assert {name: value for name, value in values.items() if value != 0.0} == {AirConditioner.MinimumCoolingPowerShare: 0.4}
 
 
 @pytest.mark.base

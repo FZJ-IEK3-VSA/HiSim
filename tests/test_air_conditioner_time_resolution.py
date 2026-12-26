@@ -1,7 +1,7 @@
 """A cooled or heated week with an air conditioner needs the same energy at 900 s and 3600 s as at 60 s.
 
-At 60 s the unit runs with a ramp and minimum run and idle times; above 600 s its controller calculates which part of the step it
-runs instead. The weeks are ones in which a rule for long steps that aims at the wrong air temperature deviates by up to 7 %.
+At 60 s the unit starts and stops with minimum run and idle times; above 600 s it runs for a part of the step instead. The weeks
+are ones in which a rule for long steps that holds another air temperature deviates by up to 7 %.
 """
 
 from pathlib import Path
@@ -13,18 +13,17 @@ import yaml
 from hisim.calculation_scope import CalculationScope
 from hisim.components.air_conditioner import AirConditioner
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
 
 class Week(NamedTuple):
-    """One week of one house, and how closely long steps must agree with 60 s there."""
+    """One week of one house."""
 
     file_name: str
     start_date: str
     end_date: str
     #: The output that carries the heat the unit moves in this week.
     heat_output: str
-    relative_tolerance: float
 
 
 class WeekRun:
@@ -38,16 +37,14 @@ class WeekRun:
     COOLING_POINT: ClassVar[Dict[str, float]] = {"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 3500.0, "efficiency": 3.27}
     WEEKS: ClassVar[Dict[str, Week]] = {
         "cooling in Seville": Week(
-            "air_conditioned_house.energy_system.yaml", "2021-07-05", "2021-07-12", AirConditioner.HeatDrawnForCoolingInWatt,
-            COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
+            "air_conditioned_house.energy_system.yaml", "2021-07-05", "2021-07-12", AirConditioner.HeatDrawnForCoolingInWatt
         ),
         "heating in Seville": Week(
-            "air_conditioned_house.energy_system.yaml", "2021-01-04", "2021-01-11", AirConditioner.HeatDeliveredInWatt,
-            COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
+            "air_conditioned_house.energy_system.yaml", "2021-01-04", "2021-01-11", AirConditioner.HeatDeliveredInWatt
         ),
         "cooling in Aachen": Week(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-08-02", "2021-08-09",
-            AirConditioner.HeatDrawnForCoolingInWatt, RELAXED_TOLERANCES["air_conditioner_energies"].tolerance,
+            AirConditioner.HeatDrawnForCoolingInWatt,
         ),
     }
 
@@ -95,9 +92,9 @@ class WeekRun:
 @pytest.mark.base
 @pytest.mark.parametrize("name", WeekRun.WEEKS)
 def test_long_steps_need_the_energy_of_one_minute_steps(name: str, tmp_path: Path) -> None:
-    """The heat moved and the electricity of a week agree, within 1 % in the example house and 3 % in the one in Aachen."""
+    """The heat moved and the electricity of a week agree within 1 %."""
     week = WeekRun.WEEKS[name]
     reference = WeekRun.energies_in_kwh(week, WeekRun.REFERENCE_SECONDS, tmp_path / "reference")
     assert reference[week.heat_output] > 20.0  # with little heat a single run of the unit would decide the comparison
     for seconds in WeekRun.LONG_STEPS_IN_SECONDS:
-        assert WeekRun.energies_in_kwh(week, seconds, tmp_path / str(seconds)) == pytest.approx(reference, rel=week.relative_tolerance), seconds
+        assert WeekRun.energies_in_kwh(week, seconds, tmp_path / str(seconds)) == pytest.approx(reference, rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE), seconds

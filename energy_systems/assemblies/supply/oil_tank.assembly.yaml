@@ -5,11 +5,8 @@
 # explicitly (D30): GenericBoiler's EnergyDemandSh and EnergyDemandDhw, whose EnergyPort names heating oil. That feed is
 # the fuel link, and the meter the fuel port's balance peer.
 #
-# The meter's fuel_loadtype and its two fuel constants stay with its preset's laws, copied from the energy_carrier,
-# heating-value and density facts of the one provider of those facts in the file, the burner, as in
-# household_oil_building_sizer, which writes no line for them (D28: overrides only). A second energy_carrier provider of
-# any value, a second burner of the same fuel included, leaves the laws no one provider to read, and sizing refuses the
-# file (§5.1, D30).
+# The meter reads its fuel, heating value and density from the burner bound to it, through the law of its preset. A file with one burner states
+# nothing for it; in a file with several, the expansion writes the bound one into the meter's `sizing_sources`.
 
 schema_version: 6
 kind: assembly

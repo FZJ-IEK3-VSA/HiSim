@@ -73,7 +73,6 @@ or a test does the same explicitly with ``config.resolve(SizingContext(...))``.
 
 """
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import ClassVar, Optional
@@ -81,8 +80,6 @@ from typing import ClassVar, Optional
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes
-
-# Import modules from HiSim
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
@@ -203,7 +200,7 @@ class ComponentNameConfig(ConfigBase):
 # ``compute`` receives the (by then resolved) config and the context, and returns exactly
 # the declared facts; the engine then hands them to whichever sibling config declares a law
 # reading them. ``weather.py`` and ``lpg_household.py`` hold the two
-# smallest real examples, ``building/information.py`` the largest.
+# smallest real examples, ``building/config.py`` the largest.
 #
 # The template declares no contribution of its own, because a contributed fact name must
 # today be a field of ``SizingContext`` (``FactContribution.__post_init__`` refuses any

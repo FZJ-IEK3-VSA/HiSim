@@ -14,11 +14,11 @@ from typing import Any, Callable, Dict
 
 import pytest
 
-from hisim.economics.catalog_entries import CostDataError
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.database import CostDatabase
 from hisim.economics.estimate_batches import AgentEstimate, BatchEstimate, CommittedEstimates, EstimateBatch
 from hisim.economics.sources import SourceRegistry
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.validation import validate_all, validate_estimate_batches
 
 pytestmark = pytest.mark.base
@@ -76,7 +76,8 @@ def _database_citing_the_example(tmp_path) -> str:
     with the two values the batch states. Its other fields cite the July placeholder, which needs no batch.
     """
     directory = str(tmp_path / "cost_database")
-    shutil.copytree(CostDatabase.DEFAULT_PATH, directory)
+    # The contents only: Pants hands large files over read-only, and the copy is edited.
+    shutil.copytree(CostDatabase.DEFAULT_PATH, directory, copy_function=shutil.copyfile)
     shutil.copy(Example.PATH, EstimateBatch.path_of(directory, Example.BATCH_NAME))
     entry = {
         "id": Example.SOURCE_ID,

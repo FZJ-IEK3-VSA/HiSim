@@ -1,6 +1,5 @@
 """ Battery implementation built upon the bslib library. It contains a Battery Class together with its Configuration and State. """
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -10,14 +9,12 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
-
-# Import modules from HiSim
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
-from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -110,20 +107,6 @@ class BatteryConfig(ConfigBase):
     #: loss and standby draw measured on current home storage (:class:`BslibMeasuredIdleLosses`). Any other system,
     #: such as S2 (Siemens Junelight 9.9), keeps bslib's own lab-measured parameters and its own size.
     system_id: str = "SG1"
-    #: Energy the battery charged over the run, in kWh. Source: not an author's input and not an initial
-    #: state (the start charge is :attr:`Battery.INITIAL_STATE_OF_CHARGE`); the component starts this
-    #: accumulator at 0 and writes the run's charged energy (excluding idle standby draw) into it in
-    #: post-processing (``get_cost_opex``), rounded to 0.1 kWh, where :meth:`Battery.get_battery_aging_information`
-    #: reads it to count virtual full charge cycles.
-    charge_in_kwh: float = 0
-    #: Energy the battery discharged over the run, in kWh. Source: not an author's input and not an initial
-    #: state (the start charge is :attr:`Battery.INITIAL_STATE_OF_CHARGE`); the component starts this
-    #: accumulator at 0 and writes the run's discharged energy into it in post-processing (``get_cost_opex``),
-    #: rounded to 0.1 kWh, for reporting (:meth:`Battery.write_to_report`; aging reads :attr:`charge_in_kwh`).
-    discharge_in_kwh: float = 0
-    #: lifetime of battery in full cycles; estimated, see
-    #: https://pv-held.de/wie-lange-haelt-batteriespeicher-photovoltaik/
-    lifetime_in_cycles: float = 5e3
     #: charging and discharging power in Watt. Sizable: left ``AUTO`` it is computed by
     #: :data:`INVERTER_POWER_LAW` from the resolved capacity.
     custom_pv_inverter_power_generic_in_watt: Sizable[float] = sized_field(rule=INVERTER_POWER_LAW, unit=Units.WATT)
@@ -146,8 +129,7 @@ class BatteryConfig(ConfigBase):
         """The fleet's home battery, sized to the household's consumption and the PV arrays it stands beside.
 
         The field defaults are this battery: a single ``SG1`` lithium-ion system from the bslib
-        database, first in the energy management hierarchy, starting half charged and rated for five
-        thousand full cycles. What the preset does not fix is how big the device is:
+        database, first in the energy management hierarchy and starting half charged. What the preset does not fix is how big the device is:
         ``custom_battery_capacity_generic_in_kilowatt_hour`` and
         ``custom_pv_inverter_power_generic_in_watt`` stay ``AUTO`` so that :data:`CAPACITY_LAW`
         derives the capacity from the household's mean daily electricity and the summed peak power of
@@ -210,9 +192,8 @@ class Battery(PhysicsComponent):
     #: that starts on an empty battery cannot discharge on its first night and one that starts full cannot store
     #: its first day's PV surplus; half charged, the battery can do either from the first step. Source: owner's
     #: request of 2026-10-14 (decided 2026-10-15, bead ``hisim-component-physics-4g9.64``), every storage starts
-    #: about half charged. Neither the "Battery losses" KPI nor the battery's OPEX counts the
-    #: energy it holds at the start as a loss: both subtract the change of the stored energy from the charged
-    #: minus the discharged energy.
+    #: about half charged. The "Battery losses" KPI does not count the energy it holds at
+    #: the start as a loss: it subtracts the change of the stored energy from the charged minus the discharged energy.
     INITIAL_STATE_OF_CHARGE: ClassVar[float] = 0.5
 
     #: The name of the KPI of the energy the battery drew while it idled, in kWh.
@@ -320,8 +301,8 @@ class Battery(PhysicsComponent):
             output_description=(
                 "The whole AC power at the battery's connection, in W: positive while it charges or idles, negative "
                 f"while it discharges; its {self.StandbyPowerInWatt} included. The energy manager reads it as the "
-                f"battery's realized power; the battery KPIs, economics energy balance, and cycle aging read it "
-                f"less {self.StandbyPowerInWatt}, while OPEX loss pricing includes standby."
+                f"battery's realized power; the battery KPIs and the energy balance of the cost "
+                f"engine read it less {self.StandbyPowerInWatt}."
             ),
         )
         self.dc_battery_power_channel: ComponentOutput = self.add_output(
@@ -811,23 +792,6 @@ class Battery(PhysicsComponent):
     def write_to_report(self) -> List[str]:
         """Write to report."""
         return self.battery_config.get_string_dict()
-
-    @staticmethod
-    def get_battery_aging_information(config: BatteryConfig) -> Tuple[float, float]:
-        """Calculate battery aging.
-
-        This is used to calculate investment costs for battery per simulated period.
-        Battery aging is ROUGHLY approximated by costs for each virtual charging cycle used in simulated period
-        (costs_per_cycle = investment / lifetime_in_cycles).
-        """
-        # Todo: Think about better approximation for costs of battery aging
-
-        virtual_number_of_full_charge_cycles = (
-            config.charge_in_kwh / concrete(config.custom_battery_capacity_generic_in_kilowatt_hour)
-        )
-        # virtual_number_of_full_discharge_cycles = self.battery_config.discharge_in_kwh / self.battery_config.custom_battery_capacity_generic_in_kilowatt_hour
-
-        return virtual_number_of_full_charge_cycles, config.lifetime_in_cycles
 
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts for the lifecycle cost engine (roadmap/cost_spec.md §3.3, §9.1).

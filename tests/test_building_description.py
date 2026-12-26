@@ -653,7 +653,14 @@ def test_the_description_module_imports_no_other_module_of_hisim() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize(
     "table",
-    [ElementDescription.RANGES, OpaqueElementDescription.RANGES, WindowDescription.RANGES, BuildingDescription.RANGES, BuildingDescription.ELEMENT_CLASSES],
+    [
+        ElementDescription.RANGES,
+        OpaqueElementDescription.RANGES,
+        WindowDescription.RANGES,
+        SkyFacingSurfaceDescription.RANGES,
+        BuildingDescription.RANGES,
+        BuildingDescription.ELEMENT_CLASSES,
+    ],
 )
 def test_the_tables_of_the_description_classes_cannot_be_changed(table: Mapping) -> None:
     """Fails if a range or an element class can be replaced at run time, which would change the checks of every building."""
@@ -691,4 +698,8 @@ def test_a_number_given_as_an_integer_is_stored_as_a_float() -> None:
         external_shading_vertical_reduction_factor=1,
     )
 
-    assert {type(value) for description in (element, window) for value in vars(description).values()} == {float}
+    door = ElementDescription(area_in_m2=2, u_value_in_watt_per_m2_per_kelvin=2)
+    building = dataclasses.replace(VALID_DESCRIPTION, conditioned_floor_area_in_m2=100, thermal_bridging_surcharge_in_watt_per_m2_per_kelvin=0)
+
+    assert {type(value) for description in (element, window, door) for value in vars(description).values()} == {float}
+    assert {type(building.conditioned_floor_area_in_m2), type(building.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin)} == {float}

@@ -21,30 +21,9 @@ from dataclasses_json import dataclass_json
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.simple_water_storage import (
-    HotWaterStorageSizingEnum,
-    PositionHotWaterStorageInSystemSetup,
-    SimpleHotWaterStorageConfig,
-    SimpleWaterStorage,
-)
-from hisim.components.stratified_dhw_storage.layers import (
-    InvertedCoilPortsError,
-    LayerStep,
-    StratifiedLayers,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    FactContribution,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingLaw,
-    concrete,
-    preset,
-    sized_field,
-)
+from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, PositionHotWaterStorageInSystemSetup, SimpleHotWaterStorageConfig, SimpleWaterStorage
+from hisim.components.stratified_dhw_storage.layers import InvertedCoilPortsError, LayerStep, StratifiedLayers
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
@@ -63,7 +42,7 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
     and effective vertical conductivity).
     """
 
-    MAIN_CLASS = "hisim.components.stratified_hot_water_storage.storage.StratifiedHotWaterStorage"
+    MAIN_CLASS = "hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage"
 
     #: Litres of buffer volume per kilowatt of installed generator power, matching :class:`SimpleHotWaterStorageConfig`.
     LITRES_PER_KILOWATT_BY_SIZING_OPTION: ClassVar[Dict[HotWaterStorageSizingEnum, float]] = (

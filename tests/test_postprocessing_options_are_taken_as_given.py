@@ -2,7 +2,7 @@
 
 Until September 2026 ``postprocessing_main.py`` read a ``HISIM_IN_DOCKER_CONTAINER`` environment
 variable, set by the Dockerfile of that time, and narrowed the option list to an allow-list written in 2022 for
-the UTSP batch workers (CSV export and KPIs, later the legacy cost and KPI-JSON writers). Every
+the UTSP batch workers (CSV export and KPIs, later costs and the KPI file). Every
 option added since was silently dropped inside a container until someone noticed; the lifecycle
 cost stage was the last victim, which left the RenoVisor backend with an exit code 0 and three
 missing artifacts. The owner decided on 2026-09-19 to remove the override rather than widen it:

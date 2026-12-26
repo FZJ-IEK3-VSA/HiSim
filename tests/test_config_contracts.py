@@ -22,16 +22,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Set, Tuple
 
 import pytest
 
-from hisim.config import (
-    Cardinality,
-    FactContribution,
-    Size,
-    SizingLaw,
-    SizingLawFormatter,
-    constructors_of,
-    presets_of,
-    sizable_fields,
-)
+from hisim.config import Cardinality, FactContribution, Size, SizingLaw, SizingLawFormatter, constructors_of, presets_of, sizable_fields
 from hisim.config.laws import _FunctionLaw
 from hisim.config.sizing import _resolution_order  # the kernel's intra-config ordering check
 
@@ -219,10 +210,8 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": ("standard",),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": ("standard",),
         "DistrictHeatingControllerConfig": ("standard",),
-        "AirConditionerConfig": ("samsung_ac120",),
+        "AirConditionerConfig": ("samsung_ac120", "cooling_only_split"),
         "AirConditionerControllerConfig": ("standard",),
-        "SimpleAirConditionerConfig": ("standard",),
-        "SimpleAirConditionerControllerConfig": ("standard",),
         "SolarThermalSystemConfig": ("flat_plate",),
         "SolarThermalSystemControllerConfig": ("standard",),
         "NightSetbackConfig": ("standard",),
@@ -267,7 +256,7 @@ class PilotWireFormat:
         "HeatDistributionConfig": (),
         "HeatDistributionControllerConfig": (),
         "EMSConfig": (),
-        "BuildingConfig": ("for_tabula_code",),
+        "BuildingConfig": ("for_tabula_code", "for_description"),
         "WeatherConfig": ("for_location", "for_data_file"),
         "LpgHouseholdConfig": ("for_household",),
         "ElectricityMeterConfig": (),
@@ -291,8 +280,6 @@ class PilotWireFormat:
         "DistrictHeatingControllerConfig": (),
         "AirConditionerConfig": ("for_device", "for_building_load"),
         "AirConditionerControllerConfig": (),
-        "SimpleAirConditionerConfig": (),
-        "SimpleAirConditionerControllerConfig": (),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
@@ -401,8 +388,6 @@ class PilotWireFormat:
         "DistrictHeatingControllerConfig": (),
         "AirConditionerConfig": (),
         "AirConditionerControllerConfig": (),
-        "SimpleAirConditionerConfig": (),
-        "SimpleAirConditionerControllerConfig": (),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
@@ -745,12 +730,11 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
     from hisim.components.night_setback_controller import NightSetbackConfig
     from hisim.components.room_thermostat import RoomThermostatConfig
-    from hisim.components.simple_air_conditioner import SimpleAirConditionerConfig, SimpleAirConditionerControllerConfig
     from hisim.components.simple_heat_source import SimpleHeatSourceConfig
     from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleHotWaterStorageConfig
+    from hisim.components.solar_thermal_system import SolarThermalSystemConfig, SolarThermalSystemControllerConfig
     from hisim.components.stratified_dhw_storage.storage import StratifiedDHWStorageConfig
     from hisim.components.stratified_hot_water_storage.storage import StratifiedHotWaterStorageConfig
-    from hisim.components.solar_thermal_system import SolarThermalSystemConfig, SolarThermalSystemControllerConfig
     from hisim.components.sumbuilder import SumBuilderConfig
     from hisim.components.transformer_rectifier import TransformerConfig
     from hisim.components.weather import WeatherConfig
@@ -787,8 +771,6 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "DistrictHeatingControllerConfig": DistrictHeatingControllerConfig,
         "AirConditionerConfig": AirConditionerConfig,
         "AirConditionerControllerConfig": AirConditionerControllerConfig,
-        "SimpleAirConditionerConfig": SimpleAirConditionerConfig,
-        "SimpleAirConditionerControllerConfig": SimpleAirConditionerControllerConfig,
         "SolarThermalSystemConfig": SolarThermalSystemConfig,
         "SolarThermalSystemControllerConfig": SolarThermalSystemControllerConfig,
         "NightSetbackConfig": NightSetbackConfig,

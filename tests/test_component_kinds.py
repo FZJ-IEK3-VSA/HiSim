@@ -37,9 +37,9 @@ from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.transformer_rectifier import Transformer
 from hisim.components.weather import Weather
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.contracts.setup_kind import SetupKind
 from hisim.dynamic_component import DynamicComponent
 from hisim.setup_rules.components import NoL2Cycle, NoPhysicsCycle, SourceOutputRegistered
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator

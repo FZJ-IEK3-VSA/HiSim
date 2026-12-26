@@ -10,12 +10,12 @@ from typing import Any, Dict, List
 
 import pytest
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import StagedEvaluator, StagedResult
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_figures import UnpricedInvestment
 from hisim.economics.timeline import CashFlowEntry, CostCategory, SubjectKind
-from hisim.contracts.uncertainty import UncertainValue
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base

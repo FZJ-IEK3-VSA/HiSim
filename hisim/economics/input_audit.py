@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import ClassVar, Dict, List, Optional
 
-from hisim.economics.provenance import ResolvedSource
 from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.provenance import ResolvedSource
 
 
 class OriginKind(str, Enum):

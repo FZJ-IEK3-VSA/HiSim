@@ -46,7 +46,7 @@ class StratifiedDHWStorageConfig(ConfigBase):
     water + steel-wall effective conductivity) pending sourced manufacturer/standard values.
     """
 
-    MAIN_CLASS = "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage"
+    MAIN_CLASS = "hisim.components.stratified_dhw_storage.StratifiedDHWStorage"
 
     #: Litres of domestic hot water storage per apartment, matching :class:`SimpleDHWStorageConfig`.
     VOLUME_PER_APARTMENT_IN_LITER: ClassVar[float] = SimpleDHWStorageConfig.VOLUME_PER_APARTMENT_IN_LITER

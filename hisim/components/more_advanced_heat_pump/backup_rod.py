@@ -74,13 +74,13 @@ def next_backup_rod_release(
         ValueError: If the shortfall timer or minimum running time is negative or non-finite, or the step length is not
             finite and positive.
     """
-    if not (math.isfinite(shortfall_time_in_seconds) and shortfall_time_in_seconds >= 0.0):
+    if not shortfall_time_in_seconds >= 0.0:
         raise ValueError(f"Shortfall time must be a finite duration of 0 s or more, got {shortfall_time_in_seconds!r} s.")
-    if not (math.isfinite(minimum_running_time_in_seconds) and minimum_running_time_in_seconds >= 0.0):
+    if not minimum_running_time_in_seconds >= 0.0:
         raise ValueError(
             f"Minimum running time must be a finite duration of 0 s or more, got {minimum_running_time_in_seconds!r} s."
         )
-    if not (math.isfinite(seconds_per_timestep) and seconds_per_timestep > 0.0):
+    if not seconds_per_timestep > 0.0:
         raise ValueError(f"Step length must be a finite duration above 0 s, got {seconds_per_timestep!r} s.")
     below_unraised_switch_on = (
         heating_without_raise

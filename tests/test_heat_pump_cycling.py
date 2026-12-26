@@ -20,7 +20,7 @@ import pytest
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating, StartUpLossEnergyByMode, StartUpProfile
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
 
@@ -109,14 +109,11 @@ class TestThePublishedStep:
     @staticmethod
     def started_from_off(heat_pump: MoreAdvancedHeatPumpHPLib) -> MoreAdvancedHeatPumpHPLib:
         """Return the heat pump with the state of a machine that has been off for ten minutes, so its next run starts."""
+        idle_track = OperatingTrack.idle(600)
         heat_pump.state = dataclasses.replace(
             heat_pump.state,
-            on_off_previous=0,
-            published_on_off_previous=0,
-            time_on_heating=0,
-            published_time_on_heating=0,
-            time_off=600,
-            published_time_off=600,
+            control=idle_track,
+            published=idle_track,
         )
         return heat_pump
 

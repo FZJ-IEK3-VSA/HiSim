@@ -32,6 +32,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
 from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
@@ -584,12 +585,9 @@ def test_a_cooling_step_held_by_the_minimum_running_time_runs_the_whole_step() -
     """
     hp = MoreAdvancedHeatPumpHPLib
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900, cycling_mode=True)
-    heat_pump.state.time_on_heating = 0
-    heat_pump.state.published_time_on_heating = 0
-    heat_pump.state.time_on_cooling = 900
-    heat_pump.state.published_time_on_cooling = 900
-    heat_pump.state.on_off_previous = -1
-    heat_pump.state.published_on_off_previous = -1
+    cooling_track = OperatingTrack(HeatPumpMode.COOLING, 900)
+    heat_pump.state.control = cooling_track
+    heat_pump.state.published = cooling_track
     outputs = SingleStep.step(
         heat_pump,
         {

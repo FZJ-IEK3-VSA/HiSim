@@ -24,7 +24,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
 from hisim.config import ComponentID, SizingContext, concrete, describe_config
 from hisim.contracts.setup_kind import SetupKind
 from hisim.loadtypes import HeatDistributionSystemType
@@ -83,7 +83,7 @@ class OutletControlCase:
                 config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep)
             )
             heat_pump.state = state
-        heat_pump.state.time_on_heating = cls.STARTED_UP_IN_SECONDS
+        heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, cls.STARTED_UP_IN_SECONDS)
         return heat_pump
 
     @classmethod
@@ -341,7 +341,7 @@ class TestTheSpaceHeatingOutletLimit:
         raised = MoreAdvancedHeatPumpHPLib(
             config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
         )
-        raised.state.time_on_heating = OutletControlCase.STARTED_UP_IN_SECONDS
+        raised.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, OutletControlCase.STARTED_UP_IN_SECONDS)
         custom = OutletControlCase.step(
             raised, source_in_celsius=0.0, return_in_celsius=55.0, set_point_in_celsius=63.0
         )
@@ -376,7 +376,7 @@ class TestTheSpaceHeatingOutletLimit:
             PositionHotWaterStorageInSystemSetup.PARALLEL,
             heating_rod_rated_electrical_power_in_watt=1000.0,
         )
-        heat_pump.state.time_on_heating = OutletControlCase.STARTED_UP_IN_SECONDS
+        heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, OutletControlCase.STARTED_UP_IN_SECONDS)
         outputs = OutletControlCase.step(
             heat_pump, source_in_celsius=0.0, return_in_celsius=55.0, set_point_in_celsius=70.0
         )

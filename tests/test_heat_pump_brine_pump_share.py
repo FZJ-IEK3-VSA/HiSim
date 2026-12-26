@@ -20,7 +20,7 @@ import pytest
 from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests.test_heat_pump_flow_booking import SingleStep
@@ -79,10 +79,9 @@ class BrineHeatPumpCase:
             config=config,
             my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep),
         )
-        heat_pump.state.on_off_previous = 1
-        heat_pump.state.published_on_off_previous = 1
-        heat_pump.state.time_on_heating = cls.STARTED_UP_IN_SECONDS
-        heat_pump.state.published_time_on_heating = cls.STARTED_UP_IN_SECONDS
+        started_track = OperatingTrack(HeatPumpMode.SPACE_HEATING, cls.STARTED_UP_IN_SECONDS)
+        heat_pump.state.control = started_track
+        heat_pump.state.published = started_track
         return heat_pump
 
     @staticmethod

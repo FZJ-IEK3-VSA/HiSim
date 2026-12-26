@@ -17,7 +17,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
@@ -224,15 +224,10 @@ def test_heat_pump_new() -> None:
         maximal_space_heating_supply_temperature_in_celsius=75.0,
     )
     heatpump = MoreAdvancedHeatPumpHPLib(config=heatpump_config, my_simulation_parameters=simpars)
+    started_track = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
     heatpump.state = MoreAdvancedHeatPumpHPLibState(
-        time_on_heating=3600,
-        time_off=0,
-        time_on_cooling=0,
-        on_off_previous=1,
-        published_time_on_heating=3600,
-        published_time_on_cooling=0,
-        published_time_off=0,
-        published_on_off_previous=1,
+        control=started_track,
+        published=started_track,
         cumulative_electrical_energy_tot_in_watt_hour=0,
         cumulative_thermal_energy_tot_in_watt_hour=0,
         cumulative_thermal_energy_space_heating_in_watt_hour=0,
@@ -434,15 +429,9 @@ def test_a_machine_asked_to_stop_runs_on_until_the_default_minimum_running_time_
     minimum_running_time_in_seconds = config.minimum_running_time_in_seconds
     minimum_idle_time_in_seconds = config.minimum_idle_time_in_seconds
     assert minimum_running_time_in_seconds == 600 and minimum_idle_time_in_seconds == 600
-    heating_seconds = seconds_in_mode if mode_before in (1, 2) else 0
-    cooling_seconds = seconds_in_mode if mode_before == -1 else 0
-    timers = HeatPumpRunTimers(
-        time_on_heating_in_seconds=heating_seconds, time_on_cooling_in_seconds=cooling_seconds, time_off_in_seconds=0
-    )
-    mode = MoreAdvancedHeatPumpHPLib.on_off_after_minimum_times(
-        on_off=0,
-        on_off_previous=mode_before,
-        timers=timers,
+    track = OperatingTrack(HeatPumpMode.from_signal(mode_before), seconds_in_mode)
+    mode = track.apply_minimum_times(
+        requested_mode=HeatPumpMode.OFF,
         minimum_running_time_in_seconds=minimum_running_time_in_seconds,
         minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
     )
@@ -476,11 +465,9 @@ def test_a_machine_asked_to_start_rests_until_the_default_minimum_idle_time_of_6
     minimum_running_time_in_seconds = config.minimum_running_time_in_seconds
     minimum_idle_time_in_seconds = config.minimum_idle_time_in_seconds
     assert minimum_running_time_in_seconds == 600 and minimum_idle_time_in_seconds == 600
-    timers = HeatPumpRunTimers(time_on_heating_in_seconds=0, time_on_cooling_in_seconds=0, time_off_in_seconds=seconds_off)
-    mode = MoreAdvancedHeatPumpHPLib.on_off_after_minimum_times(
-        on_off=requested_mode,
-        on_off_previous=0,
-        timers=timers,
+    track = OperatingTrack.idle(seconds_off)
+    mode = track.apply_minimum_times(
+        requested_mode=HeatPumpMode.from_signal(requested_mode),
         minimum_running_time_in_seconds=minimum_running_time_in_seconds,
         minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
     )

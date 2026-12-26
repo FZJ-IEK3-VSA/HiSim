@@ -29,7 +29,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
 from hisim.config import ComponentID
 from hisim.energy_system.executor import run_energy_system
 from hisim.simulationparameters import SimulationParameters
@@ -343,15 +343,10 @@ class SingleStep:
         heat_pump = MoreAdvancedHeatPumpHPLib(
             config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep)
         )
+        started_track = OperatingTrack(HeatPumpMode.SPACE_HEATING, 600)
         heat_pump.state = MoreAdvancedHeatPumpHPLibState(
-            time_on_heating=600,
-            time_off=0,
-            time_on_cooling=0,
-            on_off_previous=1,
-            published_time_on_heating=600,
-            published_time_on_cooling=0,
-            published_time_off=0,
-            published_on_off_previous=1,
+            control=started_track,
+            published=started_track,
             cumulative_thermal_energy_tot_in_watt_hour=0,
             cumulative_thermal_energy_space_heating_in_watt_hour=0,
             cumulative_thermal_energy_dhw_in_watt_hour=0,

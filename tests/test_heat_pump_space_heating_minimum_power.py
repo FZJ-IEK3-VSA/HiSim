@@ -14,7 +14,12 @@ import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpRunTimers, HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
+    HeatPumpMode,
+    HeatPumpOperation,
+    HeatPumpStepConditions,
+    OperatingTrack,
+)
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpOperatingPoint
 
@@ -62,7 +67,7 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
     def space_heating(
         self,
         conditions: HeatPumpStepConditions,
-        timers: HeatPumpRunTimers,
+        timers: OperatingTrack,
         *,
         part_load_ratio: float,
         frost_capacity_and_cop_factor: float = 1.0,
@@ -82,7 +87,7 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
     def hot_water(
         self,
         conditions: HeatPumpStepConditions,
-        timers: HeatPumpRunTimers,
+        timers: OperatingTrack,
         *,
         part_load_ratio: float,
         frost_capacity_and_cop_factor: float = 1.0,
@@ -142,9 +147,9 @@ def mild_day_conditions() -> HeatPumpStepConditions:
     )
 
 
-def running_for_an_hour() -> HeatPumpRunTimers:
-    """Return the timers of a machine that has been heating for an hour, so its start-up has long settled."""
-    return HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+def running_for_an_hour() -> OperatingTrack:
+    """Return the track of a machine that has been heating for an hour, so its start-up has long settled."""
+    return OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
 
 
 @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))

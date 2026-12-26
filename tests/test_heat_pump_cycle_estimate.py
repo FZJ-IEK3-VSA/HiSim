@@ -22,6 +22,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.components.more_advanced_heat_pump.cycling import HotWaterSwitchOverTracker
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
@@ -271,8 +272,8 @@ class HeatPumpCounters:
     def state(*, control_before: float, published_before: float) -> MoreAdvancedHeatPumpHPLibState:
         """A state with counters at 0 and the two modes of the step before."""
         return MoreAdvancedHeatPumpHPLibState(
-            time_on_heating=0, time_off=0, time_on_cooling=0, on_off_previous=control_before,
-            published_time_on_heating=0, published_time_on_cooling=0, published_time_off=0, published_on_off_previous=published_before,
+            control=OperatingTrack(HeatPumpMode.from_signal(control_before), 0),
+            published=OperatingTrack(HeatPumpMode.from_signal(published_before), 0),
             cumulative_thermal_energy_tot_in_watt_hour=0.0, cumulative_thermal_energy_space_heating_in_watt_hour=0.0,
             cumulative_thermal_energy_dhw_in_watt_hour=0.0, cumulative_electrical_energy_tot_in_watt_hour=0.0,
             cumulative_electrical_energy_space_heating_in_watt_hour=0.0,

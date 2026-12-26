@@ -17,6 +17,7 @@ import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, StartUpLossEnergyByMode, StartUpPhaseState, StartUpProfile
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
 
 pytestmark = pytest.mark.base
@@ -260,14 +261,11 @@ class TestHeatPumpComponentStartUpProfile:
         """Build a heat pump initialized in off state so its first running step starts the compressor."""
         hp = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep)
         hp.compressor_control = control
+        idle_track = OperatingTrack.idle(600)
         hp.state = dataclasses.replace(
             hp.state,
-            on_off_previous=0,
-            published_on_off_previous=0,
-            time_on_heating=0,
-            published_time_on_heating=0,
-            time_off=600,
-            published_time_off=600,
+            control=idle_track,
+            published=idle_track,
         )
         hp.previous_state = hp.state.self_copy()
         return hp

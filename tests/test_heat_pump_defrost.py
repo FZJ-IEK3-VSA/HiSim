@@ -19,7 +19,7 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiency
 from hisim.components.more_advanced_heat_pump.cycling import StartUpPhaseState
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
@@ -85,10 +85,9 @@ class SteadyAir:
             config=config,
             my_simulation_parameters=SimulationParameters.full_year(year=2021, seconds_per_timestep=seconds_per_timestep),
         )
-        self.heat_pump.state.on_off_previous = 1
-        self.heat_pump.state.published_on_off_previous = 1
-        self.heat_pump.state.time_on_heating = 600
-        self.heat_pump.state.published_time_on_heating = 600
+        started_track = OperatingTrack(HeatPumpMode.SPACE_HEATING, 600)
+        self.heat_pump.state.control = started_track
+        self.heat_pump.state.published = started_track
         self.values: Dict[str, float] = {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: outdoor_temperature_in_celsius,
@@ -793,10 +792,8 @@ class TestTheMachine:
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
         steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
         steady.publish_values()
-        steady.heat_pump.state.on_off_previous = 0
-        steady.heat_pump.state.published_on_off_previous = 0
-        steady.heat_pump.state.time_on_heating = 0
-        steady.heat_pump.state.time_off = 3600
+        steady.heat_pump.state.control = OperatingTrack.idle(3600)
+        steady.heat_pump.state.published = OperatingTrack.idle(0)
         steady.heat_pump.state.defrost = DefrostState(1.2, 60.0, 5e5)
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
@@ -807,10 +804,8 @@ class TestTheMachine:
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0, outdoor_temperature_in_celsius=6.0)
         steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
         steady.publish_values()
-        steady.heat_pump.state.on_off_previous = 0
-        steady.heat_pump.state.published_on_off_previous = 0
-        steady.heat_pump.state.time_on_heating = 0
-        steady.heat_pump.state.time_off = 3600
+        steady.heat_pump.state.control = OperatingTrack.idle(3600)
+        steady.heat_pump.state.published = OperatingTrack.idle(0)
         steady.heat_pump.state.defrost = DefrostState(2.1, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
@@ -819,7 +814,7 @@ class TestTheMachine:
     def test_a_defrost_event_counts_as_running_time_and_not_as_a_start(self) -> None:
         """The reverse cycle keeps the compressor on: TimeOnHeating grows and the start counter does not."""
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
-        previous_time_on: float = steady.heat_pump.state.published_time_on_heating
+        previous_time_on: float = steady.heat_pump.state.published.time_on_heating_in_seconds
         counters = []
         defrost_steps = 0
         for step in range(40 * 30):

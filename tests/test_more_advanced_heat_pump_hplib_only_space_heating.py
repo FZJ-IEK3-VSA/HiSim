@@ -9,6 +9,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
@@ -97,15 +98,10 @@ def test_heat_pump_new() -> None:
     )
 
     heatpump = MoreAdvancedHeatPumpHPLib(config=heatpump_config, my_simulation_parameters=my_simulation_parameters)
+    started_track = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
     heatpump.state = MoreAdvancedHeatPumpHPLibState(
-        time_on_heating=3600,
-        time_off=0,
-        time_on_cooling=0,
-        on_off_previous=1,
-        published_time_on_heating=3600,
-        published_time_on_cooling=0,
-        published_time_off=0,
-        published_on_off_previous=1,
+        control=started_track,
+        published=started_track,
         cumulative_electrical_energy_tot_in_watt_hour=0,
         cumulative_thermal_energy_tot_in_watt_hour=0,
         cumulative_thermal_energy_space_heating_in_watt_hour=0,

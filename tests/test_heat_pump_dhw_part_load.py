@@ -19,6 +19,7 @@ from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWater
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
 from hisim.part_load import PartLoadRule
 from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
@@ -342,7 +343,7 @@ def test_a_hot_water_charge_capped_at_its_set_temperature_keeps_the_cap_at_part_
 def test_a_hot_water_step_the_heat_pump_keeps_running_on_its_own_runs_whole() -> None:
     """Its minimum running time holds hot water after the controller stopped: the actual ratio is 1, not the request."""
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, cycling_mode=True)
-    heat_pump.state.on_off_previous = 2
+    heat_pump.state.control = OperatingTrack(HeatPumpMode.DHW, heat_pump.state.control.elapsed_time_in_seconds)
     outputs = SingleStep.step(heat_pump, {**HotWaterStep.HOT_WATER, "OnOffSwitchDHW": 0, "RequestedPartLoadRatioDhw": 0.0})
     assert outputs[MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioDhw] == 1.0
     assert outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW] > 0.0

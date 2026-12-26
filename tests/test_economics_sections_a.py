@@ -743,7 +743,8 @@ class TestTheDocumentSaysWhatItDidNotDraw:
     """
 
     @pytest.fixture(name="thin_report", scope="class")
-    def fixture_thin_report(self, database) -> str:
+    @classmethod
+    def fixture_thin_report(cls, database) -> str:
         """One unfinanced, un-tenanted perspective: several sections have nothing to draw."""
         evaluator = EconomicEvaluator(
             database, EconomicParameters(country="DE", price_basis_year=2026)

@@ -138,7 +138,8 @@ class TestAStartYearOneYearAfterTheBasisYear:
     """start = basis + 1 under a 2 % investment rate."""
 
     @pytest.fixture(name="pair", scope="class")
-    def fixture_pair(self, database):
+    @classmethod
+    def fixture_pair(cls, database):
         """The plan priced without a start year and starting one year after the basis year."""
         return _price(database, None), _price(database, BASIS + 1)
 

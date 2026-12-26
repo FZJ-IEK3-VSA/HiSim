@@ -27,6 +27,14 @@ from typing import ClassVar, FrozenSet, Iterable, List, Protocol, Sequence
 import pytest
 
 
+class Marker(Protocol):
+    """What the check reads of a marker: its name, as :class:`pytest.Mark` offers."""
+
+    @property
+    def name(self) -> str:
+        """Return the marker's name, e.g. ``base``."""
+
+
 class MarkedTest(Protocol):
     """What the check reads of a collected test: its node id and its markers, as :class:`pytest.Item` offers."""
 
@@ -34,7 +42,7 @@ class MarkedTest(Protocol):
     def nodeid(self) -> str:
         """Return the test's node id, ``tests/test_x.py::TestA::test_b``."""
 
-    def iter_markers(self) -> Iterable[pytest.Mark]:
+    def iter_markers(self) -> Iterable[Marker]:
         """Return the markers of the test, its class and its module (``pytest.Item.iter_markers``)."""
 
 

@@ -189,8 +189,8 @@ class CarDrivingStep:
         entry = CacheClient.from_environment().lookup_producer(key, simulation_parameters.cache_locations())
         if entry.exists:
             log.information(f"The driving series of {request.car_name} is taken from the cache: {entry.path}")
-            # "round_trip" gives back the very float that was written; pandas' default may miss it by one bit.
-            return CarDrivingSeries.of_frame(pd.read_csv(entry.path, float_precision="round_trip"), request.timesteps, str(entry.path))
+            # pandas gives back the very float that was written, since its version 3.1.
+            return CarDrivingSeries.of_frame(pd.read_csv(entry.path), request.timesteps, str(entry.path))
         log.information(f"The driving series of {request.car_name} is not in the cache: computing it and filing it at {entry.path}")
         frame = produce_car_profile(request)
         series = CarDrivingSeries.of_frame(frame, request.timesteps, "the car's producer")

@@ -7,15 +7,20 @@ The helper is a pure, side-effect-free function used by both
 ``opex_calculation`` and ``capex_calculation`` to build summary rows.
 """
 
+import warnings
 from typing import Dict, Optional
 
+import pandas as pd
 import pytest
 
 from hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation import (
     _accumulate_capex,
     _capex_only_heatpump,
+    capex_calculation,
+    opex_calculation,
     prepare_row_for_writing_to_table,
 )
+from hisim.simulationparameters import SimulationParameters
 
 
 @pytest.mark.base
@@ -132,3 +137,75 @@ def test_capex_only_heatpump_raises_loudly_on_mismatch() -> None:
     without_hp = _sample_capex_dict(investment=30.0, subsidy=0.1)
     with pytest.raises(ValueError, match="subsidy"):
         _capex_only_heatpump(all_components, without_hp)
+
+
+# --- Blank separator rows in the OPEX/CAPEX tables ---------------------------
+# The tables insert blank rows between components and totals. They used to be built as
+# ``[] * len(headline)`` (an empty list), so pandas padded them with NaN and deprecated the
+# mismatched row lengths; a future pandas raises. Every row must already span the headline.
+
+
+def _one_day_parameters(tmp_path, multiple_buildings: bool = False) -> SimulationParameters:
+    """Simulation parameters whose result directory is the test's temporary directory."""
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    parameters.result_directory = str(tmp_path)
+    parameters.multiple_buildings = multiple_buildings
+    return parameters
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("multiple_buildings", "expected_row_count", "separator_lines"),
+    [
+        (False, 7, (1, 4, 6)),
+        (True, 11, (3, 5, 8, 10)),
+    ],
+)
+def test_opex_table_rows_all_match_the_headline_without_warning(
+    tmp_path, multiple_buildings: bool, expected_row_count: int, separator_lines: tuple[int, ...]
+) -> None:
+    """Catches blank OPEX separator rows of mismatched length (pandas warns and will raise)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        rows = opex_calculation(
+            components=[],
+            all_outputs=[],
+            postprocessing_results=pd.DataFrame(),
+            simulation_parameters=_one_day_parameters(tmp_path, multiple_buildings),
+            building_objects_in_district_list=["BUI1"],
+        )
+
+    assert len(rows) == expected_row_count
+    assert all(len(row) == len(rows[0]) for row in rows)
+    csv_lines = (tmp_path / "operational_costs_co2_footprint.csv").read_text(encoding="utf8").splitlines()
+    assert len(csv_lines) == expected_row_count
+    for line_index in separator_lines:
+        assert csv_lines[line_index] == ";;;;"
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("multiple_buildings", "expected_row_count", "separator_lines"),
+    [
+        (False, 6, (1, 4)),
+        (True, 11, (1, 4, 6, 9)),
+    ],
+)
+def test_capex_table_rows_all_match_the_headline_without_warning(
+    tmp_path, multiple_buildings: bool, expected_row_count: int, separator_lines: tuple[int, ...]
+) -> None:
+    """Catches blank CAPEX separator rows of mismatched length (pandas warns and will raise)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        rows = capex_calculation(
+            components=[],
+            simulation_parameters=_one_day_parameters(tmp_path, multiple_buildings),
+            building_objects_in_district_list=["BUI1"],
+        )
+
+    assert len(rows) == expected_row_count
+    assert all(len(row) == len(rows[0]) for row in rows)
+    csv_lines = (tmp_path / "investment_cost_co2_footprint.csv").read_text(encoding="utf8").splitlines()
+    assert len(csv_lines) == expected_row_count
+    for line_index in separator_lines:
+        assert csv_lines[line_index] == ";;;;;;;;"

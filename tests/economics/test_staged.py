@@ -1129,7 +1129,8 @@ class TestStatedPricesAgainstTheCarbonPath:
     YEAR = 2026
 
     @pytest.fixture(name="shipped", scope="class")
-    def fixture_shipped(self) -> CostDatabase:
+    @classmethod
+    def fixture_shipped(cls) -> CostDatabase:
         """The shipped cost database."""
         return CostDatabase()
 
@@ -1137,8 +1138,7 @@ class TestStatedPricesAgainstTheCarbonPath:
     def fixture_irish(self) -> EconomicParameters:
         """Irish assumptions with the central carbon path."""
         return EconomicParameters(
-            observation_period_in_years=SyntheticPlan.HORIZON,
-            interest_rate=SyntheticPlan.INTEREST_RATE,
+            observation_period_in_years=SyntheticPlan.HORIZON, interest_rate=SyntheticPlan.INTEREST_RATE,
             country="IE",
             price_basis_year=self.YEAR,
             co2_price_scenario="central",

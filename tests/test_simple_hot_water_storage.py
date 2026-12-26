@@ -409,8 +409,7 @@ def test_the_dhw_volume_law_sizes_one_apartment_for_a_building_that_reports_none
 def test_the_dhw_preset_pins_the_losses_and_leaves_the_volume_open() -> None:
     """Test that the DHW preset fixes the vessel's constants and nothing else.
 
-    What the preset states is how much heat the tank loses to its surroundings and that its
-    capex is looked up rather than stated; what it deliberately does not state is how large the
+    What the preset states is how much heat the tank loses to its surroundings; what it deliberately does not state is how large the
     tank is. The volume stays unresolved until a sizing context supplies the apartment count.
     """
     config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage")

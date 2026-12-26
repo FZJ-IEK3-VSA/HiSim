@@ -5,8 +5,8 @@ the cost-fact contract of the adopted components, shipped data-file sanity, reso
 and price entries with their provenance, the uniform EUR/kWh basis (D26 — shipped values are
 the as-published quotes over the PhysicsConfig heating values), and located loader errors.
 Spot-series parsing, validation gaps and serialization are in
-`test_economics_data_serialization.py`; the CLI and the parity harness are in
-`test_economics_cli_and_parity.py`.
+`test_economics_data_serialization.py`; the CLI is in
+`test_economics_cli.py`.
 """
 
 import dataclasses
@@ -667,9 +667,7 @@ class TestTheMigratedIndustrialEntries:
 
         These two rows exist so that `electrolyzer_with_renewables` can be priced at all; their
         figures are midpoints of published ranges for megawatt-scale industrial equipment and have
-        not been reviewed by the cost owner. Copying them one-to-one is what keeps the new engine's
-        numbers comparable with the legacy path's for the same devices — the whole point of the
-        §9.7 parity report.
+        not been reviewed by the cost owner, so a change of one of them has to be deliberate.
         """
         investment, maintenance, lifetime, embodied_co2 = LEGACY_INDUSTRIAL_ROWS[asset_class]
         entry = CostDatabase().get_device_entry(asset_class, 2024, "DE")

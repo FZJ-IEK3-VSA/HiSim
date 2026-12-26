@@ -242,8 +242,9 @@ class Orientation:
 
         A generator sends space heating along the chain (head) and other heat north; a building's sun comes from the
         north and its space heating into its tail, its losses go head, north, south by rank; a battery's largest
-        loss goes east, the others to its head. A PV system's inverter heat to the rooms goes south: at the head it
-        would be enclosed between the PV system and the meter in front of it.
+        loss goes east, the others to its head. The inverter heat to the rooms of a PV system in front of the meter
+        goes south: at the head it would be enclosed between the two. For a PV system above the meter ``sides`` turns
+        it north, because the band to the meter takes the south side.
         """
         carrier = lt.EnergyBalanceCarrier
         if flow.kind is FlowKind.LINK and not flow.is_input:

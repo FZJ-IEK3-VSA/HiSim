@@ -538,6 +538,7 @@ def test_the_lpg_source_of_the_command_line_reaches_the_runs(tmp_path: Path, mon
         sources.extend(parameter_set.lpg_source for parameter_set in config.parameter_sets)
         return {"python": [RunResult("setup_a", "one_week_60s", "rd", kpis=general({"a": 1.0}))]}
 
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))  # as for `python scripts/<name>.py`, whose imports then find `runner`
     monkeypatch.setattr("runner.run_modes", run_modes)
     monkeypatch.setattr(sys, "argv", [
         "golden_check.py", "--lpg-source", source, "--mode", "python", "--config", str(_write_config(tmp_path)),

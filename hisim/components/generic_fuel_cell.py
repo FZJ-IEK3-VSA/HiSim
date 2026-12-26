@@ -192,6 +192,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.ACTIVATION,
             lt.Units.ANY,
             output_description="Current state of the fuel cell",
+            aggregation=lt.OutputAggregation.NONE,
         )
 
         self.total_energy_produced: ComponentOutput = self.add_output(
@@ -200,6 +201,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KWH,
             output_description="Total energy produced for demand",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.produced_water: ComponentOutput = self.add_output(
@@ -259,6 +261,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Total number of activation cycles",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # Set total ramp-up time output
@@ -268,6 +271,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.TIME,
             lt.Units.SECONDS,
             output_description="Total ramp-up time",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # Set total ramp-down time output
@@ -277,6 +281,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.TIME,
             lt.Units.SECONDS,
             output_description="Total ramp-down time",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # current hydrogen output
@@ -294,6 +299,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.KG,
             output_description="Total hydrogen produced during simulation time",
+            aggregation=lt.OutputAggregation.LAST,
         )
         # current oxygen output
         self.oxygen_flow_rate: ComponentOutput = self.add_output(
@@ -310,6 +316,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.OXYGEN,
             lt.Units.KG,
             output_description="Total oxygen produced during simulation time",
+            aggregation=lt.OutputAggregation.LAST,
         )
         # current water demand
         self.water_flow_rate: ComponentOutput = self.add_output(
@@ -326,6 +333,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.WATER,
             lt.Units.KG,
             output_description="Total water demand during simulation time",
+            aggregation=lt.OutputAggregation.LAST,
         )
         # Current efficiency
         self.current_efficiency_state: ComponentOutput = self.add_output(
@@ -343,6 +351,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.TIME,
             lt.Units.HOURS,
             output_description="Total time the electorlyzer is operating (on)",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # =================================================================================================================================

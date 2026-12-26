@@ -132,6 +132,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ACTIVATION,
             lt.Units.ANY,
             output_description="current mode of fuel cell",
+            aggregation=lt.OutputAggregation.NONE,
         )
 
         self.shut_down_count: ComponentOutput = self.add_output(
@@ -140,6 +141,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Counts the shut down cycles",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.standby: ComponentOutput = self.add_output(
@@ -148,6 +150,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Counts the standby cycles",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.power_not_provided: ComponentOutput = self.add_output(
@@ -156,6 +159,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KWH,
             output_description="Sums up the energy which can not be provided from the system",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.total_off_count: ComponentOutput = self.add_output(
@@ -164,6 +168,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Total count of switching off",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # =================================================================================================================================

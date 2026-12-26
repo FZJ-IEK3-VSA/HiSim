@@ -199,6 +199,7 @@ class SimpleStorage(PhysicsComponent):
             self.simplestorageconfig.loadtype,
             self.simplestorageconfig.unit,
             output_description="Current Fill Level",
+            aggregation=lt.OutputAggregation.MEAN,
         )
         self.current_fill_percent: ComponentOutput = self.add_output(
             self.component_name,

@@ -23,6 +23,7 @@ from hisim.config import ComponentID
 from hisim.postprocessing import chart_singleday, charts
 from hisim.postprocessing.chart_selection import ChartSelection, OutputWithoutCharts
 from hisim.postprocessing.postprocessing_main import PostProcessor
+from hisim.simulationparameters import SimulationParameters
 
 pytestmark: pytest.MarkDecorator = pytest.mark.base
 
@@ -247,3 +248,152 @@ def test_no_chapter_is_written_when_every_output_is_charted() -> None:
     )
 
     assert not report.headings and not report.tables
+
+
+def _aggregations(component: Any) -> dict[str, lt.OutputAggregation]:
+    """Return every output of ``component`` by field name with its resolved aggregation."""
+    return {output.field_name: output.aggregation for output in component.outputs}
+
+
+def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wrong() -> None:
+    """Running totals, stored states, binary flags and prices declare their real aggregation.
+
+    Catches an output whose unit suggests the wrong rule, such as a running total in Wh that a year's
+    table would add up again. A running total or counter is LAST, a stored amount or state of charge is
+    MEAN, a price is MEAN, and a multi-valued mode is NONE. No system setup uses these classes.
+    Every other output of each class must stay on the aggregation its unit rule gives it.
+    """
+    from hisim.components import (  # pylint: disable=import-outside-toplevel
+        example_component,
+        example_storage,
+        generic_chp,
+        generic_electrolyzer_and_h2_storage,
+        generic_fuel_cell,
+        heating_meter,
+        tariff_provider,
+    )
+    from hisim.components import controller_l1_fuel_cell  # pylint: disable=import-outside-toplevel
+    from hisim.components.controller_l2_ptx_energy_management_system import (  # pylint: disable=import-outside-toplevel
+        PTXController,
+        PTXControllerConfig,
+        PtxOperationMode,
+    )
+    from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel
+
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+
+    fuel_cell = generic_fuel_cell.FuelCell(
+        my_simulation_parameters=parameters, config=generic_fuel_cell.FuelCellConfig.preset_pem("FuelCell")
+    )
+    fuel_cell_controller = controller_l1_fuel_cell.FuelCellController(
+        my_simulation_parameters=parameters,
+        config=controller_l1_fuel_cell.FuelCellControllerConfig.preset_pem("FuelCellController"),
+    )
+    hydrogen_storage = generic_electrolyzer_and_h2_storage.HydrogenStorage(
+        my_simulation_parameters=parameters,
+        config=generic_electrolyzer_and_h2_storage.ElectrolyzerWithHydrogenStorageConfig.preset_standard(
+            "HydrogenStorage"
+        ),
+    )
+    heat_meter = heating_meter.HeatingMeter(
+        my_simulation_parameters=parameters,
+        config=heating_meter.HeatingMeterConfig.preset_standard("HeatingMeter"),
+    )
+    simple_storage = example_storage.SimpleStorage(
+        my_simulation_parameters=parameters,
+        config=example_storage.SimpleStorageConfig.preset_thermal("SimpleStorage"),
+    )
+    example = example_component.ExampleComponent(
+        my_simulation_parameters=parameters, config=fft.sized_example_component_config()
+    )
+    chp_controller = generic_chp.L1CHPController(
+        my_simulation_parameters=parameters,
+        config=generic_chp.L1CHPControllerConfig.preset_hydrogen("CHPController"),
+    )
+    ptx_controller = PTXController(
+        my_simulation_parameters=parameters,
+        config=PTXControllerConfig.for_device("PTXController", "HTecME450", PtxOperationMode.NOMINAL_LOAD),
+    )
+    tariff = tariff_provider.TariffProvider(
+        my_simulation_parameters=parameters,
+        config=tariff_provider.TariffProviderConfig.get_default_config(),
+    )
+
+    expected: list[tuple[Any, dict[str, lt.OutputAggregation]]] = [
+        (
+            fuel_cell,
+            {
+                generic_fuel_cell.FuelCell.FuelCellState: lt.OutputAggregation.NONE,
+                generic_fuel_cell.FuelCell.TotalEnergyProduced: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.NumberofCycles: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalRampUpTime: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalRampDownTime: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalHydrogenConsumed: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalOxygenConsumed: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalWaterProduced: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.OperatingTime: lt.OutputAggregation.LAST,
+            },
+        ),
+        (
+            fuel_cell_controller,
+            {
+                controller_l1_fuel_cell.FuelCellController.CurrentMode: lt.OutputAggregation.NONE,
+                controller_l1_fuel_cell.FuelCellController.ShutdownCount: lt.OutputAggregation.LAST,
+                controller_l1_fuel_cell.FuelCellController.StandbyCount: lt.OutputAggregation.LAST,
+                controller_l1_fuel_cell.FuelCellController.PowerNotProvided: lt.OutputAggregation.LAST,
+                controller_l1_fuel_cell.FuelCellController.OffCount: lt.OutputAggregation.LAST,
+            },
+        ),
+        (
+            hydrogen_storage,
+            {
+                generic_electrolyzer_and_h2_storage.HydrogenStorage.CurrentHydrogenFillLevel: lt.OutputAggregation.MEAN,
+            },
+        ),
+        (
+            heat_meter,
+            {
+                heating_meter.HeatingMeter.CumulativeConsumption: lt.OutputAggregation.LAST,
+                heating_meter.HeatingMeter.CumulativeProduction: lt.OutputAggregation.LAST,
+            },
+        ),
+        (
+            simple_storage,
+            {example_storage.SimpleStorage.CurrentFillLevel: lt.OutputAggregation.MEAN},
+        ),
+        (
+            example,
+            {example_component.ExampleComponent.StoredEnergy: lt.OutputAggregation.MEAN},
+        ),
+        (
+            chp_controller,
+            {
+                generic_chp.L1CHPController.CHPControllerOnOffSignal: lt.OutputAggregation.MEAN,
+                generic_chp.L1CHPController.CHPControllerHeatingModeSignal: lt.OutputAggregation.MEAN,
+            },
+        ),
+        (
+            ptx_controller,
+            {PTXController.EnergyToBattery: lt.OutputAggregation.LAST},
+        ),
+        (
+            tariff,
+            {
+                tariff_provider.TariffProvider.PricePurchase: lt.OutputAggregation.MEAN,
+                tariff_provider.TariffProvider.PriceInjection: lt.OutputAggregation.MEAN,
+                tariff_provider.TariffProvider.BillingPeriodPeakSoFar: lt.OutputAggregation.LAST,
+            },
+        ),
+    ]
+    for component, declarations in expected:
+        aggregations = _aggregations(component)
+        assert declarations, "each case must assert at least one output"
+        assert set(declarations) <= set(aggregations), (component.component_name, sorted(aggregations))
+        for output in component.outputs:
+            expected_aggregation = declarations.get(output.field_name, lt.OutputAggregation.of_unit(output.unit))
+            assert aggregations[output.field_name] == expected_aggregation, (
+                component.component_name,
+                output.field_name,
+                expected_aggregation,
+                aggregations[output.field_name],
+            )

@@ -15,9 +15,12 @@
 #     root on sys.path and autodoc *imports* hisim to read its docstrings, so a
 #     module that cannot be imported (a missing dependency, a circular import, a
 #     syntax error in a component) takes the whole documentation build down.
-# That third one is why this workflow is unfiltered: it runs on every pull request
-# rather than only when docs/ changes, because almost any change to hisim/ can break
-# the documentation build without touching docs/ at all.
+# That third one is why scripts/ci_changes.py marks every hisim/** and requirements.txt
+# change as docs-relevant alongside docs/**: the always-on `changes` job runs the path
+# gate on every pull request, and only a docs-relevant path starts the Sphinx job below.
+# Across CI that keeps about ten lightweight gate jobs on every pull request; a docs-only
+# pull request runs zero simulation, test, or linter jobs. The gate jobs remain because a
+# workflow-level path filter would leave branch-protection checks stuck in Expected.
 #
 # The build command mirrors what Read the Docs runs -- 'python -m sphinx -b html docs'
 # against docs/conf.py, with the package installed the way .readthedocs.yaml installs
@@ -49,14 +52,10 @@
 # about that module, four times over, until the directory is deleted. CI checks out clean
 # every time and so never sees it.
 #
-# One honest gap: this job runs in the prebuilt test image, which is Python 3.11,
-# while Read the Docs builds on 3.12 (see .readthedocs.yaml). The three failure modes
-# above are all interpreter-independent, so the container is worth its speed -- it
-# carries requirements.txt preinstalled, including the whole Sphinx toolchain and the
-# graphviz binaries, which turns a ten-minute pip resolve into a ten-second one. A
-# defect that appears only on 3.12 would still reach Read the Docs; if that ever
-# happens, the fix is to move the test image to 3.12 (which the development
-# environment has been on for a while anyway), not to add a second slow job here.
+# The prebuilt test image runs Python 3.12, the same version Read the Docs uses
+# (see .readthedocs.yaml). It carries requirements.txt preinstalled, including the
+# whole Sphinx toolchain and the graphviz binaries, which turns a ten-minute pip
+# resolve into a ten-second one.
 #
 # Gate: BLOCKING. Sphinx's exit status fails the job, so a pull request that breaks
 # the documentation build cannot be merged.
@@ -64,14 +63,10 @@
 name: docs-build
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
-  # Runnable by hand as well, because the two automatic triggers above only fire for pull
-  # requests that target main. A stacked pull request — one whose base is the branch below it
-  # in a chain — therefore gets no run at all, and a whole stack can reach main having never
-  # built the documentation.
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'.
   workflow_dispatch:
 
 permissions:
@@ -79,17 +74,35 @@ permissions:
   packages: read
 
 concurrency:
-  group: docs-build-${{ github.ref }}
+  group: docs-build-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   # Cancel superseded runs on feature branches, but let every push to main finish.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: detect changed paths
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    outputs:
+      run_docs: ${{ steps.filter.outputs.run_docs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: filter
+        run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
+
   sphinx:
     name: build the Sphinx documentation
+    needs: changes
+    if: needs.changes.outputs.run_docs == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -116,11 +129,10 @@ jobs:
       # The Read the Docs build command. docs/_build/ is gitignored, so it does not
       # disturb any freshness gate that looks for a dirty tree.
       - name: Build the HTML documentation
-        # bash by name, the third step in this repository to need it: a `run:` step falls back to
-        # sh in this container and dies on the bash-only `set -o pipefail` ("Illegal option -o
-        # pipefail"), though bash is installed -- see the same comment on p3-parity.yml's summary
-        # step and energy-system-freshness.yml's recorder step. pipefail is what keeps Sphinx's own
-        # exit code, the whole oracle of this gate, which `tee` would otherwise replace with its 0.
+        # bash by name: a `run:` step falls back to sh in this container and dies on the
+        # bash-only `set -o pipefail` ("Illegal option -o pipefail"), though bash is installed.
+        # pipefail is what keeps Sphinx's own exit code, the whole oracle of this gate, which
+        # `tee` would otherwise replace with its 0.
         shell: bash
         run: |
           set -o pipefail

@@ -4,8 +4,8 @@ Open items are tracked in beads since 2026-09-20 (`br ready`); the ids below poi
 
 An inventory of every configuration-dependent branch and condition in the 22 recorded setups
 (read 2026-09-06, on the grouping branch), taken as the plan for grouping the whole fleet the way
-`household_heatpump_building_sizer` was grouped. The generated state of the work lives in
-[grouping_overview.md](grouping_overview.md); this file says what is left, what it costs, and what
+`household_heatpump_building_sizer` was grouped. The grouped files, their probe lists and the tools that made them are gone since the RenoVisor
+translator starts from the files composed of assemblies; this file said what was left, what it cost, and what
 has to be fixed before a grouping can be honest. Line numbers are from the inventory date and will
 drift; the named constructs will not.
 
@@ -38,7 +38,7 @@ config, ignores all four of its fields, and reads one archetype value
 | `dynamic_components` | no | 0 | 0 | n.a. | flat |
 | `electrolyzer_with_renewables` | no | 0 | 1 (bundled CSV) | n.a. | flat |
 | `automatic_default_connections` | no | 1 (hplib-Group wire-or-raise) | 1 (hplib DB content) | n.a. | flat |
-| `air_conditioned_house` | no | 0 | 1 (reference-temp CSV; duplicated Seville) | n.a. | flat |
+| `air_conditioned_house` | no | 0 | 1 (reference-temp CSV) | n.a. | flat |
 | `household_gas_solar_thermal` | hidden | 0 | 1 (module-config probe) | no | **grouped** |
 | `simple_air_conditioner_household_building_sizer` | yes | 0 | 1 (module-config probe) | n.a. | **grouped** |
 | `household_gas_building_sizer` | yes | 1 (EMS/battery) | 4 | fixed | **grouped** |
@@ -87,9 +87,10 @@ config, ignores all four of its fields, and reads one archetype value
   path is what wires it. Both wirings are written out in full in the grouped file's two options, so
   a reader can hold them side by side instead of re-deriving them; nothing about that world needed
   deciding before the grouping could state it.
-- [ ] **`air_conditioned_house` duplicates its location** (a `"Seville"` string for the PV beside → hisim-declarative-systems-b3b.18
-  `LocationEnum.SEVILLE` for the weather); one edit without the other silently desynchronizes the
-  two. One spelling, one place.
+- [x] **`air_conditioned_house` duplicates its location** (fixed 2026-12-17, bead
+  `hisim-declarative-systems-b3b.18`): removed the separate `"Seville"` string and derived
+  `PVSystemConfig.location` from `my_weather_config.location` (`LocationEnum.SEVILLE`),
+  pinned by `tests/test_system_setups_air_conditioned_house.py::test_the_setup_names_its_location_once`.
 
 - [ ] **`ModularHouseholdConfig.get_hash()` is not round-trip stable** (found 2026-09-06 while → hisim-declarative-systems-b3b.19
   testing the reader). `pv_azimuth: float = 180` and `pv_tilt: float = 30` hold ints in memory and

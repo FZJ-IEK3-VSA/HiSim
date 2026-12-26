@@ -1,10 +1,7 @@
 """The sizing-fact engine: cross-component sizing resolved to a fixed point over configs.
 
 Cross-component sizing dependencies nest deeply (building → HDS controller → HDS;
-building → boiler → boiler controller), and the mechanism this one replaces — the global
-``SingletonSimRepository`` with untyped enum-keyed entries and silent fallbacks, emptied and
-deleted on 2026-09-12 — had already rotted in production. This engine is its typed, hard-erroring successor, in three
-phases: **registration** reads every config's inputs from its laws' ``facts_read`` and
+building → boiler → boiler controller). This engine resolves them in three phases: **registration** reads every config's inputs from its laws' ``facts_read`` and
 its outputs from the :class:`~hisim.config.contributions.FactContribution` declarations
 on its class; **validation** rejects a fact nobody provides before anything is computed;
 **resolution** sweeps the unresolved configs, sizing each one whose facts are bound and
@@ -39,23 +36,14 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
 from hisim.config import sizing
 from hisim.config.context import ContributionContext, SizingContext
 from hisim.config.contributions import FactContribution, declared_facts_of
 from hisim.config.laws import Cardinality, ConfigSizingError, SizingError, SizingLaw
-from hisim.config.report import (
-    ContributionRecord,
-    FactLookupRecord,
-    LookupMode,
-    ResolutionReport,
-    SweepRecord,
-)
-
-if TYPE_CHECKING:
-    from hisim.sim_repository import SimRepository
+from hisim.config.report import ContributionRecord, FactLookupRecord, LookupMode, ResolutionReport, SweepRecord
 
 #: One entry of a consumer's sources mapping: a qualified reference or a list of them.
 SourceReference = Union[str, Sequence[str]]
@@ -120,7 +108,7 @@ class SizingFactEngine:
         self,
         seed: Optional[SizingContext] = None,
         sources: Optional[Mapping[str, Mapping[str, SourceReference]]] = None,
-        simulation_repository: Optional["SimRepository"] = None,
+        prepared_series: Optional[Any] = None,
     ) -> None:
         """Prepares an engine run.
 
@@ -129,10 +117,11 @@ class SizingFactEngine:
                 ``None`` means an empty context.
             sources: Per consumer name, per fact, the qualified reference(s) it shall
                 read. Needed exactly where two or more configs declare one fact.
-            simulation_repository: The repository of the run being sized, which every contribution finds in its
+            prepared_series: The prepared series of the calculation being sized (a
+                ``hisim.preparation.store.PreparedSeriesStore``), which every contribution finds in its
                 :class:`~hisim.config.context.ContributionContext`; ``None`` when no run is being sized.
         """
-        self._simulation_repository = simulation_repository
+        self._prepared_series = prepared_series
         base = seed if seed is not None else SizingContext()
         seed_facts = {
             entry.name: getattr(base, entry.name)
@@ -273,7 +262,7 @@ class SizingFactEngine:
             if reads <= demanded:
                 break
             demanded |= reads
-        for node, contributions in zip(nodes, kept):
+        for node, contributions in zip(nodes, kept, strict=True):
             node.contributions = contributions
             node.contribution_reads = tuple(dict.fromkeys(fact for contribution in contributions for fact in contribution.reads))
 
@@ -521,7 +510,7 @@ class SizingFactEngine:
         if any(fact not in self._pool.get(provider, {}) for provider in chosen):
             return _Binding(provider=", ".join(chosen), value=None, mode=mode, candidates=candidates, pending=True)
         values = tuple(self._pool[name][fact] for name in chosen)
-        for name, value in zip(chosen, values):
+        for name, value in zip(chosen, values, strict=True):
             if value is None and not nullable:
                 raise ConfigSizingError(
                     f"'{fact}' provided as null by '{name}' (feature off); '{consumer}' cannot size from it."
@@ -556,7 +545,7 @@ class SizingFactEngine:
                 continue
             values[fact] = binding.value
             providers[fact] = binding.providers or binding.provider
-            reads = zip(binding.providers, binding.read) if binding.providers else ((binding.provider, binding.value),)
+            reads = zip(binding.providers, binding.read, strict=True) if binding.providers else ((binding.provider, binding.value),)
             lookups.extend(
                 FactLookupRecord(
                     consumer=node.name, fact=fact, source=source, value=value, mode=binding.mode,
@@ -565,6 +554,35 @@ class SizingFactEngine:
         if missing:
             return None, missing, {}, []
         return SizingContext(**values), [], providers, lookups
+
+    def refuse_unprepared(self, node: _Node, contribution: FactContribution) -> None:
+        """Refuse a contribution that reads prepared results its configuration was not given.
+
+        Example: the occupancy's yearly electricity reads its prepared ``LPG_HOUSEHOLD_RESULT``; a Python setup that
+        sizes from it without ``Simulator.prepare_series`` is refused here, naming the configuration and the kind,
+        instead of failing inside the contribution.
+
+        Args:
+            node: the configuration whose contribution is about to be computed.
+            contribution: the contribution.
+
+        Raises:
+            ConfigSizingError: if the contribution names a prepared kind the engine's prepared series do not hold for
+                the configuration.
+        """
+        if not contribution.prepared:
+            return
+        name = node.config.component_id.key
+        missing = [
+            kind for kind in contribution.prepared if self._prepared_series is None or not self._prepared_series.is_prepared(name, kind)
+        ]
+        if missing:
+            raise ConfigSizingError(
+                f"the contribution of '{node.name}' ({type(node.config).__name__}) computing {', '.join(contribution.facts)} "
+                f"reads the prepared {', '.join(kind.name for kind in missing)} of '{name}', which the preparation phase did "
+                "not prepare: an energy-system run prepares before it sizes, and a Python setup calls "
+                "Simulator.prepare_series([...]) and passes its prepared_series."
+            )
 
     def _fold_contributions(self, node: _Node) -> Optional[List[ContributionRecord]]:
         """Computes a resolved node's contributions and folds them into the provider pool.
@@ -585,9 +603,10 @@ class SizingFactEngine:
             if binding.pending:
                 return None
             read_values[fact] = binding.value
-        view = ContributionContext(**read_values, simulation_repository=self._simulation_repository)
+        view = ContributionContext(**read_values, prepared_series=self._prepared_series)
         records: List[ContributionRecord] = []
         for contribution in node.contributions:
+            self.refuse_unprepared(node, contribution)
             try:
                 computed = dict(contribution.compute(node.config, view))
             except SizingError:

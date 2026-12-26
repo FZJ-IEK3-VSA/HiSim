@@ -5,19 +5,21 @@ component belongs to at most one group and at most one variant, that every refer
 file declares, that each entry says where its configuration comes from, that the input items of one consumer do not
 contradict each other, that no value smuggles in an absolute filesystem path, and that a run record is only re-run.
 Whether a preset exists, whether a config field is real and whether two ports can be wired needs the component
-classes and is decided later, by the rules of the build; nothing here imports a component class, so an editor, a
-schema exporter or a batch-authoring tool can check a file whose classes have not been written yet.
+classes and is decided later, by the rules of the build; these rules themselves import no component class, so a
+caller that loads a file as read can check its shape before the classes it names have been written.
 
 The rules check the *declared* set rather than the selected one. A component in a group nobody enabled and a
 component in a variant option nobody selected are both written down, so both have to be well formed -- tomorrow's
 file enables the group and selects the option -- and a reference into either is legal, because the expansion drops
 such a reference rather than failing on it.
 
-Which document the rules see: :func:`~hisim.energy_system.loader.load_energy_system` hands them the file as the
-reader built it; a run (:meth:`~hisim.energy_system.executor.EnergySystemExecutor.construct`) hands them the file
-after its imports and groups were expanded, because a file that imports assemblies names their members only once
-they are expanded. Those are the two documents the structural validator saw before it moved here, so no rule accepts
-or refuses anything it did not. The checks the reader makes while it builds the model -- a name that is no
+Which documents the rules see: :func:`~hisim.energy_system.loader.load_energy_system` hands them the file as the
+reader built it; a run (:meth:`~hisim.energy_system.executor.EnergySystemExecutor.construct`) hands them that
+declared file first, then the file after its imports and groups were expanded, because a file that imports assemblies
+names their members only once they are expanded. The declared pass refuses an invalid entry in a disabled group or an
+unselected option before the expansion drops it; the expanded pass checks the selected world and imported members.
+Those are the two documents the structural validator saw before it moved here, so no rule accepts or refuses anything
+it did not. The checks the reader makes while it builds the model -- a name that is no
 identifier, an unknown key, an input item of no shape, a malformed reference or constructor block, a group without
 its flag or members, a variant selecting no option -- stay in the reader (``hisim/setup_rules/inventory.py`` says
 why for each).
@@ -121,7 +123,7 @@ class DocumentRule(SetupRule[LoadedDocument]):
         Returns:
             One ``(group, member, previous owner)`` per member, in file order.
         """
-        owner: Dict[str, str] = {name: cls.TOP_LEVEL_OWNER for name in model.components}
+        owner: Dict[str, str] = dict.fromkeys(model.components, cls.TOP_LEVEL_OWNER)
         found: List[Tuple[str, str, Optional[str]]] = []
         for group_name, group in model.groups.items():
             for member in group.components:
@@ -145,7 +147,7 @@ class DocumentRule(SetupRule[LoadedDocument]):
         Returns:
             One ``(variant, option, member, previous owner)`` per option member, in file order.
         """
-        owner: Dict[str, str] = {name: cls.TOP_LEVEL_OWNER for name in model.components}
+        owner: Dict[str, str] = dict.fromkeys(model.components, cls.TOP_LEVEL_OWNER)
         for group_name, group in model.groups.items():
             for member in group.components:
                 owner[member] = group_name
@@ -202,9 +204,7 @@ class NoAbsolutePath(DocumentRule):
         """Walk a config block and return the refusal of every absolute path under a path-valued key, in block order.
 
         Only keys that name a location are inspected, because an arbitrary string field may legitimately start with a
-        slash. Nested mappings and lists are followed, so a path buried in a sub-block is found as well. The recorder's
-        :class:`~hisim.energy_system.recording.builder.PortablePathGuard` walks a block it is about to write with the
-        same method, so the two cannot disagree about what counts as an absolute path. Example: ``{"source_path":
+        slash. Nested mappings and lists are followed, so a path buried in a sub-block is found as well. Example: ``{"source_path":
         "/data/x.csv", "description": "/not/a/path"}`` at ``components.w.config`` gives one refusal, at
         ``components.w.config.source_path``.
 
@@ -246,7 +246,7 @@ class NoAbsolutePath(DocumentRule):
             return False
         if not any(key == noun or key.endswith("_" + noun) for noun in cls.PATH_KEY_NOUNS):
             return False
-        return value.startswith("/") or value.startswith("\\") or cls.WINDOWS_DRIVE_PATTERN.match(value) is not None
+        return value.startswith(("/", "\\")) or cls.WINDOWS_DRIVE_PATTERN.match(value) is not None
 
     @staticmethod
     def absolute_path_error(location: str, value: str) -> EnergySystemFormatError:
@@ -516,7 +516,7 @@ class NoDuplicateFeed(DocumentRule):
     """What it checks: one consumer's input list writes each feed of a source output once.
 
     Two feed items of one consumer with the same source and the same output, or both without an output, are a
-    duplicate. The rule reads the items as written, before any class is imported, unselected options included. The
+    duplicate. The rule reads the items as written, without needing any class, unselected options included. The
     wiring rule ``EF-25`` (``feed-unique``) checks something else: the participant outputs an aggregator measures once
     its feeds are resolved and its bare items expanded, which only the built components know.
 
@@ -556,7 +556,7 @@ class NoDuplicateFeed(DocumentRule):
 class NoDuplicateWire(DocumentRule):
     """What it checks: one consumer's input list writes one explicit wire per input.
 
-    The rule reads the explicit wires as written, before any class is imported, unselected options included. The
+    The rule reads the explicit wires as written, without needing any class, unselected options included. The
     wiring rule ``EF-26`` (``no-input-fed-twice``) checks something else: every wire the build plans, those the
     expansion of a bare defaults item adds included, which only the component classes know.
 

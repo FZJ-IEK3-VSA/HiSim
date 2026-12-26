@@ -12,10 +12,7 @@ published price series against the bill for exactly that energy. The expected va
 never a stored constant — it is recomputed from the same load and the same contract on the
 billing side, which is what makes the test an agreement check rather than a second copy of the
 formula. The three supply kinds are covered separately because each selects its price
-differently (constant / weekday-hour band mask / spot series x `spot_factor`). A fourth test used
-to pin the component's 24 h `SingletonSimRepository` forecast against the same published output;
-the forecast itself was deleted once the MPC controller that read it moved to `obsolete/`, and the
-test went with it -- it asserted nothing about the provider's own outputs.
+differently (constant / weekday-hour band mask / spot series x `spot_factor`).
 
 **Error class.** A failure here is the §8.1 consistency problem returning: the simulation
 optimized against one price and the lifecycle cost engine billed another. That is a *coupling*
@@ -26,11 +23,18 @@ tariff straggler commit (cost-spec-v2 §2.2); these tests are what keeps it remo
 """
 
 import datetime
+from dataclasses import dataclass
+from pathlib import Path
+from typing import ClassVar, List, Optional
 
 import pytest
+from dataclasses_json import dataclass_json
 
-from hisim.config import ComponentID
+from hisim import loadtypes as lt
+from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepValues
+from hisim.component_trace import trace
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.tariffs import (
@@ -45,7 +49,9 @@ from hisim.economics.tariffs import (
 )
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
-from hisim.simulationparameters import SimulationParameters
+from hisim.setup_rules.kinds import SetupKind
+from hisim.simulationparameters import ComponentTraceSettings, SimulationParameters
+from hisim.simulator import Simulator
 
 # The price helpers below are what the published outputs are computed from, so the tests
 # call them directly rather than re-deriving the expected numbers a second way.
@@ -57,16 +63,26 @@ pytestmark = pytest.mark.base
 ENERGY_PER_TIMESTEP_IN_KWH = 1.0
 
 
-def make_provider(contract: TariffContract, seconds_per_timestep: int = 3600) -> TariffProvider:
-    """A provider on an in-memory contract, prepared for one simulated day.
+def make_provider(
+    contract: TariffContract,
+    seconds_per_timestep: Optional[int] = None,
+    parameters: Optional[SimulationParameters] = None,
+) -> TariffProvider:
+    """A provider on an in-memory contract, prepared for one simulated day or the given parameters.
 
     The config names a contract id (`SYNTHETIC_TEST`) that no catalog file holds; the contract is
     assigned directly afterwards, so the tests never touch the shipped tariff directory and a
     price-data PR cannot move their expected values. `i_prepare_simulation()` is what resamples
     the spot series onto the timestep grid and derives the capacity billing interval, so it must
-    run before any price is read.
+    run before any price is read. Pass ``parameters`` to reuse an existing run's parameters instead
+    of building a fresh one-day ``SimulationParameters`` with ``seconds_per_timestep``.
     """
-    parameters = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=seconds_per_timestep)
+    if parameters is not None and seconds_per_timestep is not None:
+        raise ValueError("Pass either parameters or seconds_per_timestep, not both.")
+    if parameters is None:
+        parameters = SimulationParameters.one_day_only(
+            year=2024, seconds_per_timestep=3600 if seconds_per_timestep is None else seconds_per_timestep
+        )
     provider = TariffProvider(
         my_simulation_parameters=parameters,
         config=TariffProviderConfig(
@@ -126,7 +142,7 @@ def simulated_prices(provider: TariffProvider) -> list:
     with the bill, so this helper is the "simulation side" of every agreement assertion.
     """
     return [
-        provider._purchase_price(step)  # noqa: SLF001 — the published output, under test
+        provider._purchase_price(step)  # the published output, under test
         for step in range(provider.my_simulation_parameters.timesteps)
     ]
 
@@ -158,7 +174,7 @@ class TestSimulationPriceEqualsBillingPrice:
             TimeOfUseBand(
                 name="night",
                 price_in_euro_per_kwh=UncertainValue.exact(0.15),
-                hours=list(range(0, 6)) + list(range(22, 24)),
+                hours=list(range(6)) + list(range(22, 24)),
             ),
             TimeOfUseBand(
                 name="day",
@@ -304,13 +320,17 @@ class TestCapacityChargeMarginalIsAPeakSignal:
 CAPACITY_PRICE_IN_EURO_PER_KW = 100.0
 
 
-def capacity_charge_provider(kind: CapacityChargeKind) -> TariffProvider:
+def capacity_charge_provider(
+    kind: CapacityChargeKind,
+    parameters: Optional[SimulationParameters] = None,
+) -> TariffProvider:
     """A FLAT-supply provider whose contract carries a capacity charge of the given kind.
 
     The billing interval is one hour so that it is a whole multiple of the hourly timestep the
     tests run on, which is what `validate_billing_interval` demands before a run may start. The
     supply half is deliberately the plainest one available: these tests are about the power-based
-    term, and a varying energy price would only add noise to the outputs they read.
+    term, and a varying energy price would only add noise to the outputs they read. Optional
+    ``parameters`` are forwarded to :func:`make_provider` for full-simulator trace tests.
     """
     supply = additive_components()
     supply.working_price_in_euro_per_kwh = UncertainValue.exact(0.21)
@@ -320,7 +340,7 @@ def capacity_charge_provider(kind: CapacityChargeKind) -> TariffProvider:
         price_in_euro_per_kw=UncertainValue.exact(CAPACITY_PRICE_IN_EURO_PER_KW),
         billing_interval_in_minutes=60,
     )
-    return make_provider(contract)
+    return make_provider(contract, parameters=parameters)
 
 
 def connected_grid_input(provider: TariffProvider):
@@ -331,8 +351,6 @@ def connected_grid_input(provider: TariffProvider):
     connection the simulator makes: one extra slot in the value buffer, and an output object
     pointing at it. Returns the buffer and the index of the grid slot.
     """
-    from hisim.component import ComponentOutput, SingleTimeStepValues
-
     for index, output in enumerate(provider.outputs):
         output.global_index = index
     grid_index = len(provider.outputs)
@@ -355,15 +373,106 @@ def capacity_charge_at(provider, stsv, grid_index: int, timestep: int, power_in_
     return float(stsv.values[provider.capacity_charge_output.global_index])
 
 
-def _single_time_step_values(provider: TariffProvider):
-    """A value buffer for the provider's outputs, indexed as the simulator would.
+@dataclass_json
+@dataclass
+class GridDrawProfileConfig(ConfigBase):
+    """Identity of the test grid-draw source that feeds a tariff provider."""
 
-    `i_simulate` writes through `output.global_index`, which the real simulator assigns while
-    wiring all components together; this hands out the same indices for one isolated component so
-    the forecast test can call `i_simulate` without building a `Simulator`.
-    """
-    from hisim.component import SingleTimeStepValues
+    @classmethod
+    def get_main_classname(cls) -> str:
+        """Returns the full class name of the grid-draw source."""
+        return GridDrawProfile.get_full_classname()
 
-    for index, output in enumerate(provider.outputs):
-        output.global_index = index
-    return SingleTimeStepValues(len(provider.outputs))
+    component_id: ComponentID
+
+
+class GridDrawProfile(PhysicsComponent):
+    """Publishes a fixed repeating grid-draw profile in watts so the capacity peak changes."""
+
+    MODELS_NO_DEVICE: ClassVar[bool] = True
+    ENERGY_PORTS_EXEMPT_BECAUSE = "the test source only publishes a grid draw"
+    ElectricityFromGridInWatt: ClassVar[str] = "ElectricityFromGridInWatt"
+    POWERS_IN_WATT: ClassVar[tuple] = (
+        1_000.0, 5_000.0, 2_000.0, 3_000.0, 1_500.0, 4_000.0,
+        500.0, 2_500.0, 3_500.0, 1_000.0, 4_500.0, 2_000.0,
+    )
+
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: GridDrawProfileConfig) -> None:
+        """Builds the source and declares its grid-draw output."""
+        self.config = config
+        super().__init__(
+            name=config.component_id.key,
+            my_simulation_parameters=my_simulation_parameters,
+            my_config=config,
+            my_display_config=DisplayConfig(),
+        )
+        self.grid_output: ComponentOutput = self.add_output(
+            self.component_name,
+            self.ElectricityFromGridInWatt,
+            lt.LoadTypes.ELECTRICITY,
+            lt.Units.WATT,
+            output_description="Grid draw of the test profile.",
+        )
+
+    def i_save_state(self) -> None:
+        """Saves no state; the profile depends only on the timestep."""
+
+    def i_restore_state(self) -> None:
+        """Restores no state."""
+
+    def i_prepare_simulation(self) -> None:
+        """Prepares nothing."""
+
+    def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
+        """Checks nothing."""
+
+    def write_to_report(self) -> List[str]:
+        """Returns no report lines."""
+        return []
+
+    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
+        """Publishes the profile value for this timestep."""
+        stsv.set_output_value(
+            self.grid_output,
+            self.POWERS_IN_WATT[timestep % len(self.POWERS_IN_WATT)],
+        )
+
+
+class TestACapacityChargeProviderReplaysItsTrace:
+    """The billing-period peak belongs to the recorded state, so a trace replays without mismatches."""
+
+    def test_a_traced_capacity_charge_provider_replays_in_order_and_shuffled(self, tmp_path: Path) -> None:
+        """Catches a peak kept in an underscore attribute that the snapshot leaves out."""
+        parameters = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=3600)
+        parameters.result_directory = str(tmp_path / "results")
+        parameters.component_trace = ComponentTraceSettings(("TariffProvider",))
+        simulator = Simulator(
+            module_directory=str(tmp_path),
+            module_filename="tariff_provider_trace",
+            my_simulation_parameters=parameters,
+        )
+        simulator.declare_setup_kind(SetupKind.DEMO)
+        simulator.set_simulation_parameters(parameters)
+        source = GridDrawProfile(parameters, GridDrawProfileConfig(component_id=ComponentID(name="GridDraw")))
+        provider = capacity_charge_provider(CapacityChargeKind.ANNUAL_PEAK, parameters=parameters)
+        provider.connect_input(
+            TariffProvider.ElectricityFromGridInWatt,
+            source.component_name,
+            GridDrawProfile.ElectricityFromGridInWatt,
+        )
+        simulator.add_component(source)
+        simulator.add_component(provider)
+
+        simulator.run_all_timesteps()
+
+        path = tmp_path / "results" / "traces" / f"{provider.component_name}.jsonl.gz"
+        assert path.is_file()
+        assert {"peak_so_far_in_kw", "saved_peak_in_kw"} <= set(trace.mutable_keys(path))
+        target = trace.PythonReplayTarget.for_trace(provider, path)
+        in_order = trace.replay(path, target)
+        shuffled = trace.replay(path, target, shuffle_seed=7)
+        fresh_provider = capacity_charge_provider(CapacityChargeKind.ANNUAL_PEAK, parameters=parameters)
+        lifecycle = trace.replay_in_order(path, trace.PythonReplayTarget.for_trace(fresh_provider, path))
+        assert in_order.passed, in_order.mismatches
+        assert shuffled.passed, shuffled.mismatches
+        assert lifecycle.passed, lifecycle.mismatches

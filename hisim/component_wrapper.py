@@ -116,7 +116,7 @@ class ComponentWrapper:
             all_outputs: Global list of all ComponentOutput objects registered so far.
         """
         # set the global index of the output column
-        output.global_index = len(all_outputs)  # noqa
+        output.global_index = len(all_outputs)
         # add the output column to the global list of outputs
         all_outputs.append(output)
         self.component_outputs.append(output)
@@ -240,6 +240,7 @@ class ComponentWrapper:
                         )
                     # Connect, i.e, save ComponentOutput in ComponentInput
                     component_input.source_output = global_output
+                    global_output.is_read = True
                     log.debug(f"Connected input '{component_input.fullname}' to '{global_output.full_name}'")
 
             # A mandatory input that stays unconnected is refused by the setup rule CB-06, unless it may stay so

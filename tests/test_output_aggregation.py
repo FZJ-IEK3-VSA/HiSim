@@ -2,27 +2,29 @@
 
 An output declares how its time steps are combined into monthly values and a run total
 (:class:`hisim.loadtypes.OutputAggregation`); one that declares nothing follows its unit, as all
-outputs did before. Outputs declared ``NONE`` and outputs constant over the run get no charts, and the report
-lists each of them once, with the reason (:class:`hisim.postprocessing.chart_selection.ChartSelection`).
+outputs did before. Outputs declared ``NONE`` and outputs constant over the run get no charts
+(:class:`hisim.postprocessing.chart_selection.ChartSelection`).
 The resampling itself is tested in ``test_simulator_get_std_results.py``, the bar chart's axis
 label in ``test_charts.py``.
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
 from types import SimpleNamespace
-from typing import Any, List
+from typing import Any, ClassVar, List
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID
 from hisim.postprocessing import chart_singleday, charts
 from hisim.postprocessing.chart_selection import ChartSelection, OutputWithoutCharts
 from hisim.postprocessing.postprocessing_main import PostProcessor
+from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.simulationparameters import SimulationParameters
 
 pytestmark: pytest.MarkDecorator = pytest.mark.base
 
@@ -42,19 +44,21 @@ def _output(field_name: str, unit: lt.Units, aggregation: lt.OutputAggregation |
 def test_the_unit_rule_is_the_rule_of_the_mean_units() -> None:
     """Every unit averaged by default is averaged and every other one summed, as before.
 
-    The twelve units are written out, as in ``UNITS_USING_MEAN_AGGREGATION`` before outputs declared
-    their aggregation, so a change to the set, which moves the monthly values and run totals of every
-    output that declares none, fails here.
+    The fourteen units are written out, as in ``UNITS_USING_MEAN_AGGREGATION`` before outputs declared
+    their aggregation (plus ``WATT_PER_SQUARE_METER_PER_KELVIN`` and ``KELVIN_PER_WATT``), so a change to the set, which moves
+    the monthly values and run totals of every output that declares none, fails here.
     """
     averaged_units = {
         lt.Units.CELSIUS,
         lt.Units.KELVIN,
+        lt.Units.KELVIN_PER_WATT,
         lt.Units.ANY,
         lt.Units.METER_PER_SECOND,
         lt.Units.DEGREES,
         lt.Units.WATT,
         lt.Units.KILOWATT,
         lt.Units.WATT_PER_SQUARE_METER,
+        lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN,
         lt.Units.KG_PER_SEC,
         lt.Units.PERCENT,
         lt.Units.FRACTION,
@@ -105,7 +109,30 @@ def test_constant_outputs_and_outputs_without_aggregate_are_not_charted() -> Non
         OutputWithoutCharts("Comp", "MinimumPower", "W", -10000.0),
         OutputWithoutCharts("Comp", "Mode", "-", None),
     ]
-    assert [output.field_name for output in selection.constant_outputs] == ["MinimumPower"]
+    assert selection.note_on_the_rest() == "No charts for 2 outputs: Comp.MinimumPower (constant at -10000 W), Comp.Mode (no aggregate declared)"
+
+
+@pytest.mark.parametrize(
+    "option, days, steps, draws",
+    [
+        (PostProcessingOptions.PLOT_LINE, 1, 24, True),
+        (PostProcessingOptions.PLOT_CARPET, 1, 24, True),
+        (PostProcessingOptions.PLOT_SINGLE_DAYS, 1, 24, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 360, 8640, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 359, 8616, False),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 1, 24, False),
+        (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 1440, True),
+        (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 24, False),
+        (PostProcessingOptions.MAKE_NETWORK_CHARTS, 1, 24, False),
+    ],
+    ids=lambda value: value.name if isinstance(value, PostProcessingOptions) else str(value),
+)
+def test_a_run_too_short_for_its_charts_draws_no_outputs(option: PostProcessingOptions, days: int, steps: int, draws: bool) -> None:
+    """Catches a log line that names some outputs without charts for a run in which no output gets one."""
+    ppdt: Any = SimpleNamespace(
+        post_processing_options=[option], simulation_parameters=SimpleNamespace(duration=timedelta(days=days)), results=range(steps)
+    )
+    assert PostProcessor.draws_outputs(ppdt) is draws
 
 
 def test_a_constant_output_declared_none_is_listed_as_constant() -> None:
@@ -119,19 +146,6 @@ def test_a_constant_output_declared_none_is_listed_as_constant() -> None:
     assert selection.outputs_without_charts[0].reason() == "constant at 0"
 
 
-def test_the_table_of_outputs_without_charts_names_the_reason_of_each() -> None:
-    """The report's table names component, output, unit and why the output has no charts."""
-    outputs, results = _selection_case()
-
-    table = ChartSelection.of_results(outputs, results).outputs_without_charts_table()
-
-    assert table == [
-        ["Component", "Output", "Unit", "Reason"],
-        ["Comp", "MinimumPower", "W", "constant at -10000"],
-        ["Comp", "Mode", "-", "no aggregate declared"],
-    ]
-
-
 def test_a_negative_zero_is_reported_as_zero() -> None:
     """A storage publishing -0.0 all year is listed with the value 0, not -0."""
     storage_output = OutputWithoutCharts("Storage", "ThermalPowerFromSecondaryHeatGenerator", "W", -0.0)
@@ -141,14 +155,14 @@ def test_a_negative_zero_is_reported_as_zero() -> None:
 class _RecordingChart:
     """Stands in for a chart class and records the outputs it was asked to draw."""
 
-    drawn: List[str] = []
+    drawn: ClassVar[List[str]] = []
 
     def __init__(self, output: str, **_kwargs: Any) -> None:
         """Record the output's name."""
         self.output = output
 
     def plot(self, **_kwargs: Any) -> str:
-        """Record the drawing and return a stand-in report entry."""
+        """Record the drawing and return a stand-in output path."""
         _RecordingChart.drawn.append(self.output)
         return self.output
 
@@ -181,68 +195,157 @@ def test_every_chart_kind_draws_only_the_charted_outputs(monkeypatch: pytest.Mon
     monkeypatch.setattr(charts, "Carpet", _RecordingChart)
     monkeypatch.setattr(chart_singleday, "ChartSingleDay", _RecordingChart)
     _RecordingChart.drawn = []
-    entries: List[Any] = []
     processor = PostProcessor()
 
-    processor.make_line_plots(ppdt, selection, report_image_entries=entries)  # type: ignore[arg-type]
-    processor.make_monthly_bar_charts(ppdt, selection, report_image_entries=entries)  # type: ignore[arg-type]
-    processor.make_carpet_plots(ppdt, selection, report_image_entries=entries)  # type: ignore[arg-type]
-    processor.make_single_day_plots(0, ppdt, selection, report_image_entries=entries)  # type: ignore[arg-type]
-    processor.make_special_one_day_debugging_plots(
-        ppdt, selection, report_image_entries=entries  # type: ignore[arg-type]
-    )
+    processor.make_line_plots(ppdt, selection)  # type: ignore[arg-type]
+    processor.make_monthly_bar_charts(ppdt, selection)  # type: ignore[arg-type]
+    processor.make_carpet_plots(ppdt, selection)  # type: ignore[arg-type]
+    processor.make_single_day_plots(0, ppdt, selection)  # type: ignore[arg-type]
+    processor.make_special_one_day_debugging_plots(ppdt, selection)  # type: ignore[arg-type]
 
     assert _RecordingChart.drawn == ["Comp # Power", "Comp # Missing"] * 5
-    assert entries == _RecordingChart.drawn
 
 
-class _RecordingReport:
-    """Stands in for the report generator and records what is written into it."""
-
-    def __init__(self) -> None:
-        """Start with an empty record."""
-        self.headings: List[Any] = []
-        self.tables: List[Any] = []
-        self.texts: List[Any] = []
-
-    def write_heading_with_style_heading_one(self, lines: List[str]) -> None:
-        """Record a chapter heading."""
-        self.headings.append(lines)
-
-    def write_tables_to_report(self, table: List[List[str]]) -> None:
-        """Record a table."""
-        self.tables.append(table)
-
-    def write_with_normal_alignment(self, lines: List[str]) -> None:
-        """Record a paragraph."""
-        self.texts.append(lines)
-
-    def page_break(self) -> None:
-        """Ignore the page break."""
+def _aggregations(component: Any) -> dict[str, lt.OutputAggregation]:
+    """Return every output of ``component`` by field name with its resolved aggregation."""
+    return {output.field_name: output.aggregation for output in component.outputs}
 
 
-def test_the_report_lists_every_output_without_charts_once() -> None:
-    """One chapter names every constant output and every output without aggregate, each with its reason."""
-    outputs, results = _selection_case()
-    report = _RecordingReport()
-    processor = PostProcessor()
-    processor.chapter_counter = 7
-    selection = ChartSelection.of_results(outputs, results)
+def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wrong() -> None:
+    """Running totals, stored states, binary flags and prices declare their real aggregation.
 
-    processor.write_outputs_without_charts_to_report(report, selection)  # type: ignore[arg-type]
+    Catches an output whose unit suggests the wrong rule, such as a running total in Wh that a year's
+    table would add up again. A running total or counter is LAST, a stored amount or state of charge is
+    MEAN, a price is MEAN, and a multi-valued mode is NONE. No system setup uses these classes.
+    Every other output of each class must stay on the aggregation its unit rule gives it.
+    """
+    from hisim.components import (  # pylint: disable=import-outside-toplevel
+        controller_l1_fuel_cell,  # pylint: disable=import-outside-toplevel
+        example_component,
+        example_storage,
+        generic_chp,
+        generic_electrolyzer_and_h2_storage,
+        generic_fuel_cell,
+        heating_meter,
+        tariff_provider,
+    )
+    from hisim.components.controller_l2_ptx_energy_management_system import PTXController, PTXControllerConfig, PtxOperationMode  # pylint: disable=import-outside-toplevel
+    from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel
 
-    assert report.headings == [["7. Outputs Without Charts"]]
-    assert report.tables == [selection.outputs_without_charts_table()]
-    assert "Constant over the run: 1. No aggregate declared: 1" in report.texts[0][0]
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
 
-
-def test_no_chapter_is_written_when_every_output_is_charted() -> None:
-    """A run in which every output gets charts gets no empty chapter."""
-    outputs = [_output("Power", lt.Units.WATT)]
-    report = _RecordingReport()
-
-    PostProcessor().write_outputs_without_charts_to_report(
-        report, ChartSelection.of_results(outputs, pd.DataFrame({"p": [1.0, 2.0]}))  # type: ignore[arg-type]
+    fuel_cell = generic_fuel_cell.FuelCell(
+        my_simulation_parameters=parameters, config=generic_fuel_cell.FuelCellConfig.preset_pem("FuelCell")
+    )
+    fuel_cell_controller = controller_l1_fuel_cell.FuelCellController(
+        my_simulation_parameters=parameters,
+        config=controller_l1_fuel_cell.FuelCellControllerConfig.preset_pem("FuelCellController"),
+    )
+    hydrogen_storage = generic_electrolyzer_and_h2_storage.HydrogenStorage(
+        my_simulation_parameters=parameters,
+        config=generic_electrolyzer_and_h2_storage.ElectrolyzerWithHydrogenStorageConfig.preset_standard(
+            "HydrogenStorage"
+        ),
+    )
+    heat_meter = heating_meter.HeatingMeter(
+        my_simulation_parameters=parameters,
+        config=heating_meter.HeatingMeterConfig.preset_standard("HeatingMeter"),
+    )
+    simple_storage = example_storage.SimpleStorage(
+        my_simulation_parameters=parameters,
+        config=example_storage.SimpleStorageConfig.preset_thermal("SimpleStorage"),
+    )
+    example = example_component.ExampleComponent(
+        my_simulation_parameters=parameters, config=fft.sized_example_component_config()
+    )
+    chp_controller = generic_chp.L1CHPController(
+        my_simulation_parameters=parameters,
+        config=generic_chp.L1CHPControllerConfig.preset_hydrogen("CHPController"),
+    )
+    ptx_controller = PTXController(
+        my_simulation_parameters=parameters,
+        config=PTXControllerConfig.for_device("PTXController", "HTecME450", PtxOperationMode.NOMINAL_LOAD),
+    )
+    tariff = tariff_provider.TariffProvider(
+        my_simulation_parameters=parameters,
+        config=tariff_provider.TariffProviderConfig.get_default_config(),
     )
 
-    assert not report.headings and not report.tables
+    expected: list[tuple[Any, dict[str, lt.OutputAggregation]]] = [
+        (
+            fuel_cell,
+            {
+                generic_fuel_cell.FuelCell.FuelCellState: lt.OutputAggregation.NONE,
+                generic_fuel_cell.FuelCell.TotalEnergyProduced: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.NumberofCycles: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalRampUpTime: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalRampDownTime: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalHydrogenConsumed: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalOxygenConsumed: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.TotalWaterProduced: lt.OutputAggregation.LAST,
+                generic_fuel_cell.FuelCell.OperatingTime: lt.OutputAggregation.LAST,
+            },
+        ),
+        (
+            fuel_cell_controller,
+            {
+                controller_l1_fuel_cell.FuelCellController.CurrentMode: lt.OutputAggregation.NONE,
+                controller_l1_fuel_cell.FuelCellController.ShutdownCount: lt.OutputAggregation.LAST,
+                controller_l1_fuel_cell.FuelCellController.StandbyCount: lt.OutputAggregation.LAST,
+                controller_l1_fuel_cell.FuelCellController.PowerNotProvided: lt.OutputAggregation.LAST,
+                controller_l1_fuel_cell.FuelCellController.OffCount: lt.OutputAggregation.LAST,
+            },
+        ),
+        (
+            hydrogen_storage,
+            {
+                generic_electrolyzer_and_h2_storage.HydrogenStorage.CurrentHydrogenFillLevel: lt.OutputAggregation.MEAN,
+            },
+        ),
+        (
+            heat_meter,
+            {
+                heating_meter.HeatingMeter.CumulativeConsumption: lt.OutputAggregation.LAST,
+                heating_meter.HeatingMeter.CumulativeProduction: lt.OutputAggregation.LAST,
+            },
+        ),
+        (
+            simple_storage,
+            {example_storage.SimpleStorage.CurrentFillLevel: lt.OutputAggregation.MEAN},
+        ),
+        (
+            example,
+            {example_component.ExampleComponent.StoredEnergy: lt.OutputAggregation.MEAN},
+        ),
+        (
+            chp_controller,
+            {
+                generic_chp.L1CHPController.CHPControllerOnOffSignal: lt.OutputAggregation.MEAN,
+                generic_chp.L1CHPController.CHPControllerHeatingModeSignal: lt.OutputAggregation.MEAN,
+            },
+        ),
+        (
+            ptx_controller,
+            {PTXController.EnergyToBattery: lt.OutputAggregation.LAST},
+        ),
+        (
+            tariff,
+            {
+                tariff_provider.TariffProvider.PricePurchase: lt.OutputAggregation.MEAN,
+                tariff_provider.TariffProvider.PriceInjection: lt.OutputAggregation.MEAN,
+                tariff_provider.TariffProvider.BillingPeriodPeakSoFar: lt.OutputAggregation.LAST,
+            },
+        ),
+    ]
+    for component, declarations in expected:
+        aggregations = _aggregations(component)
+        assert declarations, "each case must assert at least one output"
+        assert set(declarations) <= set(aggregations), (component.component_name, sorted(aggregations))
+        for output in component.outputs:
+            expected_aggregation = declarations.get(output.field_name, lt.OutputAggregation.of_unit(output.unit))
+            assert aggregations[output.field_name] == expected_aggregation, (
+                component.component_name,
+                output.field_name,
+                expected_aggregation,
+                aggregations[output.field_name],
+            )

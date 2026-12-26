@@ -3,16 +3,15 @@
 Bead hisim-component-physics-4g9.38. An L2 controller sends incentive signals to L1 controllers, never a command to
 physics, and nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22.
 These tests walk every recorded twin and every assembly of the library, so a battery wired straight to the manager or
-a meter fed the manager's balance fails in this test rather than as a wrong grid bill. The exceptions are named: the
+a meter fed the manager's balance fails in this test rather than as a wrong grid bill. The one named exception is the
 building's read of the room thermostat's band (and of the heating curve's heating season, which serves the same two
-uses) until bead hisim-building-band-exception-b896 closes it, and the two CHPs of the dynamic_components demo, until
-bead hisim-chp-dispatch-l1-a0a8 gives the CHP an L1 controller.
+uses) until bead hisim-building-band-exception-b896 closes it.
 """
 
 from __future__ import annotations
 
 import importlib
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Tuple, Type
 
@@ -53,16 +52,14 @@ class Fleet:
         (HeatingCurveController, Building): (HeatingCurveController.HeatingSeason,),
     }
 
-    #: The other: the demo twin's two CHPs take the manager's dispatch straight into a device input, until bead
-    #: hisim-chp-dispatch-l1-a0a8 gives the CHP an L1 controller as the battery has.
-    CHP_DISPATCH_EXCEPTION: ClassVar[Tuple[str, Tuple[str, ...]]] = ("dynamic_components.energy_system.yaml", ("CHP1", "CHP2"))
-
     BATTERY_CLASS: ClassVar[str] = "hisim.components.advanced_battery_bslib.Battery"
     BATTERY_CONTROLLER_CLASS: ClassVar[str] = "hisim.components.controller_l1_battery.BatteryController"
+    CHP_CLASS: ClassVar[str] = "hisim.components.advanced_fuel_cell.CHP"
+    CHP_CONTROLLER_CLASS: ClassVar[str] = "hisim.components.controller_l1_chp.CHPController"
     MANAGER_CLASS: ClassVar[str] = "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem"
 
 
-@lru_cache(maxsize=None)
+@cache
 def class_of(class_path: str) -> Type[Any]:
     """Return the component class a dotted path names, as a file may spell it through a package that re-exports it."""
     module_name, _, class_name = class_path.rpartition(".")
@@ -70,7 +67,7 @@ def class_of(class_path: str) -> Type[Any]:
     return component_class
 
 
-@lru_cache(maxsize=None)
+@cache
 def kind_of(class_path: str) -> Type[Any]:
     """Return the one kind base class of a component class named by its dotted path."""
     return ComponentKinds.of(class_of(class_path))
@@ -113,7 +110,7 @@ def source_of(item: Any) -> Tuple[str, str | None]:
 
 
 def twin_files() -> List[Path]:
-    """Return every recorded twin, grouped variant, composed file and RenoVisor fixture twin."""
+    """Return every recorded twin, composed file and RenoVisor fixture twin."""
     files = sorted(Fleet.ENERGY_SYSTEMS.glob("*.energy_system.yaml"))
     files += sorted(Fleet.RENOVISOR_TWINS.rglob("*.energy_system.yaml"))
     files += sorted(Fleet.TEST_TWINS.glob("*.energy_system.yaml"))
@@ -181,8 +178,6 @@ def test_every_dispatch_that_commands_an_input_targets_a_controller() -> None:
                         continue
                     source_name, _ = source_of(item)
                     component = dispatch.get("target_component") or source_name
-                    if path.name == Fleet.CHP_DISPATCH_EXCEPTION[0] and source_name in Fleet.CHP_DISPATCH_EXCEPTION[1]:
-                        continue
                     if kinds.get(component) not in Fleet.CONTROLLER_KINDS:
                         faults.append(f"{path.name}: {target_name} dispatch of {item.get('from')} targets {component}")
     assert not faults, "dispatch back-channels into devices:\n" + "\n".join(sorted(set(faults)))
@@ -206,6 +201,25 @@ def test_every_battery_of_a_recorded_twin_has_its_l1_controller() -> None:
     assert not faults, "batteries without their L1 controller:\n" + "\n".join(sorted(set(faults)))
 
 
+def test_every_chp_of_a_recorded_twin_has_its_l1_controller() -> None:
+    """Catches a CHP whose power target is again wired straight to the energy manager."""
+    faults: List[str] = []
+    for path in twin_files():
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for scope in component_scopes(document):
+            classes = classes_of(scope)
+            chps = [name for name, class_path in classes.items() if class_path == Fleet.CHP_CLASS]
+            if not chps:
+                continue
+            controllers = {name for name, class_path in classes.items() if class_path == Fleet.CHP_CONTROLLER_CLASS}
+            for chp in chps:
+                inputs = scope[chp].get("inputs", [])
+                if not any(isinstance(item, str) and item in controllers for item in inputs):
+                    faults.append(f"{path.name}: {chp} has no {Fleet.CHP_CONTROLLER_CLASS}")
+    assert not faults, "CHPs without their L1 controller:\n" + "\n".join(sorted(set(faults)))
+
+
+@pytest.mark.base
 def test_every_controllable_assembly_output_names_a_controller_component() -> None:
     """Catches the assembly library offering a device input as the target of an L2 dispatch signal."""
     faults: List[str] = []
@@ -219,8 +233,9 @@ def test_every_controllable_assembly_output_names_a_controller_component() -> No
             controllable = port["controllable"]
             if "target_input" not in controllable:
                 continue
-            target = controllable.get("target_component")
-            if target is None or kinds.get(target) not in Fleet.CONTROLLER_KINDS:
+            # Without a target of its own the signal goes to the component whose output is offered, as a car's charger.
+            target = controllable.get("target_component", port["output"].split(".")[0])
+            if kinds.get(target) not in Fleet.CONTROLLER_KINDS:
                 faults.append(f"{path.name}: {port_name} targets {target!r}")
     assert not faults, "assembly dispatch targets that are not controllers:\n" + "\n".join(sorted(set(faults)))
 

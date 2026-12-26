@@ -1,10 +1,9 @@
 """Assemblies: composing an energy system from tested, parameterised fragments (lean v1).
 
 ``roadmap/declarative_energy_systems/assemblies_spec.md``, §13.1 (D26). An assembly is a fragment
-of an energy system in a file of its own, ``<family>/<name>.assembly.yaml``; an energy-system file of
-schema version 4 imports assemblies under ``imports``, and :func:`~.expansion.expand_imports` turns
-every import into ordinary components of one flat file before anything else sees it. Assemblies are
-flat in v1; the constructs §13.1 cuts are refused by name (``EF-73``).
+of an energy system in a file of its own, ``<family>/<name>.assembly.yaml``; an energy-system file
+imports assemblies under ``imports``, and :func:`~.expansion.expand_imports` turns every import into
+ordinary components of one flat file before anything else sees it. Assemblies are flat in v1; the constructs §13.1 cuts are refused by name (``EF-73``).
 
 The modules follow the stages of §2.3:
 

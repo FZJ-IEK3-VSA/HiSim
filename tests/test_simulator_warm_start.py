@@ -22,9 +22,9 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.setup_rules.kinds import SetupKind
 
 pytestmark = pytest.mark.base
 
@@ -230,4 +230,4 @@ class TestTheFirstPassReadsThePreviousStep:
         passes = reader.passes_per_step()
 
         assert passes[0] == 3
-        assert {timestep: passes[timestep] for timestep in range(1, 24)} == {timestep: 1 for timestep in range(1, 24)}
+        assert {timestep: passes[timestep] for timestep in range(1, 24)} == dict.fromkeys(range(1, 24), 1)

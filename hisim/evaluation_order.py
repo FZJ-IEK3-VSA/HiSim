@@ -65,9 +65,9 @@ class ConstraintGraph:
             The groups, ordered by their first position.
         """
         reachable: Dict[int, Set[int]] = {}
-        for start in predecessors:
+        for start, direct_predecessors in predecessors.items():
             seen: Set[int] = set()
-            stack = list(predecessors[start])
+            stack = list(direct_predecessors)
             while stack:
                 position = stack.pop()
                 if position not in seen:

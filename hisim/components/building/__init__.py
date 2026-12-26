@@ -15,7 +15,7 @@ The module contains the following classes:
     6. class Window - taken from the RC simulator project, calculates for example solar gains through windows.
     7. class BuildingModelParameters - computes the model parameters of the building from its building description
     8. class BuildingDescription - every quantity the model parameters need, in final form; a TABULA building gets
-       it from the TABULA building derivation (BuildingDescription.from_tabula)
+       it from the TABULA building derivation (TabulaBuildingDerivation(config).description)
 
 Note on the EPISCOPE/TABULA project:
      Ths project involves a collection of multiple typologies of residences from 12 European countries, listing among others,
@@ -55,20 +55,69 @@ Note on the package layout:
     ``hisim.components.building.Building`` (and the other classes) keep resolving both
     for Python imports and for the fully-qualified classname strings stored in committed
     scenario JSONs.
+    ``rc_network.py`` holds ``BuildingRcNetwork``, the 5R1C network arithmetic (conductances,
+    node temperatures, losses, theoretical demand) that ``Building`` inherits as a mixin; it is
+    not re-exported, because ``Building`` carries its methods.
 
 """
 
-from hisim.components.building.building import Building, BuildingState
-from hisim.components.building.config import BuildingConfig
-from hisim.components.building.description import (
-    BuildingDescription,
-    ElementDescription,
-    OpaqueElementDescription,
-    WindowDescription,
-)
-from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
-from hisim.components.building.tabula_derivation import ZeroReferenceWindowAreaError
-from hisim.components.building.window import Window
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any, Dict, List
+
+if TYPE_CHECKING:
+    from hisim.components.building.building import Building, BuildingState
+    from hisim.components.building.config import BuildingConfig
+    from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription
+    from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
+    from hisim.components.building.tabula_derivation import ZeroReferenceWindowAreaError
+    from hisim.components.building.window import Window
+
+#: Public names re-exported from one of the package's submodules, and where each lives.
+_MODULE_PER_NAME: Dict[str, str] = {
+    "Building": "hisim.components.building.building",
+    "BuildingConfig": "hisim.components.building.config",
+    "BuildingDescription": "hisim.components.building.description",
+    "BuildingModelParameters": "hisim.components.building.model_parameters",
+    "BuildingState": "hisim.components.building.building",
+    "CellarCondition": "hisim.components.building.model_parameters",
+    "ElementDescription": "hisim.components.building.description",
+    "OpaqueElementDescription": "hisim.components.building.description",
+    "Window": "hisim.components.building.window",
+    "WindowDescription": "hisim.components.building.description",
+    "ZeroReferenceWindowAreaError": "hisim.components.building.tabula_derivation",
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve a lazily re-exported public name on first access (PEP 562).
+
+    Args:
+        name: the attribute asked of this package.
+
+    Returns:
+        Any: the class of that name.
+
+    Raises:
+        AttributeError: if this package has no such name.
+    """
+    module_name = _MODULE_PER_NAME.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(importlib.import_module(module_name), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> List[str]:
+    """List the lazy names beside the ones already bound.
+
+    Returns:
+        List[str]: the package's attribute names.
+    """
+    return sorted(set(globals()) | set(_MODULE_PER_NAME))
+
 
 __authors__ = "Vitor Hugo Bellotto Zago"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

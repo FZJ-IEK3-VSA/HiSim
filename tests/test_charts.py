@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime
 import tempfile
-
+from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,10 +17,9 @@ import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.postprocessing.charts import BarChart, Carpet, Line
 from hisim.postprocessing.chartbase import AxisUnit, Chart
+from hisim.postprocessing.charts import BarChart, Carpet, Line
 from hisim.simulationparameters import FigureFormat
-
 
 pytestmark: pytest.MarkDecorator = pytest.mark.base
 
@@ -86,7 +85,7 @@ def test_carpet_month_marks_lie_at_the_month_boundaries_and_names_between_them()
     x_axis = Carpet.x_axis_ticks(datetime.datetime(2021, 1, 1), 365)
     assert x_axis.boundaries == [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365]
     assert len(x_axis.labels) == len(x_axis.boundaries) - 1 == 12
-    for start, end, position in zip(x_axis.boundaries, x_axis.boundaries[1:], x_axis.label_positions):
+    for (start, end), position in zip(pairwise(x_axis.boundaries), x_axis.label_positions, strict=True):
         assert position == (start + end) / 2
 
 
@@ -138,10 +137,10 @@ def test_a_carpet_is_drawn_for_every_step_above_an_hour_that_divides_a_day(tmp_p
     timesteps_per_day = 24 // hours_per_step
     data = pd.Series(np.arange(7 * timesteps_per_day, dtype=float))
 
-    entry = carpet.plot(xdims=7, data_in_self_units=data, window_start=datetime.datetime(2021, 7, 1))
+    output_path = carpet.plot(xdims=7, data_in_self_units=data, window_start=datetime.datetime(2021, 7, 1))
 
-    assert entry is not None
-    assert Path(entry.file_path).is_file()
+    assert output_path is not None
+    assert Path(output_path).is_file()
 
 
 class _ChartFixture(NamedTuple):

@@ -13,11 +13,13 @@
     "comment_WOOD_CHIPS": "was 50 - 400 EUR/t; / 4333 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ/t fresh mass at 15 % water content per UBA factsheet 2024, i.e. 4.18 GJ per bulk m3 at 268 kg/m3) = 0.01154 - 0.09231 EUR/kWh. Until hisim-cost-data-l07.15 the heating value had been read as 15.6 GJ/m3 (17333 kWh/t) and the band was 0.00288 - 0.02308.",
     "WOOD_CHIPS": [0.01154, 0.09231],
     "DISTRICT_HEATING": [0.04, 0.35],
-    "HYDROGEN": [0.05, 0.60]
+    "HYDROGEN": [0.05, 0.60],
+    "LPG": [0.05, 0.40]
   },
   "equivalent_annual_cost_per_m2_range": [5.0, 80.0],
   "levelized_cost_of_heat_range": [0.05, 0.50],
   "maintenance_to_investment_npv_ratio_range": [0.02, 0.80],
-  "band_width_max_over_min_warn": 3.5,
+  "comment_band_width_over_gross_costs_warn": "The width of the total's band, (max - min) / gross costs, the gross costs being all costs before credits. A band around its best estimate with max/min = 3.5 is 2 * (3.5 - 1) / (3.5 + 1) = 1.1 best estimates wide, and without credits the best estimate is the gross costs.",
+  "band_width_over_gross_costs_warn": 1.1,
   "reconciliation_tolerance": 1e-6
 }

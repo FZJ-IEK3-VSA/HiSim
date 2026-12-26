@@ -4,7 +4,7 @@ A calculation -- one run of ``hisim_main``, of ``run_energy_system`` or of the R
 ``Calculation`` -- may write in exactly two kinds of place (owner decision of 2026-09-26, bead
 hisim-renovisor-translator-epc.23):
 
-* **its result directory**, the fresh directory :class:`~hisim.result_path_provider.ResultPathProviderSingleton`
+* **its result directory**, the fresh directory :class:`~hisim.result_path_provider.ResultPathProvider`
   hands out for it (or the directory its caller named: a RenoVisor job directory, a test's
   directory). Nothing the next calculation needs may live there, so the caller can delete it whole
   once it has copied what it wants. A result directory below ``hisim/inputs`` is refused: the
@@ -13,9 +13,9 @@ hisim-renovisor-translator-epc.23):
   directories of the parameters' resolved ``cache_locations()`` -- their own ``cache_directories``,
   else the ordered list in ``HISIM_CACHE_DIRECTORIES`` a container sets, else ``cache_dir_path``.
 
-Everything else -- the repository tree, ``hisim/inputs`` (bar the default cache below it), the
-working directory, the home directory, the system temporary directory, an installed package -- is a
-*stray write*, and this module refuses it at runtime.
+Everything else -- the repository tree, ``hisim/inputs`` at every depth, the working directory,
+the home directory, the system temporary directory, an installed package -- is a *stray write*,
+and this module refuses it at runtime.
 
 **The registry.** Where a calculation may write is one list, :class:`CalculationDirectories`, which
 the calculation owns: :class:`hisim.calculation_scope.CalculationScope` creates one per
@@ -34,10 +34,10 @@ writers, matplotlib's ``savefig`` -- they all end in one of those), ``os.mkdir``
 ``os.utime`` and ``os.chown``, links, ``os.truncate``, the ``shutil`` copy, move, remove and
 archive functions, and ``sqlite3.connect`` (allowed outside the registry's directories only when
 the database is opened read-only, ``file:...?mode=ro``). Writing to a device file (``os.devnull``,
-a character or block device below ``/dev``) is allowed; anything else below ``/dev`` -- ``/dev/shm``
-is an ordinary directory -- is not. The hook cannot be removed again, so it is installed once,
-lazily, the first time a guard is switched on -- a process that never runs a calculation (a plain
-unit test) never gets it -- and it consults a context-local *active guard* that
+the Windows NUL device, a character or block device below ``/dev``) is allowed; anything else below
+``/dev`` -- ``/dev/shm`` is an ordinary directory -- is not. The hook cannot be removed again, so it
+is installed once, lazily, the first time a guard is switched on -- a process that never runs a
+calculation (a plain unit test) never gets it -- and it consults a context-local *active guard* that
 :meth:`WriteGuard.calculation` sets for the length of one calculation. Without an active guard the
 hook returns at once. Reading is never restricted.
 
@@ -76,7 +76,7 @@ each redirect is derived from the registry whenever it changes:
 without an audit event. HiSim starts two during a calculation, and both are pointed at the
 calculation's directories: the local LoadProfileGenerator, which computes in its own directory below
 the cache directory, next to the binaries it is copied from (see
-:mod:`hisim.components.pylpg_workspace`), and Graphviz's ``dot``, which writes the system chart
+:mod:`hisim.lpg.workspace`), and Graphviz's ``dot``, which writes the system chart
 straight into the result directory (:meth:`hisim.postprocessing.system_chart.SystemChart.render_png`).
 Nor are writes through a file descriptor opened *before* the calculation started: the check is made
 when a file is opened, so a descriptor opened earlier and written during the calculation passes
@@ -99,9 +99,10 @@ import sysconfig
 import tempfile
 import threading
 import urllib.parse
+from collections.abc import Hashable
 from contextvars import ContextVar
 from types import FrameType
-from typing import Any, ClassVar, Dict, Hashable, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
 
@@ -206,8 +207,8 @@ class CalculationDirectories:
     nothing outside a calculation; the scope and the tests may use the instance methods directly.
     """
 
-    #: Where HiSim keeps the data it ships. A result directory below it is refused; the default
-    #: cache below it (``hisim/inputs/cache``) is a cache directory, which is the one exception.
+    #: Where HiSim keeps the data it ships. Neither a result directory nor a cache directory may
+    #: lie below it.
     INPUTS_DIRECTORY: ClassVar[str] = _normalize(os.path.join(os.path.dirname(os.path.abspath(__file__)), "inputs"))
 
     def __init__(self) -> None:
@@ -264,33 +265,56 @@ class CalculationDirectories:
     # Registering
     # ----------------------------------------------------------------------------------------------
 
+    @classmethod
+    def _outside_inputs(cls, directory: Union[str, "os.PathLike[str]"], remedy: str) -> str:
+        """Return the normalized directory, refusing one that is or lies below ``hisim/inputs``.
+
+        Args:
+            directory: The result or cache directory of a run.
+            remedy: What the user can do instead; it ends the error message.
+
+        Raises:
+            CalculationDirectoryError: When the directory is or lies below ``hisim/inputs``.
+        """
+        root = _normalize(directory)
+        if root == cls.INPUTS_DIRECTORY or root.startswith(cls.INPUTS_DIRECTORY + os.sep):
+            raise CalculationDirectoryError(
+                f"The directory '{directory}' lies below '{cls.INPUTS_DIRECTORY}', the data HiSim ships, and a calculation writes nothing there. {remedy}"
+            )
+        return root
+
     def add_result_directory(self, directory: Union[str, "os.PathLike[str]"]) -> str:
         """Register a result directory of this calculation; the first one is *the* result directory.
 
         Raises:
             CalculationDirectoryError: When the directory lies below ``hisim/inputs``.
         """
-        root = _normalize(directory)
-        if root == self.INPUTS_DIRECTORY or root.startswith(self.INPUTS_DIRECTORY + os.sep):
-            raise CalculationDirectoryError(
-                f"The result directory '{directory}' lies below '{self.INPUTS_DIRECTORY}', the data HiSim "
-                "ships; a calculation's results go to a directory of their own. Point the run's "
-                "result_directory elsewhere."
-            )
+        root = self._outside_inputs(directory, "Point the run's result_directory elsewhere.")
         if root not in self._result_directories:
             self._result_directories.append(root)
             self._changed()
         return root
 
     def add_cache_directories(self, directories: Iterable[Optional[Union[str, "os.PathLike[str]"]]]) -> None:
-        """Register cache directories of this calculation; empty entries are skipped."""
+        """Register cache directories of this calculation; empty entries are skipped.
+
+        Raises:
+            CalculationDirectoryError: When a directory equals or lies below ``hisim/inputs``.
+        """
+        pending: List[str] = []
         for directory in directories:
             if not directory:
                 continue
-            root = _normalize(directory)
-            if root not in self._cache_directories:
-                self._cache_directories.append(root)
-        self._changed()
+            root = self._outside_inputs(
+                directory,
+                "Point cache_directories or HISIM_CACHE_DIRECTORIES elsewhere. The cache of an older HiSim keeps its "
+                "entries when you move it to the root of the checkout: mv hisim/inputs/cache .hisim-cache",
+            )
+            if root not in self._cache_directories and root not in pending:
+                pending.append(root)
+        if pending:
+            self._cache_directories.extend(pending)
+            self._changed()
 
     def _take_claim(self, claimant: str) -> None:
         """Refuse a claim by a second claimant: one calculation, one result directory."""
@@ -596,9 +620,22 @@ class WriteGuard:
         return self.directories.allowed_directories
 
     @staticmethod
-    def _is_device(path: str) -> bool:
-        """Whether *path* is ``os.devnull`` or an existing character or block device."""
-        if path == os.devnull:
+    def _is_windows_null_device(path: str) -> bool:
+        r"""Whether *path* spells the Windows NUL device (``nul``, ``NUL``, ``\\.\nul``, ``<dir>\nul``).
+
+        Every ``\\?\`` extended-length path and UNC path (``\\server\share\...``) is refused:
+        under ``\\`` only the exact device path ``\\.\nul`` is recognized. Win32 aliases such as
+        ``nul.txt`` or ``nul.`` stay fail-closed.
+        """
+        text = path.casefold().replace("/", "\\")
+        if text.startswith("\\\\"):
+            return text == "\\\\.\\nul"
+        return text == "nul" or text.endswith("\\nul")
+
+    @classmethod
+    def _is_device(cls, path: str) -> bool:
+        """Whether *path* is ``os.devnull``, the Windows NUL device or an existing device below ``/dev``."""
+        if path == os.devnull or (os.name == "nt" and cls._is_windows_null_device(path)):
             return True
         if os.name != "posix" or not path.startswith("/dev/"):
             return False
@@ -625,6 +662,9 @@ class WriteGuard:
         if self._is_device(path):
             return True
         target = _normalize(path)
+        inputs_directory = CalculationDirectories.INPUTS_DIRECTORY
+        if target == inputs_directory or target.startswith(inputs_directory + os.sep):
+            return False
         roots = self.directories.allowed_directories
         for root in roots:
             if target == root or target.startswith(root + os.sep):
@@ -819,8 +859,8 @@ class WriteGuard:
         guard = cls(label=label, directories=directories, mode=cls.mode_from_environment() if mode is None else mode)
         cls._install_hook()
         # The first gettempdir() of a process probes the candidate directories by creating and
-        # deleting a file in each; a library imported mid-calculation (portalocker evaluates it as a
-        # default argument) would otherwise make that probe the calculation's write. It is the
+        # deleting a file in each; a library imported mid-calculation that evaluates it as a
+        # default argument would otherwise make that probe the calculation's write. It is the
         # interpreter's, it leaves nothing behind, and it happens here, before the guard is on.
         tempfile.gettempdir()
         token = cls._active.set(guard)

@@ -6,21 +6,20 @@ and the heater, a device without limits or losses, delivers what it is told.
 """
 from __future__ import annotations
 
-# Owned
-from typing import ClassVar, List
 from dataclasses import dataclass
-from dataclasses_json import dataclass_json
+from typing import ClassVar, List
+
 import pandas as pd
+from dataclasses_json import dataclass_json
+
 import hisim.component as cp
+from hisim import loadtypes as lt, utils
 from hisim.component import StatelessComponent
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.simulationparameters import SimulationParameters
-from hisim import loadtypes as lt
-from hisim.energy_port import EnergyPort
-from hisim import utils
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -151,17 +150,6 @@ class IdealizedElectricHeaterController(StatelessComponent, cp.L1ControllerCompo
             Its report title.
         """
         return ["Idealized Electric Heater Controller"]
-
-    @staticmethod
-    def get_cost_capex(
-        config: IdealizedHeaterControllerConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Return no investment: the controller is control logic, not a device.
-
-        Returns:
-            The zero investment.
-        """
-        return CapexCostDataClass.get_default_capex_cost_data_class()
 
 
 class IdealizedElectricHeater(cp.PhysicsComponent):
@@ -338,21 +326,6 @@ class IdealizedElectricHeater(cp.PhysicsComponent):
         stsv.set_output_value(self.heat_drawn_for_cooling_channel, max(0.0, -thermal_power_delivered_in_watt))
         stsv.set_output_value(self.electricity_consumption_channel, heating_in_watt)
         stsv.set_output_value(self.heat_to_ambient_channel, max(0.0, -thermal_power_delivered_in_watt))
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(config: IdealizedHeaterConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

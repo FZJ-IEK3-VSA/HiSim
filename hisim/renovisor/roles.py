@@ -1,0 +1,741 @@
+"""Role-based target mapping, system names, and writer for RenoVisor energy-system translations."""
+
+from dataclasses import dataclass, replace
+from enum import Enum
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Tuple
+
+from hisim.renovisor.translate_editor import ConstructorSwap, ConstructorSwaps, DocumentPaths, Edit, EditKind, SystemEditor, TranslateError, default_assembly_resolver
+from hisim.renovisor.vocabulary import ThermalElement
+
+
+class WriteOrigin(str, Enum):
+    """How a value written into the translated energy system was obtained from the request."""
+
+    REQUEST_DIRECT = "request_direct"
+    REQUEST_CONVERTED = "request_converted"
+    REQUEST_DEFAULT = "request_default"
+    TRANSLATOR_CHOICE = "translator_choice"
+
+
+class ProvenanceSpec(NamedTuple):
+    """How a translation stage obtained one value it is about to write.
+
+    Args:
+        origin: Whether the value was copied, converted, defaulted, or chosen by the translator.
+        sources: Request paths that fed the decision mapped to the values as sent (``None`` when unstated).
+        rule: One sentence stating how the value was obtained from the sources.
+    """
+
+    origin: WriteOrigin
+    sources: Mapping[str, Any]
+    rule: str
+
+
+@dataclass(frozen=True)
+class WriteProvenance:
+    """Provenance of one value written into the translated energy system.
+
+    Args:
+        field: Target string of the written field, constructor argument or import.
+        value: Value as written into the energy-system document.
+        origin: Whether the value was copied 1:1, converted, defaulted, or chosen by the translator.
+        sources: Request paths that fed the decision mapped to the values as sent (``None`` when unstated).
+        rule: One sentence stating how *value* was obtained from *sources*, naming the winner when sources compete.
+    """
+
+    field: str
+    value: Any
+    origin: WriteOrigin
+    sources: Mapping[str, Any]
+    rule: str
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the provenance record as a plain JSON-serialisable dictionary."""
+        return {
+            "field": self.field,
+            "value": self.value,
+            "origin": self.origin.value,
+            "sources": dict(self.sources),
+            "rule": self.rule,
+        }
+
+
+class WriteRole(str, Enum):
+    """Logical roles a translation stage writes to, independent of base-file layout.
+
+    Each member names one logical target in a dwelling's energy system -- a site building field,
+    a heating parameter, a domestic hot-water parameter, a parameter of a solar array, the presence
+    of the solar arrays or of the battery with its energy manager, or a solar-thermal parameter. A target table maps each role to the concrete
+    component field, constructor swap or import of the selected base file.
+    """
+
+    SITE_BUILDING_CONSTRUCTOR = "site.Building.for_tabula_code"
+    SITE_WEATHER_CONSTRUCTOR = "site.Weather.for_location"
+    SITE_OCCUPANCY_CONSTRUCTOR = "site.Household.for_household"
+
+    SITE_BUILDING_ROOF_U_VALUE = "site.Building.roof_u_value_in_watt_per_m2_per_kelvin"
+    SITE_BUILDING_FACADE_U_VALUE = "site.Building.facade_u_value_in_watt_per_m2_per_kelvin"
+    SITE_BUILDING_FLOOR_U_VALUE = "site.Building.floor_u_value_in_watt_per_m2_per_kelvin"
+    SITE_BUILDING_WINDOW_U_VALUE = "site.Building.window_u_value_in_watt_per_m2_per_kelvin"
+    SITE_BUILDING_DOOR_U_VALUE = "site.Building.door_u_value_in_watt_per_m2_per_kelvin"
+
+    SITE_BUILDING_ROOF_AREA = "site.Building.roof_area_in_m2"
+    SITE_BUILDING_FACADE_AREA = "site.Building.facade_area_in_m2"
+    SITE_BUILDING_FLOOR_AREA = "site.Building.floor_area_in_m2"
+    SITE_BUILDING_WINDOW_AREA = "site.Building.window_area_in_m2"
+    SITE_BUILDING_DOOR_AREA = "site.Building.door_area_in_m2"
+
+    SITE_ROOM_SET_TEMPERATURE = "site.RoomThermostat.set_heating_temperature_in_celsius"
+    SITE_ROOM_COOLING_SET_TEMPERATURE = "site.RoomThermostat.set_cooling_temperature_in_celsius"
+    SITE_EMITTER_HEATING_SYSTEM = "site.HeatDistributionController.heating_system"
+    SITE_EMITTER_DESIGN_LOAD = "site.HeatDistributionController.emitter_design_load_in_watt"
+    SITE_EMITTER_DESIGN_SUPPLY_CLASS = "site.HeatDistributionController.emitter_design_supply_class"
+
+    GAS_METER_SUPPLY = "site.GasMeter.gas_supply"
+
+    HEATING_BOILER_TYPE = "heating.boiler_type"
+    HEATING_FLOW_TEMPERATURE = "heating.flow_temperature_in_celsius"
+    HEATING_RATED_POWER = "heating.rated_power_in_watt"
+    HEATING_HEAT_PUMP_POWER = "heating.heat_pump_power_in_watt"
+    HEATING_SCOP_W35 = "heating.scop_en14825_w35"
+    HEATING_SCOP_W55 = "heating.scop_en14825_w55"
+    HEATING_BUFFER_VOLUME = "heating.buffer_volume_in_liter"
+    HEATING_BACKUP_ROD_POWER = "heating.heating_rod_power_in_watt"
+    HEATING_INSTALLATION_YEAR = "heating.installation_year"
+    HEATING_DOMESTIC_HOT_WATER = "heating.domestic_hot_water"
+
+    DHW_STORAGE_VOLUME = "dhw.storage_volume_in_liter"
+    DHW_HEAT_TRANSFER_COEFFICIENT = "dhw.heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
+
+    PV_PRESENT = "pv.present"
+    PV_POWER = "pv.power_in_watt"
+    PV_AZIMUTH = "pv.azimuth"
+    PV_INSTALLATION_YEAR = "pv.installation_year"
+    PV_TILT = "pv.tilt"
+
+    BATTERY_PRESENT = "battery.present"
+    ENERGY_MANAGER_PRESENT = "energy_manager.present"
+    BATTERY_CAPACITY = "battery.capacity_in_kwh"
+    BATTERY_POWER = "battery.power_in_watt"
+
+    SOLAR_AREA = "solar.area_m2"
+    SOLAR_AZIMUTH = "solar.azimuth"
+    SOLAR_TILT = "solar.tilt"
+
+    COOLING_POINTS = "cooling.cooling_points"
+    COOLING_MINIMUM_POWER_SHARE = "cooling.minimum_power_share"
+    COOLING_TYPE = "cooling.air_conditioner_type"
+
+    @classmethod
+    def element_u_value(cls, element: ThermalElement) -> "WriteRole":
+        """Return the building U-value role for one envelope element."""
+        return ElementRoles.U_VALUE[element]
+
+    @classmethod
+    def element_area(cls, element: ThermalElement) -> "WriteRole":
+        """Return the building area role for one envelope element."""
+        return ElementRoles.AREA[element]
+
+
+class ElementRoles:
+    """The write roles of each envelope element: its U-value and its area on the building."""
+
+    U_VALUE: ClassVar[Mapping[ThermalElement, WriteRole]] = MappingProxyType(
+        {
+            ThermalElement.ROOF: WriteRole.SITE_BUILDING_ROOF_U_VALUE,
+            ThermalElement.FACADE: WriteRole.SITE_BUILDING_FACADE_U_VALUE,
+            ThermalElement.FLOOR: WriteRole.SITE_BUILDING_FLOOR_U_VALUE,
+            ThermalElement.WINDOW: WriteRole.SITE_BUILDING_WINDOW_U_VALUE,
+            ThermalElement.DOOR: WriteRole.SITE_BUILDING_DOOR_U_VALUE,
+        }
+    )
+
+    AREA: ClassVar[Mapping[ThermalElement, WriteRole]] = MappingProxyType(
+        {
+            ThermalElement.ROOF: WriteRole.SITE_BUILDING_ROOF_AREA,
+            ThermalElement.FACADE: WriteRole.SITE_BUILDING_FACADE_AREA,
+            ThermalElement.FLOOR: WriteRole.SITE_BUILDING_FLOOR_AREA,
+            ThermalElement.WINDOW: WriteRole.SITE_BUILDING_WINDOW_AREA,
+            ThermalElement.DOOR: WriteRole.SITE_BUILDING_DOOR_AREA,
+        }
+    )
+
+
+@dataclass(frozen=True)
+class SystemNames:
+    """Every component and subject name one translated energy system uses, spelled in one place.
+
+    Centralising the names removes repeated string literals across the translator, economics
+    context builder, emitter reach check, result builder, and package measure registry. A component of the house itself
+    has a plain name (``"Building"``), one inside an assembly the address of its import, the import's instance where it has
+    instances, and its member (``"heating-Boiler"``, ``"battery-battery-Battery"``).
+
+    Args:
+        building: Component name of the building.
+        room_thermostat: Component name of the room thermostat.
+        weather: Component name of the weather component.
+        occupancy: Component name of the household occupancy component.
+        heat_distribution_controller: Component name of the heat-distribution controller.
+        heating_curve_controller: Component name of the heating-curve controller.
+        generator: Component name of the space-heating generator.
+        buffer_storage: Component name of the space-heating buffer storage.
+        dhw_storage: Component name of the domestic hot-water cylinder.
+        pv: Component name of the photovoltaic array.
+        battery: Component name of the home battery.
+        solar_thermal: Component name of the solar-thermal collector.
+        cooling: Component name of the air conditioner.
+    """
+
+    building: str = "Building"
+    room_thermostat: str = "RoomThermostat"
+    weather: str = "Weather"
+    occupancy: str = "Household"
+    heat_distribution_controller: str = "HeatDistributionController"
+    heating_curve_controller: str = "HeatingCurveController"
+    generator: str = "heating-HeatPump"
+    buffer_storage: str = "heating-Buffer"
+    dhw_storage: str = "dhw-DHWStorage"
+    pv: str = "pv-pv_system-PVSystem"
+    battery: str = "battery-battery-Battery"
+    solar_thermal: str = "solar-Collector"
+    cooling: str = "cooling-AirConditioner"
+
+    def with_generator(self, generator: str) -> "SystemNames":
+        """Return a copy of these names with a different heat-generator component name."""
+        return replace(self, generator=generator)
+
+    def constructor_target(self, component: str, constructor: str, argument: str) -> str:
+        """Return the ``Component.constructor.name.argument`` report target string."""
+        return f"{component}.constructor.{constructor}.{argument}"
+
+
+class ComposedNames:
+    """The component addresses all composed houses share, for uses that do not depend on the heat generator."""
+
+    #: The addresses, with the heat pump as the generator until a base file is chosen.
+    SHARED: ClassVar[SystemNames] = SystemNames()
+
+
+@dataclass(frozen=True)
+class ImportParamTarget:
+    """One assembly-import parameter target in a composed base file.
+
+    Args:
+        import_key: Top-level import key (e.g. ``"heating"``, ``"pv"``, ``"battery"``).
+        parameter: Declared assembly parameter name.
+        instance: Optional named instance key (e.g. ``"pv_system"``, ``"battery"``).
+    """
+
+    import_key: str
+    parameter: str
+    instance: Optional[str] = None
+
+    def of_instance(self, instance: Optional[str]) -> "ImportParamTarget":
+        """Return the same parameter of another instance; of this one when *instance* is None."""
+        return self if instance is None else replace(self, instance=instance)
+
+    def location(self) -> str:
+        """Return the dotted document path and mapping-report target for this parameter."""
+        return DocumentPaths.import_parameter(self.import_key, self.parameter, self.instance)
+
+
+@dataclass(frozen=True)
+class FieldTarget:
+    """One field of a component's configuration.
+
+    Args:
+        component: The component's address, such as ``Building`` or ``heating-Boiler``.
+        field_name: The HiSim configuration field name.
+    """
+
+    component: str
+    field_name: str
+
+    def report_target(self) -> str:
+        """Return the ``Component.config.field`` string carried in mapping reports."""
+        return f"{self.component}.config.{self.field_name}"
+
+
+class ComposedRoleTable:
+    """Maps every :class:`WriteRole` to its site field, constructor swap, or import target in a composed file."""
+
+    #: Config field holding rated thermal output for each generator component class.
+    RATED_POWER_BY_CLASS: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "GenericBoiler": "maximal_thermal_power_in_watt",
+            "DistrictHeating": "connected_load_in_w",
+            "ElectricHeating": "maximum_electric_power_w",
+            "MoreAdvancedHeatPumpHPLib": "set_thermal_output_power_in_watt",
+        }
+    )
+
+    #: Constructor swaps keyed by their role.
+    CONSTRUCTORS: ClassVar[Mapping[WriteRole, ConstructorSwap]] = MappingProxyType(
+        {
+            WriteRole.SITE_BUILDING_CONSTRUCTOR: ConstructorSwaps.BUILDING,
+            WriteRole.SITE_WEATHER_CONSTRUCTOR: ConstructorSwaps.WEATHER,
+            WriteRole.SITE_OCCUPANCY_CONSTRUCTOR: ConstructorSwaps.OCCUPANCY,
+        }
+    )
+
+    #: The import that holds the heat generator.
+    HEATING_IMPORT: ClassVar[str] = "heating"
+
+    #: (base heating assembly, boiler_type) -> replacement heating assembly.
+    BOILER_ASSEMBLIES: ClassVar[Mapping[Tuple[str, str], str]] = MappingProxyType(
+        {
+            ("heating/gas_condensing_boiler", "CONVENTIONAL"): "heating/gas_conventional_boiler",
+            ("heating/oil_boiler", "CONDENSING"): "heating/oil_condensing_boiler",
+        }
+    )
+
+    #: Role -> its place in the import where that is neither a parameter nor the import's presence.
+    IMPORT_PLACES: ClassVar[Mapping[WriteRole, str]] = MappingProxyType(
+        {
+            WriteRole.HEATING_BOILER_TYPE: DocumentPaths.import_assembly(HEATING_IMPORT),
+            WriteRole.HEATING_INSTALLATION_YEAR: DocumentPaths.import_installation_year(HEATING_IMPORT),
+            WriteRole.HEATING_DOMESTIC_HOT_WATER: DocumentPaths.import_assembly("dhw"),
+            WriteRole.PV_INSTALLATION_YEAR: DocumentPaths.import_installation_year("pv", "pv_system"),
+        }
+    )
+
+    #: Presence roles -> (primary import key, all import keys dropped when absent, option name when present, when absent).
+    PRESENCE_IMPORTS: ClassVar[Mapping[WriteRole, Tuple[str, Tuple[str, ...], str, str]]] = MappingProxyType(
+        {
+            WriteRole.PV_PRESENT: ("pv", ("pv",), "present", "absent"),
+            WriteRole.BATTERY_PRESENT: ("battery", ("battery",), "present", "absent"),
+            WriteRole.ENERGY_MANAGER_PRESENT: ("control", ("control",), "present", "absent"),
+        }
+    )
+
+    IMPORT_PARAMS: ClassVar[Mapping[WriteRole, ImportParamTarget]] = MappingProxyType(
+        {
+            WriteRole.HEATING_FLOW_TEMPERATURE: ImportParamTarget("heating", "flow_temperature_in_celsius"),
+            WriteRole.HEATING_RATED_POWER: ImportParamTarget("heating", "power_in_watt"),
+            WriteRole.HEATING_HEAT_PUMP_POWER: ImportParamTarget("heating", "thermal_power_in_watt"),
+            WriteRole.HEATING_SCOP_W35: ImportParamTarget("heating", "scop_en14825_w35"),
+            WriteRole.HEATING_SCOP_W55: ImportParamTarget("heating", "scop_en14825_w55"),
+            WriteRole.HEATING_BUFFER_VOLUME: ImportParamTarget("heating", "buffer_volume_in_liter"),
+            WriteRole.HEATING_BACKUP_ROD_POWER: ImportParamTarget("heating", "heating_rod_power_in_watt"),
+            WriteRole.DHW_STORAGE_VOLUME: ImportParamTarget("dhw", "volume_in_liter"),
+            WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT: ImportParamTarget(
+                "dhw", "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
+            ),
+            WriteRole.PV_POWER: ImportParamTarget("pv", "power_in_watt", instance="pv_system"),
+            WriteRole.PV_AZIMUTH: ImportParamTarget("pv", "azimuth_in_degree", instance="pv_system"),
+            WriteRole.PV_TILT: ImportParamTarget("pv", "tilt_in_degree", instance="pv_system"),
+            WriteRole.BATTERY_CAPACITY: ImportParamTarget("battery", "capacity_in_kwh", instance="battery"),
+            WriteRole.BATTERY_POWER: ImportParamTarget("battery", "power_in_watt", instance="battery"),
+            WriteRole.GAS_METER_SUPPLY: ImportParamTarget("gas", "gas_supply"),
+            WriteRole.SOLAR_AREA: ImportParamTarget("solar", "area_in_m2"),
+            WriteRole.SOLAR_AZIMUTH: ImportParamTarget("solar", "azimuth_in_degree"),
+            WriteRole.SOLAR_TILT: ImportParamTarget("solar", "tilt_in_degree"),
+            WriteRole.COOLING_POINTS: ImportParamTarget("cooling", "cooling_points"),
+            WriteRole.COOLING_MINIMUM_POWER_SHARE: ImportParamTarget("cooling", "minimum_power_share"),
+            WriteRole.COOLING_TYPE: ImportParamTarget("cooling", "air_conditioner_type"),
+        }
+    )
+
+    def __init__(self, names: SystemNames) -> None:
+        """Build the composed role table for one composed base file's component addresses."""
+        self._names = names
+        self._site_fields: Dict[WriteRole, FieldTarget] = {
+            WriteRole.SITE_BUILDING_ROOF_U_VALUE: FieldTarget(names.building, "roof_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_FACADE_U_VALUE: FieldTarget(names.building, "facade_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_FLOOR_U_VALUE: FieldTarget(names.building, "floor_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_WINDOW_U_VALUE: FieldTarget(names.building, "window_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_DOOR_U_VALUE: FieldTarget(names.building, "door_u_value_in_watt_per_m2_per_kelvin"),
+            WriteRole.SITE_BUILDING_ROOF_AREA: FieldTarget(names.building, "roof_area_in_m2"),
+            WriteRole.SITE_BUILDING_FACADE_AREA: FieldTarget(names.building, "facade_area_in_m2"),
+            WriteRole.SITE_BUILDING_FLOOR_AREA: FieldTarget(names.building, "floor_area_in_m2"),
+            WriteRole.SITE_BUILDING_WINDOW_AREA: FieldTarget(names.building, "window_area_in_m2"),
+            WriteRole.SITE_BUILDING_DOOR_AREA: FieldTarget(names.building, "door_area_in_m2"),
+            WriteRole.SITE_ROOM_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_heating_temperature_in_celsius"),
+            WriteRole.SITE_ROOM_COOLING_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_cooling_temperature_in_celsius"),
+            WriteRole.SITE_EMITTER_HEATING_SYSTEM: FieldTarget(names.heat_distribution_controller, "heating_system"),
+            WriteRole.SITE_EMITTER_DESIGN_LOAD: FieldTarget(names.heat_distribution_controller, "emitter_design_load_in_watt"),
+            WriteRole.SITE_EMITTER_DESIGN_SUPPLY_CLASS: FieldTarget(
+                names.heat_distribution_controller, "emitter_design_supply_class"
+            ),
+        }
+        #: The roles whose value the translator reads back from the expanded system -> the field that holds it there.
+        self._expanded_fields: Dict[WriteRole, FieldTarget] = {
+            WriteRole.HEATING_HEAT_PUMP_POWER: FieldTarget(names.generator, "set_thermal_output_power_in_watt"),
+            WriteRole.HEATING_BUFFER_VOLUME: FieldTarget(names.buffer_storage, "volume_heating_water_storage_in_liter"),
+            WriteRole.HEATING_BACKUP_ROD_POWER: FieldTarget(names.generator, "heating_rod_rated_electrical_power_in_watt"),
+        }
+
+    @property
+    def names(self) -> SystemNames:
+        """Return the expanded component addresses this table targets."""
+        return self._names
+
+    def field_target(self, role: WriteRole, *, generator_class: Optional[str] = None) -> FieldTarget:
+        """Return the field that holds the value of a heating rating in the expanded system.
+
+        The ratings are the generator's rated power, a heat pump's power and backup rod, and the buffer's volume, which the
+        report compares with what a plan states. Example: the boiler's power is written to ``imports.heating.parameters.power_in_watt`` and read at
+        ``heating-Boiler.config.maximal_thermal_power_in_watt``.
+
+        Args:
+            role: The role to read.
+            generator_class: The class of the heat generator, which decides the name of its rated-power field.
+
+        Raises:
+            KeyError: When *role* is none of these ratings, or the generator's class is missing or unknown.
+        """
+        if role is WriteRole.HEATING_RATED_POWER:
+            if generator_class is None:
+                raise KeyError("HEATING_RATED_POWER needs the generator's class to name its field")
+            return FieldTarget(self._names.generator, self.RATED_POWER_BY_CLASS[generator_class])
+        return self._expanded_fields[role]
+
+    def site_field_target(self, role: WriteRole) -> Optional[FieldTarget]:
+        """Return the site component field target when *role* writes a top-level site component."""
+        return self._site_fields.get(role)
+
+    def import_param_target(self, role: WriteRole) -> Optional[ImportParamTarget]:
+        """Return the import parameter target when *role* writes an assembly parameter."""
+        return self.IMPORT_PARAMS.get(role)
+
+    def constructor_target(self, role: WriteRole) -> ConstructorSwap:
+        """Return the constructor swap one constructor role maps to."""
+        return self.CONSTRUCTORS[role]
+
+    def target_of(
+        self,
+        role: WriteRole,
+        *,
+        argument: Optional[str] = None,
+        instance: Optional[str] = None,
+    ) -> str:
+        """Return the mapping-report target string for one role in a composed file, of one named instance where given.
+
+        Example: the array ``azimuth_180_tilt_30`` takes its power at ``imports.pv.instances.azimuth_180_tilt_30.power_in_watt``.
+        """
+        if role in self.CONSTRUCTORS:
+            swap = self.constructor_target(role)
+            if argument is None:
+                raise ValueError(f"constructor role {role.value!r} requires an argument name")
+            return self._names.constructor_target(swap.component_key, swap.constructor, argument)
+        if role in self.PRESENCE_IMPORTS:
+            return DocumentPaths.import_presence(self.PRESENCE_IMPORTS[role][0])
+        if role is WriteRole.PV_INSTALLATION_YEAR and instance is not None:
+            return DocumentPaths.import_installation_year("pv", instance)
+        if role in self.IMPORT_PLACES:
+            return self.IMPORT_PLACES[role]
+        if role in self.IMPORT_PARAMS:
+            return self.IMPORT_PARAMS[role].of_instance(instance).location()
+        return self._site_fields[role].report_target()
+
+    @classmethod
+    def composed_report_target(cls, role: WriteRole, *, argument: Optional[str] = None, instance: Optional[str] = None) -> str:
+        """Return the composed-file mapping-report target string for one role."""
+        return cls(ComposedNames.SHARED).target_of(role, argument=argument, instance=instance)
+
+    #: House-block field name -> composed report target for solar thermal collector faces.
+    SOLAR_FIELD_TARGETS: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "area_m2": IMPORT_PARAMS[WriteRole.SOLAR_AREA].location(),
+            "azimuth": IMPORT_PARAMS[WriteRole.SOLAR_AZIMUTH].location(),
+            "tilt": IMPORT_PARAMS[WriteRole.SOLAR_TILT].location(),
+        }
+    )
+
+    def all_roles(self) -> Tuple[WriteRole, ...]:
+        """Return every role mapped by this table."""
+        return tuple(
+            list(self._site_fields.keys())
+            + list(self.IMPORT_PARAMS.keys())
+            + list(self.CONSTRUCTORS.keys())
+            + list(self.PRESENCE_IMPORTS.keys())
+            + list(self.IMPORT_PLACES.keys())
+        )
+
+
+class RoleWriter:
+    """Applies logical role writes to a :class:`SystemEditor` through a :class:`ComposedRoleTable`.
+
+    Translation stages call this writer with :class:`WriteRole` values instead of component keys
+    and field names, keeping edits, report targets, and existence checks consistent in one place.
+
+    Args:
+        editor: Mutable working copy of the base energy-system document.
+        names: The address of each device's component, which the table of targets is built from.
+        edits: Mutable edit log appended on every write, swap, or selection.
+    """
+
+    def __init__(
+        self,
+        editor: SystemEditor,
+        names: SystemNames,
+        edits: List[Edit],
+    ) -> None:
+        """Store the editor, the edit log and the table of targets."""
+        self._editor = editor
+        self._edits = edits
+        self._table = ComposedRoleTable(names)
+        self._writes: Dict[str, WriteProvenance] = {}
+
+    def provenance(self) -> Tuple[WriteProvenance, ...]:
+        """Return one :class:`WriteProvenance` per written field, constructor argument or import, sorted by field."""
+        return tuple(self._writes[field] for field in sorted(self._writes))
+
+    def _record_provenance(self, field: str, value: Any, provenance: ProvenanceSpec) -> None:
+        """Store or overwrite the provenance record for one written target."""
+        self._writes[field] = WriteProvenance(
+            field=field,
+            value=value,
+            origin=provenance.origin,
+            sources=MappingProxyType(dict(provenance.sources)),
+            rule=provenance.rule,
+        )
+
+    @property
+    def names(self) -> SystemNames:
+        """Return the component names of the target system."""
+        return self._table.names
+
+    def generator_class_name(self) -> str:
+        """Return the short Python class name of the base file's heat generator component."""
+        import_key, member = self._table.names.generator.split("-", 1)
+        assembly = default_assembly_resolver().resolve(self._editor.import_entry(import_key).assembly, DocumentPaths.import_assembly(import_key))
+        return assembly.model.components[member].entry.class_path.rsplit(".", 1)[-1]
+
+    def field_target(self, role: WriteRole) -> FieldTarget:
+        """Return the field that holds the value of a heating rating in the expanded system."""
+        generator_class = self.generator_class_name() if role is WriteRole.HEATING_RATED_POWER else None
+        return self._table.field_target(role, generator_class=generator_class)
+
+    def target_of(self, role: WriteRole, *, argument: Optional[str] = None, instance: Optional[str] = None) -> str:
+        """Return the mapping-report target string for one role.
+
+        Args:
+            role: The logical write role.
+            argument: Constructor argument name when *role* is a constructor swap role.
+            instance: The named instance of the import the role writes to, or None for the base file's one.
+
+        Returns:
+            The report target string, such as ``"Building.config.roof_area_in_m2"`` or
+            ``"Weather.constructor.for_location.location"``.
+        """
+        return self._table.target_of(role, argument=argument, instance=instance)
+
+    def write(
+        self,
+        role: WriteRole,
+        value: Any,
+        *,
+        source: str,
+        note: str,
+        provenance: ProvenanceSpec,
+        instance: Optional[str] = None,
+    ) -> bool:
+        """Write one value by role, log the edit and provenance, and return whether the target exists.
+
+        Example: the heat pump's rated power becomes the parameter ``thermal_power_in_watt`` of the import ``heating``;
+        the boiler's type becomes another heating assembly, since each assembly holds one type of boiler.
+
+        Args:
+            role: The logical role to write.
+            value: The value to write.
+            source: Request path or default description that asked for the edit.
+            note: Human-readable explanation recorded on the edit.
+            provenance: How the value was obtained from the request.
+            instance: The named instance of the import that takes the value, or None for the base file's one.
+
+        Returns:
+            ``True`` when the value was written; ``False`` when the house has no such component or import.
+        """
+        param, site_target = self._table.import_param_target(role), self._table.site_field_target(role)
+        param = None if param is None else param.of_instance(instance)
+        if site_target is not None:
+            if not self._editor.has(site_target.component):
+                return False
+            self._editor.set_config(site_target.component, site_target.field_name, value)
+            kind, location = EditKind.CONFIG_VALUE, DocumentPaths.config_field(site_target.component, site_target.field_name)
+        elif not self._editor.has_import(param.import_key if param is not None else ComposedRoleTable.HEATING_IMPORT):
+            return False
+        elif param is not None:
+            self._editor.set_import_parameter(param.import_key, param.parameter, value, instance_key=param.instance)
+            kind, location = EditKind.IMPORT_PARAMETER, param.location()
+        elif role is WriteRole.PV_INSTALLATION_YEAR:
+            self._editor.set_import_installation_year("pv", int(value), instance_key=instance)
+            kind, location = EditKind.IMPORT_INSTALLATION_YEAR, self._table.target_of(role, instance=instance)
+        elif role is WriteRole.HEATING_INSTALLATION_YEAR:
+            self._editor.set_import_installation_year(ComposedRoleTable.HEATING_IMPORT, int(value))
+            kind, location = EditKind.IMPORT_INSTALLATION_YEAR, self._table.target_of(role)
+        elif role is WriteRole.HEATING_BOILER_TYPE:
+            value = ComposedRoleTable.BOILER_ASSEMBLIES[(self._editor.import_entry(ComposedRoleTable.HEATING_IMPORT).assembly, str(value))]
+            self._editor.set_import_assembly(ComposedRoleTable.HEATING_IMPORT, value)
+            kind, location = EditKind.IMPORT_ASSEMBLY, self._table.target_of(role)
+        else:
+            raise KeyError(f"a composed file has no value the role {role.value!r} is written to")
+        self._edits.append(Edit(kind=kind, location=location, value=value, source=source, note=note))
+        self._record_provenance(site_target.report_target() if site_target is not None else location, value, provenance)
+        return True
+
+    def write_or_fail(
+        self,
+        role: WriteRole,
+        value: Any,
+        *,
+        option: str,
+        note: str,
+        provenance: ProvenanceSpec,
+    ) -> str:
+        """Write one heating rating role or raise :class:`TranslateError` if the target is absent.
+
+        Args:
+            role: The logical field role to write.
+            value: The rating value to write.
+            option: Catalogue option name under ``heating_system.<option>``.
+            note: Human-readable explanation recorded on the edit.
+            provenance: How the value was obtained from the request.
+
+        Returns:
+            The mapping-report target string of the written field.
+
+        Raises:
+            TranslateError: When the energy system lacks the component promised for *role*.
+        """
+        source = f"heating_system.{option}"
+        if not self.write(role, value, source=source, note=note, provenance=provenance):
+            target_name = self.target_of(role)
+            raise TranslateError(
+                f"the energy system with the generator {self.names.generator} has no target {target_name} for {source}",
+                "GeneratorRatings.line promises the component for this generator; give its blueprint one or change the line",
+            )
+        return self.target_of(role)
+
+    def swap(
+        self,
+        role: WriteRole,
+        arguments: Mapping[str, Any],
+        *,
+        source: str,
+        note: str,
+        provenance: Mapping[str, ProvenanceSpec],
+    ) -> bool:
+        """Replace a component's preset with its named constructor by role and log the edit and argument provenance.
+
+        Args:
+            role: The constructor role to swap.
+            arguments: The constructor's arguments, by name.
+            source: Request path that asked for the edit.
+            note: Human-readable explanation recorded on the edit.
+            provenance: How each argument was obtained from the request, by argument name.
+
+        Returns:
+            ``True`` when the target component exists and was swapped, ``False`` when the base file has none.
+
+        Raises:
+            KeyError: When an argument has no provenance.
+        """
+        swap = self._table.constructor_target(role)
+        if not self._editor.has(swap.component_key):
+            return False
+        self._editor.swap_constructor(
+            swap.component_key, swap.constructor, arguments, swap.removed_config_keys
+        )
+        self._edits.append(
+            Edit(
+                kind=EditKind.CONSTRUCTOR_SWAP,
+                location=DocumentPaths.constructor_of(swap.component_key),
+                value=dict(arguments),
+                source=source,
+                note=note,
+            )
+        )
+        for arg_name, arg_value in arguments.items():
+            self._record_provenance(self.target_of(role, argument=arg_name), arg_value, provenance[arg_name])
+        return True
+
+    def set_present(
+        self,
+        role: WriteRole,
+        present: bool,
+        *,
+        source: str,
+        note: str,
+        provenance: ProvenanceSpec,
+    ) -> str:
+        """Keep or leave out a device's imports by role, log the edit and provenance, and return the state chosen.
+
+        Args:
+            role: A presence role such as :attr:`WriteRole.BATTERY_PRESENT`.
+            present: ``True`` to keep the device's imports, ``False`` to leave them out.
+            source: Request path that asked for it.
+            note: Human-readable explanation recorded on the edit.
+            provenance: How the value was obtained from the request.
+
+        Returns:
+            The name of the state, for example ``"absent"`` for a house without solar panels.
+        """
+        primary, dropped_keys, when_present, when_absent = self._table.PRESENCE_IMPORTS[role]
+        option = when_present if present else when_absent
+        if not present:
+            self._editor.drop_imports(dropped_keys)
+        location = DocumentPaths.import_presence(primary)
+        self._edits.append(Edit(kind=EditKind.IMPORT_PRESENCE, location=location, value=option, source=source, note=note))
+        self._record_provenance(location, option, provenance)
+        return option
+
+    def rating_written_by(self, role: WriteRole) -> Optional[str]:
+        """Return the ``heating_system.<option>`` name that wrote one field role, or ``None``."""
+        location = self.target_of(role)
+        prefix = "heating_system."
+        for edit in self._edits:
+            if edit.location == location and edit.source.startswith(prefix):
+                return edit.source[len(prefix):]
+        return None
+
+
+class Targets:
+    """HiSim component and config field names written by the translator, spelled once."""
+
+    BUILDING: ClassVar[str] = ComposedNames.SHARED.building
+    ROOM_THERMOSTAT: ClassVar[str] = ComposedNames.SHARED.room_thermostat
+    WEATHER: ClassVar[str] = ComposedNames.SHARED.weather
+    OCCUPANCY: ClassVar[str] = ComposedNames.SHARED.occupancy
+    PV: ClassVar[str] = ComposedNames.SHARED.pv
+    DHW_STORAGE: ClassVar[str] = ComposedNames.SHARED.dhw_storage
+
+    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = ComposedNames.SHARED.heat_distribution_controller
+    SOLAR_THERMAL: ClassVar[str] = ComposedNames.SHARED.solar_thermal
+    BATTERY: ClassVar[str] = ComposedNames.SHARED.battery
+
+    HEATING_SYSTEM: ClassVar[str] = "heating_system"
+    POWER_IN_WATT: ClassVar[str] = "power_in_watt"
+    AZIMUTH: ClassVar[str] = "azimuth"
+    TILT: ClassVar[str] = "tilt"
+    STORAGE_VOLUME: ClassVar[str] = "volume_heating_water_storage_in_liter"
+    STORAGE_HEAT_TRANSFER: ClassVar[str] = "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
+    BATTERY_CAPACITY: ClassVar[str] = "custom_battery_capacity_generic_in_kilowatt_hour"
+    BATTERY_INVERTER: ClassVar[str] = "custom_pv_inverter_power_generic_in_watt"
+    COLLECTOR_AREA: ClassVar[str] = "area_m2"
+    STANDARDIZED_SCOP_W35: ClassVar[str] = "standardized_scop_en14825_w35"
+    STANDARDIZED_SCOP_W55: ClassVar[str] = "standardized_scop_en14825_w55"
+    HEATING_ROD_POWER: ClassVar[str] = "heating_rod_rated_electrical_power_in_watt"
+    BUFFER_STORAGE: ClassVar[str] = ComposedNames.SHARED.buffer_storage
+    RATED_POWER_BY_CLASS: ClassVar[Mapping[str, str]] = ComposedRoleTable.RATED_POWER_BY_CLASS
+    INSTALLATION_YEAR: ClassVar[str] = "installation_year"
+    BOILER_TYPE: ClassVar[str] = "boiler_type"
+
+    PERCENT: ClassVar[float] = 100.0
+
+    @classmethod
+    def element_u_value(cls, element: ThermalElement) -> str:
+        """Return the ``Building`` config field carrying one element's U-value."""
+        return f"{element.value}_u_value_in_watt_per_m2_per_kelvin"
+
+    @classmethod
+    def element_area(cls, element: ThermalElement) -> str:
+        """Return the ``Building`` config field carrying one element's area."""
+        return f"{element.value}_area_in_m2"
+
+    @classmethod
+    def describe(cls, component: str, field_name: str) -> str:
+        """Return the ``Component.config.field`` string the mapping report carries as a target."""
+        return f"{component}.config.{field_name}"

@@ -17,34 +17,21 @@ rates a test declares.
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
+from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
+from hisim.economics.sources import RowEvidence
 from hisim.economics.staged import Stage
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-from hisim.economics.subsidies import (
-    Benefit,
-    BenefitKind,
-    Condition,
-    EligibleCostSpec,
-    LoanTermsBenefit,
-    PayoutKind,
-    ShareBenefit,
-    SubsidyCatalog,
-    SubsidyScheme,
-)
+from hisim.economics.subsidies import Benefit, BenefitKind, Condition, EligibleCostSpec, LoanTermsBenefit, PayoutKind, ShareBenefit, SubsidyCatalog, SubsidyScheme
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 from tests.fake_component_source import plain_component_source
 
 
@@ -137,22 +124,21 @@ class SyntheticPlan:
     INVENTORY_INSTALLATION_YEAR = 2010
 
 
-def write_database(directory: str, heat_pump_legacy_flat_subsidy_share: float = 0.0) -> CostDatabase:
-    """Write a cost database that prices nothing but electricity, bought and fed in.
+def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDatabase:
+    """Write a minimal synthetic cost database pricing electricity (plus an optional heat-pump entry).
 
     Args:
         directory: A directory the three JSON files are written into; normally a ``tmp_path``.
             It is created when it does not exist, so a caller can name a fresh path.
-        heat_pump_legacy_flat_subsidy_share: When above zero, one heat-pump device entry carrying
-            this §10.1 flat subsidy share is written too, so a test can show that the retired
-            no-catalogue shim's share books nothing. Its prices are never read: every synthetic
-            subject overrides them.
+        with_heat_pump_entry: When true, one synthetic heat-pump device entry priced at 1 EUR/kW
+            is written too, for a test whose replacement flow reads the like-for-like device
+            price from the catalog. Every synthetic subject otherwise overrides its price.
 
     Returns:
         The loaded database, with one source, one electricity and one feed-in price entry for
-        :attr:`SyntheticPlan.COUNTRY` and no device entries unless a legacy share was asked for.
-        The feed-in rate books nothing for a stage that sells nothing, which is every stage but
-        the one a test builds with ``electricity_sold_in_kwh``.
+        :attr:`SyntheticPlan.COUNTRY` and no device entries unless a heat-pump entry was asked
+        for. The feed-in rate books nothing for a stage that sells nothing, which is every stage
+        but the one a test builds with ``electricity_sold_in_kwh``.
     """
     os.makedirs(directory, exist_ok=True)
     sources = {
@@ -163,8 +149,10 @@ def write_database(directory: str, heat_pump_legacy_flat_subsidy_share: float = 
                 "publication_year": SyntheticPlan.YEAR,
                 "retrieved": "2026-09-19",
                 "kind": "EXPERT_ESTIMATE",
+                "author": "human",
                 "notes": "Invented for tests/economics/test_staged.py; never a research input.",
-            }
+            },
+            engine_default_source(),
         ]
     }
     prices = {
@@ -178,7 +166,6 @@ def write_database(directory: str, heat_pump_legacy_flat_subsidy_share: float = 
                 "co2_price_exposure": 0.0,
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
-                "source_ids": ["src_staged_test"],
                 "notes": "The only purchase price the synthetic database carries.",
             },
             {
@@ -194,16 +181,17 @@ def write_database(directory: str, heat_pump_legacy_flat_subsidy_share: float = 
                 "co2_price_exposure": 0.0,
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
-                "source_ids": ["src_staged_test"],
                 "notes": "The feed-in remuneration a selling stage is credited at.",
             },
         ]
     }
+    for row in prices["entries"]:
+        row["provenance"] = human_judgement_provenance(row, EnergyPriceEntry.provenance_keys_for(EnergyCarrier(row["carrier"])), "src_staged_test")
     with open(f"{directory}/sources.json", "w", encoding="utf-8") as handle:
         json.dump(sources, handle)
     with open(f"{directory}/energy_prices_{SyntheticPlan.COUNTRY}.json", "w", encoding="utf-8") as handle:
         json.dump(prices, handle)
-    if heat_pump_legacy_flat_subsidy_share > 0:
+    if with_heat_pump_entry:
         devices = {
             "entries": [
                 {
@@ -220,15 +208,49 @@ def write_database(directory: str, heat_pump_legacy_flat_subsidy_share: float = 
                     "embodied_co2": {"value": 0.0, "per_unit": "kW"},
                     "vat_rate": 0.0,
                     "price_basis": "AS_LEGACY",
-                    "legacy_flat_subsidy_share": heat_pump_legacy_flat_subsidy_share,
-                    "source_ids": ["src_staged_test"],
-                    "notes": "Carries only the legacy flat subsidy share the no-catalogue tests need.",
+                    "price_scope": "installed",
+                    "notes": "Synthetic heat-pump price for the staged replacement test.",
                 }
             ]
         }
+        for row in devices["entries"]:
+            row["provenance"] = human_judgement_provenance(row, DeviceEntry.provenance_keys(), "src_staged_test")
         with open(f"{directory}/devices_{SyntheticPlan.COUNTRY}.json", "w", encoding="utf-8") as handle:
             json.dump(devices, handle)
     return CostDatabase(directory)
+
+
+def engine_default_source() -> Dict[str, Any]:
+    """Return the shipped registry entry of the engine's default table, for a synthetic `sources.json`.
+
+    Every evaluation records its engine defaults citing ``src_expert_engine_defaults`` and fails when the cost
+    database's registry does not hold it (`EngineDefaults.require_registered`), so a synthetic database registers the
+    entry as the shipped one states it. Example: ``{"sources": [own_entry, engine_default_source()]}``.
+
+    Returns:
+        The entry as `hisim/cost_database/sources.json` writes it.
+    """
+    with open(os.path.join(CostDatabase.DEFAULT_PATH, "sources.json"), encoding="utf-8") as handle:
+        entries = json.load(handle)["sources"]
+    entry: Dict[str, Any] = next(item for item in entries if item["id"] == EngineDefaults.SOURCE_ID)
+    return entry
+
+
+def human_judgement_provenance(row: Dict[str, Any], field_names: Sequence[str], source_id: str) -> Dict[str, Any]:
+    """Return the provenance blocks of a synthetic data row: every named field rated judgement by a human, citing one source.
+
+    A field that holds a band (min != max) gets the band basis judgement, which the loader demands of a band and refuses
+    elsewhere. Example: ``human_judgement_provenance(row, DeviceEntry.provenance_keys(), "src_staged_test")``.
+    """
+    return {
+        field_name: {
+            "evidence_class": "judgement",
+            "author": "human",
+            **({"band_basis": "judgement"} if RowEvidence.holds_band(row.get(field_name)) else {}),
+            "source_ids": [source_id],
+        }
+        for field_name in field_names
+    }
 
 
 def always_eligible_scheme(
@@ -244,10 +266,12 @@ def always_eligible_scheme(
 
     Returns:
         The scheme, for :attr:`SyntheticPlan.COUNTRY`, covering the heat pump and the envelope
-        measure, installed or replacing, with no condition.
+        measure, installed or replacing, with no condition. It is named "Synthetic scheme <id>", since a
+        published input of a scheme is labelled with the scheme's display name.
     """
     return SubsidyScheme(
         id=scheme_id,
+        display_name=f"Synthetic scheme {scheme_id}",
         country=SyntheticPlan.COUNTRY,
         region=None,
         valid_from="1900-01-01",
@@ -400,6 +424,8 @@ def inventory_register() -> ExistingAssetRegister:
                 replacement_cost_override_in_euro=UncertainValue.exact(
                     SyntheticPlan.BOILER_INVESTMENT_IN_EURO
                 ),
+                # Stated for the same reason: without a row the removal cost must be stated, and 0 is it.
+                removal_cost_in_euro=UncertainValue.exact(0.0),
             )
         ]
     )

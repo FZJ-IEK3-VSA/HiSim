@@ -22,12 +22,10 @@ import pandas as pd
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import simulator as sim
+from hisim import component as cp, loadtypes as lt, simulator as sim
 from hisim.caching import CacheSettings
 from hisim.components.building import Building
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector, UtspLpgConnectorConfig
+from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_port import EnergyPort
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
@@ -132,7 +130,7 @@ class HeatedZoneDay:
         self.building = Building(
             config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME), my_simulation_parameters=parameters
         )
-        self.building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+        OneDaySnapshot.hand_over_the_synthetic_day(self.building)
         self.source_outputs = OneDaySnapshot.wire_synthetic_inputs(self.building)
         for channel_name, source_output in self.source_outputs.items():
             # The balance finds an input port's column by the source the wiring recorded, as a run's connection does.
@@ -384,8 +382,8 @@ def test_the_occupancy_s_room_heat_is_read_once_by_name_when_connected_automatic
         module_directory=str(tmp_path), module_filename="building_device_heat", my_simulation_parameters=parameters
     )
     simulator.set_simulation_parameters(parameters)
-    occupancy = UtspLpgConnector(
-        config=UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector"), my_simulation_parameters=parameters
+    occupancy = LpgHousehold(
+        config=LpgHouseholdConfig.preset_couple_both_at_work("Household"), my_simulation_parameters=parameters
     )
     heater = RoomHeater(parameters, RoomHeaterConfig(component_id=ComponentID("RoomHeater")))
     building = Building(
@@ -400,19 +398,19 @@ def test_the_occupancy_s_room_heat_is_read_once_by_name_when_connected_automatic
     reads: List[Tuple[str, str, str]] = [
         (item.field_name, item.src_object_name or "", item.src_field_name or "")
         for item in building.inputs
-        if item.src_object_name in ("UTSPConnector", "RoomHeater")
+        if item.src_object_name in ("Household", "RoomHeater")
     ]
     assert sorted(source for _, *source in reads) == sorted(
         [
             ["RoomHeater", RoomHeater.HeatReleasedInWatt],
-            ["UTSPConnector", UtspLpgConnector.HeatingByDevices],
-            ["UTSPConnector", UtspLpgConnector.HeatingByResidents],
+            ["Household", LpgHousehold.HeatingByDevices],
+            ["Household", LpgHousehold.HeatingByResidents],
         ]
     )
     named = {field: source for field, *source in reads if field in (Building.HeatingByResidents, Building.HeatingByDevices)}
     assert named == {
-        Building.HeatingByResidents: ["UTSPConnector", UtspLpgConnector.HeatingByResidents],
-        Building.HeatingByDevices: ["UTSPConnector", UtspLpgConnector.HeatingByDevices],
+        Building.HeatingByResidents: ["Household", LpgHousehold.HeatingByResidents],
+        Building.HeatingByDevices: ["Household", LpgHousehold.HeatingByDevices],
     }
 
 

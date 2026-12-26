@@ -1,0 +1,606 @@
+{
+  "entries": [
+    {
+      "carrier": "ELECTRICITY",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.2492,
+        "best_estimate": 0.259,
+        "max": 0.2809
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 587.51,
+        "best_estimate": 590.27,
+        "max": 593.21
+      },
+      "grid_exit_fee_in_euro": 1255.35,
+      "emission_factor_in_kg_per_kwh": 0.21,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.53,
+      "quantity_unit": "kWh",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. CBS average tariffs of January to November 2026 and Liander's removal tariff. The standing charge does not deduct the yearly energy tax credit of 628.96 EUR per connection, VAT included, so a bill shown is too high by that amount. It is the same with and without a renovation, so no comparison changes (bead hisim-cost-nl-energy-tax-credit-7a4e)."
+    },
+    {
+      "carrier": "ELECTRICITY_FEED_IN",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0,
+        "best_estimate": 0.025,
+        "max": 0.055
+      },
+      "standing_charge_in_euro_per_year": 0,
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0,
+      "quantity_unit": "kWh",
+      "feed_in_kind": "MARKET_LINKED",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "feed_in_kind": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_web_energievergelijk_nieuws_terugleververgoeding_stijgt_in_2027",
+            "src_web_keuze_nieuws_salderen_na_2027_van_deze_leveranciers_is_de_ve",
+            "src_web_rijksoverheid_onderwerpen_energie_thuis_salderingsregeling"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. What a household gets per kWh after net metering ends on 1 January 2027, net of the supplier's feed-in fee. In 2026 net metering still applies, which this row does not model."
+    },
+    {
+      "carrier": "NATURAL_GAS",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.1321,
+        "best_estimate": 0.1381,
+        "max": 0.1508
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 360.69,
+        "best_estimate": 361.07,
+        "max": 361.65
+      },
+      "grid_exit_fee_in_euro": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 1291.11
+      },
+      "emission_factor_in_kg_per_kwh": 0.1821,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.62,
+      "quantity_unit": "kWh",
+      "calorific_basis": "GROSS",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. CBS average tariffs of January to November 2026. Removing the connection is free when the network operator picks the date; the maximum is Liander's tariff for a date the household picks. The emission factor is the Dutch fuel list's 56.2 kg per GJ of NCV times 31.65/35.17, per kWh of GCV (hisim-gas-emission-factor-basis-3c9e); prices per m3 are divided by 9.769 kWh of GCV."
+    },
+    {
+      "carrier": "HYDROGEN",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.228,
+        "best_estimate": 0.278,
+        "max": 0.635
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 360.69,
+        "best_estimate": 361.1,
+        "max": 361.65
+      },
+      "grid_exit_fee_in_euro": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 1291.11
+      },
+      "emission_factor_in_kg_per_kwh": 0,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.174,
+      "quantity_unit": "kWh",
+      "calorific_basis": "GROSS",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. Not on sale to households for heating. The price is the lowest pump price for cars, 10.95 EUR per kg over 39.4 kWh of GCV, decided by the project owner, without a check of the sources, between two estimates that disagree; the batch file holds both. The tax share belongs to that price: it holds VAT and no energy tax. The standing charge is that of natural gas. The share of emissions ETS2 reaches is no estimate: burning hydrogen emits no CO2."
+    },
+    {
+      "carrier": "HEATING_OIL",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.1687,
+        "best_estimate": 0.2014,
+        "max": 0.2381
+      },
+      "standing_charge_in_euro_per_year": 0,
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0.261,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.45,
+      "quantity_unit": "kWh",
+      "calorific_basis": "NET",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. No Dutch price is published any more; built up from the Belgian price without tax, Dutch excise and VAT. Converted to kWh basis: 2.03 EUR per litre (1.70 to 2.40) over 10.08 kWh, at 43.2 MJ/kg of NCV and 0.84 kg per litre."
+    },
+    {
+      "carrier": "DIESEL",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.196,
+        "best_estimate": 0.2195,
+        "max": 0.2381
+      },
+      "standing_charge_in_euro_per_year": 0,
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0.261,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.43,
+      "quantity_unit": "kWh",
+      "calorific_basis": "NET",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. CBS pump prices of 2026. Converted to kWh basis: 2.21 EUR per litre (1.98 to 2.40) over 10.08 kWh, at 43.2 MJ/kg of NCV and 0.84 kg per litre."
+    },
+    {
+      "carrier": "PELLETS",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.075,
+        "best_estimate": 0.1,
+        "max": 0.135
+      },
+      "standing_charge_in_euro_per_year": 0,
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0.006,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.17,
+      "quantity_unit": "kWh",
+      "calorific_basis": "NET",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. Dutch shop prices and a German average of 2025. The emission factor is the supply chain of pellets made of dry industrial residue. Converted to kWh basis: about 480 EUR per tonne over 4.8 kWh of NCV per kg. No page states the VAT rate of this fuel; 21 % is inferred, because the tax office's list of goods at 9 % does not name it."
+    },
+    {
+      "carrier": "WOOD_CHIPS",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.035,
+        "best_estimate": 0.055,
+        "max": 0.09
+      },
+      "standing_charge_in_euro_per_year": 0,
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0.013,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.17,
+      "quantity_unit": "kWh",
+      "calorific_basis": "NET",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. No Dutch price was found; it rests on Belgian and German prices for larger users. Converted to kWh basis: the sources quote 35.05 EUR (Belgium) and 28.23 EUR (Germany) per bulk m3, which they give as 4.4 and 3.0 to 3.3 ct per kWh of NCV. No page states the VAT rate of this fuel; 21 % is inferred, because the tax office's list of goods at 9 % does not name it."
+    },
+    {
+      "carrier": "DISTRICT_HEATING",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.12,
+        "best_estimate": 0.147,
+        "max": 0.147
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 620,
+        "best_estimate": 828,
+        "max": 828
+      },
+      "grid_exit_fee_in_euro": {
+        "min": 1180,
+        "best_estimate": 3904,
+        "max": 3904
+      },
+      "emission_factor_in_kg_per_kwh": 0.1235,
+      "co2_price_exposure": 0.2,
+      "tax_and_levy_share": 0.17,
+      "quantity_unit": "kWh",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_nl_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_nl_energy_prices. ACM's maximum tariffs of 2026. ACM's maximum per GJ rises by 45 % in 2027, which the escalation rate spreads over the years. No page states the share of emissions ETS2 reaches; 0.2 is derived from the ministry's study of the networks and RVO's figures by network size. No page states the VAT rate of heat; 21 % is inferred, because the tax office's list of goods at 9 % does not name it."
+    }
+  ]
+}

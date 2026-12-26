@@ -1,11 +1,11 @@
-"""Tests for :mod:`hisim.caching.client` and for ``hisim.utils.get_cache_file`` delegating to it.
+"""Tests for :mod:`hisim.caching.client`.
 
-Two things are pinned: the client's local tier does exactly what ``get_cache_file`` did inline (same
-filename, directory handling, validation and discarding), and importing the cache package pulls in no
-component, simulator or simulation-parameters module. The second is checked in a fresh interpreter.
+Two things are pinned: the client's local tier derives the filename, reads and validates entries and
+discards stale ones, and importing the cache package pulls in no component,
+simulator or simulation-parameters module. The second is checked in a fresh interpreter.
 """
 
-import dataclasses
+import hashlib
 import os
 import pathlib
 import subprocess
@@ -14,8 +14,7 @@ from typing import ClassVar
 
 import pytest
 
-from hisim import utils
-from hisim.caching import CacheClient, CacheEntryMetadata, CacheSettings, CacheSettingsError, atomic_cache_write
+from hisim.caching import CacheClient, CacheEntryMetadata, CacheSettings, CacheSettingsError
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Noah Pflugradt"
@@ -33,16 +32,6 @@ class Given:
     KEY_MATERIAL: ClassVar[str] = '{"location": "Aachen"}2021-01-01###2021-12-31###60'
     COMPONENT_KEY: ClassVar[str] = "Weather"
     PAYLOAD: ClassVar[str] = "index,value\n0,1.5\n"
-
-    @dataclasses.dataclass
-    class Config:
-        """The smallest thing ``get_cache_file`` accepts: something with ``to_json``."""
-
-        name: str = "demo"
-
-        def to_json(self) -> str:
-            """The configuration's JSON, as ``ConfigBase`` would produce it."""
-            return '{"name": "demo"}'
 
     @classmethod
     def client(cls, tmp_path: pathlib.Path, **environment: str) -> CacheClient:
@@ -118,8 +107,8 @@ def test_an_entry_written_through_the_client_is_a_hit_next_time(tmp_path: pathli
 def test_an_entry_without_metadata_is_discarded_and_reported_as_a_miss(tmp_path: pathlib.Path) -> None:
     """A data file that cannot be shown to belong to its key is deleted, not served.
 
-    Catches: the migration rule -- every pre-metadata entry clears itself on first lookup -- being
-    lost in the move from ``get_cache_file`` to the client.
+    Catches: the migration rule -- every pre-metadata entry clears itself on first lookup --
+    regressing in the client's lookup.
     """
     client = Given.client(tmp_path)
     name = CacheClient.entry_filename(Given.COMPONENT_KEY, CacheEntryMetadata.hash_of(Given.KEY_MATERIAL))
@@ -169,77 +158,27 @@ def test_lookup_uses_exactly_the_directory_it_is_given(tmp_path: pathlib.Path) -
 
 
 @pytest.mark.base
-def test_get_cache_file_returns_exactly_the_path_it_always_did(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The delegation to the client changes no cache filename.
+def test_an_entry_is_filed_under_the_hash_of_its_key_material(tmp_path: pathlib.Path) -> None:
+    """The cache filename is unchanged, and an entry written to it is found again.
 
-    The expected path is computed here from the published rule (digest of the legacy key material under the
+    The expected path is computed here from the published rule (digest of the key material under the
     component key), not asked of the client, so this test would notice the client changing the rule.
     """
-    # The suite-wide conftest fixture already clears the variable; repeated here so this test stays
-    # hermetic on its own -- it asserts the exact default-directory path, which the variable would move.
-    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
-
-    @dataclasses.dataclass
-    class Config:
-        """The smallest thing ``get_cache_file`` accepts: something with ``to_json``."""
-
-        name: str = "demo"
-
-        def to_json(self) -> str:
-            """The configuration's JSON, as ``ConfigBase`` would produce it."""
-            return '{"name": "demo"}'
-
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
     parameters.cache_dir_path = str(tmp_path)
-    material = utils.build_cache_key_string(Config(), parameters)
-    expected = tmp_path / f"demo_{CacheEntryMetadata.hash_of(material)}.cache"
+    material = Given.KEY_MATERIAL
+    expected = tmp_path / f"demo_{hashlib.sha256(material.encode('utf-8')).hexdigest()}.cache"
+    client = Given.client(tmp_path)
 
-    exists, path = utils.get_cache_file("demo", Config(), parameters)
+    entry = client.lookup_across("demo", material, parameters.cache_locations())
 
-    assert not exists
-    assert path == str(expected)
+    assert not entry.exists
+    assert entry.path == str(expected)
 
-    with atomic_cache_write(path, material) as temporary_path:
+    with entry.writing() as temporary_path:
         pathlib.Path(temporary_path).write_text(Given.PAYLOAD, encoding="utf-8")
-    exists_after, path_after = utils.get_cache_file("demo", Config(), parameters)
-    assert exists_after and path_after == path
-
-
-@pytest.mark.base
-def test_an_explicit_directory_argument_outranks_the_environment(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A caller that names a directory gets that directory, whatever ``HISIM_CACHE_DIRECTORIES`` says.
-
-    Every test that points ``get_cache_file`` at its own ``tmp_path`` relies on this; without it a
-    developer's variable would make those tests write into the developer's cache. Without the argument,
-    the variable replaces the parameters' default ``cache_dir_path``.
-
-    Catches: the environment silently redirecting an explicit request.
-    """
-
-    @dataclasses.dataclass
-    class Config:
-        """The smallest thing ``get_cache_file`` accepts: something with ``to_json``."""
-
-        name: str = "demo"
-
-        def to_json(self) -> str:
-            """The configuration's JSON."""
-            return '{"name": "demo"}'
-
-    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "env"))
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    parameters.cache_dir_path = str(tmp_path / "params")
-    explicit = tmp_path / "explicit"
-
-    _, from_argument = utils.get_cache_file("demo", Config(), parameters, cache_dir_path=str(explicit))
-    _, from_environment = utils.get_cache_file("demo", Config(), parameters)
-
-    assert from_argument.startswith(str(explicit))
-    assert from_environment.startswith(str(tmp_path / "env"))
+    found = client.lookup_across("demo", material, parameters.cache_locations())
+    assert found.exists and found.path == entry.path
 
 
 @pytest.mark.base
@@ -281,22 +220,22 @@ class TestAPlainRunReadsTheVariable:
     def test_a_miss_lands_in_the_first_writable_directory_and_a_later_hit_is_read(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``get_cache_file`` over the variable's list: a miss names the first entry, a hit in the second is read.
+        """A lookup over the variable's list: a miss names the first entry, a hit in the second is read.
 
-        Catches: the variable reaching the parameters but not the lookup of a component's cache file.
+        Catches: the variable reaching the parameters but not the lookup of a cache file.
         """
         first, second = tmp_path / "first", tmp_path / "second"
         monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, os.pathsep.join([str(first), str(second)]))
         parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        material = utils.build_cache_key_string(Given.Config(), parameters)
+        material = Given.KEY_MATERIAL
 
-        exists, path = utils.get_cache_file("demo", Given.Config(), parameters)
-        assert not exists and path.startswith(str(first))
+        entry = Given.client(tmp_path).lookup_across("demo", material, parameters.cache_locations())
+        assert not entry.exists and entry.path.startswith(str(first))
 
         with Given.client(tmp_path).lookup("demo", material, str(second)).writing() as temporary_path:
             pathlib.Path(temporary_path).write_text(Given.PAYLOAD, encoding="utf-8")
-        exists_after, path_after = utils.get_cache_file("demo", Given.Config(), parameters)
-        assert exists_after and path_after.startswith(str(second))
+        found = Given.client(tmp_path).lookup_across("demo", material, parameters.cache_locations())
+        assert found.exists and found.path.startswith(str(second))
 
     def test_the_parameters_own_list_outranks_the_variable(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -326,8 +265,6 @@ class TestAPlainRunReadsTheVariable:
 
         with pytest.raises(CacheSettingsError, match=name):
             parameters.cache_locations()
-        with pytest.raises(CacheSettingsError, match=name):
-            utils.get_cache_file("demo", Given.Config(), parameters)
 
 
 @pytest.mark.base
@@ -352,7 +289,6 @@ def test_importing_the_cache_package_imports_no_component_or_simulation_module()
         "hisim.component",
         "hisim.simulator",
         "hisim.simulationparameters",
-        "hisim.sim_repository",
         "hisim.utils",
         "hisim.loadtypes",
     )

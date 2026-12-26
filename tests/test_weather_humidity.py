@@ -21,14 +21,13 @@ import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
-from hisim import sim_repository
 from hisim.caching import CacheSettings
 from hisim.component import SingleTimeStepValues
 from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import RelativeHumidity, WeatherDataSourceEnum, WeatherSeriesInputs
 from hisim.simulationparameters import SimulationParameters
-
+from tests import functions_for_testing as fft
 from tests.test_window_offset import write_era5_file
 
 __authors__ = "Noah Pflugradt"
@@ -84,6 +83,12 @@ class ShippedWeatherFiles:
         "NSRDB_15min/Nicosia/1809004_35.17_33.38_2019.csv",
         "NSRDB_15min/Rome/718838_41.89_12.50_2019.csv",
         "NSRDB_15min/Sofia/1267064_42.69_23.30_2019.csv",
+        "open_meteo/spain/barcelona-airport_41.293_2.07_2019.csv",
+        "open_meteo/spain/girona-airport_41.912_2.763_2019.csv",
+        "open_meteo/spain/huesca-airfield_42.084_-0.325_2019.csv",
+        "open_meteo/spain/lleida_41.626_0.598_2019.csv",
+        "open_meteo/spain/reus-airport_41.15_1.179_2019.csv",
+        "open_meteo/spain/zaragoza-airport_41.661_-1.004_2019.csv",
     )
 
     #: Where each data source's shipped files are, as glob patterns relative to the weather directory,
@@ -95,6 +100,7 @@ class ShippedWeatherFiles:
         WeatherDataSourceEnum.DWD_10MIN: ("dwd_10min_data/*.csv", ""),
         WeatherDataSourceEnum.DWD_15MIN: ("dwd_15min_data/*.csv", ""),
         WeatherDataSourceEnum.EPW: ("EPW/*/*.epw", ""),
+        WeatherDataSourceEnum.OPEN_METEO: ("open_meteo/*/*.csv", ""),
     }
 
     @classmethod
@@ -165,8 +171,7 @@ def prepared_weather(
     """
     parameters.cache_dir_path = str(cache_directory)
     component: weather.Weather = weather.Weather(my_simulation_parameters=parameters, config=config)
-    component.set_sim_repo(sim_repository.SimRepository())
-    component.i_prepare_simulation()
+    fft.prepare_alone(component)
     for global_index, output in enumerate(component.get_outputs()):
         output.global_index = global_index
     return component
@@ -271,7 +276,7 @@ def test_the_component_publishes_the_humidity_of_every_data_source(
     assert component.relative_humidity_output.unit == lt.Units.PERCENT
     assert component.relative_humidity_output.load_type == lt.LoadTypes.HUMIDITY
     values = published_humidity(component, list(range(24)))
-    assert values == component.relative_humidity_list_in_percent[:24]
+    assert values == list(component.year_series.relative_humidity_in_percent[:24])
     assert all(0.0 <= value <= 100.0 for value in values)
     if data_source == WeatherDataSourceEnum.ERA5:
         assert values == [pytest.approx(80.0)] * 24
@@ -309,9 +314,8 @@ def test_a_july_window_reads_the_test_reference_years_rf_of_its_own_hour(
 
     assert component.window_offset_in_timesteps == 4344 * 60
     assert published_humidity(component, [30, 90]) == pytest.approx(file_humidity, abs=1e-9)
-    assert [component.temperature_list[4344 * 60 + 30], component.temperature_list[4344 * 60 + 90]] == pytest.approx(
-        file_temperature, abs=1e-9
-    )
+    temperatures = component.year_series.temperature_outside_in_celsius
+    assert [temperatures[4344 * 60 + 30], temperatures[4344 * 60 + 90]] == pytest.approx(file_temperature, abs=1e-9)
 
 
 @pytest.mark.base
@@ -320,8 +324,8 @@ def test_a_july_window_reads_the_dwd_quarter_hourly_humidity_of_its_own_row(
 ) -> None:
     """A minutely July week from the Duesseldorf file publishes its ``relative_humidity`` of the July rows.
 
-    The file of 2024 is laid onto 2021 by position, one quarter hour per row from 1 January 00:00 UTC,
-    so 1 July 2021 00:00 is the file's row 17376 and 00:15 its row 17377 -- the same rows the
+    The file of 2024 is laid onto 2021 by position. Its rows stand in UTC and the run in German standard time, an hour
+    ahead, so 1 July 2021 00:00 is the file's row of 30 June 23:00, 17372, and 00:15 its row 17373 -- the same rows the
     temperature is read from.
 
     Catches: a sub-hourly humidity read from another row than the temperature, and a window that
@@ -334,16 +338,14 @@ def test_a_july_window_reads_the_dwd_quarter_hourly_humidity_of_its_own_row(
     component = prepared_weather(
         config, SimulationParameters.one_week_july(year=2021, seconds_per_timestep=60), tmp_path
     )
-    file_rows = pd.read_csv(path, skiprows=[0, 1]).iloc[[17376, 17377]]
+    file_rows = pd.read_csv(path, skiprows=[0, 1]).iloc[[17372, 17373]]
 
     assert published_humidity(component, [0, 15]) == pytest.approx(list(file_rows["relative_humidity"]), abs=1e-9)
     offset = component.window_offset_in_timesteps
-    assert [component.temperature_list[offset], component.temperature_list[offset + 15]] == pytest.approx(
-        list(file_rows["temperature"]), abs=1e-9
-    )
-    assert component.relative_humidity_list_in_percent[offset: offset + 16] != (
-        component.relative_humidity_list_in_percent[:16]
-    )
+    temperatures = component.year_series.temperature_outside_in_celsius
+    assert [temperatures[offset], temperatures[offset + 15]] == pytest.approx(list(file_rows["temperature"]), abs=1e-9)
+    humidity = component.year_series.relative_humidity_in_percent
+    assert list(humidity[offset: offset + 16]) != list(humidity[:16])
 
 
 @pytest.mark.base
@@ -372,7 +374,7 @@ def test_a_file_without_humidity_is_refused_with_the_column_it_lacks(tmp_path: p
     Catches: a missing humidity silently filled with a constant or with zeros.
     """
     path = tmp_path / "dwd_15min_without_humidity.csv"
-    rows = pd.date_range("2021-01-01", periods=96, freq="15min")
+    rows = pd.date_range("2021-01-01", periods=365 * 96, freq="15min")
     frame = pd.DataFrame(
         {
             "year": rows.year,
@@ -400,5 +402,5 @@ def test_a_file_without_humidity_is_refused_with_the_column_it_lacks(tmp_path: p
     with open(path, "w", encoding="utf-8") as stream:
         stream.write("location,longitude,latitude\nSomewhere,6.08,50.77\n")
         frame.to_csv(stream, index=False)
-    with pytest.raises(ValueError, match="outside 0.0 to 100.0 % at 1 of 96 rows"):
+    with pytest.raises(ValueError, match="outside 0.0 to 100.0 % at 1 of 35040 rows"):
         calculation.read_source_data(inputs_for(WeatherDataSourceEnum.DWD_15MIN, str(path)))

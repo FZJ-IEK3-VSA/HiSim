@@ -9,20 +9,20 @@ cache directory. They also pin what the key says about the profile: it is identi
 the same profile is one entry and a different one is another.
 """
 
-import dataclasses
-import importlib
 import pathlib
+import subprocess
 import sys
-from types import ModuleType
-from typing import Any, ClassVar, Dict, List, Optional
+from typing import Any, Dict
 
 import pandas as pd
 import pytest
 
-from hisim.caching import CacheClient, CacheKey, Fingerprints, ImportClosure, ProducerLayering
+from hisim.caching import CacheClient, CacheKey, ImportClosure, ProducerLayering
 from hisim.caching.keys import CanonicalJson
-from hisim.components import generic_car_profile, lpg_local_time
+from hisim.components import generic_car_profile
 from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
+from hisim.lpg import local_time
+from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -33,110 +33,52 @@ __email__ = "n.pflugradt@fz-juelich.de"
 __status__ = "development"
 
 
-class ProducerCopy:
-    """A copy of the real car-profile producer and the real LPG time conversion, in a package a test may edit.
+ROOT = "car_profile_probe"
+CONVERSION = "local_time"
+REAL_CONVERSION_IMPORT = "from hisim.lpg import local_time"
 
-    The copy is measured instead of a toy module so that the fingerprint is taken on the code that really
-    computes the profile. It lives under its own root package, which is also the root its closure is
-    computed against, and the producer's import of the conversion is rewritten to the copy, so an edit
-    to the copied conversion is an edit inside the closure, exactly as in the package.
+
+def _probe(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ProducerCopy:
+    """Copy the real car-profile producer and LPG time conversion into an editable package.
+
+    The producer's import of the conversion is rewritten to the copy, so an edit to the copied
+    conversion is an edit inside the closure, exactly as in the package.
+
+    Args:
+        directory: the directory to write the package into.
+        monkeypatch: used to extend ``sys.path``.
+
+    Returns:
+        ProducerCopy: the probe.
     """
+    return ProducerCopy(
+        directory,
+        monkeypatch,
+        root=ROOT,
+        modules={CONVERSION: local_time, ProducerCopy.PRODUCER: generic_car_profile},
+        rewrites={ProducerCopy.PRODUCER: {REAL_CONVERSION_IMPORT: f"from {ROOT} import {CONVERSION}"}},
+    )
 
-    #: The package the copy lives in.
-    ROOT: ClassVar[str] = "car_profile_probe"
 
-    #: The module name the producer is copied to.
-    PRODUCER: ClassVar[str] = "producer"
+def _cache_key(probe: ProducerCopy, inputs: CarProfileInputs) -> CacheKey:
+    """Return the key the copied producer files ``inputs`` under.
 
-    #: The module name the conversion is copied to.
-    CONVERSION: ClassVar[str] = "lpg_local_time"
+    The third-party half is a constant: the copy's closure names ``hisim`` as an outside package,
+    and its version is not what these tests are about.
 
-    #: The import the copied producer must reach the copied conversion through.
-    REAL_CONVERSION_IMPORT: ClassVar[str] = "from hisim.components import lpg_local_time"
+    Args:
+        probe: the copied producer to fingerprint.
+        inputs: the calculation's inputs.
 
-    def __init__(self, directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Write the package and put it on the import path for the test's lifetime.
-
-        Args:
-            directory: the directory to write the package into.
-            monkeypatch: used to extend ``sys.path``.
-        """
-        self.directory = directory / self.ROOT
-        self.directory.mkdir()
-        (self.directory / "__init__.py").write_text("", encoding="utf-8")
-        self.write(self.CONVERSION, pathlib.Path(lpg_local_time.__file__ or "").read_text(encoding="utf-8"))
-        producer_source = pathlib.Path(generic_car_profile.__file__ or "").read_text(encoding="utf-8")
-        assert self.REAL_CONVERSION_IMPORT in producer_source, (
-            "the producer no longer imports the LPG time conversion the way this probe rewrites; point it at "
-            "the new import, or the copy would measure the real module instead of the copied one"
-        )
-        self.write(
-            self.PRODUCER,
-            producer_source.replace(self.REAL_CONVERSION_IMPORT, f"from {self.ROOT} import {self.CONVERSION}"),
-        )
-        monkeypatch.syspath_prepend(str(directory))
-
-    def write(self, module: str, source: str) -> None:
-        """Write or overwrite one module of the package.
-
-        Args:
-            module: the module name below the root.
-            source: its source.
-        """
-        (self.directory / f"{module}.py").write_text(source, encoding="utf-8")
-
-    def source(self, module: str) -> str:
-        """Return one module's current source.
-
-        Args:
-            module: the module name below the root.
-
-        Returns:
-            str: the source.
-        """
-        return (self.directory / f"{module}.py").read_text(encoding="utf-8")
-
-    def load(self, module: str) -> ModuleType:
-        """Import one module of the package freshly.
-
-        Args:
-            module: the module name below the root.
-
-        Returns:
-            ModuleType: the imported module.
-        """
-        for name in list(sys.modules):
-            if name == self.ROOT or name.startswith(self.ROOT + "."):
-                del sys.modules[name]
-        importlib.invalidate_caches()
-        return importlib.import_module(f"{self.ROOT}.{module}")
-
-    def code_fingerprint(self) -> str:
-        """Return the code fingerprint of the copied producer as it stands on disk.
-
-        Returns:
-            str: the fingerprint.
-        """
-        return Fingerprints.code(ImportClosure.of(self.load(self.PRODUCER), root_package=self.ROOT))
-
-    def cache_key(self, inputs: CarProfileInputs) -> CacheKey:
-        """Return the key the copied producer files ``inputs`` under.
-
-        The third-party half is a constant: the copy's closure names ``hisim`` as an outside package,
-        and its version is not what these tests are about.
-
-        Args:
-            inputs: the calculation's inputs.
-
-        Returns:
-            CacheKey: the key.
-        """
-        return CacheKey(
-            artifact_kind=CarProfileInputs.ARTIFACT_KIND,
-            code_fingerprint=self.code_fingerprint(),
-            third_party_fingerprint="pinned by the test",
-            dto_json=CanonicalJson.dumps(inputs),
-        )
+    Returns:
+        CacheKey: the key.
+    """
+    return CacheKey(
+        artifact_kind=CarProfileInputs.ARTIFACT_KIND,
+        code_fingerprint=probe.code_fingerprint(),
+        third_party_fingerprint="pinned by the test",
+        dto_json=CanonicalJson.dumps(inputs),
+    )
 
 
 def calculation_inputs(**overrides: Any) -> CarProfileInputs:
@@ -151,24 +93,21 @@ def calculation_inputs(**overrides: Any) -> CarProfileInputs:
         CarProfileInputs: the inputs.
     """
     minutes = 2 * 24 * 60
-    car_location: List[Optional[str]] = ["Home"] * minutes
+    location_codes = [1] * minutes
     distances = [0.0] * minutes
     for minute in range(8 * 60, 8 * 60 + 30):
-        car_location[minute] = None
+        location_codes[minute] = 0
         distances[minute] = 500.0
     for minute in range(8 * 60 + 30, 17 * 60):
-        car_location[minute] = "Workplace"
+        location_codes[minute] = 2
     fields: Dict[str, Any] = {
-        "lpg_time_resolution": "00:01:00",
-        "car_location": tuple(car_location),
-        "driven_distance_per_minute_in_meters": tuple(distances),
+        "location_code_per_minute": tuple(location_codes),
+        "driven_distance_per_minute_in_meter": tuple(distances),
     }
     fields.update(overrides)
-    content_hash = CarProfileInputs.content_hash(
-        fields["lpg_time_resolution"], fields["car_location"], fields["driven_distance_per_minute_in_meters"]
-    )
     arguments: Dict[str, Any] = {
-        "profile_content_hash": content_hash,
+        "lpg_result_key": "a" * 64,
+        "car_name": "Car 1",
         "profile_start": "2021-01-01T00:00:00",
         "seconds_per_timestep": 3600,
         "timesteps": 48,
@@ -189,13 +128,36 @@ def test_the_producer_obeys_the_layering_rule() -> None:
 
     ProducerLayering.check(closure)
     assert set(closure.package_modules) == {
-        "hisim.components.generic_car_profile",
-        "hisim.components.lpg_local_time",
+        "hisim",
+        "hisim.caching",
         "hisim.caching.keys",
+        "hisim.components",
+        "hisim.components.generic_car_profile",
+        "hisim.lpg",
+        "hisim.lpg.local_time",
         "hisim.window_offset",
     }
+    assert "hisim.components.car_driving" not in closure.package_modules
     assert set(closure.third_party_top_levels) == {"numpy", "pandas"}
     assert not closure.dynamic_import_sites
+
+
+@pytest.mark.base
+def test_importing_the_producer_does_not_load_the_component() -> None:
+    """Importing the producer does not load the component that publishes the series.
+
+    The LPG time conversion lives in :mod:`hisim.lpg`, whose ``__init__`` imports nothing, so importing it
+    loads nothing else. Checked in a fresh interpreter because this test process has already imported the package
+    for other tests.
+    """
+    probe = (
+        "import hisim.components.generic_car_profile, sys; "
+        "print(' '.join(sorted(m for m in sys.modules if m.startswith('hisim.'))))"
+    )
+    loaded = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout.split()
+
+    assert "hisim.components.generic_car_profile" in loaded
+    assert "hisim.components.car_driving" not in loaded
 
 
 @pytest.mark.base
@@ -203,7 +165,7 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     ("module", "old", "new"),
     [
         (ProducerCopy.PRODUCER, "if minutes_per_timestep > 1:", "if minutes_per_timestep > 2:"),
-        (ProducerCopy.CONVERSION, "# Each row is localized twice", "# Every row is localized twice"),
+        (CONVERSION, "# Each row is localized twice", "# Every row is localized twice"),
     ],
 )
 def test_an_edit_to_the_producer_or_the_conversion_misses_the_cache(
@@ -217,52 +179,43 @@ def test_an_edit_to_the_producer_or_the_conversion_misses_the_cache(
     Catches: a key that does not follow the producer's code, which is the defect the legacy key had --
     a changed calculation kept serving the profiles the old one wrote.
     """
-    (tmp_path / "code").mkdir()
-    probe = ProducerCopy(tmp_path / "code", monkeypatch)
+    probe = _probe(tmp_path / "code", monkeypatch)
     cache_directory = tmp_path / "cache"
     cache_directory.mkdir()
     client = CacheClient.from_environment()
     inputs = calculation_inputs()
 
-    entry = client.lookup_producer(probe.cache_key(inputs), str(cache_directory))
+    entry = client.lookup_producer(_cache_key(probe, inputs), str(cache_directory))
     assert not entry.exists
     with entry.writing() as temporary_path:
         produce_car_profile(inputs).to_csv(temporary_path, index=False)
-    assert client.lookup_producer(probe.cache_key(inputs), str(cache_directory)).exists
+    assert client.lookup_producer(_cache_key(probe, inputs), str(cache_directory)).exists
 
     source = probe.source(module)
     edited = source.replace(old, new)
     assert edited != source, "the line the edit targets has moved; point this test at another line"
     probe.write(module, edited)
 
-    assert not client.lookup_producer(probe.cache_key(inputs), str(cache_directory)).exists
+    assert not client.lookup_producer(_cache_key(probe, inputs), str(cache_directory)).exists
 
 
 @pytest.mark.base
-def test_the_profile_enters_the_key_by_its_hash() -> None:
-    """The same profile is one key; a profile differing in one minute, another span or another window is another.
+def test_the_record_enters_the_key_by_its_household_and_its_name() -> None:
+    """Another household, car, span or window is another key, and the minute series are not in it.
 
-    Catches: the profile left out of the key (two households sharing an entry) or the payload itself in
+    Catches: the household or the car left out of the key (two cars sharing an entry) or the payload itself in
     the key (a key of half a million numbers).
     """
     base = calculation_inputs()
-    same = calculation_inputs()
-    distances = list(base.driven_distance_per_minute_in_meters)
-    distances[600] = 1.0
-    other_profile = calculation_inputs(driven_distance_per_minute_in_meters=tuple(distances))
+    key = CanonicalJson.dumps(base)
 
-    assert CanonicalJson.dumps(base) == CanonicalJson.dumps(same)
-    assert CanonicalJson.dumps(base) != CanonicalJson.dumps(other_profile)
-    locations = list(base.car_location)
-    locations[600] = "Shopping"
-    other_place = calculation_inputs(car_location=tuple(locations))
-    assert CanonicalJson.dumps(base) != CanonicalJson.dumps(other_place)
-    assert "driven_distance_per_minute_in_meters" not in CanonicalJson.dumps(base)
-    assert "car_location" not in CanonicalJson.dumps(base)
-    one_day = dataclasses.replace(base, timesteps=24)
-    assert CanonicalJson.dumps(one_day) != CanonicalJson.dumps(base)
-    july = dataclasses.replace(base, window_start="2021-07-01T00:00:00")
-    assert CanonicalJson.dumps(july) != CanonicalJson.dumps(base)
+    assert key == CanonicalJson.dumps(calculation_inputs())
+    for other in (
+        {"lpg_result_key": "b" * 64}, {"car_name": "Car 2"}, {"timesteps": 24}, {"window_start": "2021-07-01T00:00:00"}, {"seconds_per_timestep": 900},
+    ):
+        assert CanonicalJson.dumps(calculation_inputs(**other)) != key, other
+    assert "driven_distance_per_minute_in_meter" not in key
+    assert "location_code_per_minute" not in key
 
 
 @pytest.mark.base
@@ -293,38 +246,22 @@ def test_the_produced_profile_is_hourly_and_in_standard_time() -> None:
     [
         ({"seconds_per_timestep": 30, "timesteps": 5760}, "whole multiple"),
         ({"seconds_per_timestep": 90, "timesteps": 1920}, "whole multiple"),
-        ({"lpg_time_resolution": "00:05:00", "seconds_per_timestep": 900, "timesteps": 192}, "one value per 60 s"),
     ],
     ids=[
         "sub-minute-timestep",
         "timestep-not-a-whole-number-of-minutes",
-        "profile-not-minutely",
     ],
 )
 def test_a_run_the_producer_cannot_cut_a_profile_for_is_refused_when_the_inputs_are_built(
     overrides: Dict[str, Any], refusal: str
 ) -> None:
-    """A timestep shorter than or not a multiple of the profile's minute, or a coarser profile, is refused.
+    """A timestep shorter than or not a multiple of the profile's minute is refused.
 
     Catches: such a run reaching the producer, where it fails as a pandas length error that names
     neither the car nor the cause.
     """
     with pytest.raises(ValueError, match=refusal):
         calculation_inputs(**overrides)
-
-
-@pytest.mark.base
-def test_a_missing_distance_is_hashed_instead_of_stopping_the_key() -> None:
-    """A minute without a distance hashes as such, as the producer's own numeric conversion reads it.
-
-    Catches: ``float(None)`` raising a ``TypeError`` while the key is built, for a profile the producer
-    itself would turn into a number.
-    """
-    distances: List[Optional[float]] = [0.0, None, 2.0]
-    with_gap = CarProfileInputs.content_hash("00:01:00", ["Home"] * 3, distances)  # type: ignore[arg-type]
-    without_gap = CarProfileInputs.content_hash("00:01:00", ["Home"] * 3, [0.0, 0.0, 2.0])
-
-    assert with_gap != without_gap
 
 
 @pytest.mark.base

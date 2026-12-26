@@ -30,10 +30,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
-from hisim.components.controller_l2_energy_management_system import (
-    EMSConfig,
-    L2GenericEnergyManagementSystem,
-)
+from hisim.components.controller_l2_energy_management_system import EMSConfig, L2GenericEnergyManagementSystem
 from hisim.config import SizingContext
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemWiringError
@@ -99,7 +96,7 @@ class Household:
         Returns:
             The complete energy-system text.
         """
-        return f"""schema_version: 3
+        return f"""schema_version: 6
 name: pv battery ems household
 setup_kind: demo
 components:
@@ -107,13 +104,12 @@ components:
     class: hisim.components.weather.Weather
     preset: aachen
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   pv:
     class: hisim.components.generic_pv_system.PVSystem
     config:
       time: 2019
-      location: Aachen
       module_name: Trina Solar TSM-435NE09RC.05
       integrate_inverter: true
       inverter_name: "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
@@ -125,14 +121,6 @@ components:
       tilt: 30
       share_of_maximum_pv_potential: 1.0
       load_module_data: false
-      source_weight: 0
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
-      predictive_control: false
-      prediction_horizon: null
     inputs:
       - weather
   battery:
@@ -142,14 +130,6 @@ components:
       system_id: SG1
       custom_pv_inverter_power_generic_in_watt: 5000.0
       custom_battery_capacity_generic_in_kilowatt_hour: 10
-      charge_in_kwh: 0
-      discharge_in_kwh: 0
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
-      lifetime_in_cycles: 5000.0
       installation_location: OUTDOORS
 {battery_inputs}  ems:
     class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
@@ -306,9 +286,12 @@ class SignalCollisions:
     BATTERY_WEIGHT: ClassVar[int] = 6
 
     #: The PV peak power the batteries below are sized from. This file's batteries exist to be
-    #: wired, not to store anything in particular, so the array is a round ten kilowatts -- which
-    #: gives the ten-kilowatt-hour battery the deleted `get_default_config` factory used to pin.
+    #: wired, not to store anything in particular, so the array is a round ten kilowatts.
     PV_PEAK_POWER_IN_WATT: ClassVar[float] = 10000.0
+
+    #: The household's yearly electricity the battery capacity law reads, in kWh: 1,825 kWh
+    #: gives a 10 kWh capacity at 2.0x its mean daily use, below the 15 kWh PV cap.
+    HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR: ClassVar[float] = 1_825.0
 
     @classmethod
     def battery(cls, name: str) -> Battery:
@@ -324,6 +307,9 @@ class SignalCollisions:
             my_simulation_parameters=SimulationParameters.one_day_only(2021, 900),
             config=BatteryConfig.preset_sized_to_pv(name).resolve(
                 SizingContext(
+                    household_electricity_consumption_in_kwh_per_year=(
+                        cls.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR
+                    ),
                     pv_peak_power_in_watt=(cls.PV_PEAK_POWER_IN_WATT,),
                     technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
                 )
@@ -522,6 +508,99 @@ def test_the_manager_s_offer_reaches_the_battery_s_controller_and_the_controller
 
 
 @pytest.mark.base
+def test_a_chp_controller_no_manager_offers_to_is_refused_at_build(tmp_path: Path) -> None:
+    """Catches a CHP that builds and idles a whole run because its controller is offered nothing.
+
+    Like the battery's controller, the CHP controller's offer input is mandatory, so a feed with ``dispatch: {}``
+    is refused at build time and the refusal names the controller's input where the missing wire would end.
+    """
+    text = ControlledHousehold.TWO_BATTERY_DEMO.read_text(encoding="utf-8")
+    chp_feed = """      - from: CHP1.ElectricityOutput
+        component_type: FUEL_CELL
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 3
+        dispatch:
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: CHPController1
+"""
+    assert chp_feed in text
+    text = text.replace(
+        chp_feed,
+        """      - from: CHP1.ElectricityOutput
+        component_type: FUEL_CELL
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 3
+        dispatch: {}
+""",
+        1,
+    )
+    path = tmp_path / "chp_without_offer.energy_system.yaml"
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+
+    with pytest.raises(EnergySystemWiringError) as caught:
+        build_energy_system(path, Household.parameters(tmp_path))
+
+    message = str(caught.value)
+    assert "EF-31" in message
+    assert "CHPController1.ElectricityOfferFromEMSInWatt" in message
+
+
+@pytest.mark.base
+def test_a_chp_without_its_controller_is_refused_at_build(tmp_path: Path) -> None:
+    """Catches a CHP whose mandatory target is left unwired, which would idle for the whole run."""
+    text = ControlledHousehold.TWO_BATTERY_DEMO.read_text(encoding="utf-8")
+    entries = [
+        """  CHPController1:
+    class: hisim.components.controller_l1_chp.CHPController
+    preset: pass_through
+""",
+        """  CHP1:
+    class: hisim.components.advanced_fuel_cell.CHP
+    preset: hydrogen
+    inputs:
+      - CHPController1
+""",
+        """      - from: CHP1.ElectricityOutput
+        component_type: FUEL_CELL
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 3
+        dispatch:
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: CHPController1
+""",
+    ]
+    replacements = [
+        "",
+        """  CHP1:
+    class: hisim.components.advanced_fuel_cell.CHP
+    preset: hydrogen
+""",
+        """      - from: CHP1.ElectricityOutput
+        component_type: FUEL_CELL
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 3
+        dispatch: {}
+""",
+    ]
+    for old, new in zip(entries, replacements, strict=True):
+        assert old in text
+        text = text.replace(old, new, 1)
+    path = tmp_path / "chp_without_controller.energy_system.yaml"
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+
+    with pytest.raises(EnergySystemWiringError) as caught:
+        build_energy_system(path, Household.parameters(tmp_path))
+
+    message = str(caught.value)
+    assert "EF-31" in message
+    assert "CHP1.ElectricityFromCHPTarget" in message
+
+
+@pytest.mark.base
 def test_a_battery_controller_no_manager_offers_to_is_refused_at_build(tmp_path: Path) -> None:
     """Catches a battery that builds and idles a whole run because its controller is offered nothing.
 
@@ -568,7 +647,7 @@ def test_two_swapped_dispatch_targets_are_refused(tmp_path: Path) -> None:
     text = text.replace("target_component: BatteryController2", "target_component: BatteryController1")
     text = text.replace("target_component: SWAPPED", "target_component: BatteryController2")
     path = tmp_path / "two_batteries.energy_system.yaml"
-    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     with pytest.raises(EnergySystemWiringError) as caught:
         build_energy_system(path, Household.parameters(tmp_path))

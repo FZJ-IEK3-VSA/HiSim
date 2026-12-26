@@ -22,15 +22,8 @@ import pytest
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import Stage, StagedEvaluator
-from hisim.economics.subsidies import (
-    BenefitKind,
-    OperationalBenefit,
-    PayoutKind,
-    SubsidyCatalog,
-    TaxCreditBenefit,
-)
+from hisim.economics.subsidies import BenefitKind, OperationalBenefit, PayoutKind, SubsidyCatalog, TaxCreditBenefit
 from hisim.economics.timeline import CostCategory
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_scheme,
@@ -184,7 +177,7 @@ class TestOperationalPayments:
         assert booked == [(year, pytest.approx(-PAYMENT_RATE * SOLD)) for year in range(4, 9)]
 
     def test_a_stage_that_removes_the_installation_ends_the_payment(self, database):
-        """A third stage in year 6 without the heat pump: only years 4 and 5 are paid."""
+        """A third stage in year 6 without the heat pump, which still runs in that year: years 4 to 6 are paid."""
         removing = replace(envelope_stage(6), label="stage 3")
         booked = _subsidies(
             database,
@@ -192,4 +185,4 @@ class TestOperationalPayments:
             _operational_catalog(),
             SyntheticPlan.HEAT_PUMP_SUBJECT,
         )
-        assert booked == [(year, pytest.approx(-PAYMENT_RATE * SOLD)) for year in (4, 5)]
+        assert booked == [(year, pytest.approx(-PAYMENT_RATE * SOLD)) for year in (4, 5, 6)]

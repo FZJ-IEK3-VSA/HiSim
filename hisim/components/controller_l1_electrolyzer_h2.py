@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
 from dataclasses import dataclass
-from dataclasses_json import dataclass_json
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
-from hisim.component import L1ControllerComponent, ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from typing import Any, ClassVar
 
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
-from hisim import log
+from dataclasses_json import dataclass_json
+
+from hisim import loadtypes as lt, log
+from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
+from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import CostRelevance
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -324,38 +324,36 @@ class ElectrolyzerController(L1ControllerComponent):
             else:
                 self.current_state = "STANDBY"
 
-        else:
-            # Test start
-            if self.current_state in ["StartingfromOFF", "StartingfromSTANDBY"]:
+        # Test start
+        elif self.current_state in ["StartingfromOFF", "StartingfromSTANDBY"]:
+            # pdb.set_trace()
+            if self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
+                self.current_state = "Startingtomin"
                 # pdb.set_trace()
-                if self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
-                    self.current_state = "Startingtomin"
-                    # pdb.set_trace()
-                else:
-                    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-                    # pdb.set_trace()
-                    # self.current_state = self.current_state
-                    # starting to min auch unten aufnehmen um so min_load zu verteilen. "Starting to min" kann verwendet werden,
-                    # da wenn wir wir durch die else: bedingungen da wieder raus kommen (theoretisch ;))
-
-            # Test end
-            elif self.current_state == "OFF":
-                self.current_state = "StartingfromOFF"
-                self.activation_runtime = cold_start_time_to_min
-            elif self.current_state == "STANDBY":
-                self.current_state = "StartingfromSTANDBY"
-                self.activation_runtime = warm_start_time_to_min
             else:
-                if self.activation_runtime > self.my_simulation_parameters.seconds_per_timestep:
-                    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-                    # self.current_state = self.current_state
-                # elif self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
-                #    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-                #    self.current_state = self.current_state
-                # elif self.activation_runtime <= 0.0:
-                else:
-                    self.activation_runtime = 0.0
-                    self.current_state = "ON"
+                self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
+                # pdb.set_trace()
+                # self.current_state = self.current_state
+                # starting to min auch unten aufnehmen um so min_load zu verteilen. "Starting to min" kann verwendet werden,
+                # da wenn wir wir durch die else: bedingungen da wieder raus kommen (theoretisch ;))
+
+        # Test end
+        elif self.current_state == "OFF":
+            self.current_state = "StartingfromOFF"
+            self.activation_runtime = cold_start_time_to_min
+        elif self.current_state == "STANDBY":
+            self.current_state = "StartingfromSTANDBY"
+            self.activation_runtime = warm_start_time_to_min
+        elif self.activation_runtime > self.my_simulation_parameters.seconds_per_timestep:
+            self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
+            # self.current_state = self.current_state
+        # elif self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
+        #    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
+        #    self.current_state = self.current_state
+        # elif self.activation_runtime <= 0.0:
+        else:
+            self.activation_runtime = 0.0
+            self.current_state = "ON"
 
         return self.current_state, self.activation_runtime
 

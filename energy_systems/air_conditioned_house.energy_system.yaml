@@ -1,12 +1,11 @@
 # yaml-language-server: $schema=../hisim/energy_system_v3.schema.json
-# Recorded from system_setups/air_conditioned_house.py with simulation_parameters/one_day_15min_export.simulation.yaml by the HiSim energy-system recorder v1.
-schema_version: 3
+schema_version: 6
 name: air_conditioned_house
 setup_kind: residential
 description: Air-conditioned household.
 components:
-  UTSPConnector:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+  Household:
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
     class: hisim.components.weather.Weather
@@ -15,7 +14,6 @@ components:
       source_path: ${inputs}/weather/NSRDB/Seville/Seville
       data_source: NSRDB
       heating_reference_temperature_in_celsius: 5.7
-      predictive_control: false
   RoomThermostat:
     class: hisim.components.room_thermostat.RoomThermostat
     preset: reference_band
@@ -31,7 +29,6 @@ components:
     class: hisim.components.generic_pv_system.PVSystem
     config:
       time: 2021
-      location: Seville
       module_name: Hanwha HSL60P6-PA-4-250T [2013]
       integrate_inverter: true
       inverter_name: ABB__MICRO_0_25_I_OUTD_US_208_208V__CEC_2014_
@@ -40,82 +37,44 @@ components:
       azimuth: 180.0
       tilt: 30.0
       share_of_maximum_pv_potential: 1.0
+      system_loss_in_percent: 14.0
       load_module_data: false
-      source_weight: -1
-      device_co2_footprint_in_kg: 522.8
-      investment_costs_in_euro: 2143.24
-      lifetime_in_years: 25.0
-      maintenance_costs_in_euro_per_year: 21.432399999999998
-      subsidy_as_percentage_of_investment_costs: 0.0
-      predictive_control: false
-      prediction_horizon: null
       power_in_watt: 4000.0
       installation_location: HEATED_ZONE
-      weather_identity: Seville/NSRDB/weather/NSRDB/Seville/Seville
     inputs:
       - Weather
   AirConditioner:
     class: hisim.components.air_conditioner.AirConditioner
-    config:
-      manufacturer: Panasonic
-      model_name: CS-TZ71WKEW + CU-TZ71WKE
-      scale_factor: 0.9522207460597581
-      t_out_cooling_ref:
-        - 23
-        - 30
-        - 35
-      t_out_heating_ref:
-        - -8
-        - 1
-        - 7
-      eer_ref:
-        - 4.1844
-        - 3.6138
-        - 3.17
-      cop_ref:
-        - 2.47
-        - 2.85
-        - 3.51
-      cooling_capacity_ref:
-        - 8520
-        - 7668
-        - 7100
-      heating_capacity_ref:
-        - 6130
-        - 7170
-        - 8600
-      investment_costs_in_euro: 4899.0
-      lifetime_in_years: 12
-      co2_emissions_kg_co2_eq: 165.84
-      maintenance_costs_in_euro_per_year: 244.95000000000002
+    constructor:
+      for_device:
+        manufacturer: Daikin
+        model_name: FTXZ35N/RXZ35N
+        scale_factor: 0.9242180759702
     inputs:
       - AirConditionerControllerConfig
       - Weather
+      - Building
   Building:
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     preset: german_single_family_home
     config:
       building_code: ES.ME.SFH.04.Gen.ReEx.001.003
       absolute_conditioned_floor_area_in_m2: null
-      weather_identity: Seville/NSRDB/weather/NSRDB/Seville/Seville
     inputs:
       - Weather
       - RoomThermostat
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - PVSystem
-      - input: HeatReceivedInWatt
-        from: AirConditioner.HeatDeliveredInWatt
-      - input: HeatRemovedByCoolingInWatt
-        from: AirConditioner.HeatDrawnForCoolingInWatt
-      - input: ThermalPowerDelivered
-        from: AirConditioner.ThermalPowerDelivered
+      - AirConditioner
   AirConditionerControllerConfig:
     class: hisim.components.air_conditioner.AirConditionerController
     preset: standard
     inputs:
       - RoomThermostat
+      - HeatingCurveController
       - Building
+      - AirConditioner
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard
@@ -124,12 +83,12 @@ components:
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
       - from: PVSystem.ElectricityOutput
         component_type: PV
         tags:
           - ELECTRICITY_PRODUCTION
-        weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
-        tags:
-          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999

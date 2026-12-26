@@ -1,45 +1,25 @@
 """Solar thermal system for DHW."""
 
-import math
-from typing import ClassVar, List, Optional, Tuple
 import dataclasses
+import math
 from dataclasses import dataclass
-from dataclasses_json import dataclass_json
+from typing import ClassVar, List, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 import pvlib
-from hisim.component import (
-    CapexCostDataClass,
-    L1ControllerComponent,
-    PhysicsComponent,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    concrete,
-    preset,
-    sized_field,
-)
+from dataclasses_json import dataclass_json
+
 from hisim import hydronics, loadtypes
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.part_load import PartLoadCommand, PartLoadControl
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.components.simple_water_storage import SimpleDHWStorage
-from hisim.components.weather import Weather
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.economics.facts import CostRelevance
 
 
 def plane_of_array_irradiance_w_m2(
@@ -266,49 +246,50 @@ class SolarThermalSystemConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.solar_thermal_system.SolarThermalSystem"
 
-    #: How much collector a solar thermal system gets per apartment it serves. The whole of the
+    #: How much collector a solar thermal system gets per apartment it serves, in m². The whole of the
     #: collector sizing law: a building with three flats gets three times the collector of a
     #: single-family house, the law assuming that hot water demand scales with the number of
-    #: dwellings.
+    #: dwellings. Source: an estimate carried over from the household solar-thermal setups'
+    #: original "4 m² per apartment" value, adopted as the sizing law by owner decision D-7
+    #: (2026-09-10).
     COLLECTOR_AREA_IN_M2_PER_APARTMENT: ClassVar[float] = 4.0
 
     component_id: ComponentID
 
     #: Compass direction the collector plane faces, in degrees clockwise from north; 180 is south.
-    azimuth: float = 180.0
-    #: Inclination of the collector plane against the horizontal, in degrees.
-    tilt: float = 30.0
+    #: Source: an estimate, due south (180°), the usual fixed-collector orientation for maximum
+    #: annual yield in the northern hemisphere and the original household solar-thermal setup
+    #: default.
+    azimuth: float = dataclasses.field(default=180.0, metadata={"unit": loadtypes.Units.DEGREES})
+    #: Inclination of the collector plane against the horizontal, in degrees. Source: an estimate,
+    #: 30°, a common roof pitch and the usual tilt for a fixed domestic-hot-water collector at
+    #: central-European latitudes, the original household solar-thermal setup default.
+    tilt: float = dataclasses.field(default=30.0, metadata={"unit": loadtypes.Units.DEGREES})
 
-    # The three numbers of the efficiency curve are taken from the Excel sheet that can be
-    # downloaded from
-    # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters
-    # Values were determined by changing eta_0, a_1 and a_2 so that the curve fits with the
-    # typical flat plate curve.
+    # Source for the three efficiency-curve numbers (eta_0, a_1 and a_2): the Solar Keymark
+    # certified collector performance parameters (ESTIF, Solar Keymark scheme rules,
+    # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters).
+    # The values are an estimate: they were determined by changing eta_0, a_1 and a_2 so that
+    # the curve fits the typical flat-plate collector curve.
     #: Optical efficiency: the share of the irradiance on the plane that reaches the fluid while
-    #: collector and ambient air are equally warm.
+    #: collector and ambient air are equally warm. Source: the Solar Keymark typical flat-plate
+    #: fit above.
     eta_0: float = 0.78
-    #: First-order thermal loss coefficient, in W/(m2*K).
+    #: First-order thermal loss coefficient, in W/(m2*K). Source: the Solar Keymark typical
+    #: flat-plate fit above.
     a_1_w_m2_k: float = 3.2
-    #: Second-order thermal loss coefficient, in W/(m2*K2).
+    #: Second-order thermal loss coefficient, in W/(m2*K2). Source: the Solar Keymark typical
+    #: flat-plate fit above.
     a_2_w_m2_k: float = 0.015
 
     #: Whether an old solar pump is installed rather than a new one. An old one draws 35 W while
-    #: it runs, a new one 10 W.
+    #: it runs, a new one 10 W (the estimates of SolarThermalSystem.OLD_PUMP_POWER_IN_WATT and
+    #: SolarThermalSystem.PUMP_POWER_IN_WATT).
     old_solar_pump: bool = False
 
-    #: CO2 footprint of investment in kg. Left None, so that the capex computation derives it
-    #: from the collector area.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: Cost for investment in Euro. Left None, as the footprint above.
-    investment_costs_in_euro: Optional[float] = None
-    #: Lifetime in years. Left None, as the footprint above.
-    lifetime_in_years: Optional[float] = None
-    #: Maintenance cost in Euro per year. Left None, as the footprint above.
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: Subsidies as a percentage of the investment costs. Left None, as the footprint above.
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
-
-    #: Weight of the component, which defines its place in the control hierarchy.
+    #: Weight of the component, which defines its place in the control hierarchy. Source: an
+    #: implementation convention, not a physical quantity -- 1 is the default rank of
+    #: ``SolarThermalSystemConfig`` and the recorded fleet.
     source_weight: int = 1
 
     #: Collector area in m2, sized to the building it serves.
@@ -389,10 +370,12 @@ class SolarThermalSystemConfig(ConfigBase):
         """A Solar Keymark flat-plate collector at the weather's location, facing south at 30 degrees.
 
         The field defaults are the whole installation: the efficiency curve fitted to the typical
-        flat-plate curve, a south-facing plane inclined 30 degrees and a new solar pump. The collector
-        area is the one thing the preset does not state, because it
-        follows from the building: it stays ``AUTO`` and ``.resolve(context)`` turns it into four
-        square metres per dwelling.
+        flat-plate curve (Solar Keymark certified collector performance parameters, ESTIF; an
+        estimate, see the field comments), a south-facing plane inclined 30 degrees and a new
+        solar pump (estimates carried over from the original household solar-thermal setups). The
+        collector area is the one thing the preset does not state, because it follows from the
+        building: it stays ``AUTO`` and ``.resolve(context)`` turns it into four square metres per
+        dwelling (owner decision D-7, 2026-09-10).
 
         Example::
 
@@ -630,7 +613,6 @@ class SolarThermalSystem(PhysicsComponent):
             load_type=loadtypes.LoadTypes.HEATING,
             unit=loadtypes.Units.WATT_HOUR,
             output_description="Thermal energy output [Wh]",
-            postprocessing_flag=[loadtypes.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         self.water_mass_flow_kg_s_output_channel: ComponentOutput = self.add_output(
@@ -706,193 +688,61 @@ class SolarThermalSystem(PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_weather())
         self.add_default_connections(self.get_default_connections_from_controller())
 
-    @staticmethod
-    def get_cost_capex(
-        config: SolarThermalSystemConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = loadtypes.ComponentType.SOLAR_THERMAL_SYSTEM
-        kpi_tag = KpiTagEnumClass.SOLAR_THERMAL
-        unit = loadtypes.Units.SQUARE_METER
-        size_of_energy_system = concrete(config.area_m2)
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX."""
-        electricity_consumption_in_kilowatt_hour: Optional[float] = None
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.field_name == self.ElectricityConsumptionOutput
-                and output.unit == loadtypes.Units.WATT
-            ):
-                electricity_consumption_in_kilowatt_hour = round(
-                    postprocessing_results.iloc[:, index].sum()
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
-                )
-                break
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        assert electricity_consumption_in_kilowatt_hour is not None
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=electricity_consumption_in_kilowatt_hour
-            * emissions_and_cost_factors.electricity_costs_in_euro_per_kwh,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=electricity_consumption_in_kilowatt_hour
-            * emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh,
-            total_consumption_in_kwh=electricity_consumption_in_kilowatt_hour,
-            consumption_for_domestic_hot_water_in_kwh=electricity_consumption_in_kilowatt_hour,
-            loadtype=loadtypes.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.SOLAR_THERMAL,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[ComponentOutput],
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
-        capex_dataclass = self.get_cost_capex(self.config, self.my_simulation_parameters)
         dhw_thermal_energy_delivered_in_kilowatt_hour = None
+        electricity_consumption_in_kilowatt_hour: Optional[float] = None
         for index, output in enumerate(all_outputs):
             if output.component_name == self.component_name:
                 if output.field_name == self.ThermalEnergyOutput and output.unit == loadtypes.Units.WATT_HOUR:
                     dhw_thermal_energy_delivered_in_kilowatt_hour = round(
                         postprocessing_results.iloc[:, index].sum() * 1e-3, 1
                     )
+                elif output.field_name == self.ElectricityConsumptionOutput and output.unit == loadtypes.Units.WATT:
+                    electricity_consumption_in_kilowatt_hour = round(
+                        postprocessing_results.iloc[:, index].sum()
+                        * self.my_simulation_parameters.seconds_per_timestep
+                        / 3.6e6,
+                        1,
+                    )
 
         assert dhw_thermal_energy_delivered_in_kilowatt_hour is not None
+        assert electricity_consumption_in_kilowatt_hour is not None
         total_thermal_energy_delivered_in_kilowatt_hour = dhw_thermal_energy_delivered_in_kilowatt_hour
-        thermal_energy_delivered_entry = KpiEntry(
-            name="Total thermal energy delivered",
-            unit="kWh",
-            value=total_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(thermal_energy_delivered_entry)
-
-        dhw_thermal_energy_delivered_entry = KpiEntry(
-            name="Thermal energy delivered for domestic hot water",
-            unit="kWh",
-            value=dhw_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_thermal_energy_delivered_entry)
-
-        energy_consumption = KpiEntry(
-            name="Total consumption (energy)",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(energy_consumption)
-
-        dhw_energy_consumption = KpiEntry(
-            name="Energy consumption for doemstic hot water",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_domestic_hot_water_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_energy_consumption)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Fuel costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        return [
+            KpiEntry(
+                name="Total thermal energy delivered",
+                unit="kWh",
+                value=total_thermal_energy_delivered_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Thermal energy delivered for domestic hot water",
+                unit="kWh",
+                value=dhw_thermal_energy_delivered_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Total consumption (energy)",
+                unit="kWh",
+                value=electricity_consumption_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Energy consumption for doemstic hot water",
+                unit="kWh",
+                value=electricity_consumption_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+        ]
 
     def get_default_connections_from_simple_hot_water_storage(
         self,
@@ -910,26 +760,26 @@ class SolarThermalSystem(PhysicsComponent):
         """
 
         connections: List[ComponentConnection] = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureCollectorInletDegC,
                 storage_classname,
-                SimpleDHWStorage.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius,
+                "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.WaterMassFlowInput,
                 storage_classname,
-                SimpleDHWStorage.WaterMassFlowRateToSecondaryHeatGenerator,
+                "WaterMassFlowRateToSecondaryHeatGenerator",
             )
         )
         return connections
@@ -938,34 +788,34 @@ class SolarThermalSystem(PhysicsComponent):
         """Get default connections from weather."""
 
         connections: List[ComponentConnection] = []
-        weather_classname = Weather.get_classname()
+        weather_classname = "Weather"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureOutsideDegC,
                 weather_classname,
-                Weather.TemperatureOutside,
+                "TemperatureOutside",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.GlobalHorizontalIrradianceWM2,
                 weather_classname,
-                Weather.GlobalHorizontalIrradiance,
+                "GlobalHorizontalIrradiance",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.DiffuseHorizontalIrradianceWM2,
                 weather_classname,
-                Weather.DiffuseHorizontalIrradiance,
+                "DiffuseHorizontalIrradiance",
             )
         )
-        connections.append(ComponentConnection(SolarThermalSystem.Azimuth, weather_classname, Weather.Azimuth))
+        connections.append(ComponentConnection(SolarThermalSystem.Azimuth, weather_classname, "Azimuth"))
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.ApparentZenith,
                 weather_classname,
-                Weather.ApparentZenith,
+                "ApparentZenith",
             )
         )
         return connections
@@ -974,21 +824,20 @@ class SolarThermalSystem(PhysicsComponent):
         self,
     ) -> List[ComponentConnection]:
         """Get Controller default connections."""
-        component_class = SolarThermalSystemController
         connections: List[ComponentConnection] = []
-        l1_controller_classname = component_class.get_classname()
+        l1_controller_classname = "SolarThermalSystemController"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.ControlSignal,
                 l1_controller_classname,
-                component_class.ControlSignalToSolarThermalSystem,
+                "ControlSignalToSolarThermalSystem",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.RequestedPartLoadRatio,
                 l1_controller_classname,
-                component_class.RequestedPartLoadRatio,
+                "RequestedPartLoadRatio",
             )
         )
         return connections
@@ -1020,11 +869,16 @@ class SolarThermalSystem(PhysicsComponent):
         """
         self.plane_of_array_key = None
 
-    #: Seconds in an hour, to turn the pump's flows per hour into flows per second.
+    #: Seconds in an hour, to turn the pump's flows per hour into flows per second. Source: the SI
+    #: definition of the hour (60 min x 60 s = 3600 s).
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
     #: The electricity of the solar pump while it runs, in W, for a current high-efficiency circulator.
+    #: Source: an estimate, 10 W, typical of a wet-rotor solar circulation pump at a domestic
+    #: collector circuit's low flow and head (original household solar-thermal setup default).
     PUMP_POWER_IN_WATT: ClassVar[float] = 10.0
-    #: The electricity of an old, uncontrolled solar pump while it runs, in W.
+    #: The electricity of an old, uncontrolled solar pump while it runs, in W. Source: an estimate,
+    #: 35 W, a conventional wet-rotor circulation pump of the kind older solar installations use
+    #: (original household solar-thermal setup default).
     OLD_PUMP_POWER_IN_WATT: ClassVar[float] = 35.0
 
     @staticmethod
@@ -1218,7 +1072,7 @@ class SolarThermalSystem(PhysicsComponent):
         # of oemof.thermal's flat_plate_precalc without its first stage, the sun's position, which the
         # weather publishes -- see i_prepare_simulation.
         # Some more info on the equation:
-        # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters #noqa
+        # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters
         # The irradiance on the collector plane needs the weather and the sun only, so it is worked
         # out once per timestep and shared by the timestep's convergence iterations.
         plane_of_array_key = (
@@ -1415,8 +1269,10 @@ class SolarThermalSystemController(L1ControllerComponent):
 
     #: How far the collector's sensor must read above the storage for a pump that ran in the previous step to keep
     #: running, in K. Below it the heat gained no longer pays for the pipe losses and the pump's electricity;
-    #: differential controllers switch off at about 3 to 4 K (the DeltaSol ES's factory setting is 4 K). Without the
-    #: band between the two differences a pump whose start cools the sensor would switch off and on every few steps.
+    #: differential controllers switch off at about 3 to 4 K (the RESOL DeltaSol A and DeltaSol ES manuals,
+    #: https://www.heizungsdiscount24.de/pdf/Resol-DeltaSol-A-Anleitung.pdf; the DeltaSol ES's factory setting is
+    #: 4 K). The owner chose 7 K switch-on and 3 K switch-off on 2026-10-14. Without the band between the two
+    #: differences a pump whose start cools the sensor would switch off and on every few steps.
     SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN: ClassVar[float] = 3.0
 
     #: The maximum storage temperature: the storage temperature above which the pump stops, in °C. It is the solar
@@ -1432,7 +1288,8 @@ class SolarThermalSystemController(L1ControllerComponent):
 
     #: How far below the maximum storage temperature the storage must start a step before a pump the full storage
     #: stopped runs again, in K. Solar controllers restart the pump a few kelvin below their maximum storage
-    #: temperature, typically 3 to 5 K; 3 K is the lower end. Without it the part-load rule, which ends a charging step
+    #: temperature, typically 3 to 5 K; 3 K is the lower end. The owner chose 3 K on 2026-10-11.
+    #: Without it the part-load rule, which ends a charging step
     #: just above the maximum, and the standby loss of the next step switch the pump every second step.
     FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN: ClassVar[float] = 3.0
 
@@ -1503,19 +1360,19 @@ class SolarThermalSystemController(L1ControllerComponent):
         """Get simple_water_storage default connections."""
 
         connections: List[ComponentConnection] = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius,
+                "WaterTemperatureAtEndOfStepInCelsius",
             )
         )
         return connections
@@ -1530,19 +1387,19 @@ class SolarThermalSystemController(L1ControllerComponent):
         """
 
         connections: List[ComponentConnection] = []
-        collector_classname = SolarThermalSystem.get_classname()
+        collector_classname = "SolarThermalSystem"
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.CollectorSensorTemperatureAtStartOfStepInCelsius,
                 collector_classname,
-                SolarThermalSystem.CollectorSensorTemperatureAtStartOfStepInCelsius,
+                "CollectorSensorTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.ActualPartLoadRatio,
                 collector_classname,
-                SolarThermalSystem.ActualPartLoadRatio,
+                "ActualPartLoadRatio",
             )
         )
         return connections
@@ -1578,8 +1435,8 @@ class SolarThermalSystemController(L1ControllerComponent):
         :meth:`pump_runs` from the collector's sensor and the storage's start-of-step temperature, the full-storage
         stop and whether the pump ran in the previous step; the state saves the pump as running only with a requested
         ratio above 0, as the collector will report it. Under ``force_convergence`` the controller keeps the pump as
-        the collector reports it ran (:meth:`pump_ran_as_reported`) and its requested-ratio port carries the actual
-        ratio (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
+        the collector reports it ran (an actual ratio above 0) and its requested-ratio port carries the actual ratio
+        (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
         iteration stops moving. All of it reads only inputs and the saved state. The inputs are start-of-step
         quantities, so from the second pass on an unforced pass decides as the pass before it; the first pass, which
         reads the previous step's sensors, may decide differently.
@@ -1592,10 +1449,10 @@ class SolarThermalSystemController(L1ControllerComponent):
             stop_held_in_previous_step=self.previous_state.full_storage_stop_holds,
         )
         if force_convergence:
-            pump_runs = self.pump_ran_as_reported(actual_ratio=self.part_load.actual_ratio(stsv))
-            stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_runs else 0)
+            # the collector reports an actual ratio of 0 while its pump stood, above 0 while it ran
+            pump_ran = self.part_load.actual_ratio(stsv) > 0.0
+            stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_ran else 0)
             self.part_load.publish_held(stsv)
-            pump_ran = pump_runs
         else:
             pump_runs = self.pump_runs(
                 collector_sensor_temperature_in_celsius=stsv.get_input_value(
@@ -1680,40 +1537,6 @@ class SolarThermalSystemController(L1ControllerComponent):
             least_difference_in_kelvin = SolarThermalSystemController.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN
         difference_in_kelvin = collector_sensor_temperature_in_celsius - storage_temperature_at_start_in_celsius
         return difference_in_kelvin > least_difference_in_kelvin
-
-    @staticmethod
-    def pump_ran_as_reported(*, actual_ratio: float) -> bool:
-        """Return whether the pump ran in this pass, from the actual ratio the collector reports its pump ran with.
-
-        The collector reports the fraction of the step its pump ran: 0 while it stood, more than 0 while it ran. A
-        forced pass keeps the pump as it ran, so the on/off signal stops changing without the controller remembering
-        an earlier pass. For example, a reported actual ratio of 0.42 means the pump ran.
-
-        Args:
-            actual_ratio: The actual part-load ratio the collector reports, from 0 to 1.
-
-        Returns:
-            True if the pump ran.
-        """
-        return actual_ratio > 0.0
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: SolarThermalSystemControllerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

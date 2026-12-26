@@ -187,7 +187,7 @@ class SubcomponentLayering:
         Returns:
             True for a standard-library module, an allowed third-party package or an allowed HiSim module.
         """
-        top_level = module.split(".")[0]
+        top_level = module.split(".", maxsplit=1)[0]
         if top_level in cls.ALLOWED_THIRD_PARTY:
             return True
         if top_level == cls.ROOT_PACKAGE:

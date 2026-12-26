@@ -34,12 +34,18 @@ appended the component's class name to every KPI of a component whose *name* col
 another component's in the same setup: ``BUI1.Fuel Meter.OPEX - CO2 Footprint`` became
 ``BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)``. The suffix arrived only where a
 collision actually existed, so the very same KPI name is renamed in one pair and untouched
-in another: ``household_oil_building_sizer__full_year_60s`` carries
+in another: ``household_oil_building_sizer__full_year_60s`` carried
 ``BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)`` and a plain, still-unsuffixed
 ``BUI1.Fuel Meter.OPEX - Energy costs`` side by side until the stable KPI addresses (#882)
 suffixed every component KPI. A fleet-wide rule for that name would therefore have merged two
 different series in the pairs that never renamed it. The
 ``"*"`` key below is supported for a rename that really is fleet-wide, and is empty today.
+
+A renamed component
+-------------------
+A leaf series is identified by the component's member name, so a renamed component needs an entry in
+:class:`MemberRenames`: without it its series end at the rename and new ones begin, and an old flat key that
+continues into both is refused.
 
 How to add a rename
 -------------------
@@ -57,8 +63,9 @@ two measurements rather than two spellings of one.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import Dict, Mapping, Tuple
+from typing import ClassVar, Dict, Mapping, Optional, Pattern, Tuple
 
 #: Marker for the pair-independent section of :data:`KPI_RENAMES`.
 FLEET_WIDE = "*"
@@ -106,6 +113,76 @@ class PairRename:
     commit: str
     pr: int
     note: str = ""
+
+
+@dataclass(frozen=True)
+class MemberRename:
+    """One claim that KPIs of the component ``old`` are reported by the component ``new`` since a change.
+
+    Attributes:
+        old: The component's member name in the older goldens.
+        new: The member name in the newer ones.
+        change: What renamed it.
+        kpi: The one KPI the claim is about, or ``None`` for every KPI of the component.
+    """
+
+    old: str
+    new: str
+    change: str
+    kpi: Optional[str] = None
+
+
+class MemberRenames:
+    """The renamed components of the leaf-form goldens, and how a leaf is known today."""
+
+    #: The energy manager's rank of a device under the input's old name, ``Priority for Input_<source>_<output>_<position>``.
+    #: A source may hold an underscore, an output holds none.
+    NUMBERED_INPUT: ClassVar[Pattern[str]] = re.compile(r"Priority for Input_(?P<source>.+)_(?P<output>[A-Za-z0-9]+)_\d+")
+
+    DECLARED: ClassVar[Tuple[MemberRename, ...]] = (
+        MemberRename(
+            old="Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0",
+            new="CarDriving_1",
+            kpi="Distance driven",
+            change="the car's driving became a data source of its own, which reports the distance (#1617)",
+        ),
+        MemberRename(
+            old="UTSPConnector",
+            new="Household",
+            change="the household component's name lost the UTSP (preparation_phase_spec.md, D8)",
+        ),
+        MemberRename(
+            old="SimpleAirConditioner",
+            new="AirConditioner",
+            change="the assembly of the cooled house holds HiSim's one air conditioner (air_conditioner_spec.md, D1)",
+        ),
+    )
+
+    @classmethod
+    def today(cls, member: str, kpi: str) -> Tuple[str, str]:
+        """Return the member name and the KPI name a leaf has today.
+
+        The energy manager names a KPI after the input it reads, so the old name is replaced inside a KPI name too, and
+        an input numbered by its position gets the name an energy-system file gives it.
+        Example: ``("L2EMSElectricityController", "Priority for Input_UTSPConnector_ElectricalPowerConsumption_2")`` gives
+        the same member and ``"Priority for ElectricalPowerConsumptionFromHousehold"``.
+
+        Args:
+            member: The member name a golden carries.
+            kpi: The KPI's name in it.
+
+        Returns:
+            The two names, renamed where a declared rename applies.
+        """
+        for rename in cls.DECLARED:
+            if rename.kpi is None:
+                kpi = kpi.replace(rename.old, rename.new)
+            if member == rename.old and rename.kpi in (None, kpi):
+                member = rename.new
+        numbered = cls.NUMBERED_INPUT.fullmatch(kpi)
+        if numbered is not None:
+            kpi = f"Priority for {numbered['output']}From{numbered['source']}"
+        return member, kpi
 
 
 def _renamed(commit: str, pr: int, *pairs: Tuple[str, str]) -> Tuple[KpiRename, ...]:
@@ -168,18 +245,12 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
     "household_district_heating_building_sizer__full_year_60s": (
         *_renamed(
             _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Energy costs", "BUI1.Fuel Meter.OPEX - Energy costs (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
             ("BUI1.Fuel Meter.Total energy consumption", "BUI1.Fuel Meter.Total energy consumption (FuelMeter)"),
         ),
     ),
     "household_district_heating_building_sizer__one_week_60s": (
         *_renamed(
             _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Energy costs", "BUI1.Fuel Meter.OPEX - Energy costs (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
             ("BUI1.Fuel Meter.Total energy consumption", "BUI1.Fuel Meter.Total energy consumption (FuelMeter)"),
         ),
     ),
@@ -190,30 +261,8 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
         *_renamed(
             _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
             (
-                "BUI1.Solar Thermal.CAPEX - CO2 Footprint",
-                "BUI1.Solar Thermal.CAPEX - CO2 Footprint (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.CAPEX - Investment cost",
-                "BUI1.Solar Thermal.CAPEX - Investment cost (SolarThermalSystem)",
-            ),
-            ("BUI1.Solar Thermal.OPEX - CO2 Footprint", "BUI1.Solar Thermal.OPEX - CO2 Footprint (SolarThermalSystem)"),
-            ("BUI1.Solar Thermal.OPEX - Fuel costs", "BUI1.Solar Thermal.OPEX - Fuel costs (SolarThermalSystem)"),
-            (
-                "BUI1.Solar Thermal.OPEX - Maintenance costs",
-                "BUI1.Solar Thermal.OPEX - Maintenance costs (SolarThermalSystem)",
-            ),
-            (
                 "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water",
                 "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-                "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX) (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # noqa: E501  # pylint: disable=line-too-long
             ),
             (
                 "BUI1.Solar Thermal.Total thermal energy delivered",
@@ -225,80 +274,13 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
         *_renamed(
             _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
             (
-                "BUI1.Solar Thermal.CAPEX - CO2 Footprint",
-                "BUI1.Solar Thermal.CAPEX - CO2 Footprint (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.CAPEX - Investment cost",
-                "BUI1.Solar Thermal.CAPEX - Investment cost (SolarThermalSystem)",
-            ),
-            ("BUI1.Solar Thermal.OPEX - CO2 Footprint", "BUI1.Solar Thermal.OPEX - CO2 Footprint (SolarThermalSystem)"),
-            ("BUI1.Solar Thermal.OPEX - Fuel costs", "BUI1.Solar Thermal.OPEX - Fuel costs (SolarThermalSystem)"),
-            (
-                "BUI1.Solar Thermal.OPEX - Maintenance costs",
-                "BUI1.Solar Thermal.OPEX - Maintenance costs (SolarThermalSystem)",
-            ),
-            (
                 "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water",
                 "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-                "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX) (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # noqa: E501  # pylint: disable=line-too-long
             ),
             (
                 "BUI1.Solar Thermal.Total thermal energy delivered",
                 "BUI1.Solar Thermal.Total thermal energy delivered (SolarThermalSystem)",
             ),
-        ),
-    ),
-    # The four fuel-boiler pairs: only the two KPIs the boiler also reports were ambiguous,
-    # so only those two took the suffix. The meter's other keys are unsuffixed to this day,
-    # which is why none of this can be stated fleet-wide.
-    "household_oil_building_sizer__full_year_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_oil_building_sizer__one_week_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_pellets_building_sizer__full_year_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_pellets_building_sizer__one_week_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_wood_chips_building_sizer__full_year_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_wood_chips_building_sizer__one_week_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
         ),
     ),
 }

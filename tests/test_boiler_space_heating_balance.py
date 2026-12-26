@@ -46,9 +46,9 @@ class BoilerTwinDay:
 
     #: The twins, each with the name of its boiler.
     TWINS: ClassVar[Dict[str, str]] = {
-        "household_gas_building_sizer": "CondensingGasBoiler",
-        "household_pellets_building_sizer": "ConventionalPelletBoiler",
-        "household_wood_chips_building_sizer": "ConventionalWoodChipBoiler",
+        "household_gas_building_sizer": "heating-Boiler",
+        "household_pellets_building_sizer": "heating-Boiler",
+        "household_wood_chips_building_sizer": "heating-Boiler",
     }
 
     #: How far the booked heat may lie from the delivered heat plus the buffer's loss and content change, relative:
@@ -73,9 +73,9 @@ class BoilerTwinDay:
         Returns:
             The result frame and the largest flow of the boiler's pump, in kg/s.
         """
-        text = (cls.ROOT / "energy_systems" / f"{twin}.energy_system.yaml").read_text(encoding="utf-8")
-        energy_system = work / f"{twin}.energy_system.yaml"
-        energy_system.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+        text = (cls.ROOT / "energy_systems" / f"{twin}.composed.energy_system.yaml").read_text(encoding="utf-8")
+        energy_system = work / f"{twin}.composed.energy_system.yaml"
+        energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         start, end = cls.WINDOW
         values = {
             "start_date": start,
@@ -137,10 +137,10 @@ def test_the_boiler_books_the_space_heating_its_buffer_receives(twin: str, tmp_p
     )
     # the standby loss is on one of the two released-heat outputs, by where the buffer stands; the other is 0
     standby_loss_in_watt = BoilerTwinDay.column(
-        frame, f"SimpleHotWaterStorage - {SimpleHotWaterStorage.HeatLossInWatt} ["
-    ) + BoilerTwinDay.column(frame, f"SimpleHotWaterStorage - {SimpleHotWaterStorage.HeatToHeatedZoneInWatt} [")
+        frame, f"heating-Buffer - {SimpleHotWaterStorage.HeatLossInWatt} ["
+    ) + BoilerTwinDay.column(frame, f"heating-Buffer - {SimpleHotWaterStorage.HeatToHeatedZoneInWatt} [")
     content_in_wh = BoilerTwinDay.column(
-        frame, f"SimpleHotWaterStorage - {SimpleHotWaterStorage.ThermalEnergyInStorage} ["
+        frame, f"heating-Buffer - {SimpleHotWaterStorage.ThermalEnergyInStorage} ["
     )
     booked_in_kwh = BoilerTwinDay.energy_in_kwh(booked_in_watt[1:], 60)
     sinks_in_kwh = (

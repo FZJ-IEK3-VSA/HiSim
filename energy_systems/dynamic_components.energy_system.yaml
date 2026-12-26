@@ -1,6 +1,5 @@
 # yaml-language-server: $schema=../hisim/energy_system_v3.schema.json
-# Recorded from system_setups/dynamic_components.py with simulation_parameters/one_day_15min_export.simulation.yaml by the HiSim energy-system recorder v1.
-schema_version: 3
+schema_version: 6
 name: dynamic_components
 setup_kind: demo
 description: Dynamic Components Module.
@@ -10,6 +9,12 @@ components:
     preset: pass_through
   BatteryController2:
     class: hisim.components.controller_l1_battery.BatteryController
+    preset: pass_through
+  CHPController1:
+    class: hisim.components.controller_l1_chp.CHPController
+    preset: pass_through
+  CHPController2:
+    class: hisim.components.controller_l1_chp.CHPController
     preset: pass_through
   Battery1:
     class: hisim.components.advanced_battery_bslib.Battery
@@ -33,9 +38,13 @@ components:
   CHP1:
     class: hisim.components.advanced_fuel_cell.CHP
     preset: hydrogen
+    inputs:
+      - CHPController1
   CHP2:
     class: hisim.components.advanced_fuel_cell.CHP
     preset: hydrogen
+    inputs:
+      - CHPController2
   L2EMSElectricityController:
     class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
     preset: optimize_own_consumption
@@ -82,14 +91,20 @@ components:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 3
         dispatch:
-          target_input: ElectricityFromCHPTarget
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: CHPController1
       - from: CHP2.ElectricityOutput
         component_type: FUEL_CELL
         tags:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 4
         dispatch:
-          target_input: ElectricityFromCHPTarget
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: CHPController2
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
       - from: PVSystem.ElectricityOutput
         tags:
           - ELECTRICITY_PRODUCTION
@@ -97,8 +112,8 @@ components:
   Weather:
     class: hisim.components.weather.Weather
     preset: aachen
-  UTSPConnector:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+  Household:
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   PVSystem:
     class: hisim.components.generic_pv_system.PVSystem
@@ -138,14 +153,14 @@ components:
         tags:
           - ELECTRICITY_PRODUCTION
         weight: 999
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
       - from: PVSystem.ElectricityOutput
         component_type: PV
         tags:
           - ELECTRICITY_PRODUCTION
-        weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
-        tags:
-          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
   HydrogenMeter:
     class: hisim.components.gas_meter.GasMeter

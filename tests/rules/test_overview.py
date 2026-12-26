@@ -7,17 +7,29 @@ registry of the package.
 
 import io
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import ClassVar
 
 import pytest
+from dataclasses_json import dataclass_json
 
+from hisim import loadtypes as lt
 from hisim.cli import build_parser, main
 from hisim.cli_exit import ExitCodes
 from hisim.cli_setup_rules import SetupRuleCommands
+from hisim.component import PhysicsComponent, SingleTimeStepValues
+from hisim.config import ComponentID, ConfigBase, preset
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
+from hisim.energy_system.executor import run_energy_system
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
+from hisim.setup_rules.rule import SetupRuleViolation
 from hisim.setup_rules.subjects import BuiltSystem, LoadedDocument
+from hisim.simulationparameters import SimulationParameters
+from tests.assemblies.helpers import EMPTY_CONTRACT, Library, Mocks
+from tests.assemblies.mock_components import MockComponent
 from tests.rules.sample_rules import Finding, SampleRules
 
 pytestmark = pytest.mark.base
@@ -48,6 +60,40 @@ class Overview:
         commands = SetupRuleCommands(registry)
         verb = {"list": commands.list, "waivers": commands.waivers, "show": commands.show, "check": commands.check}[arguments.verb]
         return verb(arguments, out, error), out.getvalue(), error.getvalue()
+
+
+@dataclass_json
+@dataclass
+class PreparedProbeConfig(ConfigBase):
+    """Configuration of the probe whose input becomes mandatory only when the calculation is prepared."""
+
+    MAIN_CLASS: ClassVar[str] = f"{__name__}.PreparedProbe"
+
+    component_id: ComponentID
+
+    @preset
+    @classmethod
+    def preset_standard(cls, name: str) -> "PreparedProbeConfig":
+        """Build the probe under this name."""
+        return cls(component_id=ComponentID(name=name))
+
+
+class PreparedProbe(MockComponent, PhysicsComponent):
+    """A physics probe that marks its input mandatory in ``prepare_calculation``, as a boiler controller does."""
+
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: PreparedProbeConfig) -> None:
+        """Build the probe with one optional input and one output."""
+        super().__init__(my_simulation_parameters, config)
+        self.input_port("Unfed", lt.LoadTypes.ANY, lt.Units.ANY, mandatory=False)
+        self.output_port("Value", lt.LoadTypes.ANY, lt.Units.ANY)
+
+    def i_prepare_simulation(self) -> None:
+        """Make the input mandatory once the wiring is known, before the first step."""
+        self.ports_in["Unfed"].is_mandatory = True
+
+    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
+        """Publish a constant value."""
+        self.set(stsv, "Value", 1.0)
 
 
 def test_list_prints_every_rule_once_in_code_order_with_its_declarations_and_waivers() -> None:
@@ -97,7 +143,7 @@ def test_check_prints_both_faults_as_text_and_as_json_and_exits_non_zero(tmp_pat
     """Catches a check that reports only the first fault, loses the JSON fields, or exits zero on a refused file."""
     fixture = tmp_path / "two_faults.energy_system.yaml"
     fixture.write_text(
-        "schema_version: 3\nname: two faults\nsetup_kind: demo\ncomponents:\n"
+        "schema_version: 6\nname: two faults\nsetup_kind: demo\ncomponents:\n"
         "  weather:\n    class: hisim.components.weather.Weather\n    preset: aachen\n",
         encoding="utf-8",
     )
@@ -140,6 +186,127 @@ def test_check_builds_a_clean_file_and_runs_every_build_subject() -> None:
         "build rules on the AddedSystem (demo): no fault",
         "build rules on the BuiltSystem (demo): no fault",
     ]
+
+
+def test_check_and_a_run_report_the_same_fault_after_preparing_the_calculation(tmp_path: Path) -> None:
+    """Catches a check that runs the built-system rules before ``prepare_calculation``, as a run does not."""
+    fixture = tmp_path / "prepared.energy_system.yaml"
+    fixture.write_text(
+        "schema_version: 6\nname: prepared probe\nsetup_kind: demo\ncomponents:\n"
+        f"  Probe:\n    class: {__name__}.PreparedProbe\n    preset: standard\n",
+        encoding="utf-8",
+    )
+
+    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect())
+    report = json.loads(printed)
+    run_parameters = Path(__file__).resolve().parents[2] / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
+    with pytest.raises(SetupRuleViolation) as refusal:
+        run_energy_system(fixture, run_parameters, result_directory=str(tmp_path / "results"))
+
+    assert code == ExitCodes.FILE_REJECTED
+    assert report["stages"][-1]["subject"] == "BuiltSystem"
+    assert report["stages"][-1]["faults"] == [fault.to_dict() for fault in refusal.value.faults]
+    assert [fault["code"] for fault in report["stages"][-1]["faults"]] == ["CB-06"]
+
+
+def test_check_and_a_run_report_the_same_import_fault_with_its_file_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches a check that passes no source line index, so its import fault lacks the file line a run prints."""
+    library = Library(tmp_path)
+    library.add(
+        "test/self_output",
+        f"""\
+        schema_version: 6
+        kind: assembly
+        name: test/self_output
+        components:
+          Heater:
+            class: {Mocks.CLASSES}.MockHeater
+            preset: standard
+            inputs:
+              - {{input: Signal, from: Heater.NoSuchOutput}}
+        {EMPTY_CONTRACT}""",
+    )
+    monkeypatch.setenv(AssemblyResolver.ENVIRONMENT_VARIABLE, str(library.directory))
+    fixture = tmp_path / "imported_fault.energy_system.yaml"
+    fixture.write_text(
+        "schema_version: 6\nname: imported fault\nsetup_kind: demo\ncomponents:\n"
+        "  Weather:\n    class: tests.assemblies.mock_components.MockWeather\n    preset: standard\n"
+        "imports:\n  bad:\n    assembly: test/self_output\n",
+        encoding="utf-8",
+    )
+
+    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect())
+    report = json.loads(printed)
+    run_parameters = Path(__file__).resolve().parents[2] / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
+    with pytest.raises(SetupRuleViolation) as refusal:
+        run_energy_system(fixture, run_parameters, result_directory=str(tmp_path / "results"))
+
+    fault = report["stages"][-1]["faults"][0]
+    assert code == ExitCodes.FILE_REJECTED
+    assert fault == refusal.value.faults[0].to_dict()
+    assert "imported_fault.energy_system.yaml:9 → test/self_output.assembly.yaml:5" in fault["message"]
+
+
+def test_check_and_a_run_report_the_same_metadata_fault_on_a_plain_file(tmp_path: Path) -> None:
+    """Catches a check whose load stage diverges from a plain run on a file carrying a ``metadata:`` block (EF-09)."""
+    fixture = tmp_path / "with_metadata.energy_system.yaml"
+    fixture.write_text(
+        "schema_version: 6\nname: recorded file\nsetup_kind: demo\n"
+        "metadata:\n  hisim_version: 0.0.0\n  git_commit: abcdef123\n"
+        "  source_energy_system: example.yaml\n  source_simulation_parameters: params.yaml\n"
+        "components:\n  Weather:\n    class: tests.assemblies.mock_components.MockWeather\n    preset: standard\n",
+        encoding="utf-8",
+    )
+
+    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect())
+    report = json.loads(printed)
+    run_parameters = Path(__file__).resolve().parents[2] / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
+    with pytest.raises(SetupRuleViolation) as refusal:
+        run_energy_system(fixture, run_parameters, result_directory=str(tmp_path / "results"))
+
+    assert code == ExitCodes.FILE_REJECTED
+    assert report["stages"][0]["faults"] == [fault.to_dict() for fault in refusal.value.faults]
+    assert [fault["code"] for fault in report["stages"][0]["faults"]] == ["EF-09"]
+
+
+def test_check_and_a_run_refuse_an_invalid_entry_in_a_disabled_group(tmp_path: Path) -> None:
+    """Catches ``hisim setup-rules check`` skipping declared LOAD rules before group expansion."""
+    fixture = tmp_path / "disabled_fault.energy_system.yaml"
+    fixture.write_text(
+        "schema_version: 6\nname: disabled fault\nsetup_kind: demo\n"
+        "components:\n"
+        "  weather:\n"
+        "    class: tests.assemblies.mock_components.MockWeather\n"
+        "    preset: standard\n"
+        "groups:\n"
+        "  optional_pv:\n"
+        "    enabled: false\n"
+        "    components:\n"
+        "      pv:\n"
+        "        class: tests.assemblies.mock_components.MockWeather\n"
+        "        preset: standard\n"
+        "        constructor:\n"
+        "          get_default: {}\n",
+        encoding="utf-8",
+    )
+
+    load_code, load_out, _ = Overview.run(
+        ["check", str(fixture), "--stage", "load", "--format", "json"], SetupRuleRegistry.collect()
+    )
+    build_code, build_out, _ = Overview.run(
+        ["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect()
+    )
+    load_report = json.loads(load_out)
+    build_report = json.loads(build_out)
+
+    assert load_code == ExitCodes.FILE_REJECTED
+    assert build_code == ExitCodes.FILE_REJECTED
+    assert len(load_report["stages"]) == 1
+    assert len(build_report["stages"]) == 1
+    assert [fault["code"] for fault in load_report["stages"][0]["faults"]] == ["EF-11"]
+    assert build_report["stages"][0]["faults"] == load_report["stages"][0]["faults"]
 
 
 def test_the_command_line_answers_from_the_package_registry(capsys: pytest.CaptureFixture[str]) -> None:

@@ -33,18 +33,12 @@ import dataclasses
 import enum
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
-from hisim.config.sizing import _AutoSize
+from hisim.config.sizing import AutoSize
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemRecordError
 from hisim.energy_system.metadata import RunMetadata
-from hisim.energy_system.model import (
-    AnySizingSource,
-    ComponentEntry,
-    EnergySystemFile,
-    Group,
-    SourceReference,
-)
+from hisim.energy_system.model import AnySizingSource, ComponentEntry, EnergySystemFile, Group, SourceReference
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
@@ -335,15 +329,8 @@ def assert_fully_concrete(record: EnergySystemFile) -> None:
 def assert_no_sentinels(record: EnergySystemFile) -> None:
     """Verifies that no value of a generated file still asks to be sized, and raises when one does.
 
-    The weaker half of :func:`assert_fully_concrete`, separated because two kinds of generated file
-    need it and only one of them may also be checked for presets. A realized record must state its
-    configurations in full, so a preset in it is a breach. A file recorded from a Python setup must
-    do the opposite and name the preset a configuration was built from, and it is exactly that
-    naming which lets a later conversion shrink the file. What both must satisfy is this: a value
-    spelled ``AUTO`` that nobody decided to put there is a value that escaped a configuration
-    unresolved, and it would be computed on the next run instead of reproduced. A recorded twin
-    does write the sentinel deliberately (A-P3.1), so the recorder hands this function its model
-    with those fields removed rather than skipping the check.
+    A realized record states every configuration in full. A value spelled ``AUTO`` in it escaped a configuration
+    unresolved, and it would be computed on the next run instead of reproduced.
 
     Args:
         record: The generated file about to be written.
@@ -357,7 +344,7 @@ def assert_no_sentinels(record: EnergySystemFile) -> None:
             raise EnergySystemRecordError(
                 EnergySystemErrorId.RECORD_NOT_CONCRETE,
                 f"components.{name}.config.{'.'.join(path)}",
-                f"the generated file for '{name}' still says '{_AutoSize.WIRE_SPELLING}', so "
+                f"the generated file for '{name}' still says '{AutoSize.WIRE_SPELLING}', so "
                 "re-running it would size that field again instead of reproducing this run.",
             )
 
@@ -373,7 +360,7 @@ def _sentinel_paths(value: Any, prefix: Tuple[str, ...]) -> List[Tuple[str, ...]
         One path per occurrence, empty when the tree is concrete.
     """
     if isinstance(value, str):
-        return [prefix] if value == _AutoSize.WIRE_SPELLING else []
+        return [prefix] if value == AutoSize.WIRE_SPELLING else []
     found: List[Tuple[str, ...]] = []
     if isinstance(value, Mapping):
         for key, item in value.items():
@@ -432,7 +419,7 @@ def verify_rerun(built: "BuiltEnergySystem", record: EnergySystemFile) -> None:
     Raises:
         EnergySystemRecordError: ``EF-61`` when a field was sized or the two records disagree.
     """
-    from hisim.energy_system.loader import dump_energy_system  # noqa: PLC0415
+    from hisim.energy_system.loader import dump_energy_system
 
     for name, config in built.configured.configs:
         sized = getattr(config, "sizing_record", ()) or ()
@@ -477,7 +464,7 @@ def _first_difference(before: str, after: str) -> str:
         A one-line rendering naming the line number and both sides.
     """
     given, produced = before.splitlines(), after.splitlines()
-    for number, (left, right) in enumerate(zip(given, produced), start=1):
+    for number, (left, right) in enumerate(zip(given, produced, strict=False), start=1):
         if left != right:
             return f"{number}: given {left!r}, produced {right!r}"
     longer = produced if len(produced) > len(given) else given

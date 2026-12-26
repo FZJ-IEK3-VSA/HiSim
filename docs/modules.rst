@@ -10,4 +10,3 @@ HiSim Package Structure
    modules/inputs
    postprocessing
    simulator
-   modularexampleinterfaces

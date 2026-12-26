@@ -1,0 +1,1343 @@
+{
+  "batch": "2026-12-22_nl_energy_prices",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: the Netherlands, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for the Netherlands, and two values for Ireland. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/nl-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/nl-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/nl/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/nl/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory. Run one call at a time. It also converts `.xlsx` spreadsheets, one row per line. Look at what was saved: an error or consent page is not a read page.\n2. **Official Dutch sources first**: CBS, RVO, Milieu Centraal, Belastingdienst, Rijksoverheid, ACM, PBL, TNO, CO2emissiefactoren.nl. Then other Dutch pages, then Belgian or German ones, then others.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own. One page may serve many items. If you found fewer, say so in the reasoning and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date.\n8. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, moving a price of an earlier year to 2026 with a published CBS price index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nPart 1 is to be **looked up**: estimate a value there only if no page states it or its parts. Parts 2 to 4 are **estimated** from the best evidence, unless a cost study publishes the item.\n\nIf an official source gives a price of an earlier year, use it with the CBS index rather than replacing it by a sales page.\n\n## The RVO cost figures come first in parts 2 and 3\n\nThe Dutch enterprise agency RVO publishes investment costs of energy measures in existing dwellings (kostenkentallen), as a report and, for dwellings at the price level of June 2026, as a spreadsheet: <https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx>. The platform is <https://kostenkentallen.rvo.nl>. Read how the figures are defined before you use them.\n\nUse them like this, so that both estimators do the same arithmetic:\n\n- Look for the item there first. If one or more of its measures are this item, the price is `derived` from them; other pages only check it.\n- Take a single-family house (`egw`), a single dwelling (`enk`) and the middle size (`mid`), and the total building cost including the surcharges, not the direct cost.\n- `best_estimate`: the measure closest to the item, or the mean of several that fit equally well. The band comes from the cheapest and the dearest variant that is still this item, over sizes and materials, widened if other pages show that households pay clearly less or more.\n- The figures are without VAT. Add it by the VAT rule below; the spreadsheet states labour and material separately.\n- If the measure contains less or more than the item (for example no removal, or a second device), correct it and say how.\n- Name the measure's code in the reasoning.\n\nIf the item is not there, use the other sources.\n\n## Numbers and bands\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and providers (cheap and expensive cases), not how unsure you are. For a published single number, all three are equal. For an estimated factor or rate, the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate` | standard VAT rate, as a fraction |\n| `vat_reduced_rate` | reduced VAT rate that applies to some work on dwellings, as a fraction, and to which work it applies in 2026 |\n| `vat_solar_panels` | VAT rate on solar panels for a dwelling, as a fraction |\n| `energy_tax_electricity_in_euro_per_kwh` | energy tax on electricity in 2026, first band, state with or without VAT |\n| `energy_tax_gas_in_euro_per_m3` | energy tax on natural gas in 2026, first band, state with or without VAT |\n| `energy_tax_credit_in_euro_per_year` | the yearly energy tax credit per connection in 2026, state with or without VAT |\n| `gas_gross_calorific_value_in_kwh_per_m3` | gross calorific value of Dutch household gas |\n| `net_metering_end_year` | first year without net metering of solar electricity |\n| `ets2_start_year` | first year in which ETS2 puts a price on household heating and road fuels |\n| `euro_per_pound` | exchange rate, with its date; only if a price in pounds is used, else null |\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff, about 2,500 to 3,500 kWh a year | generation for the Dutch grid, without the supply chain of the fuels |\n| `ELECTRICITY_FEED_IN` | payment for solar electricity fed into the grid, after net metering has ended | 0 by definition |\n| `NATURAL_GAS` | natural gas, per kWh of gross calorific value, about 1,000 m3 a year | combustion only, per kWh of gross calorific value |\n| `HEATING_OIL` | heating oil (huisbrandolie) delivered to a household, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `PELLETS` | wood pellets in bags or blown in, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a household or small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a district heating network, small user, per kWh of heat | average of the Dutch networks, per kWh of heat delivered: emissions at the heat sources, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen for heating a house, per kWh of gross calorific value, if it were sold today | 0 at the point of use by definition |\n\nFields per carrier:\n\n- `working_price_in_euro_per_kwh`: what one more kWh costs, including VAT and energy tax, without fixed amounts. Any carbon price that ETS2 will add later is not in it. For fuels sold by litre, m3 or tonne, name the heating value you divide by. For `ELECTRICITY_FEED_IN` it is what the household receives per kWh, net of any fee the supplier charges per kWh fed in.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts, supply and network and meter rent together, including VAT. **Do not deduct the energy tax credit**; it is looked up separately in 1a.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh, with the scope of the table. If the official list has several scopes, take the one the table names and mention the others.\n- `tax_and_levy_share`: the part of the working price that is VAT, energy tax and other levies, as a fraction of the working price.\n\n### 1c. Price escalation, one rate per carrier\n\n`rate_per_year`: the average nominal yearly change of the working price from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price of ETS2. Look for official projections first (PBL Klimaat- en Energieverkenning, CPB, European Commission).\n\n### 1d. CO2 price paths for household heating and road fuels\n\nEUR per tonne of CO2, nominal, for 2026, 2028, 2030, 2035, 2040, 2045, in three paths: `low`, `central` and `high`. A year before any carbon price applies to households is 0. The band of each point is the range you would call reasonable for that path. Look up when ETS2 starts and what official projections and the price-stability rules say.\n\n## Parts 2 to 4: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy** (such as ISDE), in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the structural engineer, design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state an engineer or permit separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the reference size given.\n\n**Reference house**: RVO's middle single-family house: 125 m2 floor area on two storeys and an attic, a ground floor of 55 m2, cavity walls, 91 m2 of external wall without openings, a pitched roof of 75 m2, 10 windows with 22 m2 in all, 2 outside doors, 3 wet rooms, 10 radiators, a crawl space, a gas boiler, a design heat load of 10 kW. **For heat generators, one kW is one kW of this design heat load**: divide the whole job by 10 kW, even if the device on sale is larger.\n\n## Part 2: 66 items for the Netherlands, five fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined above |\n| `service_life_in_years` | a | years until the part is typically renewed. For an assessment: the years its result stays valid |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price; see the rule |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | the VAT contained, as a fraction of the price without VAT; see the rule |\n\n**Rule for maintenance.** It is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance.\n- It is **exactly 0** for a service that leaves no part behind (`HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`) and for a part that is passive, protected from the weather and has no moving, electrical or water-carrying piece (`WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`, `GROUND_EXTERNAL_INSULATION`, `AIR_SEALING`, `RADIATOR_REFLECTOR_PANELS`).\n- For **every other item** it is a band whose `best_estimate` is above 0, because the part moves, carries electricity or water, or stands in the weather.\n\n**Method for embodied CO2** (production of the installed materials, life-cycle stages A1 to A3):\n- List the materials with their weights, multiply by published factors, and name the factor source. Use a manufacturer's declaration (EPD, or TM65 for the A1 to A3 lines only) where one exists.\n- Count everything the job installs: device, indoor units, pipes, cables, fixings, support, protective layers. Do not count refrigerant leakage, transport to the site, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- It is exactly 0 for a service that leaves no part behind.\n\n**Rule for VAT.** Look up which rate applies to material and which to labour for this kind of work on a dwelling older than two years. If both rates apply, give the effective rate: the VAT contained in your typical price divided by that price without VAT, and state the labour share you used.\n\n### Heat generators, unit: kW\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor and indoor unit, connected to the existing heating system; no storage, no new radiators\n2. `GAS_HEATER`: a condensing gas boiler (HR-ketel) with flue and thermostat connection\n3. `OIL_HEATER`: a condensing oil boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed and a small pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed\n6. `DISTRICT_HEATING`: the heat exchanger set (afleverset) and the connection of the dwelling to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with electric panels or an electric boiler\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as far as it is sold or announced\n\n### Solar, battery and storage, unit: kW of peak power, kWh, litre or m2, named at the item\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting and connection\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with inverter or connection to an existing one\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a hot-water store of 500 litres for heating and hot water together\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 500 litres in the heating circuit\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: a hot-water cylinder of 250 litres with a heat exchanger\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump and control; without the store\n\n### Heat distribution, meters and control, unit: m2 of floor area, or one unit, named at the item\n\n15. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: unit **m2 of floor area of the house**: water-based floor heating in all rooms, laid into or onto the existing floors, with manifold; the floor covering is not in the price\n16. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: unit **m2 of floor area of the house**: radiators in all rooms with valves and pipes, replacing the old ones\n17. `ELECTRICITY_METER`: unit **one**: what the household pays once when the network operator changes its electricity meter at its request; not a private sub-meter\n18. `GAS_METER`: unit **one**: what the household pays once when the network operator changes its gas meter at its request; not a private sub-meter\n19. `ENERGY_MANAGEMENT_SYSTEM`: unit **one**: a home energy management system that controls heat pump, battery and car charger by solar output and price\n\n### Building envelope, unit: m2 of the element\n\n20. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render\n21. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with plasterboard\n22. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between the rafters from inside with membrane and plasterboard\n23. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off and renewing the roof covering\n24. `WARM_ROOF_INSULATION`: insulation above the rafters; the covering is taken off and laid again\n25. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on\n26. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement or crawl space\n27. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n28. `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; m2 of insulated strip\n29. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window\n30. `EXTERIOR_DOOR`: a new insulated outside door with frame; m2 of door\n31. `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; **m2 of floor area of the house**\n\n### Whole-house ventilation, unit: one system for the reference house\n\n32. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms\n33. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms by one central fan with ducts; replacement air through vents or leaks\n34. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan controlled by CO2 or humidity sensors, with self-regulating inlets in the living rooms and bedrooms\n35. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with vents in the living rooms and bedrooms\n36. `WINDOW_TRICKLE_VENTS`: vents fitted into the 10 existing windows\n\n### Assessments, a report each, unit: one job\n\n37. `HYGROTHERMAL_ASSESSMENT`: moisture-protection proof of one wall with internal insulation: calculation or simulation, site visit, written report\n38. `MOULD_GROWTH_ASSESSMENT`: the extra amount for also assessing the risk of mould inside that wall, on its surface and at junctions\n39. `VENTILATION_CONCEPT`: a written concept that decides whether infiltration suffices or ventilation measures are needed\n40. `AIRTIGHTNESS_TEST`: a blower-door test of the whole house after the works, with leak detection where the target is missed, and the certificate\n41. `OVERHEATING_RISK_ASSESSMENT`: an assessment of the summer overheating risk of the house, written report\n42. `ELECTRICAL_GRID_CAPACITY_CHECK`: an electrician checks what a heat pump, electric water heater or car charger requires of the connection and the consumer unit, written result, no works\n\n### Facade finishes, unit: m2 of external wall\n\n43. `FACADE_RENDER`: renewing the render: remove or repair the old one, new render, painted where needed; no insulation\n44. `FACADE_IMPERVIOUS_CLADDING`: renewing a cladding of tiles, slates, fibre-cement, wood or plastic boards on battens; no insulation\n45. `FACADE_FACING_MASONRY`: renewing the face of a brick wall: rake out and repoint all joints, replace damaged bricks, clean; not a new brick skin\n46. `VENTILATED_FACADE`: panels hung on a metal or timber substructure with a ventilated gap; no insulation\n\n### Roof coverings, unit: m2 of roof covering\n\n47. `ROOF_COVERING_CONCRETE_TILES`: concrete tiles\n48. `ROOF_COVERING_CLAY_TILES`: clay tiles\n49. `ROOF_COVERING_SLATE`: natural slate\n50. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet\n51. `ROOF_COVERING_BITUMEN_MEMBRANE`: bitumen membrane on a flat roof\n52. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof with new waterproofing, root barrier, drainage and substrate\n\n### Window shading, unit: m2 of window, all 10 windows in one job\n\n53. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter whose box is built into the wall\n54. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: the same with an insulated box\n55. `SHADING_OUTSIDE_MANUAL_IN_WALL`: a roller shutter worked by hand whose box is built into the wall\n56. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: the same with an insulated box\n57. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand\n58. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control\n\n### Heating controls, appliances and charger, unit: one job, set or unit for the reference house\n\n59. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind 7 radiators, fitted by the household\n60. `TRADITIONAL_THERMOSTATS`: conventional controls: a programmable room thermostat for each of two heating zones, zone valves and thermostatic valves on 10 radiators\n61. `SMART_HEATING_CONTROLS`: two smart room thermostats for two heating zones with zone valves; no smart radiator valves\n62. `WHITE_APPLIANCES`: an energy-efficient fridge-freezer, washing machine, dishwasher and heat-pump dryer, delivered and connected\n63. `HOME_CHARGER`: a car charger of 7 to 11 kW, installed outside the house with cable, protection and any extra group in the consumer unit; never the car\n\n### Cooling and small hydro power, unit: kW, of rated cooling capacity or of electrical power\n\n64. `AIR_CONDITIONER_SPLIT`: one outdoor and one indoor unit, 3.5 kW of cooling\n65. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit without refrigerant, 5 kW of cooling\n66. `SMALL_HYDRO_TURBINE`: a micro hydro plant of 5 kW with intake, pipe, turbine, generator, control and grid connection\n\n\nThe renewal of a roof covering is the whole covering: strip the old one, underlay, battens where needed, the covering, flashings and gutters, without insulation or new roof structure.\n\n## Part 3: 55 envelope prices for the Netherlands\n\nOne field, `price_in_euro_per_m2`: EUR per m2 of insulated surface, or of window or door, as defined above, including the lining, membrane or protective layer the measure needs to be finished. Assume the thickness usual in a Dutch retrofit (the level the ISDE subsidy asks for) and **state it in the reasoning**. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `external_insulation.mineral_wool` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | stone wool, glass wool |\n| `external_insulation.foam_board` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | EPS, XPS, PIR, phenolic boards |\n| `external_insulation.bio_based` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | wood-fibre, wood-wool or cork boards; hemp, flax or sheep's wool mats behind cladding |\n| `external_insulation.hemp_lime_block` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | hemp-lime blocks |\n| `external_insulation.straw_bale` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | straw bales |\n| `external_insulation.insulating_plaster` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | insulating plaster of lime, cork and clay |\n| `internal_dry_lining_insulation.mineral_wool` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | stone wool, glass wool |\n| `internal_dry_lining_insulation.foam_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | EPS, XPS, PIR, phenolic boards |\n| `internal_dry_lining_insulation.spray_foam` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | open-cell and closed-cell spray foam |\n| `internal_dry_lining_insulation.wood_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | wood-fibre boards, wood-wool boards |\n| `internal_dry_lining_insulation.natural_flexible` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `internal_dry_lining_insulation.hemp_lime_block` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp-lime blocks |\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the outer walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `cavity_wall_insulation.mineral_wool` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown stone wool, glass wool |\n| `cavity_wall_insulation.eps_beads` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | EPS beads |\n| `cavity_wall_insulation.bio_based` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown cellulose, wood fibre, hemp-lime, straw or textile |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | insulation on the inside of basement walls and floor, with lining | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | insulation on the inside of basement walls and floor, with lining | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | insulation on the inside of basement walls and floor, with lining | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | cellular glass boards |\n| `solid_ground_floor_insulation.foam_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | XPS, PIR, phenolic boards |\n| `solid_ground_floor_insulation.wood_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | wood-fibre boards, wood-wool boards |\n| `solid_ground_floor_insulation.cellular_glass` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | cellular glass boards |\n| `solid_ground_floor_insulation.insulating_screed` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | insulating screed with perlite, EPS or vermiculite |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | EPS, PIR boards |\n| `warm_roof_insulation.bio_based` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | cellular glass boards |\n| `rafter_insulation.mineral_wool` | insulation between the rafters from inside, with membrane and plasterboard | stone wool, glass wool |\n| `rafter_insulation.foam_board` | insulation between the rafters from inside, with membrane and plasterboard | PIR, phenolic boards |\n| `rafter_insulation.spray_foam` | insulation between the rafters from inside, with membrane and plasterboard | open-cell and closed-cell spray foam |\n| `rafter_insulation.wood_board` | insulation between the rafters from inside, with membrane and plasterboard | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | insulation between the rafters from inside, with membrane and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.mineral_wool` | insulation rolled out on the attic floor, attic not walked on | stone wool, glass wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | insulation of the top-floor ceiling, laid on the attic floor | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | insulation of the top-floor ceiling, laid on the attic floor | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | insulation of the top-floor ceiling, laid on the attic floor | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | insulation of the top-floor ceiling, laid on the attic floor | blown cellulose, wood fibre, straw |\n| `top_floor_ceiling_insulation.straw_bale` | insulation of the top-floor ceiling, laid on the attic floor | straw bales |\n| `windows.double_glazed` | new windows with frame, the old ones removed; m2 of window | high-efficiency double glazing (HR++) |\n| `external_doors.any` | new insulated outside doors with frame, the old ones removed; m2 of door | any material |\n\n## Part 4: two items for Ireland\n\nThe same five fields and rules as part 2, but for a private household in **Ireland**, with Irish prices, Irish VAT and Irish pages first (SEAI, Revenue):\n\n- `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; unit **m2 of floor area of the house**\n- `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; unit **m2 of insulated strip**\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"working_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"working_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"envelope\": {\"windows.double_glazed\": {\"fields\": {\"price_in_euro_per_m2\": {\"...\": \"...\"}}, \"reasoning\": {\"price_in_euro_per_m2\": \"with the thickness\", \"vat_rate\": \"the effective rate contained and why\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"ireland\": {\"AIR_SEALING\": {\"...\": \"as in items\"}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/nl/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, and which items have fewer than two pages behind the price. **State no values in the report.**\n\n---\n\nThe targeted check of look-ups had this brief of its own:\n\n# Supplementary look-ups for the Netherlands, 2026\n\nYou look up a few figures for a cost database of Dutch houses. Two readers work from this brief separately. **You must not see the other one's work.** Most of the answers are on official pages or are plain arithmetic on them; do the arithmetic exactly as described.\n\nYou are reader B and write to `<estimates folder>/nl2-b/`, unless the message that started you says you are reader A; A writes to `<estimates folder>/nl2-a/`. Read and write only your own output directory and the folder of this brief, `<estimates folder>/nl2/`. Read no other file on this machine, start no other agents, and send no personal details, project name or file path to any website.\n\nA page counts as read only if you opened it with\n`~/pwenv/bin/python <estimates folder>/nl2/fetch.py <your output directory> <url> [<url> ...]`,\nwhich saves its text as `pages/p001.txt` and so on; PDFs and `.xlsx` files work too. An excerpt is copied word for word from the saved page. A search result is not a source.\n\n## 1. Electricity connection and grid\n\n- `electricity_emission_factor` in kg CO2 per kWh, two decimals: the **newest calendar year** that Statistics Netherlands (CBS) states for electricity produced in the Netherlands by its integral method, without the supply chain of the fuels. Not an average of years, and not a list that repeats an earlier year. Name the year.\n- `electricity_connection_removal_fee` in euro, including VAT: what the network operator **Liander** charges in 2026 for removing the electricity connection of a low-rise dwelling (laagbouw), from its tariff sheet for households. If the sheet names a case in which it is free, say so.\n\n## 2. Pellets\n\n- `pellet_supply_chain_emission_factor` in kg CO2 per kWh of net calorific value, three decimals: the supply chain value (WTT) of CO2emissiefactoren.nl for wood pellets made of dry industrial residue, for 2026, per kg of dry matter, divided by 5.1 kWh per kg of dry matter.\n\n## 3. Share of a carrier's emissions that the ETS2 price will hit\n\n`co2_price_exposure.<carrier>`, a number from 0 to 1. Our calculation adds a carbon price to the bill of a fuel from 2028 on: emission factor x this share x the ETS2 price path. The share is the part of the carrier's emissions for which **ETS2** is paid. Emissions under the older system ETS1 (power plants, large heat plants) are not in it, because their price is already in the working price; neither are emissions no system covers. The carbon of wood counts as no emission.\n\nCarriers: `ELECTRICITY`, `ELECTRICITY_FEED_IN`, `NATURAL_GAS`, `HEATING_OIL`, `DIESEL`, `PELLETS`, `WOOD_CHIPS`, `DISTRICT_HEATING`.\n\nFor seven of them the scope of ETS2 answers the question. For `DISTRICT_HEATING`, look for how the heat of Dutch networks is made and how much of the fuel burned for it is outside ETS1, and give a band.\n\n## 4. Tax share of a price\n\n`tax_and_levy_share.<carrier>`, two decimals: the energy tax, excise and stock levy with the VAT on them, plus the VAT in the rest, divided by the price. The prices are given, all including VAT; look up the taxes.\n\n| carrier | price |\n|---|---|\n| `ELECTRICITY` | 0.259 EUR per kWh |\n| `NATURAL_GAS` | 1.349 EUR per m3 |\n| `HEATING_OIL` | 2.03 EUR per litre |\n| `DIESEL` | 2.21 EUR per litre |\n| `PELLETS`, `WOOD_CHIPS`, `DISTRICT_HEATING` | any price: VAT only |\n\n## 5. Effective VAT rate of a job\n\n`vat_rate.<class>`, two decimals: VAT contained in the price divided by the price without VAT. Rates by the tax office's pages on insulating (isoleren van woningen) and on plastering (stukadoren) for dwellings older than two years.\n\nFor the first six, use the RVO spreadsheet <https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx>: per code the block `egw-tus-enk-mid`, `Totaal arbeid` is labour, `Totaal materiaal` and `Totaal materieel` are the rest. Tax all labour of these measures as fitting insulation. The rate of a class is the mean of the rates of its codes.\n\n| class | codes |\n|---|---|\n| `WALL_INTERNAL_INSULATION` | WB207, WB269 |\n| `ROOF_INSULATION_BETWEEN_JOISTS` | WB264, WB205 |\n| `ROOF_INSULATION_OVER_JOISTS` | WB413 |\n| `WARM_ROOF_INSULATION` | WB413 |\n| `BASEMENT_CEILING_BOTTOM_INSULATION` | WB262, WB143 |\n| `BASEMENT_WALLS_INTERNAL_INSULATION` | WB207, WB269 |\n\nThe others:\n\n- `AIR_SEALING`: sealing gaps in the envelope with sealant, tape and strips. Decide from the tax office's page whether this labour is \"fitting insulation material\"; take 9 % for it only if the page covers it.\n- `GROUND_EXTERNAL_INSULATION`: digging, waterproofing, fixing insulation boards to the foundation, protection sheet, backfill. Only the labour of fixing the boards carries the reduced rate. Estimate its share and give a band for the rate.\n- `FACADE_RENDER`: renewing render: plaster work with its material and preparation, scaffolding, removal of the old layer. Estimate the shares and give a band for the rate.\n\n## What to write\n\n`values.json` in your output directory:\n\n```json\n{\"electricity_emission_factor\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"reasoning\": \"...\",\n  \"sources_read\": [{\"page\": \"p001.txt\", \"url\": \"...\", \"title\": \"...\", \"excerpts\": [\"copied word for word\"]}]},\n \"co2_price_exposure.ELECTRICITY\": {\"...\": \"...\"}}\n```\n\nThe numbers here only show the format. `min` and `max` equal `best_estimate` unless the text asks for a band. Then run `python3 <estimates folder>/nl2/check.py <your output directory>` and repair what it reports.\n\nReport only the path of your file, how many pages you opened and what you could not find. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.2492,
+        "best_estimate": 0.259,
+        "max": 0.2809
+      },
+      "sources_read": [
+        "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+      ],
+      "reasoning": "CBS average tariffs with VAT, January to November 2026: supply 0.1383 to 0.1700, mean 0.1482, plus energy tax 0.11085 EUR per kWh. The band is the cheapest and dearest month.",
+      "second_estimate": {
+        "value": {
+          "min": 0.249,
+          "best_estimate": 0.259,
+          "max": 0.281
+        },
+        "sources_read": [
+          "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+        ],
+        "reasoning": "CBS average variable supply price of all contracts, January to November 2026, mean 0.1482 EUR/kWh, plus energy tax 0.11085, both with VAT. Band: the lowest (April) and the highest month (November). Dynamic contracts moved between 0.12 and 0.30 before tax and are left out of the band.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 587.51,
+        "best_estimate": 590.27,
+        "max": 593.21
+      },
+      "sources_read": [
+        "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+      ],
+      "reasoning": "CBS: transport 476.87 and fixed supply 110.64 to 116.34 EUR a year with VAT. The energy tax credit is not deducted.",
+      "second_estimate": {
+        "value": {
+          "min": 470,
+          "best_estimate": 590,
+          "max": 630
+        },
+        "sources_read": [
+          "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+        ],
+        "reasoning": "CBS: transport tariff 476.87 (network, connection and meter) plus the mean fixed supply charge 2026 of about 113 EUR, with VAT. The energy tax credit of 628.96 is NOT deducted. The low end is a contract with almost no fixed supply charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 1255.35,
+        "best_estimate": 1255.35,
+        "max": 1255.35
+      },
+      "sources_read": [
+        "src_web_liander_media_files_tarieven_consument_2026_eenmalige_tariev"
+      ],
+      "reasoning": "Liander's tariff sheet 2026 for households, low-rise, with VAT. The sheet names no free case for electricity.",
+      "second_estimate": {
+        "value": {
+          "min": 1255.35,
+          "best_estimate": 1255.35,
+          "max": 1255.35
+        },
+        "sources_read": [
+          "src_web_liander_media_files_tarieven_consument_2026_eenmalige_tariev",
+          "src_web_liander_verwijderen"
+        ],
+        "reasoning": "Liander sheet for households, one-off electricity tariffs 2026, removal of the connection, laagbouw, carried out after more than 10 working days, including 21% VAT. The sheet names no case in which removing the electricity connection is free ('gratis' on it belongs to two increases of capacity). Cable beyond 25 m costs 28.82 EUR per metre extra. Liander's web page offers a free variant for the gas connection only.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_cbs_nl_nl_achtergrond_2026_50_energie_en_emissiefactoren_ele"
+      ],
+      "reasoning": "CBS, integral method, calendar year 2025, the newest on the page (0.20 for 2024).",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_cbs_nl_nl_achtergrond_2026_50_energie_en_emissiefactoren_ele"
+        ],
+        "reasoning": "Calendar year 2025, the newest year CBS states (article of 9-12-2026). Integral method = average method, emissions of electricity production per kWh produced, no fuel supply chain. CBS states 0.20 for 2024 and 0.21 for 2025.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [
+        "src_web_pbl_system_files_document_2026_05_pbl_2026_ets2_en_de_gevolg"
+      ],
+      "reasoning": "Power plants pay ETS1, whose price is in the working price; the plants outside ETS1 are a small part of the grid's emissions.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [
+          "src_web_europa_legal_content_en_txt_html_uri_celex_02003l0087_202403",
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+        ],
+        "reasoning": "Power plants are under ETS1, whose price is already in the working price. ETS2 covers fuel for buildings, road transport and small industry; household electricity carries no ETS2 price. The small gas engines outside ETS1 are neglected.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.53,
+        "best_estimate": 0.53,
+        "max": 0.53
+      },
+      "sources_read": [
+        "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+      ],
+      "reasoning": "(0.11085 + 0.14815 x 21/121) / 0.259 = 0.527.",
+      "second_estimate": {
+        "value": {
+          "min": 0.53,
+          "best_estimate": 0.53,
+          "max": 0.53
+        },
+        "sources_read": [
+          "src_web_overheid_bwbr0007168_2026_01_01",
+          "src_web_anwb_energie_energiebelasting"
+        ],
+        "reasoning": "Energy tax 2026 up to 10,000 kWh 0.09161 EUR/kWh, with 21% VAT 0.11085. VAT in the rest (0.259 - 0.11085) x 21/121 = 0.02571. Sum 0.13656 / 0.259 = 0.527. The fixed yearly tax reduction per connection is not a price per kWh and is left out.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY_FEED_IN@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0,
+        "best_estimate": 0.025,
+        "max": 0.055
+      },
+      "sources_read": [
+        "src_web_energievergelijk_nieuws_terugleververgoeding_stijgt_in_2027",
+        "src_web_keuze_nieuws_salderen_na_2027_van_deze_leveranciers_is_de_ve",
+        "src_web_rijksoverheid_onderwerpen_energie_thuis_salderingsregeling"
+      ],
+      "reasoning": "From 2027. Net payment after the feed-in fee on 4 November 2026: fixed contracts on average 0.0096 EUR per kWh, the best 0.0395 to 0.0542, some below 0; the same page expects 0.04 to 0.05 with a dynamic contract, another says most suppliers leave less than 0.01. A household that looks for a contract gets between the average and the dynamic value.",
+      "second_estimate": {
+        "value": {
+          "min": -0.021,
+          "best_estimate": 0.0096,
+          "max": 0.054
+        },
+        "sources_read": [
+          "src_web_energievergelijk_nieuws_terugleververgoeding_stijgt_in_2027",
+          "src_web_officielebekendmakingen_blg_1270687_pdf",
+          "src_web_rijksoverheid_onderwerpen_energie_thuis_salderingsregeling",
+          "src_web_keuze_nieuws_salderen_na_2027_van_deze_leveranciers_is_de_ve"
+        ],
+        "reasoning": "Net of the feed-in fee, for 2027, the first year after net metering. Energievergelijk (tariffs of 4 November 2026): fixed contracts leave 0.0096 EUR/kWh on average, from -0.0212 to +0.0542. TNO expects 0.05 compensation (the legal floor of 50% of the bare price until 2030) minus 0.04 fee = 0.01. A comparison of December 2025 showed 0.0025 to 0.0063 at most suppliers and -0.059 at two.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY_FEED_IN@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0: the fixed amounts belong to the electricity bought.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the connection is already counted under ELECTRICITY.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY_FEED_IN@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0: no connection of its own.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: no connection of its own.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY_FEED_IN@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by definition.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the definition of the brief.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY_FEED_IN@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [
+        "src_web_pbl_system_files_document_2026_05_pbl_2026_ets2_en_de_gevolg"
+      ],
+      "reasoning": "Solar electricity burns no fuel.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [
+          "src_web_europa_legal_content_en_txt_html_uri_celex_02003l0087_202403",
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+        ],
+        "reasoning": "Electricity fed into the grid is not a fuel released for consumption, and the power it displaces is under ETS1. No ETS2 price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.ELECTRICITY_FEED_IN@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0: the payment contains no VAT or energy tax for a private household.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "The household receives this amount; no levy is contained that it pays.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.NATURAL_GAS@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.1321,
+        "best_estimate": 0.1381,
+        "max": 0.1508
+      },
+      "sources_read": [
+        "src_web_cbs_nl_nl_cijfers_detail_85592ned",
+        "src_web_pure_energie_kennisbank_m3_gas_omrekenen_naar_kwh"
+      ],
+      "reasoning": "CBS average tariffs with VAT, January to November 2026: supply 0.5641 to 0.7461, mean 0.6227, plus energy tax 0.72680 EUR per m3; divided by 9.769 kWh. No carbon price is in it before ETS2.",
+      "second_estimate": {
+        "value": {
+          "min": 0.132,
+          "best_estimate": 0.138,
+          "max": 0.151
+        },
+        "sources_read": [
+          "src_web_cbs_nl_nl_cijfers_detail_85592ned",
+          "src_web_pure_energie_kennisbank_calorische_waarde_van_gas"
+        ],
+        "reasoning": "CBS mean variable supply price January to November 2026, 0.6227 EUR/m3, plus energy tax 0.7268, both with VAT, divided by 9.769 kWh/m3 gross. Band: lowest and highest month.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.NATURAL_GAS@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 360.69,
+        "best_estimate": 361.07,
+        "max": 361.65
+      },
+      "sources_read": [
+        "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+      ],
+      "reasoning": "CBS: transport 268.37 and fixed supply 92.32 to 93.28 EUR a year with VAT.",
+      "second_estimate": {
+        "value": {
+          "min": 330,
+          "best_estimate": 361,
+          "max": 390
+        },
+        "sources_read": [
+          "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+        ],
+        "reasoning": "CBS: transport tariff 268.37 plus mean fixed supply charge 2026 of about 93 EUR, with VAT.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.NATURAL_GAS@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 1291.11
+      },
+      "sources_read": [
+        "src_web_liander_media_files_tarieven_consument_2026_eenmalige_tariev_2"
+      ],
+      "reasoning": "Liander 2026: free if the operator may choose the date, 1,291.11 EUR if the household fixes it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 1291
+        },
+        "sources_read": [
+          "src_web_liander_media_files_tarieven_consument_2026_eenmalige_tariev_2"
+        ],
+        "reasoning": "Free if the network operator may choose the date (Liander). On a date chosen by the household Liander charges 1,291.11 for a house, 445.46 for a flat. Free removal is the ordinary case, so it is the best estimate.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.NATURAL_GAS@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.1821,
+        "best_estimate": 0.1821,
+        "max": 0.1821
+      },
+      "sources_read": [
+        "src_web_pure_energie_kennisbank_m3_gas_omrekenen_naar_kwh",
+        "src_web_rvo_sites_default_files_2026_06_nederlandse_energiedragerlij"
+      ],
+      "reasoning": "Dutch fuel list 2026: 56.2 kg per GJ net, times 31.65/35.17 for the gross value.",
+      "second_estimate": {
+        "value": {
+          "min": 0.1821,
+          "best_estimate": 0.1821,
+          "max": 0.1821
+        },
+        "sources_read": [
+          "src_web_pure_energie_kennisbank_calorische_waarde_van_gas",
+          "src_web_co2emissiefactoren_factoren_2026_10_brandstoffen_energieopwe"
+        ],
+        "reasoning": "Official list 2026: combustion (TTW) 1.779 kg CO2e/Nm3, divided by 9.769 kWh gross. Supply chain 0.355 kg/Nm3 is not included.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.NATURAL_GAS@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 1,
+        "best_estimate": 1,
+        "max": 1
+      },
+      "sources_read": [
+        "src_web_pbl_system_files_document_2026_05_pbl_2026_ets2_en_de_gevolg"
+      ],
+      "reasoning": "Gas burned in a house belongs to the built environment, which ETS2 covers in full.",
+      "second_estimate": {
+        "value": {
+          "min": 1,
+          "best_estimate": 1,
+          "max": 1
+        },
+        "sources_read": [
+          "src_web_europa_legal_content_en_txt_html_uri_celex_02003l0087_202403",
+          "src_web_officielebekendmakingen_blg_1261919_pdf"
+        ],
+        "reasoning": "Gas burned in a dwelling is fuel for the residential sector, fully inside ETS2. Blended green gas is zero-rated, but then also has no fossil emission.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.NATURAL_GAS@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.62,
+        "best_estimate": 0.62,
+        "max": 0.62
+      },
+      "sources_read": [
+        "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+      ],
+      "reasoning": "(0.7268 + 0.6222 x 21/121) / 1.349 = 0.619.",
+      "second_estimate": {
+        "value": {
+          "min": 0.62,
+          "best_estimate": 0.62,
+          "max": 0.62
+        },
+        "sources_read": [
+          "src_web_overheid_bwbr0007168_2026_01_01",
+          "src_web_anwb_energie_energiebelasting"
+        ],
+        "reasoning": "Energy tax 2026 0.60066 EUR/m3, with 21% VAT 0.72680. VAT in the rest (1.349 - 0.72680) x 21/121 = 0.10798. Sum 0.83478 / 1.349 = 0.619.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HYDROGEN@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.39,
+        "best_estimate": 0.615,
+        "max": 0.84
+      },
+      "sources_read": [
+        "src_web_ce_wp_content_uploads_2025_03_ce_delft_240365_overzicht_elek"
+      ],
+      "reasoning": "CE Delft (2024) estimates 0.461 to 0.993, on average 0.727 EUR per kWh net for green hydrogen sold to a household, with supplier's margin, energy tax and VAT. Times 33.33/39.4 for the gross value.",
+      "second_estimate": {
+        "value": {
+          "min": 0.228,
+          "best_estimate": 0.278,
+          "max": 0.635
+        },
+        "sources_read": [
+          "src_web_autoblog_nieuws_is_deze_brandstof_interessant_nu_die_bijna_d",
+          "src_web_anwb_auto_brandstof_waterstof_tanken"
+        ],
+        "reasoning": "Hydrogen is not sold to households for heating. The only retail price is that at filling stations: 10.95 EUR/kg with VAT at Fountain Fuel since October 2026, 18.95 to 25 at others according to ANWB. Divided by 39.4 kWh/kg gross. A bulk price of 8 EUR/kg is mentioned for companies.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0.228,
+          "best_estimate": 0.278,
+          "max": 0.635
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Yes: €600 and €0.278",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HYDROGEN@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 360.69,
+        "best_estimate": 361.1,
+        "max": 361.65
+      },
+      "sources_read": [],
+      "reasoning": "Taken as for natural gas; no such connection exists.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 361,
+          "max": 600
+        },
+        "sources_read": [
+          "src_web_cbs_nl_nl_cijfers_detail_85592ned"
+        ],
+        "reasoning": "Nothing is published. If hydrogen came through the converted gas network, the fixed charges of gas would apply (361 EUR in 2026).",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HYDROGEN@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 1291.11
+      },
+      "sources_read": [],
+      "reasoning": "Taken as for natural gas.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 1291
+        },
+        "sources_read": [],
+        "reasoning": "As for gas: free if the operator chooses the date.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HYDROGEN@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by definition.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [
+          "src_web_rvo_sites_default_files_2026_06_nederlandse_energiedragerlij"
+        ],
+        "reasoning": "0 at the point of use by definition; RVO list: 0.0 kg/GJ.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HYDROGEN@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.2403,
+        "best_estimate": 0.2403,
+        "max": 0.2403
+      },
+      "sources_read": [
+        "src_web_ce_wp_content_uploads_2025_03_ce_delft_240365_overzicht_elek"
+      ],
+      "reasoning": "CE Delft assumes an energy tax of 0.032 to 0.065 EUR per kWh and 21 % VAT.",
+      "second_estimate": {
+        "value": {
+          "min": 0.174,
+          "best_estimate": 0.174,
+          "max": 0.174
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "VAT only. Energy tax on hydrogen supplied through a network is not contained in the filling-station price.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0.174,
+          "best_estimate": 0.174,
+          "max": 0.174
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Yes: €600 and €0.278",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HEATING_OIL@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.1687,
+        "best_estimate": 0.2014,
+        "max": 0.2381
+      },
+      "sources_read": [
+        "src_web_fuel_prices_heating_oil_belgium",
+        "src_web_selectra_energie_verwarming_stookolie",
+        "src_web_cbs_nl_nl_cijfers_detail_84991ned",
+        "src_web_rvo_sites_default_files_2026_06_nederlandse_energiedragerlij"
+      ],
+      "reasoning": "No Dutch price is published any more; the EU bulletin ended its Dutch series in 2023. Built up: Belgian heating oil costs 1.2409 EUR per litre with 21 % VAT and little excise in December 2026, about 1.01 without tax, 0.12 less than Dutch diesel without tax. Over the year Dutch diesel averages 2.21, 1.27 without tax, so heating oil 1.12; plus excise 0.55229, stock levy 0.008 and 21 % VAT gives 2.03 EUR per litre. 10.08 kWh per litre at 43.2 MJ/kg and 0.84 kg per litre, the density being common knowledge.",
+      "second_estimate": {
+        "value": {
+          "min": 0.168,
+          "best_estimate": 0.187,
+          "max": 0.217
+        },
+        "sources_read": [
+          "src_web_selectra_energie_verwarming_stookolie",
+          "src_web_europa_document_download_906e60ca_8b6a_44e7_8589_652854d2fd3",
+          "src_web_europa_document_download_264c2d0f_f161_4ea3_a777_78faae59bea"
+        ],
+        "reasoning": "No page states a Dutch retail price for 2026; the EU Oil Bulletin holds none for the Netherlands after 2022. Built up: Belgian heating oil without taxes averaged about 0.98 EUR/l in 2026 (Oil Bulletin, 50 weeks) and German about 0.88; plus Dutch excise 0.5523 and stock levy 0.008 gives 1.44 to 1.54, with 21% VAT 1.74 to 1.87 EUR/l. Dutch demand is tiny and deliveries small, so 1.90 is taken; Dutch diesel at the pump averaged 2.23. Divided by 10.14 kWh/l net (2.646 kg CO2/l over 72.5 kg/GJ). Large orders pay least, small ones most.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HEATING_OIL@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0: no connection.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by definition: this carrier has no connection and no fixed charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HEATING_OIL@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0: no connection.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by definition: this carrier has no connection and no fixed charge. Removing the tank is not a connection fee.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HEATING_OIL@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.261,
+        "best_estimate": 0.261,
+        "max": 0.261
+      },
+      "sources_read": [
+        "src_web_rvo_sites_default_files_2026_06_nederlandse_energiedragerlij"
+      ],
+      "reasoning": "Dutch fuel list 2026: 72.5 kg per GJ net.",
+      "second_estimate": {
+        "value": {
+          "min": 0.261,
+          "best_estimate": 0.261,
+          "max": 0.261
+        },
+        "sources_read": [
+          "src_web_rvo_sites_default_files_2026_06_nederlandse_energiedragerlij"
+        ],
+        "reasoning": "RVO energy carrier list 2026, gas/diesel oil: 72.5 kg CO2/GJ net x 0.0036 GJ/kWh = 0.261. Combustion only.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HEATING_OIL@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 1,
+        "best_estimate": 1,
+        "max": 1
+      },
+      "sources_read": [
+        "src_web_pbl_system_files_document_2026_05_pbl_2026_ets2_en_de_gevolg"
+      ],
+      "reasoning": "Oil burned in a house belongs to the built environment, which ETS2 covers in full.",
+      "second_estimate": {
+        "value": {
+          "min": 1,
+          "best_estimate": 1,
+          "max": 1
+        },
+        "sources_read": [
+          "src_web_europa_legal_content_en_txt_html_uri_celex_02003l0087_202403",
+          "src_web_officielebekendmakingen_blg_1261919_pdf"
+        ],
+        "reasoning": "Heating oil burned in a dwelling is fuel for the residential sector, fully inside ETS2.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.HEATING_OIL@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.45,
+        "best_estimate": 0.45,
+        "max": 0.45
+      },
+      "sources_read": [
+        "src_web_selectra_energie_verwarming_stookolie"
+      ],
+      "reasoning": "Excise 0.55229 and stock levy 0.008, with VAT 0.678 EUR per litre: (0.678 + 1.352 x 21/121) / 2.03 = 0.4496.",
+      "second_estimate": {
+        "value": {
+          "min": 0.45,
+          "best_estimate": 0.45,
+          "max": 0.45
+        },
+        "sources_read": [
+          "src_web_overheid_bwbr0005251_2026_06_20",
+          "src_web_cova_en_finance",
+          "src_web_selectra_energie_verwarming_stookolie"
+        ],
+        "reasoning": "Heating oil (huisbrandolie) is taxed as gas oil: excise 0.55229 + stock levy 0.008 EUR/l, with 21% VAT 0.67795. VAT in the rest (2.03 - 0.67795) x 21/121 = 0.23465. Sum 0.91260 / 2.03 = 0.450.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DIESEL@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.196,
+        "best_estimate": 0.2195,
+        "max": 0.2381
+      },
+      "sources_read": [
+        "src_web_cbs_nl_nl_cijfers_detail_84991ned",
+        "src_web_cbs_en_gb_figures_detail_80416eng",
+        "src_web_rvo_sites_default_files_2026_06_nederlandse_energiedragerlij"
+      ],
+      "reasoning": "CBS pump prices with VAT and excise: 1.976, 2.259 and 2.366 EUR per litre in the first three quarters of 2026; early October about 2.5 by a search result, mid-November to mid-December 2.29 falling to 2.05, so about 2.25 for the fourth quarter. Mean 2.213, divided by 10.08 kWh per litre (43.2 MJ/kg, 0.84 kg per litre).",
+      "second_estimate": {
+        "value": {
+          "min": 0.173,
+          "best_estimate": 0.22,
+          "max": 0.266
+        },
+        "sources_read": [
+          "src_web_cbs_nl_nl_cijfers_detail_81567ned",
+          "src_web_co2emissiefactoren_factoren_2026_9_brandstoffen_voertuigen_e"
+        ],
+        "reasoning": "CBS average pump price, mean of January to November 2026: 2.234 EUR/l with VAT and excise, divided by 10.14 kWh/l net (official list: 2.646 kg CO2/l and 72.5 kg/GJ). Band: unmanned station in January to motorway station in September.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DIESEL@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by definition: this carrier has no connection and no fixed charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DIESEL@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by definition: this carrier has no connection and no fixed charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DIESEL@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.261,
+        "best_estimate": 0.261,
+        "max": 0.261
+      },
+      "sources_read": [
+        "src_web_rvo_sites_default_files_2026_06_nederlandse_energiedragerlij"
+      ],
+      "reasoning": "Dutch fuel list 2026: 72.5 kg per GJ net for fossil diesel. The blended biofuel share is not taken off.",
+      "second_estimate": {
+        "value": {
+          "min": 0.261,
+          "best_estimate": 0.261,
+          "max": 0.261
+        },
+        "sources_read": [
+          "src_web_co2emissiefactoren_factoren_2026_9_brandstoffen_voertuigen_e",
+          "src_web_rvo_sites_default_files_2026_06_nederlandse_energiedragerlij"
+        ],
+        "reasoning": "RVO list 2026: 72.5 kg CO2/GJ net for the fossil fuel = 0.261 kg/kWh. Pump diesel B7 has 2.462 kg/l combustion because its biogenic part counts 0, which would give 0.243; the fossil value is used.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DIESEL@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 1,
+        "best_estimate": 1,
+        "max": 1
+      },
+      "sources_read": [
+        "src_web_pbl_system_files_document_2026_05_pbl_2026_ets2_en_de_gevolg"
+      ],
+      "reasoning": "Road traffic is covered by ETS2 in full.",
+      "second_estimate": {
+        "value": {
+          "min": 1,
+          "best_estimate": 1,
+          "max": 1
+        },
+        "sources_read": [
+          "src_web_europa_legal_content_en_txt_html_uri_celex_02003l0087_202403",
+          "src_web_officielebekendmakingen_blg_1261919_pdf"
+        ],
+        "reasoning": "Diesel for road transport is fully inside ETS2; diesel burned at a dwelling would be too.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DIESEL@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.43,
+        "best_estimate": 0.43,
+        "max": 0.43
+      },
+      "sources_read": [
+        "src_web_selectra_energie_verwarming_stookolie"
+      ],
+      "reasoning": "(0.678 + 1.532 x 21/121) / 2.21 = 0.427.",
+      "second_estimate": {
+        "value": {
+          "min": 0.43,
+          "best_estimate": 0.43,
+          "max": 0.43
+        },
+        "sources_read": [
+          "src_web_overheid_bwbr0005251_2026_06_20",
+          "src_web_cova_en_finance",
+          "src_web_selectra_energie_verwarming_stookolie"
+        ],
+        "reasoning": "Excise 2026 0.55229 + stock levy 0.008 EUR/l, with 21% VAT 0.67795. VAT in the rest (2.21 - 0.67795) x 21/121 = 0.26590. Sum 0.94385 / 2.21 = 0.427.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.PELLETS@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.075,
+        "best_estimate": 0.1,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_gamma_assortiment_energy_pelletkorrels_zak_15kg_p_b215657",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv"
+      ],
+      "reasoning": "Gamma sells 15 kg bags at 9.39 and 7.29 EUR, 486 to 626 EUR per tonne. By the pallet about 430 to 500 EUR per tonne in advertisements seen in a search. German bulk pellets cost 353 per tonne on average in 2025. At 4.8 kWh per kg about 480 EUR per tonne.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0857,
+          "best_estimate": 0.102,
+          "max": 0.122
+        },
+        "sources_read": [
+          "src_web_hornbach_p_plospan_houtpellets_wit_10_kg_en_a1_4688095",
+          "src_web_ode_nl_artikel_download_1817"
+        ],
+        "reasoning": "Hornbach NL sells 10 kg bags at 0.60 EUR/kg and by the pallet at 0.54; Belgian pallets cost 5.67 EUR per 15 kg (0.38 EUR/kg) at the end of 2024. Pellets rose by about a fifth during 2026 in Germany, where loose pellets cost about 0.44 to 0.46 EUR/kg (seen in search). Typical for the Netherlands 0.50 EUR/kg with VAT, divided by 4.9 kWh/kg (Hornbach states 18 MJ/kg = 5.0 kWh/kg; standard 4.8).",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.PELLETS@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by definition: this carrier has no connection and no fixed charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.PELLETS@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by definition: this carrier has no connection and no fixed charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.PELLETS@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.006,
+        "best_estimate": 0.006,
+        "max": 0.006
+      },
+      "sources_read": [
+        "src_web_co2emissiefactoren_factoren_2026_10_brandstoffen_energieopwe"
+      ],
+      "reasoning": "0.029 kg per kg of dry matter over 5.1 kWh is 0.0057.",
+      "second_estimate": {
+        "value": {
+          "min": 0.006,
+          "best_estimate": 0.006,
+          "max": 0.006
+        },
+        "sources_read": [
+          "src_web_co2emissiefactoren_factoren_2026_10_brandstoffen_energieopwe",
+          "src_web_co2emissiefactoren_media_sources_251229_final_update_actuali_2"
+        ],
+        "reasoning": "WTT 2026 for pellets of dry industrial residue: 0.029 kg CO2-eq per kg dry matter; 0.029 / 5.1 = 0.0057, rounded 0.006 kg/kWh. The underlying study gives 28.7 g per kg dry matter, the same result.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.PELLETS@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [
+        "src_web_pbl_system_files_document_2026_05_pbl_2026_ets2_en_de_gevolg"
+      ],
+      "reasoning": "ETS2 prices fossil CO2 only; the carbon of wood counts 0 and the supply chain is not the household's fuel.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [
+          "src_web_europa_legal_content_en_txt_html_uri_celex_02003l0087_202403",
+          "src_web_epa_our_services_licensing_climate_change_eu_emissions_tradi"
+        ],
+        "reasoning": "Solid biomass is outside the fuels ETS2 covers and its carbon counts as no emission; the small supply chain emissions are not charged on this fuel's price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.PELLETS@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.17,
+        "best_estimate": 0.17,
+        "max": 0.17
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_2"
+      ],
+      "reasoning": "21/121 = 0.174.",
+      "second_estimate": {
+        "value": {
+          "min": 0.17,
+          "best_estimate": 0.17,
+          "max": 0.17
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_3"
+        ],
+        "reasoning": "VAT only: 21/121 = 0.174. Fuel and heat are not among the goods with the reduced rate, so the general rate of 21% applies. No energy tax or excise is charged on this carrier itself.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.WOOD_CHIPS@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.035,
+        "best_estimate": 0.055,
+        "max": 0.09
+      },
+      "sources_read": [
+        "src_web_ode_nl_artikel_download_1817",
+        "src_web_energiefluss24_waermepumpe_hackschnitzelheizung"
+      ],
+      "reasoning": "No Dutch price found. Belgium: 35.05 EUR per bulk m3 or 4.38 ct per kWh; Germany: 28.23 EUR per bulk m3 in the first quarter of 2026, 3.0 to 3.3 ct. Without VAT and for larger users; delivered in small loads and with 21 % VAT about 5.5 ct.",
+      "second_estimate": {
+        "value": {
+          "min": 0.04,
+          "best_estimate": 0.055,
+          "max": 0.09
+        },
+        "sources_read": [
+          "src_web_ode_nl_artikel_download_1817"
+        ],
+        "reasoning": "One page only: ODE/Valbiom gives 4.38 cent/kWh in Wallonia at the start of 2025, for larger installations. A Dutch small user pays 21% instead of 6% VAT, a small delivery and two years of price rise: about 0.055. No Dutch list price was found.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.WOOD_CHIPS@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by definition: this carrier has no connection and no fixed charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.WOOD_CHIPS@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by definition: this carrier has no connection and no fixed charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.WOOD_CHIPS@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.008,
+        "best_estimate": 0.013,
+        "max": 0.025
+      },
+      "sources_read": [
+        "src_web_co2emissiefactoren_media_sources_251229_final_update_actuali"
+      ],
+      "reasoning": "CO2emissiefactoren.nl: 52.7 g in the chain and 9.3 g in use (helping energy, methane, nitrous oxide) per kg dry matter; over 5.0 kWh about 0.012.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0077,
+          "best_estimate": 0.0102,
+          "max": 0.015
+        },
+        "sources_read": [
+          "src_web_co2emissiefactoren_factoren_2026_10_brandstoffen_energieopwe",
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Official Dutch list 2026, supply chain (WTT) of Dutch wood chips 0.053 kg/kg dry matter over about 5.2 kWh/kg = 0.0102. Lower end: UK factor 30.4 kg/t over 3.95 kWh/kg.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.WOOD_CHIPS@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [
+        "src_web_pbl_system_files_document_2026_05_pbl_2026_ets2_en_de_gevolg"
+      ],
+      "reasoning": "ETS2 prices fossil CO2 only.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [
+          "src_web_europa_legal_content_en_txt_html_uri_celex_02003l0087_202403",
+          "src_web_epa_our_services_licensing_climate_change_eu_emissions_tradi"
+        ],
+        "reasoning": "Solid biomass is outside the fuels ETS2 covers and its carbon counts as no emission; the small supply chain emissions are not charged on this fuel's price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.WOOD_CHIPS@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.17,
+        "best_estimate": 0.17,
+        "max": 0.17
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_2"
+      ],
+      "reasoning": "21/121 = 0.174.",
+      "second_estimate": {
+        "value": {
+          "min": 0.17,
+          "best_estimate": 0.17,
+          "max": 0.17
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_3"
+        ],
+        "reasoning": "VAT only: 21/121 = 0.174. Fuel and heat are not among the goods with the reduced rate, so the general rate of 21% applies. No energy tax or excise is charged on this carrier itself.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DISTRICT_HEATING@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.12,
+        "best_estimate": 0.147,
+        "max": 0.147
+      },
+      "sources_read": [
+        "src_web_acm_nl_warmtetarieven"
+      ],
+      "reasoning": "ACM's maximum for 2026 is 40.97 EUR per GJ with VAT, 0.1475 per kWh. Most large suppliers ask the maximum or a little less.",
+      "second_estimate": {
+        "value": {
+          "min": 0.125,
+          "best_estimate": 0.147,
+          "max": 0.147
+        },
+        "sources_read": [
+          "src_web_acm_system_files_documents_tarievenbesluit_warmte_2026_pdf",
+          "src_web_overstappen_nieuws_acm_stelt_maximum_warmtetarieven_2026_vas",
+          "src_web_storyblok_f_312511_x_f69ea2186b_ennatuurlijk_tarievenblad_20"
+        ],
+        "reasoning": "ACM maximum tariff 2026: 33.86 EUR/GJ without VAT, 40.97 with VAT, x 0.0036 GJ/kWh. Nearly all suppliers charge the maximum (Ennatuurlijk does); some small networks charge less. The tariff for 2027 is much higher.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DISTRICT_HEATING@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 620,
+        "best_estimate": 828,
+        "max": 828
+      },
+      "sources_read": [
+        "src_web_acm_nl_warmtetarieven"
+      ],
+      "reasoning": "ACM's maxima for 2026: 615.66 for heating and hot water, 33.73 for metering, 178.51 for renting the delivery set, together 827.90.",
+      "second_estimate": {
+        "value": {
+          "min": 649,
+          "best_estimate": 828,
+          "max": 870
+        },
+        "sources_read": [
+          "src_web_overstappen_nieuws_acm_stelt_maximum_warmtetarieven_2026_vas",
+          "src_web_storyblok_f_312511_x_f69ea2186b_ennatuurlijk_tarievenblad_20"
+        ],
+        "reasoning": "ACM maximum for 2026 with VAT, 827.91: supply 615.66, metering 33.73 and rent of the heat exchanger set about 178.5. Low end: without rent of the set (649.39). High end: a set that also cools.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DISTRICT_HEATING@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 1180,
+        "best_estimate": 3904,
+        "max": 3904
+      },
+      "sources_read": [
+        "src_web_acm_nl_warmtetarieven"
+      ],
+      "reasoning": "ACM's maximum for giving up the connection for good is 3,904.26 EUR in 2026 and 1,180.09 in 2027.",
+      "second_estimate": {
+        "value": {
+          "min": 620,
+          "best_estimate": 3904,
+          "max": 3904
+        },
+        "sources_read": [
+          "src_web_acm_system_files_documents_tarievenbesluit_warmte_2026_pdf"
+        ],
+        "reasoning": "ACM maximum for the final removal of an individual connection 3,226.66 without VAT = 3,904.26; the maximum rests on the real average costs of suppliers. Low end: temporary disconnection 512.76 without VAT, if a household leaves it at that.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DISTRICT_HEATING@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.1112,
+        "best_estimate": 0.1235,
+        "max": 0.1456
+      },
+      "sources_read": [
+        "src_web_co2emissiefactoren_media_sources_berekeningen_en_achtergrond"
+      ],
+      "reasoning": "Average of the large, middle and small networks in RVO's report on 2024: 34.31 kg per GJ direct, 40.45 with the supply chain. The direct value is taken, as for electricity and gas.",
+      "second_estimate": {
+        "value": {
+          "min": 0.1235,
+          "best_estimate": 0.1235,
+          "max": 0.1235
+        },
+        "sources_read": [
+          "src_web_co2emissiefactoren_factoren_2026_12_warmtelevering",
+          "src_web_co2emissiefactoren_media_sources_berekeningen_en_achtergrond"
+        ],
+        "reasoning": "Official list 2026, average Dutch networks: 34.31 kg CO2e/GJ production emissions (40.45 with the supply chain) x 0.0036.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DISTRICT_HEATING@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0.08,
+        "best_estimate": 0.2,
+        "max": 0.4
+      },
+      "sources_read": [
+        "src_web_co2emissiefactoren_media_sources_berekeningen_en_achtergrond",
+        "src_web_pbl_system_files_document_2026_05_pbl_2026_ets2_en_de_gevolg"
+      ],
+      "reasoning": "Judgement. Large networks (18.03 of 21.18 PJ, 31.9 kg/GJ) get heat from power plants and industry under ETS1 and from waste incineration, which pays neither. Middle and small networks (1.50 PJ at 58.3 and 1.65 PJ at 38.9 kg/GJ) burn gas in boilers and engines too small for ETS1; that is 21 % of all emissions. Some of it is biomass or in ETS1, and some small boilers of large networks come on top.",
+      "second_estimate": {
+        "value": {
+          "min": 0.15,
+          "best_estimate": 0.2,
+          "max": 0.3
+        },
+        "sources_read": [
+          "src_web_officielebekendmakingen_blg_1261919_pdf",
+          "src_web_rvo_sites_default_files_2025_10_overzicht_duurzaamheid_warmt",
+          "src_web_co2emissiefactoren_factoren_2026_12_warmtelevering",
+          "src_web_europa_legal_content_en_txt_html_uri_celex_02003l0087_202403"
+        ],
+        "reasoning": "Trinomics for the ministry: 75% of the heat delivered to small users comes from networks under ETS1, 10% from networks without gas, 15% from networks that burn gas outside ETS1. The share of emissions differs from the share of heat. (1) Table 6-1: delivery share x ETS2 cost per GJ summed over the ETS2 profiles (P2-P7, P11, P12b, P13b) is about 0.63 EUR/GJ, at 59 EUR/t about 10.7 kg/GJ of the sector's delivery with all gas of the engines counted as heat, about 9 kg/GJ with the report's 90 kg/GJ for engine networks; divided by the sector average of 34.31 kg/GJ this is 0.25 to 0.31. (2) RVO 2024: medium and small networks, the ones mostly outside ETS1, cause (1.50 PJ x 58.3 + 1.65 PJ x 38.9) of 727 kt = 0.21; part of the medium ones is under ETS1. (3) At equal emissions per GJ the share is 0.15. The report's own mean cost of 0.13 EUR/GJ would give only about 0.06, but it does not agree with its table and is not used. Large networks add little: 6% of the heat of a few networks comes from small boilers outside ETS1. Best estimate 0.20, band 0.15 to 0.30.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_NL.DISTRICT_HEATING@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.17,
+        "best_estimate": 0.17,
+        "max": 0.17
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_2"
+      ],
+      "reasoning": "21/121 = 0.174.",
+      "second_estimate": {
+        "value": {
+          "min": 0.17,
+          "best_estimate": 0.17,
+          "max": 0.17
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_3"
+        ],
+        "reasoning": "VAT only: 21/121 = 0.174. Fuel and heat are not among the goods with the reduced rate, so the general rate of 21% applies. No energy tax or excise is charged on this carrier itself.",
+        "agrees": true
+      }
+    }
+  ]
+}

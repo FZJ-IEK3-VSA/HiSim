@@ -30,13 +30,7 @@ from hisim.cli import main
 from hisim.cli_exit import ExitCodes
 from hisim.energy_system.assemblies.binding import Owner, PortBinder
 from hisim.energy_system.assemblies.record import ImportRecord
-from hisim.energy_system.errors import (
-    EnergySystemAssemblyError,
-    EnergySystemCatalogueError,
-    EnergySystemError,
-    EnergySystemImportsError,
-    EnergySystemWiringError,
-)
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemCatalogueError, EnergySystemError, EnergySystemImportsError, EnergySystemWiringError
 from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.imports_model import BindingVerbs, Port, PortKind, PortState, Selection
 from hisim.energy_system.model import AggregatorFeed, ConsumingOutput, DefaultInputs, EnergySystemFile, SourceReference
@@ -59,7 +53,7 @@ class Gas:
     #: Inline mock assemblies by library path: a cylinder at the dhw circuit's end and a natural-gas supply.
     MOCK_ASSEMBLIES: ClassVar[Dict[str, str]] = {
         "test/cylinder": f"""\
-            schema_version: 4
+            schema_version: 6
             kind: assembly
             name: test/cylinder
             components:
@@ -71,7 +65,7 @@ class Gas:
                 dhw: {{circuit: dhw, member: Cylinder}}
             {EMPTY_CONTRACT}""",
         "test/gas": f"""\
-            schema_version: 4
+            schema_version: 6
             kind: assembly
             name: test/gas
             components:
@@ -142,7 +136,7 @@ def test_a_circuit_lowers_to_a_bare_name_of_the_other_end_at_each_end_and_record
     assert model.components["cylinder-DHWStorage"].inputs == (
         DefaultInputs(source="Building"),
         DefaultInputs(source="Weather"),
-        DefaultInputs(source="UTSPConnector"),
+        DefaultInputs(source="Household"),
         DefaultInputs(source="boiler-Boiler"),
     )
     boiler, cylinder = ports(record, "boiler")["dhw"], ports(record, "cylinder")["circuit"]
@@ -225,7 +219,7 @@ def test_binding_an_end_of_another_circuit_is_refused(tmp_path: Path) -> None:
     library.add(
         "test/floor",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/floor
         components:
@@ -256,7 +250,7 @@ def test_a_member_at_an_end_that_reads_nothing_of_the_other_is_refused_by_the_wi
     library.add(
         "test/boiler",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/boiler
         components:
@@ -269,7 +263,7 @@ def test_a_member_at_an_end_that_reads_nothing_of_the_other_is_refused_by_the_wi
     library.add(
         "test/bare_end",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/bare_end
         components:
@@ -292,7 +286,7 @@ def test_a_site_entry_is_a_circuit_end_of_its_own() -> None:
     """Catches a circuit that only imports can end."""
     cylinder = (
         "Cylinder: {class: hisim.components.simple_water_storage.SimpleDHWStorage, preset: standard, "
-        "inputs: [UTSPConnector, {$port: dhw}], ports: {dhw: {circuit: dhw}}}"
+        "inputs: [Household, {$port: dhw}], ports: {dhw: {circuit: dhw}}}"
     )
     model, record = expand_text(Real.heating_site(cylinder) + imports(Gas.CONNECTION, Gas.BOILER))
     assert model.components["Cylinder"].inputs[1] == DefaultInputs(source="boiler-Boiler")
@@ -357,7 +351,7 @@ def test_two_named_outputs_land_as_two_feeds_and_an_unnamed_one_is_not_metered(
     library.add(
         "test/combi",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/combi
         components:
@@ -434,7 +428,7 @@ def test_the_reader_refuses_a_provision_of_the_wrong_shape(tmp_path: Path, port:
     library.add(
         "test/supply",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/supply
         components:
@@ -499,7 +493,7 @@ def test_the_wiring_checks_what_a_carrier_need_states_and_no_wire_shows(
     library.add(
         "test/burner",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/burner
         components:
@@ -513,7 +507,7 @@ def test_the_wiring_checks_what_a_carrier_need_states_and_no_wire_shows(
     library.add(
         "test/supply",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/supply
         components:
@@ -538,7 +532,7 @@ def test_an_electricity_need_checks_the_one_provider_and_writes_no_wire(tmp_path
     library.add(
         "test/plug",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/plug
         components:
@@ -570,7 +564,7 @@ class ScalarBattery:
     """
 
     TEXT: ClassVar[str] = f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/scalar_battery
         components:
@@ -630,7 +624,7 @@ def test_a_scalar_fact_need_with_two_providers_needs_a_verb_and_a_site_provider_
 def test_a_many_fact_need_lowers_the_list_of_every_provider_in_written_order_and_takes_no_verb() -> None:
     """Site entries first, then the imports and instances as written; a verb cannot choose among them."""
     model, record = expand_text(
-        site(Real.WEATHER, Real.ROOF)
+        site(Real.WEATHER, Real.OCCUPANCY, Real.ROOF)
         + imports("pv: {assembly: pv/array, instances: {west: {}, east: {}}}", "battery: {assembly: storage/battery}")
     )
     listed = model.components["battery-Battery"].sizing_sources["pv_peak_power_in_watt"]
@@ -641,10 +635,11 @@ def test_a_many_fact_need_lowers_the_list_of_every_provider_in_written_order_and
     ]
     assert ports(record, "battery")["pv_peak_power"].partner == "Roof, pv-west-PVSystem, pv-east-PVSystem"
     message = refusal(
-        site(Real.WEATHER, Real.ROOF) + imports("battery: {assembly: storage/battery, bind: {pv_peak_power: Roof}}")
+        site(Real.WEATHER, Real.OCCUPANCY, Real.ROOF)
+        + imports("battery: {assembly: storage/battery, bind: {pv_peak_power: Roof}}")
     )
     assert message.startswith("EF-7G") and "a many fact need bind every provider in scope" in message
-    message = refusal(site(Real.WEATHER) + imports("battery: {assembly: storage/battery}"))
+    message = refusal(site(Real.WEATHER, Real.OCCUPANCY) + imports("battery: {assembly: storage/battery}"))
     assert message.startswith("EF-7A at import 'battery'") and "pv_peak_power_in_watt" in message
 
 
@@ -659,7 +654,7 @@ def test_a_list_into_a_one_provider_law_and_one_provider_into_a_sum_are_refused_
         library.add(
             name,
             f"""\
-            schema_version: 4
+            schema_version: 6
             kind: assembly
             name: {name}
             components:
@@ -683,7 +678,7 @@ def test_two_fact_ports_lowering_one_fact_into_one_member_are_refused(tmp_path: 
     library.add(
         "test/twice",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/twice
         components:
@@ -700,6 +695,45 @@ def test_two_fact_ports_lowering_one_fact_into_one_member_are_refused(tmp_path: 
     assert message.startswith("EF-7J at import 'battery'")
     for name in ("'size_two'", "port size_one bound", "pv_peak_power_in_watt", "'battery-Battery'"):
         assert name in message, f"{name!r} is not in: {message}"
+
+
+@pytest.mark.assemblies
+def test_a_battery_auto_sized_binds_one_occupancy_fact_and_two_need_a_verb() -> None:
+    """Catches the battery's household fact port silently picking one of two occupancy providers.
+
+    The port is a scalar fact need: with one occupancy it lowers to the household consumption's sizing
+    source, and with two it refuses with the paste-ready bind line naming the provider the author
+    chooses.
+    """
+    array = "pv: {assembly: pv/array, instances: {east: {power_in_watt: 2000, inverter_location: OUTDOORS}}}"
+    other_occupancy = Real.OCCUPANCY.replace("Household:", "OtherOccupancy:")
+    site_entries = site(Real.WEATHER, Real.OCCUPANCY, other_occupancy)
+    message = refusal(site_entries + imports(array, "battery: {assembly: storage/battery}"))
+    assert message.startswith("EF-7B at import 'battery'")
+    assert "Household" in message and "OtherOccupancy" in message
+    assert "`bind: {household_electricity: Household}`" in message
+    model, _record = expand_text(
+        site_entries
+        + imports(
+            array,
+            "battery: {assembly: storage/battery, bind: {household_electricity: OtherOccupancy}}",
+        )
+    )
+    assert model.components["battery-Battery"].sizing_sources[
+        "household_electricity_consumption_in_kwh_per_year"
+    ] == SourceReference(
+        component="OtherOccupancy", fact="household_electricity_consumption_in_kwh_per_year"
+    )
+
+    pinned, pinned_record = expand_text(
+        site_entries
+        + imports(
+            array,
+            "battery: {assembly: storage/battery, parameters: {capacity_in_kwh: 10, power_in_watt: 5000}}",
+        )
+    )
+    assert "household_electricity_consumption_in_kwh_per_year" not in pinned.components["battery-Battery"].sizing_sources
+    assert ports(pinned_record, "battery")["household_electricity"].decision == "inactive"
 
 
 @pytest.mark.assemblies
@@ -757,7 +791,7 @@ def test_a_provided_fact_outside_the_member_classes_contributions_fails_the_libr
     library.add(
         "test/liar",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/liar
         components:
@@ -838,10 +872,10 @@ def test_the_record_carries_the_consuming_outputs_and_a_rerun_checks_them_again(
 def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_reruns(
     tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:
-    """5 kWp + 3 kWp give 8 kWh; the record writes the list, the audit one lookup per array, and re-runs."""
+    """5 kWp + 5 kWp cap the local CHR01 consumption at 15 kWh; the record writes the list, the audit one lookup per array, and re-runs."""
     arrays = (
         "pv: {assembly: pv/array, instances: {east: {azimuth_in_degree: 90, power_in_watt: 5000, "
-        "inverter_location: OUTDOORS}, west: {azimuth_in_degree: 270, power_in_watt: 3000, inverter_location: OUTDOORS}}}"
+        "inverter_location: OUTDOORS}, west: {azimuth_in_degree: 270, power_in_watt: 5000, inverter_location: OUTDOORS}}}"
     )
     house = tmp_path / "two_arrays.energy_system.yaml"
     house.write_text(
@@ -850,7 +884,7 @@ def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_rer
             Real.OCCUPANCY,
             Real.ROOM_THERMOSTAT,
             Real.HEATING_CURVE_BESIDE_BUILDING,
-            Real.building_beside_batteries("battery"),
+            Real.BUILDING,
         )
         + imports(arrays, "battery: {assembly: storage/battery}", Real.CONTROL, Real.GRID),
         encoding="utf-8",
@@ -859,18 +893,28 @@ def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_rer
     assert main(["energy-system", "run", str(house), str(Real.PARAMETERS), "--result-dir", str(result)]) == ExitCodes.OK
     record = yaml.safe_load((result / "realized.energy_system.yaml").read_text(encoding="utf-8"))
     battery = record["components"]["battery-Battery"]
-    assert battery["config"]["custom_battery_capacity_generic_in_kilowatt_hour"] == pytest.approx(8.0)
+    # The summed arrays cap the 25.5 kWh consumption term at 15.0 kWh; one array alone would hit the 10 kWh floor,
+    # and dropping the PV cap would leave 25.5 kWh.
+    assert battery["config"]["custom_battery_capacity_generic_in_kilowatt_hour"] == pytest.approx(15.0)
+    assert battery["config"]["custom_pv_inverter_power_generic_in_watt"] == pytest.approx(7500.0)
     assert battery["sizing_sources"]["pv_peak_power_in_watt"] == [
         "pv-east-PVSystem.pv_peak_power_in_watt",
         "pv-west-PVSystem.pv_peak_power_in_watt",
     ]
     audit = yaml.safe_load((result / "realized.audit.yaml").read_text(encoding="utf-8"))
     lookups = [item for item in audit["resolution"]["lookups"] if item["consumer"] == "battery-Battery"]
-    assert [(item["source"], item["value"], item.get("many")) for item in lookups] == [
-        ("pv-east-PVSystem", 5000, True),
-        ("pv-west-PVSystem", 3000, True),
+    assert [(item["source"], item.get("many")) for item in lookups] == [
+        ("Household", None),
+        ("pv-east-PVSystem", True),
+        ("pv-west-PVSystem", True),
+        ("Building", None),
+    ]
+    assert lookups[0]["value"] > 0
+    assert [(item["value"]) for item in lookups[1:]] == [
+        5000,
+        5000,
         # where the battery stands: the building's technical room, its TABULA row's unheated cellar
-        ("Building", "UNHEATED_SPACE", None),
+        "UNHEATED_SPACE",
     ]
     code = main(
         [

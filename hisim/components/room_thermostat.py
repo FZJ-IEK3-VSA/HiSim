@@ -13,17 +13,7 @@ from typing import ClassVar, List, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.component import (
-    CapexCostDataClass,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    L2ControllerComponent,
-    SingleTimeStepValues,
-    StatelessComponent,
-)
-from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
-from hisim.components.night_setback_controller import NightSetbackController
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues, StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, SizingContext, preset
 from hisim.economics.facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
@@ -38,10 +28,12 @@ class RoomThermostatConfig(ConfigBase):
 
         RoomThermostatConfig.preset_reference_band("RoomThermostat")
 
-    gives a heating set point of 20 °C and a cooling set point of 25 °C. The two set points are not checked against
-    each other: heating applies only inside the heating season and cooling only outside it, and the heating curve
-    decides the season, so a band whose heating set point lies above its cooling set point is accepted (owner decision
-    of 2026-12-05).
+    gives a heating set point of 20 °C and a cooling set point of 25 °C. By default the two set points are not checked
+    against each other: heating applies only inside the heating season and cooling only outside it, and the heating
+    curve decides the season, so a band whose heating set point lies above its cooling set point is accepted (owner
+    decision of 2026-12-05). When the building enables ``both_set_points_every_step``, the effective heating set point
+    (energy-manager raise included) must stay at or below the effective cooling set point in every step, or the
+    building refuses the step with ``ValueError``.
     """
 
     MAIN_CLASS = "hisim.components.room_thermostat.RoomThermostat"
@@ -196,8 +188,8 @@ class RoomThermostat(StatelessComponent, L2ControllerComponent):
         return [
             ComponentConnection(
                 RoomThermostat.EnergyManagerTemperatureModifierInKelvin,
-                L2GenericEnergyManagementSystem.get_classname(),
-                L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin,
+                "L2GenericEnergyManagementSystem",
+                "BuildingTemperatureModifierInKelvin",
             )
         ]
 
@@ -211,8 +203,8 @@ class RoomThermostat(StatelessComponent, L2ControllerComponent):
         return [
             ComponentConnection(
                 RoomThermostat.NightSetbackTemperatureModifierInKelvin,
-                NightSetbackController.get_classname(),
-                NightSetbackController.BuildingTemperatureModifierInKelvin,
+                "NightSetbackController",
+                "BuildingTemperatureModifierInKelvin",
             )
         ]
 
@@ -265,14 +257,3 @@ class RoomThermostat(StatelessComponent, L2ControllerComponent):
             One line per configuration field.
         """
         return self.config.get_string_dict()
-
-    @staticmethod
-    def get_cost_capex(
-        config: RoomThermostatConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Return no investment: the thermostat is control logic, not a device.
-
-        Returns:
-            The zero investment.
-        """
-        return CapexCostDataClass.get_default_capex_cost_data_class()

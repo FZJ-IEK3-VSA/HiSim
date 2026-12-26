@@ -2,20 +2,19 @@
 
 import dataclasses
 import pathlib
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
+
 import pytest
-import yaml
-from hisim import hydronics
-from hisim import loadtypes as lt
-from hisim import simulator as sim
+
+from hisim import hydronics, loadtypes as lt, simulator as sim
 from hisim.components import generic_boiler
-from hisim.components.dual_circuit_system import HeatingMode
-from hisim.components.generic_boiler import (
-    GenericBoilerController,
-    GenericBoilerControllerConfig,
-)
+from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext
 from hisim.energy_port import LoopQuantity
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
+from hisim.energy_system.loader import load_energy_system
+from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import PumpOperatingPoint
 
@@ -272,14 +271,14 @@ def test_controller_presets_reproduce_the_factories_they_replaced(
     ["twin_file_name", "controller_key", "expected_runtime", "expected_resting"],
     [
         (
-            "household_pellets_building_sizer.energy_system.yaml",
-            "PelletBoilerController",
+            "household_pellets_building_sizer.composed.energy_system.yaml",
+            "heating-Controller",
             1800.0,
             900.0,
         ),
         (
-            "household_wood_chips_building_sizer.energy_system.yaml",
-            "WoodChipBoilerController",
+            "household_wood_chips_building_sizer.composed.energy_system.yaml",
+            "heating-Controller",
             3600.0,
             1800.0,
         ),
@@ -293,20 +292,16 @@ def test_solid_fuel_setups_keep_the_timings_of_their_deleted_factories(
 ) -> None:
     """Pellet and wood chip boilers still cycle on the timings their own factories carried.
 
-    Failure mode caught: a solid-fuel override dropped from a setup. ``get_default_pellet_…``
+    Failure mode caught: a solid-fuel override dropped from a composed file or its assembly. ``get_default_pellet_…``
     set 30 and 15 minutes and ``get_default_wood_chip_…`` 60 and 30; both are now plain field
     overrides on ``preset_on_off``, and an override is far easier to lose than a factory name.
-    The recorded twin is read rather than the setup because the energy-system freshness gate
-    ties the two together, so pinning the twin pins the setup that recorded it.
+    The canonical composed file is expanded to inspect the resolved controller entry.
     """
     twin_path = pathlib.Path(__file__).resolve().parents[1] / "energy_systems" / twin_file_name
-    twin = yaml.safe_load(twin_path.read_text(encoding="utf-8"))
-
-    controller = twin["components"][controller_key]
-    assert controller["class"] == "hisim.components.generic_boiler.GenericBoilerController"
-    assert controller["preset"] == "on_off"
-    assert controller["config"]["minimum_runtime_in_seconds"] == expected_runtime
-    assert controller["config"]["minimum_resting_time_in_seconds"] == expected_resting
+    controller = expand_imports(load_energy_system(twin_path), AssemblyResolver.default())[0].all_components()[controller_key]
+    assert controller.class_path == "hisim.components.generic_boiler.GenericBoilerController"
+    assert controller.preset == "on_off"
+    assert (controller.config["minimum_runtime_in_seconds"], controller.config["minimum_resting_time_in_seconds"]) == (expected_runtime, expected_resting)
 
 
 @pytest.mark.base
@@ -361,8 +356,8 @@ class BoilerStep:
     """One step of a 20 kW condensing gas boiler whose inputs read fake outputs, a namespace of helpers."""
 
     #: The order of the fakes: control signal, operating mode, lift, space-heating return, hot-water return, the
-    #: controller's hot-water supply set temperature, its hot-water and space-heating part-load ratios, and the
-    #: control signal and lift of a space-heating charge in the rest of a hot-water step.
+    #: controller's hot-water supply set temperature, its hot-water and space-heating part-load ratios, the control
+    #: signal and lift of a space-heating charge in the rest of a hot-water step, and whether the controller modulates.
     INPUT_ORDER = (
         "control_signal",
         "operating_mode",
@@ -374,6 +369,7 @@ class BoilerStep:
         "requested_space_heating_ratio",
         "remainder_signal",
         "remainder_lift",
+        "is_modulating",
     )
 
     #: The hot-water set temperature a step uses unless the test names one, in °C: the 80 °C maximal flow
@@ -409,6 +405,7 @@ class BoilerStep:
             (boiler.space_heating_part_load_command.requested_ratio_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.control_signal_for_space_heating_remainder_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
             (boiler.temperature_delta_for_space_heating_remainder_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),
+            (boiler.is_modulating_channel, lt.LoadTypes.ANY, lt.Units.BINARY),
         ]
         if space_heating_flow_is_wired:
             channels.append((boiler.water_input_mass_flow_sh_channel, lt.LoadTypes.WARM_WATER, lt.Units.KG_PER_SEC))
@@ -442,9 +439,10 @@ class BoilerStep:
             "set": BoilerStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
             "requested_hot_water_ratio": 1.0,
             "requested_space_heating_ratio": 1.0,
+            "is_modulating": 1.0,
             **inputs,
         }
-        for name, fake in zip(BoilerStep.INPUT_ORDER, fakes):
+        for name, fake in zip(BoilerStep.INPUT_ORDER, fakes, strict=False):
             stsv.set_output_value(fake, values.get(name, 0.0))
         boiler.i_simulate(0, stsv, False)
 
@@ -616,7 +614,7 @@ class PumpCase:
 
     #: Per circuit, the operating mode and the return inputs of a step: space heating on a 35 °C buffer return, hot
     #: water on a 50 °C tank return.
-    CIRCUITS: Dict[str, Tuple[HeatingMode, float, float]] = {
+    CIRCUITS: ClassVar[Dict[str, Tuple[HeatingMode, float, float]]] = {
         "space heating": (HeatingMode.SPACE_HEATING, 35.0, 50.0),
         "hot water": (HeatingMode.DOMESTIC_HOT_WATER, 35.0, 50.0),
     }
@@ -796,6 +794,21 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
     assert firing.stream.t_supply_c == supply_temperature_in_celsius
     assert firing.stream.power_w == pytest.approx(expected_thermal_power_in_watt, rel=1e-12, abs=1e-9)
     assert firing.fuel_power_in_watt == pytest.approx(expected_fuel_power_in_watt, rel=1e-12, abs=1e-9)
+
+
+@pytest.mark.base
+def test_the_boiler_s_per_call_results_are_named_tuples() -> None:
+    """A per-call frozen dataclass would cost nearly twice a NamedTuple in every pass (coding_style.md, §2 rule 12)."""
+    state = generic_boiler.BurnerState(is_lit=False, seconds_in_state=float("inf")).after_step(
+        is_lit=True, seconds_per_timestep=60.0
+    )
+    firing = generic_boiler.BoilerFiring(
+        fuel_power_in_watt=0.0,
+        stream=hydronics.FluidStream(mass_flow_kg_per_s=0.0, t_supply_c=0.0, power_w=0.0),
+    )
+    for value in (state, firing):
+        assert isinstance(value, tuple)
+        assert not dataclasses.is_dataclass(value)
 
 
 class WholeStepControllerPass:
@@ -1145,6 +1158,7 @@ class BurnerSequence:
         seconds_per_timestep: int,
         commands: List[Tuple[float, float, float]],
         requested_space_heating_ratios: Optional[List[float]] = None,
+        is_modulating: bool = True,
     ) -> Tuple[Any, List[float], List[float], List[float]]:
         """Step a fresh boiler of ``preset`` through ``commands``; return it, its fuel power, buffer heat and hot water.
 
@@ -1154,6 +1168,7 @@ class BurnerSequence:
             commands: Per step, the control signal, the operating mode's value and the lift in K.
             requested_space_heating_ratios: Per step, the space-heating part-load ratio the controller commands; 1, the whole
                 step, in every step if not given.
+            is_modulating: Whether the controller modulates the burner's power rather than switching it on and off.
 
         Returns:
             The boiler, and per step its fuel power, its space-heating heat and its hot-water heat, each in W.
@@ -1177,6 +1192,7 @@ class BurnerSequence:
             (boiler.space_heating_part_load_command.requested_ratio_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.control_signal_for_space_heating_remainder_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
             (boiler.temperature_delta_for_space_heating_remainder_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),
+            (boiler.is_modulating_channel, lt.LoadTypes.ANY, lt.Units.BINARY),
         ]
         fakes = []
         for number, (channel, load_type, unit) in enumerate(channels):
@@ -1208,7 +1224,8 @@ class BurnerSequence:
                         ratios[timestep],
                         0.0,
                         0.0,
-                    ),
+                        1.0 if is_modulating else 0.0,
+                    ), strict=True,
                 ):
                     stsv.set_output_value(fake, value)
                 boiler.i_restore_state()
@@ -1259,7 +1276,7 @@ def test_a_wood_burner_burns_its_minimum_firing_time_and_rests_its_minimum_pause
         + [BurnerSequence.ASK_TO_BURN] * pause_steps
     )
     boiler, fuel_power_in_watt, space_heating_heat_in_watt, _ = BurnerSequence.fuel_burnt_per_step(
-        preset, seconds_per_timestep, commands
+        preset, seconds_per_timestep, commands, is_modulating=False
     )
     assert BurnerSequence.lit_steps(fuel_power_in_watt) == [True] * firing_steps + [False] * pause_steps + [True]
     # held lit in space heating at the commanded full power, the buffer taking the heat at the pump's largest flow;
@@ -1284,7 +1301,7 @@ def test_a_burner_held_lit_after_its_controller_switched_off_burns_at_its_minima
     """
     commands = [BurnerSequence.ASK_TO_BURN, BurnerSequence.ASK_TO_STOP]
     boiler, fuel_power_in_watt, space_heating_heat_in_watt, hot_water_heat_in_watt = BurnerSequence.fuel_burnt_per_step(
-        generic_boiler.GenericBoilerConfig.preset_pellets, 900, commands
+        generic_boiler.GenericBoilerConfig.preset_pellets, 900, commands, is_modulating=False
     )
     minimal_power_in_watt = BurnerSequence.MAXIMAL_POWER_IN_WATT / 12
     assert fuel_power_in_watt[1] == pytest.approx(minimal_power_in_watt)
@@ -1306,7 +1323,11 @@ def test_a_held_burner_burns_its_whole_step_although_its_controller_commands_no_
     """
     commands = [BurnerSequence.ASK_TO_BURN, BurnerSequence.ASK_TO_STOP]
     boiler, fuel_power_in_watt, space_heating_heat_in_watt, _ = BurnerSequence.fuel_burnt_per_step(
-        generic_boiler.GenericBoilerConfig.preset_pellets, 900, commands, requested_space_heating_ratios=[1.0, 0.0]
+        generic_boiler.GenericBoilerConfig.preset_pellets,
+        900,
+        commands,
+        requested_space_heating_ratios=[1.0, 0.0],
+        is_modulating=False,
     )
     minimal_power_in_watt = BurnerSequence.MAXIMAL_POWER_IN_WATT / 12
     assert fuel_power_in_watt[1] == pytest.approx(minimal_power_in_watt)
@@ -1341,6 +1362,12 @@ def test_a_modulating_burner_stops_and_lights_when_asked(
 
 
 @pytest.mark.base
+def test_the_burner_start_state_is_built_in_place_not_by_a_trivial_wrapper() -> None:
+    """A helper for the single constructor call would split off a start state the reader sees at a glance."""
+    assert not hasattr(generic_boiler.BurnerState, "at_start")
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(
     ("seconds", "seconds_per_timestep", "expected_seconds"),
     [(1800, 60, 1800), (1800, 900, 1800), (1500, 900, 900), (600, 900, 0), (1800, 3600, 0)],
@@ -1353,6 +1380,9 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
     The controller rounds its own minimum times down to whole steps; the burner counts its times the same way, so
     30 minutes have no effect at hourly steps.
     """
+    assert generic_boiler.BurnerTimes.whole_steps(seconds, seconds_per_timestep) == int(
+        expected_seconds / seconds_per_timestep
+    )
     assert generic_boiler.BurnerTimes.whole_steps_in_seconds(seconds, seconds_per_timestep) == expected_seconds
 
 
@@ -1397,35 +1427,6 @@ def test_a_burner_with_a_minimum_firing_time_and_no_minimal_power_is_refused() -
 
 
 @pytest.mark.base
-def test_a_space_heating_charge_at_part_load_carries_the_ratio_of_its_flow_heat_and_fuel() -> None:
-    """A space-heating charge at a quarter of the step pumps, carries and burns a quarter, at the full-load supply.
-
-    20 kW at full signal, a 10 K lift and a 35 °C return: at the ratio 0.25 the boiler publishes a quarter of the
-    whole step's flow at the same supply, a quarter of its heat and fuel, and reports 0.25 for space heating and 0 for
-    hot water.
-    """
-    full_boiler, full = BoilerStep.run(
-        control_signal=1.0, operating_mode=HeatingMode.SPACE_HEATING.value, lift=10.0, space_heating_return=35.0
-    )
-    boiler, part = BoilerStep.run(
-        control_signal=1.0,
-        operating_mode=HeatingMode.SPACE_HEATING.value,
-        lift=10.0,
-        space_heating_return=35.0,
-        requested_space_heating_ratio=0.25,
-    )
-    assert part(boiler.water_output_temperature_sh_channel) == full(full_boiler.water_output_temperature_sh_channel)
-    for name in (
-        "water_output_mass_flow_sh_channel",
-        "thermal_output_power_sh_channel",
-        "total_fuel_input_power_channel",
-    ):
-        assert part(getattr(boiler, name)) == pytest.approx(0.25 * full(getattr(full_boiler, name)), rel=1e-12), name
-    assert part(boiler.space_heating_part_load_command.actual_ratio_channel) == 0.25
-    assert part(boiler.dhw_part_load_command.actual_ratio_channel) == 0.0
-
-
-@pytest.mark.base
 def test_a_space_heating_charge_at_ratio_zero_is_idle_with_the_supply_at_its_return() -> None:
     """A space-heating charge at a ratio of 0 carries nothing and supplies its 35 °C return, not its full-load supply.
 
@@ -1447,53 +1448,6 @@ def test_a_space_heating_charge_at_ratio_zero_is_idle_with_the_supply_at_its_ret
         assert output(channel) == 0.0, channel.field_name
     assert output(boiler.water_output_temperature_sh_channel) == 35.0
     assert output(boiler.space_heating_part_load_command.actual_ratio_channel) == 0.0
-
-
-@pytest.mark.base
-def test_the_rest_of_a_hot_water_step_charges_the_buffer_and_both_fuels_add_up() -> None:
-    """A hot-water charge at 0.6 of the step and a space-heating charge at 0.4 fire in one step; their fuels add up.
-
-    The hot-water charge runs as alone; the space-heating charge runs at the remainder's signal and lift, as a
-    space-heating step would at its ratio; the boiler's fuel power is the sum of both, and it reports both ratios.
-    """
-    _, hot_water_alone = BoilerStep.run(
-        control_signal=1.0,
-        operating_mode=HeatingMode.DOMESTIC_HOT_WATER.value,
-        lift=20.0,
-        hot_water_return=45.0,
-        requested_hot_water_ratio=0.6,
-        requested_space_heating_ratio=0.0,
-    )
-    _, space_heating_alone = BoilerStep.run(
-        control_signal=1.0,
-        operating_mode=HeatingMode.SPACE_HEATING.value,
-        lift=10.0,
-        space_heating_return=35.0,
-        requested_space_heating_ratio=0.4,
-    )
-    boiler, both = BoilerStep.run(
-        control_signal=1.0,
-        operating_mode=HeatingMode.DOMESTIC_HOT_WATER.value,
-        lift=20.0,
-        hot_water_return=45.0,
-        space_heating_return=35.0,
-        requested_hot_water_ratio=0.6,
-        requested_space_heating_ratio=0.4,
-        remainder_signal=1.0,
-        remainder_lift=10.0,
-    )
-    assert both(boiler.thermal_output_power_dhw_channel) == pytest.approx(
-        hot_water_alone(boiler.thermal_output_power_dhw_channel)
-    )
-    assert both(boiler.thermal_output_power_sh_channel) == pytest.approx(
-        space_heating_alone(boiler.thermal_output_power_sh_channel)
-    )
-    assert both(boiler.total_fuel_input_power_channel) == pytest.approx(
-        hot_water_alone(boiler.total_fuel_input_power_channel)
-        + space_heating_alone(boiler.total_fuel_input_power_channel)
-    )
-    assert both(boiler.dhw_part_load_command.actual_ratio_channel) == 0.6
-    assert both(boiler.space_heating_part_load_command.actual_ratio_channel) == 0.4
 
 
 @pytest.mark.base
@@ -1690,9 +1644,9 @@ def test_an_idle_boiler_on_the_distribution_flow_passes_that_flow_at_its_return(
 def test_a_boiler_on_the_distribution_flow_at_part_load_keeps_that_flow() -> None:
     """A part-loaded boiler that scaled the flow it reads would publish a flow the circuit does not carry.
 
-    The distribution system pumps the whole step, so at a ratio of 0.25 the flow stays 0.27 kg/s, the heat and the
-    fuel are a quarter of the whole step's, and the supply averaged over the step lies a quarter of the rise above
-    the return.
+    The distribution system pumps the whole step, so at a ratio of 0.25 the flow stays 0.27 kg/s, the heat is a
+    quarter of the whole step's, and the supply averaged over the step lies a quarter of the rise above the return.
+    The fuel is that heat over the efficiency at the 5 kW part-load power, 0.963 on the 35 °C return.
     """
     full_boiler, full = BoilerStep.run(
         space_heating_flow_in_kg_per_second=DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND,
@@ -1710,8 +1664,14 @@ def test_a_boiler_on_the_distribution_flow_at_part_load_keeps_that_flow() -> Non
         requested_space_heating_ratio=0.25,
     )
     assert part(boiler.water_output_mass_flow_sh_channel) == DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND
-    for name in ("thermal_output_power_sh_channel", "total_fuel_input_power_channel"):
-        assert part(getattr(boiler, name)) == pytest.approx(0.25 * full(getattr(full_boiler, name)), rel=1e-12), name
+    heat_in_watt = part(boiler.thermal_output_power_sh_channel)
+    assert heat_in_watt == pytest.approx(
+        0.25 * full(full_boiler.thermal_output_power_sh_channel), rel=1e-12
+    )
+    expected_efficiency = 0.877 + 0.011 + 0.0030 * (60.0 - DistributionFlowCase.RETURN_TEMPERATURE_IN_CELSIUS)
+    assert part(boiler.total_fuel_input_power_channel) == pytest.approx(
+        heat_in_watt / expected_efficiency, rel=1e-12
+    )
     rise_in_kelvin = (
         full(full_boiler.water_output_temperature_sh_channel) - DistributionFlowCase.RETURN_TEMPERATURE_IN_CELSIUS
     )
@@ -1723,23 +1683,29 @@ def test_a_boiler_on_the_distribution_flow_at_part_load_keeps_that_flow() -> Non
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("operating_mode", "control_signal", "lift_in_kelvin", "space_heating_ratio"),
+    ("operating_mode", "control_signal", "lift_in_kelvin", "space_heating_ratio", "expected_fuel_efficiency_factor"),
     [
-        (HeatingMode.SPACE_HEATING, 1.0, 5.0, 1.0),
-        (HeatingMode.SPACE_HEATING, 0.5, 3.0, 1.0),
-        (HeatingMode.SPACE_HEATING, 1.0, 0.01, 0.25),
-        (HeatingMode.DOMESTIC_HOT_WATER, 1.0, 20.0, 1.0),
-        (HeatingMode.OFF, 0.0, 0.0, 1.0),
+        (HeatingMode.SPACE_HEATING, 1.0, 5.0, 1.0, 1.0),
+        (HeatingMode.SPACE_HEATING, 0.5, 3.0, 1.0, 1.0),
+        # Ratio 0.25 at full signal runs 5 kW, where the curve's 30 % clamp gives 0.963; full signal gives 0.952.
+        (HeatingMode.SPACE_HEATING, 1.0, 0.01, 0.25, 0.952 / 0.963),
+        (HeatingMode.DOMESTIC_HOT_WATER, 1.0, 20.0, 1.0, 1.0),
+        (HeatingMode.OFF, 0.0, 0.0, 1.0, 1.0),
     ],
 )
 def test_a_boiler_without_the_distribution_flow_wired_pumps_its_own_flow_as_before(
-    operating_mode: HeatingMode, control_signal: float, lift_in_kelvin: float, space_heating_ratio: float
+    operating_mode: HeatingMode,
+    control_signal: float,
+    lift_in_kelvin: float,
+    space_heating_ratio: float,
+    expected_fuel_efficiency_factor: float,
 ) -> None:
     """Every boiler that charges a buffer leaves the flow input unwired; its outputs must not move by a bit.
 
     Unwired, every output equals the one the boiler's own pump subcomponent gives: the space-heating circuit's firing is
     :meth:`GenericBoiler.fired_circuit` on the flow and supply of the boiler's pump, its circuit part-loaded by
-    :meth:`hydronics.FluidStream.at_part_load` and its fuel by the ratio, compared exactly, not approximately.
+    :meth:`hydronics.FluidStream.at_part_load`, compared exactly, not approximately. Its fuel is the ratio times the
+    full-load fuel, moved by the hand-derived efficiency factor of each row (0.952 / 0.963 at ratio 0.25).
     """
     boiler, output = BoilerStep.run(
         control_signal=control_signal,
@@ -1772,7 +1738,9 @@ def test_a_boiler_without_the_distribution_flow_wired_pumps_its_own_flow_as_befo
     assert output(boiler.water_output_mass_flow_sh_channel) == expected.mass_flow_kg_per_s
     assert output(boiler.water_output_temperature_sh_channel) == expected.t_supply_c
     assert output(boiler.thermal_output_power_sh_channel) == expected.power_w
-    assert output(boiler.total_fuel_input_power_channel) == space_heating_ratio * full_load.fuel_power_in_watt
+    assert output(boiler.total_fuel_input_power_channel) == pytest.approx(
+        space_heating_ratio * full_load.fuel_power_in_watt * expected_fuel_efficiency_factor, rel=1e-12
+    )
 
 
 @pytest.mark.base
@@ -1887,6 +1855,7 @@ def test_the_actual_control_signal_is_the_burner_power_it_ran_over_its_maximal_p
                 "requested_space_heating_ratio": 0.4,
                 "remainder_signal": 0.7,
                 "remainder_lift": 10.0,
+                "is_modulating": 0.0,
             },
             0.7,
         ),

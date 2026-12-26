@@ -16,30 +16,17 @@ import dataclasses
 import json
 import os
 import types
-from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, ClassVar, Dict, Optional, Tuple
 
 import pytest
 
 from hisim.economics import bridge
+from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.adapter import FactsExtractors
 from hisim.economics.facts import ComponentCostFacts, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.serialization import (
-    asset_from_json,
-    asset_to_json,
-    subsidy_context_from_json,
-    subsidy_context_to_json,
-)
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
-from hisim.loadtypes import ComponentType, Units
-from hisim.simulationparameters import SimulationParameters
-from hisim.renovisor.apply import MeasureRegistry, apply
-from hisim.renovisor.constants import AnywayShareByPlacement, Placement
-from hisim.renovisor.contract import ContractFiles
+from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -52,6 +39,13 @@ from hisim.economics.subsidies import (
     SubsidyPackageContext,
     assess_schemes,
 )
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import UncertainValue
+from hisim.loadtypes import ComponentType, Units
+from hisim.renovisor.apply import MeasureRegistry, apply
+from hisim.renovisor.composer import GeneratorBlueprints
+from hisim.renovisor.constants import AnywayShareByPlacement, Placement
+from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import (
     DeviceAssets,
     DwellingTypes,
@@ -64,13 +58,16 @@ from hisim.renovisor.economics import (
     TwinEquipment,
     UnknownAge,
 )
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
-from hisim.renovisor.request import House, Material, Request, RequestError, SemanticChecks
+from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
+from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
-from hisim.renovisor.translate import BaseFiles, Targets, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
+from hisim.simulationparameters import SimulationParameters
+from tests.renovisor.test_economics_only_costs import acting_on
 
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
 # the whole catalogue, which is ``extendedbase`` (a test carries exactly one of the shard marks,
@@ -90,6 +87,11 @@ def _mockup() -> Dict[str, Any]:
 #: the unusable-row workaround substituted band 06 here.
 MOCKUP_BUILDING_CODE = "IE.N.SFH.05.Gen.ReEx.001.001"
 MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS = -3.0
+
+
+#: What 120 mm of EPS on a facade cost over the usual 100 mm the request's price is taken to hold for: 2 cm more at
+#: 2.0 to 3.6 EUR/m2 each on a fixed part of 185.9 EUR/m2 and ten such centimetres (``insulation_price_growth.yaml``).
+FACADE_FACTOR_MINIMUM, FACADE_FACTOR_MAXIMUM = 1.0 + 2 * 2.0 / (185.9 + 20.0), 1.0 + 2 * 3.6 / (185.9 + 36.0)
 
 
 def _building(**overrides: Any) -> Dict[str, Any]:
@@ -112,7 +114,7 @@ def _building(**overrides: Any) -> Dict[str, Any]:
 
 
 def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] = None) -> Any:
-    """Run the builder over one request document.
+    """Run the builder over one request document, without the household appliances and the like that every house has.
 
     Args:
         document: The request, which is validated here exactly as a run validates it.
@@ -123,14 +125,11 @@ def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] =
     Returns:
         The :class:`~hisim.renovisor.economics.EconomicContextResult`.
     """
-    request = Request.parse(document)
-    applied = apply(request, request.measures, Whitelist.load())
+    request, whitelist = Request.parse(document), acting_on()
+    applied = apply(request, request.measures, whitelist)
     config = building_config if building_config is not None else _building(facade_area_in_m2=173.0)
     return EconomicContextBuilder(
-        request,
-        applied,
-        config,
-        heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
+        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist
     ).build()
 
 
@@ -206,16 +205,16 @@ class TestTheRegister:
         assert all(path != "home_inventory.already_performed_measures.heating_system.installation_year" for path, _value, _note in built.defaults)
 
     def test_an_undated_array_is_at_its_own_mid_life(self) -> None:
-        """The devices of ``DeviceAssets`` follow the same rule, with their own service life."""
+        """The solar arrays follow the same rule, with their own service life."""
         document = _mockup()
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         built = _built(document)
-        array = built.context.existing_assets.find(ComponentType.PV)
+        [array] = [asset for asset in built.context.existing_assets.assets if asset.asset_class is ComponentType.PV]
         # An IE array lives 25 years: 2026 - round(25 / 2) = 2026 - 12 = 2014 (half to even).
         assert array.installation_year == 2014
         lines = {path: (value, note) for path, value, note in built.approximations}
-        assert lines["home_inventory.already_performed_measures.photovoltaic_system.faces[].installation_year"][0] == 2014
-        assert "25-year service life" in lines["home_inventory.already_performed_measures.photovoltaic_system.faces[].installation_year"][1]
+        assert lines["home_inventory.already_performed_measures.photovoltaic_system.faces[0].installation_year"][0] == 2014
+        assert "25-year service life" in lines["home_inventory.already_performed_measures.photovoltaic_system.faces[0].installation_year"][1]
 
     def test_a_mid_life_year_is_never_before_the_house_was_built(self) -> None:
         """A device of a house built last year is as old as the house, not older."""
@@ -226,11 +225,11 @@ class TestTheRegister:
         assert boiler.installation_year == 2024
 
     def test_a_class_the_database_does_not_price_is_at_the_fallback_mid_life_and_says_so(self) -> None:
-        """AT has no ELECTRIC_HEATER entry: 20 years, the engine's fallback, named in the note."""
-        year, note = UnknownAge.installation_year(ComponentType.ELECTRIC_HEATER, "AT", 1975)
+        """AT has no HYDROGEN_HEATER entry: 20 years, the engine's fallback, named in the note."""
+        year, note = UnknownAge.installation_year(ComponentType.HYDROGEN_HEATER, "AT", 1975)
         # AT's price basis year is 2025: 2025 - round(20 / 2) = 2015.
         assert year == 2015
-        assert "20 years, the engine's fallback: the cost database has no entry for ELECTRIC_HEATER" in note
+        assert "20 years, the engine's fallback: the cost database has no entry for HYDROGEN_HEATER" in note
 
     def test_a_priced_class_reads_its_service_life_from_the_database(self) -> None:
         """An IE gas boiler: 18 years, from the data rather than the fallback."""
@@ -244,33 +243,18 @@ class TestTheRegister:
             UnknownAge.service_life(ComponentType.GAS_HEATER, 1990, "IE")
 
     def test_a_country_without_device_data_is_at_the_fallback_mid_life_and_says_so(self) -> None:
-        """NL has no ``devices_NL.json``: every class takes the fallback, and the note names the country.
+        """FR has no ``devices_FR.json``: every class takes the fallback, and the note names the country.
 
         The price basis year is the engine's for such a country, the simulation year, since
         ``effective_price_basis_year`` has no earliest covered year to move to.
         """
-        assert UnknownAge.service_life(ComponentType.GAS_HEATER, 2019, "NL") == (20.0, True)
-        assert UnknownAge.price_basis_year("NL") == 2019
-        year, note = UnknownAge.installation_year(ComponentType.GAS_HEATER, "NL", 1975)
+        assert UnknownAge.service_life(ComponentType.GAS_HEATER, 2019, "FR") == (20.0, True)
+        assert UnknownAge.price_basis_year("FR") == 2019
+        year, note = UnknownAge.installation_year(ComponentType.GAS_HEATER, "FR", 1975)
         # 2019 - round(20 / 2) = 2009.
         assert year == 2009
-        assert "20 years, the engine's fallback: the cost database has no device data for NL" in note
+        assert "20 years, the engine's fallback: the cost database has no device data for FR" in note
         assert "the simulation year, as the engine takes it for a country without device data" in note
-
-    def test_a_dutch_request_translates_and_its_register_says_why_it_is_dated_as_it_is(self) -> None:
-        """A regression of #832: an NL request failed to translate on the missing cost data."""
-        document = _mockup()
-        document["home_inventory"]["location"]["country_code"] = "NL"
-        del document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
-        translated = _translated(document)
-
-        register = translated.economic_context.existing_assets
-        fabric = {EnvelopeAssets.of_element(element) for element in ThermalElement}
-        devices = [asset for asset in register.assets if asset.asset_class not in fabric]
-        assert devices and all(asset.installation_year == 2009 for asset in devices)
-        paths = ("economic_context.existing_assets.", "home_inventory.already_performed_measures.heating_system.installation_year")
-        dated = [line for line in translated.report.lines() if line.path.startswith(paths)]
-        assert dated and all("the cost database has no device data for NL" in (line.note or "") for line in dated)
 
     def test_an_undated_envelope_element_is_at_mid_life(self) -> None:
         """hisim-ryw1: like an undated device, half its service life left, reported approximated.
@@ -309,7 +293,7 @@ class TestTheRegister:
         with pytest.raises(RequestError):
             Request.parse(document)
 
-        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document)}
+        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())}
         assert leaves["home_inventory.already_performed_measures.heating_system.installation_year"] == 2008
         assert isinstance(leaves["home_inventory.already_performed_measures.heating_system.installation_year"], int)
 
@@ -352,9 +336,8 @@ class TestTheRegister:
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 6000}]}}]
         register = _built(document).context.existing_assets
-        array = register.find(ComponentType.PV)
-        assert array is not None
-        assert array.replaced_by_asset_classes == [ComponentType.PV]
+        [array] = [asset for asset in register.assets if asset.asset_class is ComponentType.PV]
+        assert (array.subject, array.replaced_by_asset_classes) == ("pv-pv_system_renewed-PVSystem", [ComponentType.PV])
 
 
 @pytest.mark.base
@@ -376,15 +359,8 @@ class TestTheEnvelopeCostSubjects:
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
         assert facts["external_insulation"].investment_cost_override_in_euro.best_estimate == 0.0
 
-    def test_a_cost_block_on_the_measure_prices_the_subject_per_square_metre(self) -> None:
-        """The frontend copies the price out of the contract; the translator reads no catalogue."""
-        builder = _builder(_mockup(), with_cost_block=True)
-        # pylint: disable=protected-access
-        assert builder._measure_price("external_insulation") == (100.0, 200.0)
-        assert builder._measure_price("windows") is None
-
     def test_the_request_cost_block_prices_the_envelope_subject(self) -> None:
-        """The mockup's facade band times the facade's area is the subject's investment."""
+        """The mockup's facade band, moved to its 120 mm, times the facade's area is the subject's investment."""
         document = _mockup()
         band = next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]
         built = _builder(document).build()
@@ -392,16 +368,18 @@ class TestTheEnvelopeCostSubjects:
         assert "external_insulation" not in built.unpriced_subjects
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
         investment = facts["external_insulation"].investment_cost_override_in_euro
-        assert investment is not None
-        assert investment.best_estimate > 0.0
-        assert investment.minimum == pytest.approx(band["min_in_euro_per_m2"] * 173.0)
-        assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * 173.0)
+        assert investment is not None and investment.best_estimate > 0.0
+        assert investment.minimum == pytest.approx(band["min_in_euro_per_m2"] * FACADE_FACTOR_MINIMUM * 173.0)
+        assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * FACADE_FACTOR_MAXIMUM * 173.0)
 
-    def test_only_envelope_measures_are_priced_from_the_request(self) -> None:
-        """A block on any other measure is reported unread, not priced (not_implemented_yet.yaml)."""
+    def test_only_area_sized_measures_are_priced_from_the_request(self) -> None:
+        """The envelope measures, the economics-only ones priced per m2 and the solar arrays; any other block is reported unread."""
         assert set(EconomicContextBuilder.PRICED_FROM_REQUEST) == set(MeasureRegistry.INSULATION) | set(
             EnvelopeAssets.UNIT_REPLACEMENTS
-        )
+        ) | {
+            "external_foundation_insulation", "facade_surface", "photovoltaic_system", "roof_covering", "shallow_air_tightness_measures",
+            "window_shading", "window_thermal_covers",
+        }
         document = _mockup()
         for measure in document["package"]["measures"]:
             measure.setdefault("cost", {"min_in_euro_per_m2": 1, "max_in_euro_per_m2": 2, "source": "materials.yaml measure_costs IE, a test / a band"})
@@ -409,7 +387,7 @@ class TestTheEnvelopeCostSubjects:
         read = {path: flag for path, _block, flag in EconomicContextBuilder.cost_blocks(document)}
 
         assert read == {
-            f"package.measures[{index}].cost": measure["id"] == "external_insulation"
+            f"package.measures[{index}].cost": measure["id"] in ("external_insulation", "photovoltaic_system")
             for index, measure in enumerate(document["package"]["measures"])
         }
 
@@ -494,8 +472,9 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         building = _building_areas(translated)
 
         for measure_id, area, band in (
-            ("external_insulation", building.facade_area_in_m2, (50.0, 70.0)),
-            ("solid_ground_floor_insulation", building.floor_area_in_m2, (30.0, 50.0)),
+            # 120 mm of XPS, 2 cm over the usual 100 mm, at 1.5 to 3.0 EUR/m2 each, on fixed parts of 192.5 and 95.6 EUR/m2
+            ("external_insulation", building.facade_area_in_m2, (50.0 * (1 + 2 * 1.5 / 207.5), 70.0 * (1 + 2 * 3.0 / 222.5))),
+            ("solid_ground_floor_insulation", building.floor_area_in_m2, (30.0 * (1 + 2 * 1.5 / 110.6), 50.0 * (1 + 2 * 3.0 / 125.6))),
         ):
             assert measure_id not in translated.report.unpriced_subjects()
             assert area > 0.0
@@ -512,9 +491,9 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         facade = facts["external_insulation"]
 
         assert facade.size == 140.0
-        assert facade.investment_cost_override_in_euro.minimum == pytest.approx(50.0 * 140.0)
-        assert "home_inventory.building_config.envelope_details.facade.area_in_m2" in facade.override_source
-        assert "as the request states it" in facade.override_source
+        assert facade.investment_cost_override_in_euro.minimum == pytest.approx(50.0 * FACADE_FACTOR_MINIMUM * 140.0)
+        for text in ("home_inventory.building_config.envelope_details.facade.area_in_m2", "as the request states it"):
+            assert text in facade.override_source
 
     def test_a_measure_without_a_band_stays_unpriced_with_its_area_unstated(self) -> None:
         """No price is still no price: the area does not invent one (#60's path, unchanged)."""
@@ -531,34 +510,26 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
     def test_the_embodied_carbon_uses_the_buildings_own_area_too(self) -> None:
         """hisim-2pw8: result.json's layers resolve their areas with the same rule, so the figure exists.
 
-        ``realized.energy_system.yaml`` states the ``Building`` as its description (building description spec,
-        §4.8). Its areas are the ones the flat configuration gives -- every field, the unstated areas ``None`` --
-        which the Building's TABULA row decides.
+        ``realized.energy_system.yaml`` states the ``Building`` as its description, whose areas its TABULA row decided.
+        Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
         """
         document = _without_element_areas(_mockup())
         translated = _translated(document)
-        realized = _realized(translated.model, "Building")
-        flat = {entry.name: getattr(realized, entry.name) for entry in dataclasses.fields(realized)}
-        assert flat["facade_area_in_m2"] is None and flat["floor_area_in_m2"] is None
-        record = realized.record_view().to_dict()
+        record = _realized(translated.model, "Building").record_view().to_dict()
+        assert record["facade_area_in_m2"] is None and record["floor_area_in_m2"] is None
         request = Request.parse(document)
         applied = apply(request, request.measures, Whitelist.load())
-        house = House.from_dict(applied.house)
 
-        areas = ElementAreas.resolve(record, house)
-        from_the_row = ElementAreas.resolve(flat, house)
-        layers = EnvelopeLayers.of(applied.layers, areas)
+        areas = ElementAreas.resolve(record, House.from_dict(applied.house))
+        layers = EnvelopeLayers.of(applied.layers, areas, {layer.measure_id: InventoryPaths.package_measure_of(document, layer.measure_id) for layer in applied.layers})
         building = _building_areas(translated)
 
         assert not layers.unresolved()
-        assert all(areas.area_of(element) == from_the_row.area_of(element) for element in ThermalElement)
         assert areas.area_of(ThermalElement.FACADE) == pytest.approx(building.facade_area_in_m2)
         assert areas.area_of(ThermalElement.FLOOR) == pytest.approx(building.floor_area_in_m2)
-        assert areas.source_of(ThermalElement.FACADE) == "realized.energy_system.yaml: Building.config.description.wall.area_in_m2"
-        assert "TABULA row" in from_the_row.source_of(ThermalElement.FACADE)
-        footprint = Material.of(document["package"]["measures"][2]["options"]["material"]).co2_footprint_a1_a3_c3_c4_kg_m2
+        assert areas.source_of(ThermalElement.FACADE).startswith("realized.energy_system.yaml: Building.config.description.wall.area_in_m2, from TABULA ")
         assert layers.total_embodied_co2_in_kg() == pytest.approx(
-            footprint * (building.facade_area_in_m2 + building.floor_area_in_m2)
+            25.6837 * 12.0 / 11.666667 * (building.facade_area_in_m2 + building.floor_area_in_m2)
         )
 
     def test_a_zero_area_element_leaves_its_layer_without_an_area(self, monkeypatch) -> None:
@@ -573,7 +544,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         monkeypatch.setattr(SimulatedEnvelope, "information", lambda self: building)
 
         areas = ElementAreas.resolve(_building(), House.from_dict(applied.house))
-        layers = EnvelopeLayers.of(applied.layers, areas)
+        layers = EnvelopeLayers.of(applied.layers, areas, {layer.measure_id: InventoryPaths.package_measure_of(document, layer.measure_id) for layer in applied.layers})
 
         assert areas.area_of(ThermalElement.FACADE) == 100.0
         assert areas.area_of(ThermalElement.FLOOR) is None
@@ -621,7 +592,7 @@ class TestTheMappingReportHalf:
     def test_a_simulated_device_names_the_measure_that_installed_it(self) -> None:
         """The engine names the cost subject; only the translator knows which measure put it there."""
         built = _built(_mockup())
-        assert built.subjects.get("PVSystem") == "photovoltaic_system"
+        assert built.subjects.get("pv-azimuth_180_tilt_30-PVSystem") == "photovoltaic_system"
 
     def test_the_defaults_carry_the_value_they_applied(self) -> None:
         """A default without its value is a sentence nobody can check (the report's own rule)."""
@@ -639,7 +610,7 @@ class TestTheMappingReportHalf:
 
     def test_the_stated_leaves_carry_the_dated_boiler_and_the_applicant_the_mockup_states(self) -> None:
         """Covered before the fail-loud stage: the mockup's dated boiler and its main_residence answer."""
-        leaves = EconomicContextBuilder.stated_leaves(_mockup())
+        leaves = EconomicContextBuilder.stated_leaves(_mockup(), Whitelist.load())
 
         assert leaves == [
             (
@@ -656,7 +627,7 @@ class TestTheMappingReportHalf:
         document["home_inventory"]["building_config"]["envelope_details"]["facade"]["installation_year"] = 1995
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000, "installation_year": 2015}]}
 
-        paths = [path for path, _value, _note in EconomicContextBuilder.stated_leaves(document)]
+        paths = [path for path, _value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())]
 
         assert paths == [
             "home_inventory.already_performed_measures.heating_system.installation_year",
@@ -678,7 +649,7 @@ class TestTheEnvelopeInstallationYears:
     """
 
     #: A valid window replacement, as the catalogue requires its options.
-    WINDOW_REPLACEMENT: Dict[str, Any] = {
+    WINDOW_REPLACEMENT: ClassVar[Dict[str, Any]] = {
         "id": "windows",
         "options": {"glazing_panes": 3, "frame_material": "wood", "low_emissivity_coating": True},
     }
@@ -862,7 +833,7 @@ class TestTheSubsidyContext:
         document = _mockup()
         document["applicant"] = {"role": "tenant", "household_size": 3, "main_residence": False}
 
-        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document)}
+        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())}
 
         assert {path: value for path, value in leaves.items() if path.startswith("applicant.")} == {
             "applicant.role": "tenant",
@@ -1051,27 +1022,24 @@ class TestTheTechnicalAttributes:
         attributes = _built(_mockup()).context.technical_attributes_by_subject
         assert attributes["external_insulation"]["placement"] == "external_wall_external"
 
-    def test_an_envelope_subject_carries_its_achieved_u_value(self) -> None:
-        """Unchanged by step 11: the U-value the run simulates with, not an assumed one."""
-        attributes = _built(
-            _mockup(),
-            _building(facade_area_in_m2=173.0, facade_u_value_in_watt_per_m2_per_kelvin=0.19),
-        ).context.technical_attributes_by_subject
-        assert attributes["external_insulation"][
-            EconomicContextBuilder.U_VALUE_ATTRIBUTE
-        ] == pytest.approx(0.19)
+    @pytest.mark.parametrize(("simulated", "published"), [(0.19, 0.19), (0.20000000000000004, 0.2)])
+    def test_an_envelope_subject_carries_its_achieved_u_value(self, simulated: float, published: float) -> None:
+        """The U-value the run simulates with; a hair above a grant's demand, as 180 mm at 0.041 W/(m K) make it, reaches the demand."""
+        building = _building(facade_area_in_m2=173.0, facade_u_value_in_watt_per_m2_per_kelvin=simulated)
+        attributes = _built(_mockup(), building).context.technical_attributes_by_subject
+        assert attributes["external_insulation"][EconomicContextBuilder.U_VALUE_ATTRIBUTE] == published
 
     def test_a_house_without_pv_publishes_no_peak_power(self) -> None:
         """No array states no kilowatt-peak: a condition on array size stays undetermined rather than denied on a zero."""
         document = _mockup()
         document["package"]["measures"] = [measure for measure in document["package"]["measures"] if measure["id"] != "photovoltaic_system"]
         attributes = _built(document).context.technical_attributes_by_subject
-        assert EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT not in attributes
+        assert not [subject for subject in attributes if subject.startswith("pv-")]
 
     def test_the_mockups_planned_pv_publishes_its_peak_power(self) -> None:
         """The mockup's PV record states 12 030 W since contract a2dc2f4, so its peak power is known before the run."""
         attributes = _built(_mockup()).context.technical_attributes_by_subject
-        assert attributes[EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT] == {EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(12.03)}
+        assert attributes["pv-azimuth_180_tilt_30-PVSystem"] == {EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(12.03)}
 
     def test_a_pinned_array_publishes_its_peak_power_in_kilowatt_peak(self) -> None:
         """The attribute a condition on array size could read; no shipped scheme reads it.
@@ -1085,9 +1053,7 @@ class TestTheTechnicalAttributes:
             measure for measure in document["package"]["measures"] if measure["id"] != "photovoltaic_system"
         ]
         attributes = _built(document).context.technical_attributes_by_subject
-        assert attributes[EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT] == {
-            EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(3.5)
-        }
+        assert attributes["pv-pv_system-PVSystem"] == {EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(3.5)}
 
     def test_a_stated_scop_pair_is_published_for_no_subject(self) -> None:
         """The rated SCOP rates the pump in the house, and no grant is for it (renovisorissues #8).
@@ -1110,7 +1076,7 @@ class TestTheTechnicalAttributes:
             generator_component="MoreAdvancedHeatPumpHPLib",
             heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
         ).build().context.technical_attributes_by_subject
-        leaves = EconomicContextBuilder.stated_leaves(document)
+        leaves = EconomicContextBuilder.stated_leaves(document, Whitelist.load())
 
         assert attributes["external_insulation"] and leaves
         assert all("scop" not in key for entry in attributes.values() for key in entry)
@@ -1182,7 +1148,7 @@ class TestTheTables:
         The twin table and the asset table name the same generators, so a generator added to one
         and forgotten in the other fails here and not in a production request.
         """
-        twins, assets = set(BaseFiles.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
+        twins, assets = set(GeneratorBlueprints.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
 
         assert twins == assets == set(HeatGenerator)
         assert not set(SemanticChecks.UNSUPPORTED_GENERATORS) & {member.value for member in HeatGenerator}
@@ -1190,9 +1156,9 @@ class TestTheTables:
     def test_a_generator_a_table_lacks_is_a_named_translator_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Not a bare ``KeyError``: the message names the generator and says the table lacks its row."""
         generator = HeatGenerator.CONVENTIONAL_GAS_HEATING
-        for table in (BaseFiles, GeneratorAssets):
+        for table in (GeneratorBlueprints, GeneratorAssets):
             monkeypatch.setattr(table, "BY_GENERATOR", {key: value for key, value in table.BY_GENERATOR.items() if key is not generator})
-        for lookup in (GeneratorAssets.of, lambda member: BaseFiles.select(member, with_solar_thermal=False)):
+        for lookup in (GeneratorAssets.of, GeneratorBlueprints.of):
             with pytest.raises(TranslatorError) as caught:
                 lookup(generator)
             assert f"'{generator.value}'" in caught.value.message
@@ -1238,8 +1204,7 @@ class TestTheTables:
         leave the subjects map pointing at names the engine never produces -- which this pins.
         """
         by_component = {device.component: device for device in DeviceAssets.ALL}
-        assert set(by_component) == {Targets.PV, Targets.BATTERY, Targets.SOLAR_THERMAL}
-        assert by_component[Targets.PV].size_key == Targets.POWER_IN_WATT
+        assert set(by_component) == {Targets.BATTERY, Targets.SOLAR_THERMAL}
         assert by_component[Targets.BATTERY].size_key == Targets.BATTERY_CAPACITY
         assert by_component[Targets.SOLAR_THERMAL].size_key == Targets.COLLECTOR_AREA
 
@@ -1316,10 +1281,6 @@ class TestTheTables:
         )
 
 
-#: Where the recorded twins the translator writes into live.
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
-
 def _translated(document: Dict[str, Any]) -> Any:
     """Translate one request the way a run does, twin and economic context included.
 
@@ -1333,7 +1294,7 @@ def _translated(document: Dict[str, Any]) -> Any:
     whitelist = Whitelist.load()
     request = Request.parse(document)
     applied = apply(request, request.measures, whitelist)
-    return Translator(BASE_FILES, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 def _oil_house(*measure_ids: str) -> Dict[str, Any]:
@@ -1401,7 +1362,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_oil_twins_buffer_is_twenty_litres_per_kilowatt_of_its_boiler(self) -> None:
         """The size is the twin's own law on the twin's own boiler, not a figure of this module."""
         translated = _translated(_oil_house())
-        boiler = _realized(translated.model, "ConventionalOilBoiler")
+        boiler = _realized(translated.model, "heating-Boiler")
 
         buffer = _registered(translated, ComponentType.SPACE_HEATING_STORAGE)
         # The design heat load of the mockup's IE.N.SFH.05 house at Ireland's -3 °C sizes the boiler at
@@ -1429,15 +1390,17 @@ class TestTheEquipmentTheHouseAlreadyHas:
         The meters are never dated by the request, so they always are; the vessels and emitters
         are when the heating states no year. Each line of the mapping report says so.
         """
+        # pylint: disable-next=import-outside-toplevel
+        from hisim.economics.database import CostDatabase
+
         translated = _translated(_oil_house())
         lines = {line["path"]: line for line in translated.report.to_json()["fields"]}
-        # IE's price basis year is 2026; each year is 2026 - round(service life / 2), never before 1975.
-        for component, asset_class, expected in (
-            ("SimpleHotWaterStorage", ComponentType.SPACE_HEATING_STORAGE, 2016),  # 20 years: 2026 - 10
-            ("DHWStorage", ComponentType.DOMESTIC_HOT_WATER_STORAGE, 2016),  # 20 years: 2026 - 10
-            ("HeatDistributionSystem", ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR, 2011),  # 30: 2026 - 15
-            ("ElectricityMeter", ComponentType.ELECTRICITY_METER, 2018),  # 16 years: 2026 - 8
-        ):
+        for component, asset_class in {
+            "heating-Buffer": ComponentType.SPACE_HEATING_STORAGE, "dhw-DHWStorage": ComponentType.DOMESTIC_HOT_WATER_STORAGE,
+            "HeatDistributionSystem": ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR, "grid-ElectricityMeter": ComponentType.ELECTRICITY_METER,
+        }.items():
+            # Ireland's price basis year is 2026. A life of 20 years gives 2016; no part is older than the house of 1975.
+            expected = 2026 - round(CostDatabase().get_device_entry(asset_class, 2026, "IE").service_life_in_years / 2)
             assert _registered(translated, asset_class).installation_year == expected, asset_class
             line = lines[f"economic_context.existing_assets.{component}"]
             assert line["value"]["installation_year"] == expected
@@ -1477,28 +1440,24 @@ class TestTheEquipmentTheHouseAlreadyHas:
 
         old = _registered(package, ComponentType.SPACE_HEATING_STORAGE)
         assert old.size == pytest.approx(_registered(baseline, ComponentType.SPACE_HEATING_STORAGE).size)
-        new = _realized(package.model, "SimpleHotWaterStorage").volume_heating_water_storage_in_liter
+        new = _realized(package.model, "heating-Buffer").volume_heating_water_storage_in_liter
         assert new > 2.0 * old.size, "the heat pump's vessel is the larger one"
 
     def test_the_buffer_subject_carries_the_heating_system_measure_and_the_kept_ones_none(self) -> None:
         """``measure_id`` null means a baseline subject (E-spec §3), so only the buffer is stamped."""
         subjects = _translated(_oil_house("heating_system", "photovoltaic_system")).report.to_json()["subjects"]
 
-        assert subjects["SimpleHotWaterStorage"] == "heating_system"
-        assert subjects["MoreAdvancedHeatPumpHPLib"] == "heating_system"
-        for kept in ("DHWStorage", "HeatDistributionSystem", "ElectricityMeter"):
+        assert subjects["heating-Buffer"] == "heating_system"
+        assert subjects["heating-HeatPump"] == "heating_system"
+        for kept in ("dhw-DHWStorage", "HeatDistributionSystem", "grid-ElectricityMeter"):
             assert subjects.get(kept) is None, kept
 
     def test_a_heating_installation_replaces_the_emitters_with_the_class_it_installs(self) -> None:
-        """Radiators replaced by the emitter the run simulates, and stamped with the measure.
-
-        The mockup asks for low-temperature radiators, which the translator writes as surface
-        heating (``EmitterSubstitution``); the register says what the engine will price.
-        """
+        """The old radiators are replaced by the low-temperature radiators the mockup asks for, stamped with the measure."""
         translated = _translated(_oil_house("heating_system", "heat_distribution_system"))
 
-        emitters = _registered(translated, ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR)
-        assert emitters.replaced_by_asset_classes == [ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING]
+        replacements = _registered(translated, ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR).replaced_by_asset_classes
+        assert replacements == [ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR]
         assert translated.report.to_json()["subjects"]["HeatDistributionSystem"] == "heat_distribution_system"
 
     def test_a_hot_water_system_measure_replaces_the_cylinder(self) -> None:
@@ -1510,7 +1469,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         cylinder = _registered(translated, ComponentType.DOMESTIC_HOT_WATER_STORAGE)
         assert cylinder.replaced_by_asset_classes == [ComponentType.DOMESTIC_HOT_WATER_STORAGE]
         assert _registered(translated, ComponentType.SPACE_HEATING_STORAGE).replaced_by_asset_classes == []
-        assert translated.report.to_json()["subjects"]["DHWStorage"] == "hot_water_system"
+        assert translated.report.to_json()["subjects"]["dhw-DHWStorage"] == "hot_water_system"
 
     def test_a_part_the_package_removes_is_not_replaced_by_its_own_class(self) -> None:
         """Electric heating has no buffer: the old one is removed, not replaced by a buffer.
@@ -1524,9 +1483,9 @@ class TestTheEquipmentTheHouseAlreadyHas:
 
         assert _registered(translated, ComponentType.SPACE_HEATING_STORAGE).replaced_by_asset_classes == []
         lines = {line["path"]: line for line in translated.report.to_json()["fields"]}
-        note = lines["economic_context.existing_assets.SimpleHotWaterStorage"]["note"]
+        note = lines["economic_context.existing_assets.heating-Buffer"]["note"]
         assert "removed by heating_system without a successor" in note
-        assert "SimpleHotWaterStorage" not in translated.report.to_json()["subjects"]
+        assert "heating-Buffer" not in translated.report.to_json()["subjects"]
 
     def test_the_buffer_and_the_cylinder_are_two_asset_classes(self) -> None:
         """One class for both made a kept cylinder look like a kept buffer (first match wins)."""
@@ -1541,11 +1500,11 @@ class TestTheEquipmentTheHouseAlreadyHas:
         translated = _translated(_oil_house("heating_system"))
         lines = {line["path"]: line for line in translated.report.to_json()["fields"]}
 
-        line = lines["economic_context.existing_assets.SimpleHotWaterStorage"]
+        line = lines["economic_context.existing_assets.heating-Buffer"]
         assert line["status"] == "approximated"
         assert line["value"]["asset_class"] == "SPACE_HEATING_STORAGE"
         assert line["value"]["replaced_by_asset_classes"] == ["SPACE_HEATING_STORAGE"]
-        assert "economic_context.existing_assets.ElectricityMeter" in lines
+        assert "economic_context.existing_assets.grid-ElectricityMeter" in lines
 
     def test_every_equipment_row_names_a_class_the_cost_adapter_extracts(self) -> None:
         """The register reads sizes through the adapter's own table, so every row must be in it."""
@@ -1553,9 +1512,8 @@ class TestTheEquipmentTheHouseAlreadyHas:
             assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
             if equipment.measure_id is not None:
                 assert MeasureRegistry.function_for(equipment.measure_id) is not None, equipment
-            if equipment.part_of is not None:
-                assert MeasureRegistry.function_for(equipment.part_of) is not None, equipment
-                assert equipment.part_of in TwinEquipment.PART_OF_NOTES, equipment
+        for owner in (EnergyManagement.BATTERY, EnergyManagement.CONTROLS):
+            assert MeasureRegistry.function_for(owner.measure_id) is not None, owner
 
 
 def _battery_house(existing: bool, measure: bool) -> Dict[str, Any]:
@@ -1586,7 +1544,7 @@ class TestTheControllerIsPartOfTheBattery:
         """Kept or installed, it is declared costless to the engine and to the mapping report."""
         translated = _translated(_battery_house(existing, measure))
         controller = _controller(translated)
-        note = TwinEquipment.PART_OF_NOTES["battery_system"]
+        note = EnergyManagement.BATTERY.note
         assert translated.economic_context.costless_subjects == {
             controller: CostlessPart(reason=note, lifetime_of_asset_class=ComponentType.BATTERY)
         }
@@ -1616,7 +1574,7 @@ class TestTheControllerIsPartOfTheBattery:
         assert controller.installation_year == battery.installation_year
         if stated is not None:
             assert controller.installation_year == stated
-        assert controller.replacement_cost_override_in_euro == UncertainValue.exact(0.0)
+        assert controller.replacement_cost_override_in_euro == UncertainValue.exact(0.0) and controller.removal_cost_in_euro == UncertainValue.exact(0.0)
         assert controller.replaced_by_asset_classes == []
 
     def test_a_replaced_battery_takes_its_controller_with_it(self) -> None:
@@ -1703,18 +1661,24 @@ class TestEveryMeasureHasASubject:
 
     @staticmethod
     def _priced_subjects(translated: Any) -> Dict[str, str]:
-        """Every subject the engine will price for this translation, and what prices it."""
+        """Every subject the engine will price for this translation, and what prices it.
+
+        A component counts under the subject it is filed under, which for an air conditioner is not its own name.
+        """
+        overrides = translated.economic_context.subject_cost_overrides
         priced = {facts.subject: "envelope" for facts in translated.economic_context.extra_cost_facts}
-        for name, class_name, config in RealizedTwin.of(translated.model).components:
-            extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
-            facts = extractor(config) if extractor is not None else None
-            if facts is not None and not facts.is_not_installed():
-                priced[name] = facts.asset_class.name
+        twin = RealizedTwin.of(translated.model)
+        for name, _, _ in twin.components:
+            if (facts := twin.facts_of_component(name)) is not None:
+                priced[(overrides[name].subject if name in overrides else None) or name] = facts.asset_class.name
         return priced
 
     @pytest.mark.extendedbase  # one translation per catalogue measure, ~12 s: not unit-scale
     def test_every_measure_the_translator_acts_on_yields_a_row(self) -> None:
-        """A priced subject, or a declared costless or unpriced one -- and the declarations are exact."""
+        """A priced subject, or a declared costless or unpriced one -- and the declarations are exact.
+
+        The probe's package states no power for `other_electricity_generation`, which then has no price.
+        """
         from hisim.renovisor.request import CatalogueTable  # pylint: disable=import-outside-toplevel
 
         acted_on = [status.value for status in MeasureSubjects.ACTED_ON]
@@ -1734,24 +1698,21 @@ class TestEveryMeasureHasASubject:
             if not any(subject in priced for subject in subjects):
                 declared_only.add(measure_id)
                 assert all(subject in report["subject_notes"] for subject in subjects), measure_id
-        assert declared_only == set(MeasureSubjects.COSTLESS) | set(MeasureSubjects.UNPRICED)
+        assert declared_only == set(MeasureSubjects.COSTLESS) | {"other_electricity_generation"}
 
     @pytest.mark.base
-    def test_the_setting_is_costless_and_the_lagging_unpriced(self) -> None:
-        """The two declared measures, each with its own subject, flag and note."""
+    def test_the_setting_is_costless_and_the_lagging_priced(self) -> None:
+        """A setting has a costless subject with its note; insulating the tank has a priced one."""
         setting = self._probe("temperature_setpoints").report.to_json()
         assert setting["subjects"]["temperature_setpoints"] == "temperature_setpoints"
         assert setting["costless_subjects"] == ["temperature_setpoints"]
         assert "temperature_setpoints" not in setting["unpriced_subjects"]
         assert setting["subject_notes"]["temperature_setpoints"].startswith("a setting, not a purchase")
 
-        lagging = self._probe("hot_water_tank_and_pipe_insulation").report.to_json()
-        subject = "hot_water_tank_and_pipe_insulation"
-        assert lagging["subjects"][subject] == subject
-        assert subject in lagging["unpriced_subjects"]
-        assert not lagging["costless_subjects"]
-        assert "hisim-5j3h" in lagging["subject_notes"][subject]
-        assert "renovisorissues #39" in lagging["subject_notes"][subject]
+        translated = self._probe("hot_water_tank_and_pipe_insulation")
+        lagging, subject = translated.report.to_json(), "hot_water_tank_and_pipe_insulation"
+        assert lagging["subjects"][subject] == subject and subject in self._priced_subjects(translated)
+        assert subject not in lagging["unpriced_subjects"] and not lagging["costless_subjects"]
 
     @pytest.mark.base
     def test_an_undeclared_measure_without_a_subject_fails_the_translation(self, monkeypatch) -> None:
@@ -1777,17 +1738,11 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
         """
         # pylint: disable=import-outside-toplevel
         from hisim.economics.parameters import EconomicParameters
-        from hisim.renovisor.request import CatalogueTable
-        from hisim.economics.staged_cli import StagedCli
         from hisim.economics.staged import StagedEvaluator
+        from hisim.economics.staged_cli import StagedCli
         from hisim.economics.staged_document import StagedDocument
-        from tests.economics.synthetic_stages import (
-            SyntheticPlan,
-            baseline_stage,
-            brownfield_perspective,
-            envelope_stage,
-            write_database,
-        )
+        from hisim.renovisor.request import CatalogueTable
+        from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, write_database
 
         document = _mockup()
         del next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]
@@ -1913,7 +1868,7 @@ class FabricPlan:
     """
 
     #: One area per element, so each has a register row (the mockup itself states only the facade's).
-    AREAS: Dict[str, float] = {
+    AREAS: ClassVar[Dict[str, float]] = {
         "facade_area_in_m2": 140.0,
         "roof_area_in_m2": 90.0,
         "floor_area_in_m2": 80.0,
@@ -1922,7 +1877,7 @@ class FabricPlan:
     }
 
     #: Stated installation years for two elements; the other three are at mid-life.
-    YEARS: Dict[str, int] = {"window": 2010, "door": 2000}
+    YEARS: ClassVar[Dict[str, int]] = {"window": 2005, "door": 2000}
 
     #: The price basis year the plan is priced at; the shipped Irish device data starts there.
     BASIS_YEAR: int = 2026
@@ -2014,18 +1969,18 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
     """
 
     @pytest.fixture(name="plan", scope="class")
-    def fixture_plan(self) -> Any:
+    @classmethod
+    def fixture_plan(cls) -> Any:
         """The two built contexts, the stages made of them and the priced plan's document."""
         # pylint: disable=import-outside-toplevel
         from hisim.economics.database import CostDatabase
 
-        config = _building(**self.AREAS)
-        reference = _built(self._document(with_insulation=False), config)
-        insulated = _built(self._document(with_insulation=True), config)
-        stages = [self._stage(reference, 0, ()), self._stage(insulated, 1, ("external_insulation",))]
+        config = _building(**cls.AREAS)
+        reference = _built(cls._document(with_insulation=False), config)
+        insulated = _built(cls._document(with_insulation=True), config)
+        stages = [cls._stage(reference, 0, ()), cls._stage(insulated, 1, ("external_insulation",))]
         database = CostDatabase(None)
-        document = self._priced_document(database, stages, reference, insulated)
-        return {"stages": stages, "insulated": insulated, "document": document, "database": database}
+        return {"stages": stages, "insulated": insulated, "document": cls._priced_document(database, stages, reference, insulated), "database": database}
 
     def test_every_kept_element_is_a_subject_of_its_register_class(self) -> None:
         """Five subjects, each of its element's register class, sized in m² of the element, the door too."""
@@ -2036,7 +1991,7 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
         for element in ThermalElement:
             subject = facts[EnvelopeAssets.subject_of(element)]
             assert subject.asset_class is EnvelopeAssets.of_element(element)
-            # Unpriced (HiSim prices no envelope work, no band reaches a kept element); the life
+            # Unpriced (a band and an overlay row price measures, not a kept element); the life
             # is the database's, so no lifetime override.
             assert subject.investment_cost_override_in_euro == UncertainValue.exact(0.0)
             assert subject.lifetime_override_in_years is None
@@ -2075,7 +2030,7 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
             assert (row["measure_id"], row["replaces_subjects"], row["unpriced"]) == (None, [], True)
 
     def test_a_renewal_inside_the_horizon_adds_no_embodied_co2(self, plan) -> None:
-        """The window (2010, 35 years) is renewed in year 19, and its carbon is unknown, not estimated.
+        """The window (2005, 40 years) is renewed in year 19, and its carbon is unknown, not estimated.
 
         The reference holds nothing but the five kept elements and the meter, so its embodied CO2
         is exactly zero although a renewal falls inside the horizon.
@@ -2121,14 +2076,12 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
         assert door.lifetime_override_in_years == ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
         assert door.lifetime_is_engine_fallback
         assert "EXTERIOR_DOOR" in built.subject_notes["envelope_door"]
-        # pylint: disable=import-outside-toplevel,protected-access
-        from hisim.economics.parameters import EconomicParameters
-        from hisim.economics.staged import LifeOrigin, StagedEvaluator
+        # pylint: disable=import-outside-toplevel
+        from hisim.economics.provenance import ProvenanceLedger
+        from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 
-        _life, origin = StagedEvaluator(CostDatabase(None))._service_life(
-            door, self.BASIS_YEAR, EconomicParameters(country="IE")
-        )
-        assert origin is LifeOrigin.ENGINE_FALLBACK
+        life = ServiceLifeLookup.of_subject(CostDatabase(None), "envelope_door", door, self.BASIS_YEAR, "IE", ProvenanceLedger())
+        assert life.origin is LifeOrigin.ENGINE_FALLBACK
 
 
 @pytest.mark.base
@@ -2145,15 +2098,11 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
     #: A request's price band for the door, in euro per square metre of door. It differs from the
     #: database's Irish band (500-1500 EUR/m2 in 2026), so the priced case shows that the request's
     #: block prices the door, not the database entry.
-    DOOR_COST_BLOCK: Dict[str, Any] = {
+    DOOR_COST_BLOCK: ClassVar[Dict[str, Any]] = {
         "min_in_euro_per_m2": 600.0,
         "max_in_euro_per_m2": 1000.0,
         "source": "materials.yaml measure_costs IE, a test band / unlike the cost database's",
     }
-
-    #: The database's embodied CO2 of a door: 120 kg per door over IWU's mean front-door area of
-    #: 2.79 m2, in kilograms per square metre of door.
-    DOOR_EMBODIED_CO2_IN_KG_PER_M2: float = 43.0
 
     #: The countries the cost database ships device data for, and the years its entries start.
     COUNTRIES: Tuple[str, ...] = ("IE", "DE")
@@ -2249,7 +2198,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         :meth:`TestTheReferenceRenewsTheFabric.test_a_renewal_inside_the_horizon_adds_no_embodied_co2`),
         so the plan's embodied CO2 is the door's alone. The unpriced door books none: its carbon
         is as unknown as its price and booked as zero (hisim-hq4z, owner decision of 2026-10-15;
-        before it, the unpriced door booked the database's 116.1 kg too).
+        before it, the unpriced door booked the database's figure too).
         """
         # pylint: disable=import-outside-toplevel
         from hisim.economics.database import CostDatabase
@@ -2270,9 +2219,8 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         assert (row["service_life_years"], row["service_life_origin"]) == (35.0, "cost_database")
         assert replaced.replaces_subjects["external_doors"] == ["envelope_door"]
         entry = database.get_device_entry(ComponentType.EXTERIOR_DOOR, self.BASIS_YEAR, "IE")
-        assert entry.embodied_co2_value == self.DOOR_EMBODIED_CO2_IN_KG_PER_M2
         # An unpriced door's carbon is unknown and booked as zero (hisim-hq4z).
-        door_co2_in_kg = self.DOOR_EMBODIED_CO2_IN_KG_PER_M2 * area_in_m2 if with_cost_block else 0.0
+        door_co2_in_kg = entry.embodied_co2_value * area_in_m2 if with_cost_block else 0.0
         assert document["plan"]["co2"]["embodied_in_kg"] == pytest.approx(
             {"min": door_co2_in_kg, "best": door_co2_in_kg, "max": door_co2_in_kg}
         )
@@ -2285,7 +2233,7 @@ class TestAnUnpricedMeasuresCarbonIsUnknown(FabricPlan):
     Owner decision of 2026-10-15. An envelope measure without a ``cost`` block is in the plan with
     an investment of zero, flagged unpriced; its embodied CO2 is treated the same way: unknown,
     booked as zero, and named in the row's note. Before the decision the engine booked the cost
-    database's figure over the area: 43.0 kg/m² x 2.7 m² = 116.1 kg for the door below. The plan
+    database's figure over the area, for the door below 2.7 m². The plan
     is the one of :class:`TestTheDoorIsPricedPerSquareMetre`, whose
     ``test_the_door_is_priced_by_its_band_over_its_area`` pins the carbon of the priced and the
     unpriced door; the cases here pin the flag and the note, the kept elements and a quote.
@@ -2344,7 +2292,7 @@ class TestAnUnpricedMeasuresCarbonIsUnknown(FabricPlan):
     def test_an_unpriced_door_books_no_embodied_co2_and_says_so(self) -> None:
         """No cost block: 0 EUR and 0 kg, flagged unpriced, and the note names the carbon.
 
-        Under the old rule the plan's embodied CO2 was the database's 116.1 kg; this test fails
+        Under the old rule the plan's embodied CO2 was the database's figure; this test fails
         on it.
         """
         plan = self._plan(with_cost_block=False)

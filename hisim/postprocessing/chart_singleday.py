@@ -1,15 +1,15 @@
 """Charts for a single day."""
 
 import datetime
-from typing import Callable, List, Tuple
 from pathlib import Path
+from typing import Callable, List, Tuple
+
 import matplotlib.pyplot as plt
+import pandas as pd
 from matplotlib.axis import Axis
 from matplotlib.dates import DateFormatter
-import pandas as pd
 
 from hisim.postprocessing.chartbase import Chart, ChartFontsAndSize
-from hisim.postprocessing.report_image_entries import ReportImageEntry
 from hisim.simulation_day import SimulationDay
 from hisim.simulationparameters import FigureFormat
 
@@ -114,7 +114,7 @@ class ChartSingleDay(Chart, ChartFontsAndSize):
         neither touch ``self`` nor the filesystem, so it can be unit-tested with a
         plain :class:`pandas.Series` and no ``Chart`` construction (whose parent
         ``Chart.__init__`` would otherwise wire up directory paths and the
-        ``result_path_provider`` singleton).
+        result path provider).
 
         The rows of ``data_with_units`` are the timesteps of the run, the first one at
         ``window_start``, which is midnight; day ``d`` of the run is therefore the rows from
@@ -203,7 +203,7 @@ class ChartSingleDay(Chart, ChartFontsAndSize):
         plt.savefig(self.filepath2)
         plt.close()
 
-    def plot(self, close: bool) -> ReportImageEntry:
+    def plot(self, close: bool) -> str:
         """Plot the single-day time series and optionally save the figure.
 
         Rescales the y-axis units, draws the day's data as a green line with a
@@ -215,9 +215,7 @@ class ChartSingleDay(Chart, ChartFontsAndSize):
             close: If truthy, persist the figure via :meth:`close` after drawing.
 
         Returns:
-            A :class:`ReportImageEntry` describing the generated image, including
-            the component name, output description, (possibly rescaled) units,
-            output type, and the file path the figure was written to.
+            The path of the figure's file, which exists only when ``close`` is truthy.
         """
         self.ensure_output_dir()
         single_day_data_with_units = self.get_day_data()
@@ -247,12 +245,4 @@ class ChartSingleDay(Chart, ChartFontsAndSize):
         plt.tight_layout()
         if close:
             self.close()
-        return ReportImageEntry(
-            category=None,
-            output_description=self.output_description,
-            component_output_folder_path=self.component_output_folder_path,
-            file_path=self.filepath2,
-            unit=self.units,
-            component_name=self.component_name,
-            output_type=self.output_type,
-        )
+        return self.filepath2

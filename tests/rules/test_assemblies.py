@@ -23,15 +23,8 @@ from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.selection import Observer, SelectionPlan
 from hisim.energy_system.channels import FeedRequest
-from hisim.energy_system.errors import (
-    CatalogueRefusal,
-    EnergySystemAssemblyError,
-    EnergySystemErrorId,
-    EnergySystemImportsError,
-    ImportRefusal,
-    WiringRefusal,
-)
-from hisim.energy_system.imports_model import Selection
+from hisim.energy_system.errors import CatalogueRefusal, EnergySystemAssemblyError, EnergySystemErrorId, EnergySystemImportsError, ImportRefusal, WiringRefusal
+from hisim.energy_system.imports_model import PortState, Selection
 from hisim.energy_system.loader import parse_energy_system
 from hisim.energy_system.wiring import WiredSystem
 from hisim.setup_rules.assemblies import (
@@ -136,7 +129,7 @@ class Assembly:
 
     #: A valid assembly; a test breaks it by replacing a part.
     VALID: ClassVar[str] = f"""\
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: test/base
 parameters:
@@ -239,6 +232,94 @@ class TestLibraryValid:
         """Catches ``LibraryChecker.check`` stopping at the first problem."""
         assert not LibraryChecker(Assembly.resolved(tmp_path / "valid", Assembly.VALID)).check()
         assert len(LibraryChecker(Assembly.resolved(tmp_path / "broken", Assembly.BROKEN)).check()) == 2
+
+
+class TestConditionValues:
+    """Port conditions on unstated, string and numeric parameters: library acceptance and selection."""
+
+    @staticmethod
+    def check(tmp_path: Path, text: str) -> Tuple[ResolvedAssembly, list]:
+        """Resolve ``test/cond`` from ``text`` and return the assembly and its library-check problems."""
+        library = Library(tmp_path)
+        library.add("test/cond", text)
+        assembly = AssemblyResolver([library.directory]).resolve("test/cond", "test")
+        return assembly, LibraryChecker(assembly).check()
+
+    def test_a_port_condition_on_an_enum_none_is_accepted_and_holds_at_the_default(self, tmp_path: Path) -> None:
+        """Catches ``none`` refused on a closed set, or not matching an unstated enum at selection."""
+        text = f"""\
+schema_version: 6
+kind: assembly
+name: test/cond
+description: A tank whose demand is required only while its mode is unstated.
+parameters:
+  mode: {{type: enum, values: [eco, boost], default: none, description: Mode.}}
+components:
+  Tank:
+    class: {Mocks.CLASSES}.MockTank
+    preset: standard
+    inputs:
+      - {{$port: demand}}
+      - {{$port: signal}}
+interface:
+  needs:
+    demand: {{into: [Tank], partner: MockOccupancy, required_when: {{mode: [none]}}}}
+    signal: {{into: [Tank], partner: MockController, optional: true, active_when: {{mode: [eco]}}}}
+tests: {{bounds: [], monotone: []}}
+"""
+        assembly, problems = self.check(tmp_path, text)
+        assert not problems
+        port = assembly.model.ports["demand"]
+        assert select(assembly.model, assembly.label, {}, "import 'tank'").state(port) is PortState.REQUIRED
+        assert select(assembly.model, assembly.label, {"mode": "boost"}, "import 'tank'").state(port) is PortState.INACTIVE
+
+    @pytest.mark.parametrize("condition", ["{label: [ecoTier]}", "{label: [none]}", "{label: [AUTO]}"])
+    def test_a_port_condition_on_a_string_parameter_takes_string_values(self, tmp_path: Path, condition: str) -> None:
+        """Catches a string condition refused for every real string, or ``none`` matching a non-string unstatement."""
+        text = f"""\
+schema_version: 6
+kind: assembly
+name: test/cond
+description: A tank switched by a string parameter.
+parameters:
+  label: {{type: string, default: ecoTier, description: Label.}}
+components:
+  Tank:
+    class: {Mocks.CLASSES}.MockTank
+    preset: standard
+    config:
+      volume_in_liter: {{$param: label}}
+    inputs:
+      - {{$port: demand}}
+interface:
+  needs:
+    demand: {{into: [Tank], partner: MockOccupancy, required_when: {condition}}}
+tests: {{bounds: [], monotone: []}}
+"""
+        assembly, problems = self.check(tmp_path, text)
+        assert not problems
+        if condition == "{label: [none]}":
+            port = assembly.model.ports["demand"]
+            assert select(assembly.model, assembly.label, {}, "import 'tank'").state(port) is PortState.INACTIVE
+            assert select(assembly.model, assembly.label, {"label": "none"}, "import 'tank'").state(port) is PortState.REQUIRED
+
+    @pytest.mark.parametrize(
+        ("condition", "problem"),
+        [
+            ("{volume_in_liter: [AUTO]}", "declares no sizing law"),
+            ("{volume_in_liter: [none]}", "is a fixed field whose value is 150.0"),
+        ],
+    )
+    def test_an_unreachable_unstated_numeric_condition_is_refused(
+        self, tmp_path: Path, condition: str, problem: str
+    ) -> None:
+        """Catches a numeric condition accepted although no import could ever resolve its fed field to it."""
+        text = Assembly.VALID.replace(
+            "demand: {into: [Tank], partner: MockOccupancy}",
+            f"demand: {{into: [Tank], partner: MockOccupancy, required_when: {condition}}}",
+        )
+        _assembly, problems = self.check(tmp_path, text)
+        assert any("lists volume_in_liter=" in item and problem in item for item in problems)
 
 
 class TestTheExpansionRecordsEveryFault:
@@ -374,7 +455,7 @@ class TestHelpers:
     def test_a_record_out_of_its_sequence_is_refused_and_one_in_it_is_not(self) -> None:
         """Catches ``recorded_sequence_refusal`` missing a record whose components moved, or refusing a file without a record."""
         text = (
-            "schema_version: 3\nname: r\nsetup_kind: demo\ncomponents:\n  A: {{class: a.A, preset: p}}\n  B: {{class: a.B, preset: p}}\n"
+            "schema_version: 6\nname: r\nsetup_kind: demo\ncomponents:\n  A: {{class: a.A, preset: p}}\n  B: {{class: a.B, preset: p}}\n"
             "metadata: {{imports: {{sequence: [{0}], addresses: {{}}}}}}\n"
         )
         refused = recorded_sequence_refusal(parse_energy_system(text.format("B, A")))

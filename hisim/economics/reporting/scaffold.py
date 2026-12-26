@@ -11,10 +11,9 @@ it while `assembly.py` imports them; it imports only `charts.py` from the packag
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import ClassVar, Dict, List, Tuple
 
 from hisim.economics.report_prose import ReportProse
-
 from hisim.economics.reporting.charts import _details, _esc
 
 
@@ -66,7 +65,7 @@ class ReportSections:
     #: The one chart that lives with the audit outputs rather than in the report.
     LEDGER_HEATMAP = ("ledger-heatmap", "Ledger heatmap")
 
-    ORDER = [
+    ORDER: ClassVar = [
         HOW_TO_READ, AT_A_GLANCE, PLAUSIBILITY, INPUT_AUDIT, ASSUMPTIONS, INVESTMENT_BUILD_UP,
         FUNDING, LIFETIMES,
         CASH_FLOW_TIMELINE, CASH_CURVE, LOAN, COST_OF_CREDIT, ENERGY_BILL, ENERGY_BALANCE, CO2,
@@ -96,7 +95,7 @@ class ReportChapters:
     COMPARISON = ("vs-reference", "Comparison with the reference")
 
     #: The common part plus the three story chapters, in page order; each has an authored intro.
-    STORY_ORDER = [THE_BUILDING, OWNER_OCCUPIED, RENTED_OUT, SOCIETY]
+    STORY_ORDER: ClassVar = [THE_BUILDING, OWNER_OCCUPIED, RENTED_OUT, SOCIETY]
     ORDER = STORY_ORDER + [COMPARISON]
     #: Chapters that carry no authored lead-in — see the class docstring.
     WITHOUT_INTRO = (COMPARISON,)

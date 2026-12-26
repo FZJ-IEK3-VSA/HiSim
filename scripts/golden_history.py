@@ -87,10 +87,10 @@ import matplotlib
 matplotlib.use("Agg")  # no display anywhere this runs -- must precede the pyplot import
 
 # pylint: disable=wrong-import-position
-from matplotlib import pyplot as plt  # noqa: E402
-import plotly.graph_objects as go  # type: ignore[import-untyped]  # noqa: E402
-from plotly.offline import get_plotlyjs  # type: ignore[import-untyped]  # noqa: E402
-from plotly.subplots import make_subplots  # type: ignore[import-untyped]  # noqa: E402
+import plotly.graph_objects as go  # type: ignore[import-untyped]
+from matplotlib import pyplot as plt
+from plotly.offline import get_plotlyjs  # type: ignore[import-untyped]
+from plotly.subplots import make_subplots  # type: ignore[import-untyped]
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
@@ -98,12 +98,12 @@ if str(_REPO_ROOT) not in sys.path:
 
 try:  # run as a script from scripts/ ...
     from golden_check import golden_filename  # type: ignore[import-not-found]
-    from golden_kpi_renames import canonical_pair, kpi_renames_for  # type: ignore[import-not-found]
+    from golden_kpi_renames import MemberRenames, canonical_pair, kpi_renames_for  # type: ignore[import-not-found]
     from golden_kpis import ABS_TOL, REL_TOL, leaf_address  # type: ignore[import-not-found]
     from runner import load_config, select_pairs  # type: ignore[import-not-found]
 except ModuleNotFoundError:  # ... or imported as scripts.golden_history (tests)
     from scripts.golden_check import golden_filename
-    from scripts.golden_kpi_renames import canonical_pair, kpi_renames_for
+    from scripts.golden_kpi_renames import MemberRenames, canonical_pair, kpi_renames_for
     from scripts.golden_kpis import ABS_TOL, REL_TOL, leaf_address
     from scripts.runner import load_config, select_pairs
 
@@ -329,7 +329,7 @@ def movement_score(values: Sequence[Optional[float]]) -> float:
     if len(recorded) < 2:
         return 0.0
     scale = next((abs(value) for value in recorded if value != 0), 0.0) or 1.0
-    return sum(abs(b - a) for a, b in zip(recorded, recorded[1:])) / scale
+    return sum(abs(b - a) for a, b in zip(recorded, recorded[1:], strict=False)) / scale
 
 
 def build_panel(kpi: str, values: Sequence[Optional[float]]) -> Panel:
@@ -354,7 +354,7 @@ def build_panel(kpi: str, values: Sequence[Optional[float]]) -> Panel:
         mode = MODE_PERCENT
         plotted = [None if v is None else (v - baseline) / abs(baseline) * 100.0 for v in values]
 
-    moved = any(moved_beyond_tolerance(a, b) for a, b in zip(recorded, recorded[1:]))
+    moved = any(moved_beyond_tolerance(a, b) for a, b in zip(recorded, recorded[1:], strict=False))
     return Panel(kpi, tuple(values), tuple(plotted), mode, baseline, movement_score(values), moved)
 
 
@@ -362,7 +362,8 @@ def leaf_series_id(address: KpiAddress) -> SeriesId:
     """The identity of a leaf-form series: building, tag, name and the source's import, instance, member.
 
     The source's runtime ``name`` (the key's suffix) and its ``assembly`` are left out, so a
-    change of either continues the series.
+    change of either continues the series. A component that was renamed is known by the name it has
+    today (:class:`~scripts.golden_kpi_renames.MemberRenames`).
 
     Args:
         address: The leaf's address.
@@ -373,8 +374,8 @@ def leaf_series_id(address: KpiAddress) -> SeriesId:
     source = address.source
     if source is None:
         return (LEAF_SERIES, address.building, address.tag, address.name, None, None, None)
-    return (LEAF_SERIES, address.building, address.tag, address.name, source.import_key, source.instance,
-            source.member)
+    member, name = MemberRenames.today(source.member, address.name)
+    return (LEAF_SERIES, address.building, address.tag, name, source.import_key, source.instance, member)
 
 
 def parse_snapshot(
@@ -959,7 +960,7 @@ def render_html(history: PairHistory, path: Path, plotly_src: str) -> None:
                 y=[None if value is None else value for value in panel.plotted],
                 customdata=[
                     [subject, "n/a" if raw is None else repr(raw)]
-                    for subject, raw in zip(subjects, panel.values)
+                    for subject, raw in zip(subjects, panel.values, strict=True)
                 ],
                 mode="lines+markers",
                 name=panel.kpi,

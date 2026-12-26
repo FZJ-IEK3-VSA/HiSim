@@ -1,7 +1,7 @@
-"""The explicit building specification: a building stated in full by its description (building description spec, §4.5 to §4.8).
+"""The explicit building specification: a building stated in full by its description .
 
 The tests build a description by hand and from a TABULA row, and check what the model parameters compute from it, what
-the configuration refuses (R1 to R6), what the energy-system reader accepts and refuses inside ``description``, what the
+the configuration refuses, what the energy-system reader accepts and refuses inside ``description``, what the
 realized record states for a TABULA building, and which KPIs an explicit building writes.
 """
 
@@ -13,12 +13,8 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
-from hisim.components.building.description import (
-    BuildingDescription,
-    ElementDescription,
-    OpaqueElementDescription,
-    WindowDescription,
-)
+from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID, ConfigBase, describe_config
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
@@ -147,7 +143,7 @@ class TestAHandWrittenDescription:
         assert (window.area_in_m2, window.azimuth_angle_in_degrees, window.glass_solar_transmittance) == (10.0, 180.0, 0.6)
 
     def test_every_value_names_the_description_as_its_origin(self) -> None:
-        """§4.4: origin ``description``, the description's b, not from a row; the door's report lines say the same."""
+        """Origin ``description``, the description's b, not from a row; the door's report lines say the same."""
         parameters = BuildingModelParameters(_explicit(_hand_written()))
         floor = parameters.element_values()["floor"]
 
@@ -179,40 +175,40 @@ def test_a_tabula_building_stated_as_its_description_has_the_same_model_paramete
 
 @pytest.mark.base
 class TestTheConfigurationRefuses:
-    """R1 to R3 of §4.6, refused when the configuration is built."""
+    """What is refused when the configuration is built."""
 
     def test_both_a_code_and_a_description(self) -> None:
-        """R1: a building is TABULA or explicit, not both."""
+        """A building is TABULA or explicit, not both."""
         with pytest.raises(ValueError, match="not both"):
             BuildingConfig(
                 component_id=ComponentID("Building"), building_code=CODE, building_heat_capacity_class="medium", description=_hand_written()
             )
 
     def test_neither_a_code_nor_a_description(self) -> None:
-        """R1: a building without either has nothing to compute from."""
+        """A building without either has nothing to compute from."""
         with pytest.raises(ValueError, match="not neither"):
             BuildingConfig(component_id=ComponentID("Building"))
 
     @pytest.mark.parametrize("field_name", ["building_heat_capacity_class", *BuildingConfig.TABULA_OVERRIDE_FIELDS])
     def test_a_field_of_the_tabula_specification_beside_a_description(self, field_name: str) -> None:
-        """R2: the class and every override adjust a row, which an explicit building has not."""
+        """The class and every override adjust a row, which an explicit building has not."""
         stated: Dict[str, Any] = {field_name: "medium" if field_name == "building_heat_capacity_class" else 2}
         with pytest.raises(ValueError, match=field_name):
             BuildingConfig(component_id=ComponentID("Building"), description=_hand_written(), **stated)
 
     @pytest.mark.parametrize("heat_capacity_class", [None, "concrete"])
     def test_a_code_without_one_of_the_five_heat_capacity_classes(self, heat_capacity_class: Any) -> None:
-        """R3: the class is mandatory beside a code, and the message lists the five."""
+        """The class is mandatory beside a code, and the message lists the five."""
         with pytest.raises(ValueError, match="'very light', 'light', 'medium', 'heavy', 'very heavy'"):
             BuildingConfig(component_id=ComponentID("Building"), building_code=CODE, building_heat_capacity_class=heat_capacity_class)
 
     def test_a_tabula_derivation_of_an_explicit_building(self) -> None:
         """An explicit building has no row, so the TABULA building derivation refuses it instead of failing inside."""
         with pytest.raises(ValueError, match="names no TABULA code"):
-            BuildingDescription.from_tabula(_explicit(_hand_written()))
+            TabulaBuildingDerivation(_explicit(_hand_written()))
 
     def test_an_apartment_override_that_is_not_a_whole_number(self) -> None:
-        """R3: 1.5 apartments are refused; 2.0 is a whole number and passes."""
+        """1.5 apartments are refused; 2.0 is a whole number and passes."""
         with pytest.raises(ValueError, match="1.5, which must be a whole number"):
             _tabula(number_of_apartments=1.5)
         assert _tabula(number_of_apartments=2.0).number_of_apartments == 2.0
@@ -220,7 +216,7 @@ class TestTheConfigurationRefuses:
 
 @pytest.mark.base
 class TestTheEnergySystemReader:
-    """A ``description`` block in a file: read as a description, refused inside (R5), its technical room pinned (R6)."""
+    """A ``description`` block in a file: read as a description, refused inside, its technical room pinned."""
 
     def test_an_explicit_building_in_a_config_block_and_by_its_constructor_is_built(self, tmp_path: Path) -> None:
         """Both spellings give the same description, and the explicit building writes no TABULA reference KPI."""
@@ -236,28 +232,28 @@ class TestTheEnergySystemReader:
 
     @pytest.mark.parametrize("where", ["description", "window"])
     def test_an_unknown_key_inside_the_description_is_refused(self, tmp_path: Path, where: str) -> None:
-        """R5: a misspelt key inside ``description`` or one of its windows is refused, never ignored."""
+        """A misspelt key inside ``description`` or one of its windows is refused, never ignored."""
         description = _wire_description()
         (description if where == "description" else description["solar_windows"][0])["area_m2"] = 1.0
         with pytest.raises(EnergySystemError, match="area_m2"):
             _build_with_building(tmp_path, {"config": {"description": description, "technical_room_location": "HEATED_ZONE"}})
 
     def test_an_explicit_building_without_its_technical_room_is_refused(self, tmp_path: Path) -> None:
-        """R6: the law that reads the row's cellar refuses an explicit building and names the two locations."""
+        """The law that reads the row's cellar refuses an explicit building and names the two locations."""
         with pytest.raises(EnergySystemError, match="'heated_zone' or 'unheated_space'"):
             _build_with_building(tmp_path, {"config": {"description": _wire_description()}})
 
 
 @pytest.mark.base
 class TestTheRecordView:
-    """§4.8: what a realized record states for a building."""
+    """What a realized record states for a building."""
 
     def test_a_tabula_building_is_stated_as_its_description(self) -> None:
         """The code, the class and the overrides become ``None``; the description's source names all three."""
         config = _tabula(absolute_conditioned_floor_area_in_m2=150.0)
         view = config.record_view()
 
-        assert view.description == BuildingDescription.from_tabula(config)
+        assert view.description == TabulaBuildingDerivation(config).description
         assert view.description is not None
         assert (CODE in view.description.source, "medium" in view.description.source) == (True, True)
         assert "absolute_conditioned_floor_area_in_m2 = 150" in view.description.source

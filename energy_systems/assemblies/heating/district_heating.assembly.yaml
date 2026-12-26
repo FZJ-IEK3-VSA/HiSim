@@ -13,16 +13,16 @@
 # The defaults reproduce household_district_heating_building_sizer (D9): a parameter at its preset's value, AUTO or none
 # writes no config line (G9).
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: heating/district_heating
 description: District heating connection with its controller, feeding the heat distribution directly, for space heating and DHW.
 
 parameters:
   power_in_watt:
-    {type: float, unit: WATT, default: AUTO, range: {min: 3000, max: 30000},
+    {type: float, unit: WATT, default: AUTO, range: {min: 2000, max: 40000},
      description: Contracted connected load; AUTO is the building's heating load.}
-     # range: the substation of a small flat (3 kW) up to the connection of a large old house (30 kW)
+     # range: the request's generator-power box, 2 to 40 kW (D35)
 
 components:
   Controller:
@@ -64,15 +64,15 @@ interface:
 tests:
   # One day at 900 s beside the site partners (the building it heats, its heat distribution without a storage, the
   # cylinder, the district-heat meter). The connection delivers at most its connected load, the largest of the box
-  # 30 kW: powers <= 37.5 kW, per-step energies <= 37.5 kW x 0.25 h, both with a 25 % margin. Water stays liquid.
+  # 40 kW: powers <= 50 kW, per-step energies <= 50 kW x 0.25 h, both with a 25 % margin. Water stays liquid.
   bounds:
     - {output: Generator.WaterOutputShTemperature, unit: CELSIUS, min: 0, max: 100}            # measured 17 to 32 °C
-    - {output: Generator.ThermalOutputShPower, unit: WATT, min: 0, max: 37500}
-    - {output: Generator.ThermalOutputShEnergy, unit: WATT_HOUR, min: 0, max: 9375}
+    - {output: Generator.ThermalOutputShPower, unit: WATT, min: 0, max: 50000}
+    - {output: Generator.ThermalOutputShEnergy, unit: WATT_HOUR, min: 0, max: 12500}
     - {output: Generator.WaterOutputDhwTemperature, unit: CELSIUS, min: 0, max: 100}           # measured 45 to 75 °C
-    - {output: Generator.ThermalOutputDhwPower, unit: WATT, min: 0, max: 37500}
-    - {output: Generator.ThermalOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 9375}
-    - {output: Generator.DistrictHeatDrawn, unit: WATT_HOUR, min: 0, max: 9375}                # SH plus DHW of the step
+    - {output: Generator.ThermalOutputDhwPower, unit: WATT, min: 0, max: 50000}
+    - {output: Generator.ThermalOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: Generator.DistrictHeatDrawn, unit: WATT_HOUR, min: 0, max: 12500}               # SH plus DHW of the step
     - {output: Controller.DeltaTemperatureNeededForSH, unit: CELSIUS, min: 0, max: 80}
       # the lift the distribution asks for, at most its flow temperature over a cold return (measured 0 to 17 K)
     - {output: Controller.DeltaTemperatureNeededForDHW, unit: CELSIUS, min: 0, max: 80}
@@ -87,4 +87,4 @@ tests:
       # 84.0 kWh at 21 kW)
   expect:
     - {kpi: Total energy consumption, member: Generator, min: 66, max: 96}
-      # 80.1 kWh measured at the defaults on the test day (1 January, Aachen), 8.3 kWh of it for DHW
+      # 80.3 kWh measured at the defaults on the test day (1 January, Aachen), 10.0 kWh of it for DHW

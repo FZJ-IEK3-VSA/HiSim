@@ -16,7 +16,7 @@ from typing import Any, ClassVar, Dict, Mapping, Optional, Pattern, Tuple
 from pydantic import BaseModel, ConfigDict, Field
 
 from hisim.energy_system.imports_model import Port
-from hisim.energy_system.model import ComponentEntry
+from hisim.energy_system.model import ComponentEntry, EnergySystemFile
 
 
 class ParameterType(enum.Enum):
@@ -27,6 +27,8 @@ class ParameterType(enum.Enum):
     BOOL = "bool"
     ENUM = "enum"
     STRING = "string"
+    #: A list of mappings, such as the rating points of a unit. The config class of the member it feeds checks the mappings.
+    RECORDS = "records"
 
     @property
     def is_numeric(self) -> bool:
@@ -287,8 +289,8 @@ class AssemblyFile(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    #: The schema version an assembly file is written in.
-    SCHEMA_VERSION: ClassVar[int] = 4
+    #: The schema version an assembly file is written in: the one of the energy-system files.
+    SCHEMA_VERSION: ClassVar[int] = EnergySystemFile.SCHEMA_VERSION
 
     #: The value of ``kind`` that marks an assembly file.
     KIND: ClassVar[str] = "assembly"

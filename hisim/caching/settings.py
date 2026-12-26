@@ -1,12 +1,12 @@
 """Cache settings: the five environment variables the cache client reads, read in one place.
 
-The variables are described in ``roadmap/cache_service_spec.md`` §5 and follow the ``UTSP_URL`` /
-``UTSP_API_KEY`` precedent of a ``.env`` file in the repository root. All of them are optional. With none
+The variables are described in ``roadmap/cache_service_spec.md`` §5 and may be set in a ``.env`` file in the
+repository root. All of them are optional. With none
 set, HiSim uses only its default cache directory and behaves exactly as it did before the cache client
 existed; the server tier is an opt-in on top of that.
 
 ``HISIM_CACHE_DIRECTORIES`` is the one variable that names cache directories, for every run: plain
-HiSim in both modes, the energy-system run, RenoVisor and the economics CLI (owner decision of
+HiSim, the energy-system run, RenoVisor and the economics CLI (owner decision of
 2026-11-25). It is an ordered list, read in order and written to the first writable entry; one entry
 is a single cache directory. The two variables it replaced, ``HISIM_CACHE_DIR`` and
 ``HISIM_CACHE_SHARED_DIR``, are refused when set, so a stale ``.env`` line fails the run instead of
@@ -142,7 +142,7 @@ class CacheSettings:
         )
         return not network_possible
 
-    def resolve_directories(self, explicit_directories: Sequence[str], default_directory: str) -> List[str]:
+    def resolve_directories(self, explicit_directories: Sequence[str], default_directory: Optional[str]) -> List[str]:
         """Return the cache directories a run reads, in order: the explicit list, else the variable's, else the default.
 
         Example: with ``HISIM_CACHE_DIRECTORIES=/seed:/volume``, a run whose parameters list no directories
@@ -156,15 +156,24 @@ class CacheSettings:
 
         Args:
             explicit_directories: ``SimulationParameters.cache_directories``; empty when none were given.
-            default_directory: ``SimulationParameters.cache_dir_path``.
+            default_directory: ``SimulationParameters.cache_dir_path``; ``None`` when there is no default, as for an
+                installed HiSim, which runs from no checkout.
 
         Returns:
             List[str]: at least one directory, in read order; new entries go to the first writable one.
+
+        Raises:
+            CacheSettingsError: If nothing names a directory: no list, no variable and no default.
         """
         if explicit_directories:
             return list(explicit_directories)
         if self.directories:
             return list(self.directories)
+        if default_directory is None:
+            raise CacheSettingsError(
+                "HiSim does not run from a checkout, so it has no default cache directory. Name one in "
+                f"{self.Variables.DIRECTORIES} or in SimulationParameters.cache_directories."
+            )
         return [default_directory]
 
     @classmethod

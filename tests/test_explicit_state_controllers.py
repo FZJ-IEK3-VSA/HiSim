@@ -8,7 +8,7 @@ both for every subclass in ``hisim.components``, found as subclasses of the base
 * **No hidden state.** Each controller runs for one winter day at 900 s in a recorded energy system that names its
   class, with the predefined occupancy profile in place of the local LoadProfileGenerator. After every step, no
   instance attribute other than the base's two state references may differ from its value after
-  ``i_prepare_simulation``. Channels, configuration, simulation parameters and the simulation repository are not
+  ``i_prepare_simulation``. Channels, configuration, simulation parameters and the prepared series are not
   memory and are left out; everything else is compared through deep copies.
 * **The committed state belongs to the published outputs.** In the same run, after every step, :meth:`publish` (or
   :meth:`publish_forced` on a forced step) of the committed state writes exactly the outputs the step converged to.
@@ -33,16 +33,16 @@ import pytest
 from dataclasses_json import dataclass_json
 
 import hisim.components
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_system.executor import build_energy_system
+from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.explicit_state_controller import ExplicitStateController
-from hisim.sim_repository import SimRepository
+from hisim.preparation.store import PreparedSeriesStore
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.setup_rules.kinds import SetupKind
 
 pytestmark = pytest.mark.base
 
@@ -52,8 +52,8 @@ class Memory:
 
     The memory is every instance attribute except the base's two state references, the input and output channels
     (they describe the wiring; a pass writes its values to the step's value vector), the configuration and the
-    simulation parameters (fixed for the run) and the simulation repository (shared by all components). Channels held
-    inside other attributes, such as a part-load helper, are kept by reference, so they compare as the same object.
+    simulation parameters (fixed for the run) and the prepared series (shared by all components). Channels held inside
+    other attributes, such as a part-load helper, are kept by reference, so they compare as the same object.
     """
 
     #: Attribute values that are not the controller's memory.
@@ -62,7 +62,7 @@ class Memory:
         cp.ComponentOutput,
         ConfigBase,
         SimulationParameters,
-        SimRepository,
+        PreparedSeriesStore,
     )
     #: The base's state references, the only attributes that may change.
     STATE_REFERENCES: ClassVar[Tuple[str, ...]] = ("state_at_step_start", "state_of_last_free_pass")
@@ -106,7 +106,7 @@ class Memory:
         if isinstance(first, dict) and isinstance(second, dict):
             return first.keys() == second.keys() and all(cls.equal(first[key], second[key]) for key in first)
         if isinstance(first, (list, tuple)) and isinstance(second, (list, tuple)):
-            return len(first) == len(second) and all(cls.equal(one, other) for one, other in zip(first, second))
+            return len(first) == len(second) and all(cls.equal(one, other) for one, other in zip(first, second, strict=True))
         if type(first) is type(second) and hasattr(first, "__dict__") and not isinstance(first, enum.Enum):
             return first is second or cls.equal(vars(first), vars(second))
         if isinstance(first, float) and isinstance(second, float) and math.isnan(first) and math.isnan(second):
@@ -183,7 +183,7 @@ class ExplicitStateRuns:
         Returns:
             What the day showed for the class.
         """
-        full_name = f"{controller_class.__module__}.{controller_class.__name__}"
+        full_name = recorded_class_path(controller_class)
         naming = [path for path in self.systems() if full_name in path.read_text("utf-8")]
         if not naming:
             pytest.fail(f"no recorded energy system names {full_name}; an explicit-state controller needs one to be checked")
@@ -201,7 +201,7 @@ class ExplicitStateRuns:
             The run of each explicit-state controller class in the system.
         """
         energy_system = self.work / path.name
-        energy_system.write_text(path.read_text("utf-8").replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), "utf-8")
+        energy_system.write_text(path.read_text("utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), "utf-8")
         parameters = SimulationParameters(
             self.START, self.START + datetime.timedelta(days=1), self.SECONDS_PER_TIMESTEP
         )
@@ -260,7 +260,7 @@ class ExplicitStateRuns:
                 last_pass_forced[_key] = force_convergence
                 _calculate(timestep, stsv, force_convergence)
 
-            setattr(wrapped, "calculate_component", calculate)
+            setattr(wrapped, "calculate_component", calculate)  # noqa: B010  # wrap bound method for convergence inspection
         return last_pass_forced
 
     @staticmethod

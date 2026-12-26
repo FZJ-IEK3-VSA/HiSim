@@ -1,22 +1,17 @@
-"""Cost audit table and legacy-parity harness.
+"""Cost audit table.
 
 `cost_audit.csv` audits the inputs: one row per declared cost subject with asset class, size, resolved unit price and
 band, lifetime, price origin and sources, gross investment and subsidies with binding caps; it catches mis-sized
-components and unit mix-ups. `cost_parity_report.csv` compares the legacy `get_cost_capex` results, read only from
-their CSVs, against the new engine per component; it is the evidence for the cutover decision. This is
-verification code on the engine side: it may import the database and evaluator, never the report modules.
+components and unit mix-ups. This is verification code on the engine side: it may import the database and evaluator,
+never the report modules.
 """
 
 from __future__ import annotations
 
 import csv
-import enum
 import os
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, List, Optional
 
-import pandas as pd
-
-from hisim import log
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EvaluationInputs, effective_price_basis_year
 from hisim.economics.input_audit import InputAuditReport, OriginKind, ResolvedInputRow, price_basis
@@ -28,10 +23,9 @@ from hisim.loadtypes import Units
 
 
 class AuditFileNames:
-    """Names of the audit files written next to the results: the input audit and the parity report."""
+    """Names of the audit files written next to the results."""
 
     COST_AUDIT_FILE_NAME = "cost_audit.csv"
-    PARITY_REPORT_FILE_NAME = "cost_parity_report.csv"
 
 
 class AuditThresholds:
@@ -44,7 +38,7 @@ class AuditThresholds:
 
     #: Size above which a declaration is almost certainly a wiring mistake, per size unit.
     #: Keyed by the units `ComponentCostFacts.SUPPORTED_SIZE_UNITS` allows.
-    IMPLAUSIBLE_SIZE_BY_UNIT: Dict[Units, float] = {
+    IMPLAUSIBLE_SIZE_BY_UNIT: ClassVar[Dict[Units, float]] = {
         Units.KILOWATT: 1e3,
         Units.KWH: 1e3,
         Units.SQUARE_METER: 1e3,
@@ -131,9 +125,16 @@ def build_input_audit(
         caps = {}
         if decision:
             for award in decision.applied:
-                bound = [slot for slot, is_bound in award.caps_binding_per_slot.items() if is_bound]
+                bound = (
+                    [slot.value for slot, is_bound in award.caps_binding_per_slot.items() if is_bound]
+                    if award.caps_binding_per_slot is not None
+                    else []
+                )
                 if bound:
                     caps[award.scheme_id] = bound
+        anyway_credit = (
+            result.anyway_credits.get(subject_facts.subject) if result else None
+        )
         rows.append(
             ResolvedInputRow(
                 subject=subject_facts.subject,
@@ -143,7 +144,7 @@ def build_input_audit(
                 origin_kind=origin_kind,
                 override_source=facts.override_source,
                 entry_key=entry.entry_key if entry is not None else None,
-                source_ids=list(entry.source_ids) if entry is not None else [],
+                source_ids=list(entry.cited_source_ids()) if entry is not None else [],
                 unit_price_in_euro=unit_price,
                 lifetime_in_years=lifetime,
                 investment_gross_in_euro=breakdown.investment_gross_in_euro if breakdown else None,
@@ -152,11 +153,9 @@ def build_input_audit(
                 caps_binding_by_scheme=caps,
                 # The anyway (Sowieso) share behind this subject's anyway credit and the cost it
                 # was applied to, so the audited credit is a multiplication the reader can check.
-                anyway_share=(
-                    result.anyway_share_by_subject.get(subject_facts.subject) if result else None
-                ),
+                anyway_share=anyway_credit.share if anyway_credit is not None else None,
                 anyway_basis_in_euro=(
-                    result.anyway_basis_by_subject.get(subject_facts.subject) if result else None
+                    anyway_credit.basis_in_euro if anyway_credit is not None else None
                 ),
                 flags=flags,
             )
@@ -273,173 +272,5 @@ def write_cost_audit(audit: InputAuditReport, result_directory: str) -> str:
     with open(path, "w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file, delimiter=";")
         writer.writerow(header)
-        writer.writerows(rows)
-    return path
-
-
-class LegacyCsvStatus(enum.Enum):
-    """Why a legacy cost CSV produced no table.
-
-    ABSENT is normal for a run with `COMPUTE_CAPEX` off. UNREADABLE means the file exists but could not be parsed, a
-    defect that must not read like a disabled check.
-    """
-
-    ABSENT = "absent"
-    UNREADABLE = "unreadable"
-
-
-def _read_legacy_csv(path: str) -> Union[pd.DataFrame, LegacyCsvStatus]:
-    """Read one legacy cost CSV, read-only, or say why there is none.
-
-    Failures are not fatal, since the parity report is diagnostic, but the reason reaches the caller.
-
-    Args:
-        path: The legacy CSV to read.
-
-    Returns:
-        The parsed table, or the `LegacyCsvStatus` saying why there is none.
-    """
-    if not os.path.isfile(path):
-        return LegacyCsvStatus.ABSENT
-    try:
-        return pd.read_csv(path, sep=";")
-    except (pd.errors.ParserError, OSError) as err:
-        log.warning(f"Parity harness could not read {path}: {err}")
-        return LegacyCsvStatus.UNREADABLE
-
-
-def write_parity_report(
-    inputs: EvaluationInputs,
-    database: CostDatabase,
-    parameters: EconomicParameters,
-    result_directory: str,
-) -> Optional[str]:
-    """Write the shadow-mode parity report: legacy CSV values against the new engine.
-
-    Reads the legacy `investment_cost_co2_footprint.csv` (read-only) by component name and, per declared subject,
-    compares the gross device investment and the investment for the simulated period (investment / lifetime * simulated
-    fraction, the legacy annualization) in the best-estimate slot. A row is flagged `DISCREPANCY` when the delta
-    exceeds 1 % of the legacy value, floored at one cent. A subject unknown to the legacy CSV is reported as `not in
-    legacy CSV`; a subject with neither override nor database entry is skipped. Origin, unit price and lifetime are
-    read from `build_input_audit`'s rows. Discrepancies are evidence of a migration mistake or a bug in the old path,
-    not errors.
-
-    The gross investment is recomputed with the legacy formula rather than taken from
-    `ComponentCostBreakdown.investment_gross_in_euro`, which also includes planning and removal and so would differ as
-    soon as those are non-zero.
-
-    Args:
-        inputs: The declared facts, read from `economic_inputs.json` so they predate the legacy run.
-        database: Cost database to price the new path against.
-        parameters: Economic parameters: country and price basis year.
-        result_directory: Directory holding the legacy CSVs and receiving the report.
-
-    Returns:
-        The path of `cost_parity_report.csv`, or None when the legacy capex CSV is absent (COMPUTE_CAPEX off) or
-            unreadable.
-    """
-    legacy_path = os.path.join(result_directory, "investment_cost_co2_footprint.csv")
-    legacy_csv = _read_legacy_csv(legacy_path)
-    if isinstance(legacy_csv, LegacyCsvStatus):
-        if legacy_csv is LegacyCsvStatus.ABSENT:
-            log.information("Parity report skipped: legacy capex CSV not present (COMPUTE_CAPEX off).")
-        else:
-            log.warning(
-                f"Parity report skipped: the legacy capex CSV {legacy_path} exists but could not be "
-                "read, so this run contributes no parity evidence. This is a defect, not a disabled "
-                "option."
-            )
-        return None
-    capex_df = legacy_csv
-    path = os.path.join(result_directory, AuditFileNames.PARITY_REPORT_FILE_NAME)
-    # Precedence, unit price and lifetime are read from the audit's rows rather than decided again,
-    # so the parity report cannot disagree with the audit. No result is passed: parity compares
-    # declarations with the legacy CSV.
-    audit = build_input_audit(inputs, database, parameters)
-    # Paired by subject, never by position, so a reordered or filtered audit cannot pair one
-    # subject's origin with another's legacy figures.
-    rows_by_subject = {row.subject: row for row in audit.rows}
-    fraction = inputs.simulated_period_fraction
-    rows: List[List[Any]] = []
-    legacy_by_component: Dict[str, Dict[str, float]] = {}
-    for _, row in capex_df.iterrows():
-        name = str(row.get("Component", ""))
-        try:
-            legacy_by_component[name] = {
-                "investment": float(row["Investment [EUR]"]),
-                "lifetime": float(row["Lifetime [Years]"]),
-                "investment_period": float(row["Investment for simulated period [EUR]"]),
-            }
-        except (KeyError, TypeError, ValueError) as err:
-            # Named, not swallowed: a renamed legacy column would otherwise turn every component into a
-            # "not in legacy CSV" row.
-            log.warning(
-                f"Parity harness could not read the legacy capex row for component '{name}' in "
-                f"{legacy_path}: {type(err).__name__}: {err}. The component is reported as not "
-                "present in the legacy CSV."
-            )
-            continue
-    if len(capex_df.index) and not legacy_by_component:
-        log.warning(
-            f"Parity harness parsed none of the {len(capex_df.index)} data rows of {legacy_path}: "
-            "every component will be reported as not present in the legacy CSV, so the report "
-            "compares nothing. The columns the harness reads are most likely no longer the ones "
-            "the legacy path writes."
-        )
-    for subject_facts in inputs.cost_facts:
-        facts = subject_facts.facts
-        audit_row = rows_by_subject.get(subject_facts.subject)
-        legacy = legacy_by_component.get(subject_facts.subject)
-        if audit_row is None:
-            log.warning(
-                f"Parity harness has no input-audit row for the declared subject "
-                f"'{subject_facts.subject}', so it has no new value to compare; the subject is "
-                "left out of the parity report."
-            )
-            continue
-        if audit_row.origin_kind == OriginKind.ORIGIN_UNRESOLVED or audit_row.unit_price_in_euro is None:
-            continue
-        if audit_row.origin_kind == OriginKind.ORIGIN_OVERRIDE:
-            # `.scale(count)` exactly as the engine does it (calculators/context_resolution.py):
-            # an override states the price of one device, and a subject may declare several.
-            new_investment = audit_row.unit_price_in_euro.scale(float(facts.count)).best_estimate
-        else:
-            # The row says DATABASE, so this lookup is the one `build_input_audit` already made and
-            # cannot fail. The entry is needed rather than the row's unit price because sizing is
-            # the entry's own law (`investment_for_size`: absolute, power-law or linear).
-            entry = database.get_device_entry(facts.asset_class, audit.price_basis_year, parameters.country)
-            new_investment = entry.investment_for_size(facts.size).scale(float(facts.count)).best_estimate
-        lifetime = audit_row.lifetime_in_years or 0.0
-        new_period = new_investment / lifetime * fraction if lifetime else 0.0
-        if legacy is None:
-            rows.append([subject_facts.subject, "investment", "", new_investment, "", "not in legacy CSV"])
-            continue
-        delta = new_investment - legacy["investment"]
-        rows.append(
-            [
-                subject_facts.subject,
-                "investment",
-                legacy["investment"],
-                round(new_investment, 2),
-                round(delta, 2),
-                ""
-                if abs(delta) < 0.01 * max(1.0, abs(legacy["investment"]))
-                else "DISCREPANCY (see roadmap/cost_module_issues.md)",
-            ]
-        )
-        delta_period = new_period - legacy["investment_period"]
-        rows.append(
-            [
-                subject_facts.subject,
-                "investment_for_simulated_period",
-                legacy["investment_period"],
-                round(new_period, 2),
-                round(delta_period, 2),
-                "" if abs(delta_period) < 0.01 * max(1.0, abs(legacy["investment_period"])) else "DISCREPANCY",
-            ]
-        )
-    with open(path, "w", newline="", encoding="utf-8") as file:
-        writer = csv.writer(file, delimiter=";")
-        writer.writerow(["Component", "Figure", "Legacy value", "New value", "Delta", "Note"])
         writer.writerows(rows)
     return path

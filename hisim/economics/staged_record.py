@@ -8,16 +8,19 @@ translator states, inside that report under the key `economics_stage`, one plain
 * which measure created which cost subject (`subjects`), which subjects have no price (`unpriced_subjects`), which
   cost nothing (`costless_subjects`), the note each subject's row carries (`subject_notes`) and which reference
   subjects each measure subject replaces (`replaces_subjects`);
+* which of the measures change energy use without HiSim simulating it (`energy_effect_not_simulated`), so that
+  effect is missing from every figure the energy enters (schema version 2);
 * the translator's tables a reader's price quote is checked against (`catalogue`): every catalogue measure id, the
   measures that cost nothing, and per measure the rule that names the subject a quote prices.
 
 Example::
 
-    {"schema_version": 1,
-     "measures": ["heating_system"],
-     "subjects": {"HeatPump": "heating_system", "GenericBoiler": null},
-     "unpriced_subjects": [], "costless_subjects": [], "subject_notes": {},
+    {"schema_version": 2,
+     "measures": ["heating_system", "hydraulic_balancing"],
+     "subjects": {"HeatPump": "heating_system", "GenericBoiler": null, "hydraulic_balancing": "hydraulic_balancing"},
+     "unpriced_subjects": ["hydraulic_balancing"], "costless_subjects": [], "subject_notes": {},
      "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
+     "energy_effect_not_simulated": ["hydraulic_balancing"],
      "catalogue": {"measure_ids": ["heating_system", "..."],
                    "costless_measure_ids": ["temperature_setpoints"],
                    "main_subjects": {"heating_system": {"rule": "asset_class", "asset_classes": ["HeatPump"]}}}}
@@ -30,7 +33,7 @@ directory.
 
 import enum
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Container, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim.loadtypes import ComponentType
 
@@ -79,14 +82,18 @@ class MainSubjectRule:
     Args:
         kind: How the main subject is found.
         asset_classes: For `ASSET_CLASS`, the classes the main subject may be priced as; empty otherwise.
+        may_buy_several: Whether the measure may buy several units of its class in one stage. The first one by name
+            that the stage buys then carries the whole quote. Example: solar arrays on two faces of a roof.
     """
 
     kind: MainSubjectRuleKind
     asset_classes: FrozenSet[ComponentType] = frozenset()
+    may_buy_several: bool = False
 
     #: The JSON keys of one rule.
     RULE_KEY: ClassVar[str] = "rule"
     ASSET_CLASSES_KEY: ClassVar[str] = "asset_classes"
+    MAY_BUY_SEVERAL_KEY: ClassVar[str] = "may_buy_several"
 
     #: What an unresolvable quote is refused with.
     UNRESOLVED_MESSAGE: ClassVar[str] = (
@@ -112,7 +119,7 @@ class MainSubjectRule:
         )
 
     def resolve(
-        self, measure_id: str, stage: int, subjects: Mapping[str, Optional[ComponentType]]
+        self, measure_id: str, stage: int, subjects: Mapping[str, Optional[ComponentType]], bought: Container[str] = ()
     ) -> Tuple[str, Tuple[str, ...]]:
         """Return the main subject of one quoted measure in one stage, and the measure's other subjects.
 
@@ -121,6 +128,7 @@ class MainSubjectRule:
             stage: The stage it is quoted for, for the message.
             subjects: Every subject the translator stamped with the measure among those the stage has -> its asset
                 class, or None for a subject the stage holds no cost facts for (a measure-only subject).
+            bought: The subjects the stage pays for, which a rule with `may_buy_several` chooses from.
 
         Returns:
             `(main subject, the measure's other subjects in the stage, sorted)`.
@@ -142,6 +150,8 @@ class MainSubjectRule:
             matching = sorted(
                 subject for subject, asset_class in subjects.items() if asset_class in self.asset_classes
             )
+            if self.may_buy_several and matching:
+                matching = ([subject for subject in matching if subject in bought] or matching)[:1]
             if len(matching) != 1:
                 raise MainSubjectError(
                     self.UNRESOLVED_MESSAGE.format(
@@ -162,6 +172,8 @@ class MainSubjectRule:
         document: Dict[str, Any] = {self.RULE_KEY: self.kind.value}
         if self.kind is MainSubjectRuleKind.ASSET_CLASS:
             document[self.ASSET_CLASSES_KEY] = sorted(item.value for item in self.asset_classes)
+        if self.may_buy_several:
+            document[self.MAY_BUY_SEVERAL_KEY] = True
         return document
 
     @classmethod
@@ -204,7 +216,7 @@ class MainSubjectRule:
                 "class to find the main subject by."
             )
         try:
-            return cls(kind, frozenset(ComponentType(name) for name in names))
+            return cls(kind, frozenset(ComponentType(name) for name in names), raw.get(cls.MAY_BUY_SEVERAL_KEY) is True)
         except ValueError as error:
             raise StageRecordError(f"{path}.{cls.ASSET_CLASSES_KEY} names an unknown asset class ({error}).") from None
 
@@ -325,6 +337,8 @@ class EconomicsStageRecord:
         costless_subjects: The subjects of a measure that costs nothing to carry out.
         subject_notes: Subject -> the sentence its `by_subject` row carries as `note`.
         replaces_subjects: Measure subject -> the reference subjects it replaces.
+        energy_effect_not_simulated: The measures of `measures` that change energy use without HiSim simulating it:
+            their cost is counted and that effect is not.
         catalogue: The translator's measure tables.
     """
 
@@ -334,13 +348,15 @@ class EconomicsStageRecord:
     costless_subjects: Tuple[str, ...]
     subject_notes: Mapping[str, str]
     replaces_subjects: Mapping[str, List[str]]
+    energy_effect_not_simulated: Tuple[str, ...]
     catalogue: StageCatalogue
 
     #: The key of the record inside the mapping report.
     KEY: ClassVar[str] = "economics_stage"
 
-    #: The one version of the record this engine reads and the translator writes.
-    SCHEMA_VERSION: ClassVar[int] = 1
+    #: The one version of the record this engine reads and the translator writes. Version 2 added
+    #: `energy_effect_not_simulated`, which a version-1 record cannot state.
+    SCHEMA_VERSION: ClassVar[int] = 2
 
     #: The JSON keys of the record.
     SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
@@ -350,6 +366,7 @@ class EconomicsStageRecord:
     COSTLESS_SUBJECTS_KEY: ClassVar[str] = "costless_subjects"
     SUBJECT_NOTES_KEY: ClassVar[str] = "subject_notes"
     REPLACES_SUBJECTS_KEY: ClassVar[str] = "replaces_subjects"
+    ENERGY_EFFECT_NOT_SIMULATED_KEY: ClassVar[str] = "energy_effect_not_simulated"
     CATALOGUE_KEY: ClassVar[str] = "catalogue"
 
     #: What a mapping report without a record is refused with.
@@ -365,6 +382,19 @@ class EconomicsStageRecord:
         "Translate the stage again with this image."
     )
 
+    def __post_init__(self) -> None:
+        """Refuse a measure whose energy effect is said to be missing that the stage does not carry out.
+
+        Raises:
+            StageRecordError: Naming the first such measure.
+        """
+        for measure_id in self.energy_effect_not_simulated:
+            if measure_id not in self.measures:
+                raise StageRecordError(
+                    f"{self._path(self.ENERGY_EFFECT_NOT_SIMULATED_KEY)} names {measure_id!r}, which is not one of "
+                    f"the stage's {self._path(self.MEASURES_KEY)}."
+                )
+
     def to_json(self) -> Dict[str, Any]:
         """Return the record as plain JSON, maps sorted by key, ready to be written into the mapping report."""
         return {
@@ -377,6 +407,7 @@ class EconomicsStageRecord:
             self.REPLACES_SUBJECTS_KEY: {
                 subject: list(self.replaces_subjects[subject]) for subject in sorted(self.replaces_subjects)
             },
+            self.ENERGY_EFFECT_NOT_SIMULATED_KEY: list(self.energy_effect_not_simulated),
             self.CATALOGUE_KEY: self.catalogue.to_json(),
         }
 
@@ -416,6 +447,9 @@ class EconomicsStageRecord:
             ),
             replaces_subjects=StageRecordFields.string_lists(
                 raw.get(cls.REPLACES_SUBJECTS_KEY), cls._path(cls.REPLACES_SUBJECTS_KEY)
+            ),
+            energy_effect_not_simulated=StageRecordFields.strings(
+                raw.get(cls.ENERGY_EFFECT_NOT_SIMULATED_KEY), cls._path(cls.ENERGY_EFFECT_NOT_SIMULATED_KEY)
             ),
             catalogue=StageCatalogue.from_json(raw.get(cls.CATALOGUE_KEY), cls._path(cls.CATALOGUE_KEY)),
         )

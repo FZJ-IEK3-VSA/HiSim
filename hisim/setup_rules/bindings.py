@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, List, Mapping, Optional, Sequence, Tuple,
 
 from hisim.config.introspection import ConstructorInfo
 from hisim.config.presets import constructors_of, presets_of
-from hisim.config.sizing import _AutoSize, sizable_fields
+from hisim.config.sizing import AutoSize, sizable_fields
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.errors import CatalogueRefusal, EnergySystemClassBindingError, EnergySystemErrorId
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
@@ -384,7 +384,7 @@ class AutoOnlyOnASizedField(BindingRule):
             settable = {info.name for info in binding.description.fields if info.name != "component_id"}
             laws = sizable_fields(binding.config_class)
             for key, value in binding.entry.config.items():
-                if key not in settable or value != _AutoSize.WIRE_SPELLING or key in laws:
+                if key not in settable or value != AutoSize.WIRE_SPELLING or key in laws:
                     continue
                 refusal = CatalogueRefusal(
                     EnergySystemErrorId.AUTO_ON_CONCRETE_FIELD,

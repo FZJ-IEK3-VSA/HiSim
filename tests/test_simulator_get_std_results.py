@@ -19,10 +19,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.simulator import Simulator
+from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID
+from hisim.simulator import Simulator
 
 
 def _make_outputs(units: list[lt.Units]) -> list[cp.ComponentOutput]:
@@ -225,7 +224,7 @@ def test_get_std_results_follows_the_declared_aggregation(seconds_per_timestep: 
             component_id=ComponentID("Comp"),
             aggregation=aggregation,
         )
-        for i, (unit, aggregation) in enumerate(zip(units, declared))
+        for i, (unit, aggregation) in enumerate(zip(units, declared, strict=True))
     ]
     stub = SimpleNamespace(
         all_outputs=outputs, _simulation_parameters=SimpleNamespace(seconds_per_timestep=seconds_per_timestep)

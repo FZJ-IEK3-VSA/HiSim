@@ -406,7 +406,7 @@ def test_a_carrier_the_fuel_meter_does_not_price_is_refused_at_the_resolver() ->
     """Wood chips fed into an oil meter are refused, naming both carriers.
 
     The channel is a class-level declaration and therefore cannot know which fuel this instance
-    was configured for, while ``get_cost_opex`` prices everything the instance measures as that
+    was configured for, while the cost engine prices everything the instance measures as that
     one fuel. Without this check the wood chips would be summed, billed at the oil price, given
     the oil emission factor and reported as a perfectly ordinary result. The refusal reaches the
     author as an ordinary located wiring error, because the resolver translates it.

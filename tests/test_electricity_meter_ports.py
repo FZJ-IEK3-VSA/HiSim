@@ -12,24 +12,19 @@ household setup does, and drive one step of the meter by hand with chosen port v
 occupancy is needed.
 """
 
+import math
 from pathlib import Path
 from typing import Dict, List, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import simulator as sim
-from hisim.components import advanced_battery_bslib, controller_l2_energy_management_system, electricity_meter
-from hisim.components import advanced_ev_battery_bslib, generic_car
+from hisim import component as cp, loadtypes as lt, simulator as sim
+from hisim.components import advanced_battery_bslib, advanced_ev_battery_bslib, controller_l2_energy_management_system, electricity_meter, generic_car
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext
-from hisim.simulationparameters import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulationparameters import SimulationParameters
 
 
 class MeteredHouse:
@@ -73,7 +68,11 @@ class MeteredHouse:
             my_simulation_parameters=parameters, config=heat_pump_config
         )
         battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
-            SizingContext(pv_peak_power_in_watt=(5000.0,), technical_room_location=lt.InstallationLocation.UNHEATED_SPACE)
+            SizingContext(
+                household_electricity_consumption_in_kwh_per_year=4_000.0,
+                pv_peak_power_in_watt=(5000.0,),
+                technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
+            )
         )
         self.battery = advanced_battery_bslib.Battery(my_simulation_parameters=parameters, config=battery_config)
         self.meter = electricity_meter.ElectricityMeter(
@@ -217,22 +216,23 @@ def test_a_port_fed_through_the_channel_of_the_other_role_is_refused(tmp_path: P
 def test_the_meter_sums_its_readings_exactly_rounded_whatever_order_they_were_wired_in(tmp_path: Path) -> None:
     """Each channel's total is the exactly rounded sum of its readings, which does not depend on their order.
 
-    Catches a meter that sums in wiring order: a Python setup, its recorded twin and its composed file wire the same
-    inputs in different orders, and floating-point addition is not associative, so their grid columns would differ in
-    the last bits (the composed twin gate compares them bit for bit). With 0.1, 0.2 and 0.3 W a left-to-right sum (Python 3.11's
-    ``sum``, which CI runs; 3.12 compensates) gives 0.6000000000000001 W, the exactly rounded sum 0.6 W.
+    Catches a meter that sums in wiring order or with built-in ``sum``: a Python setup, its recorded twin and its
+    composed file wire the same inputs in different orders, and floating-point addition is not associative, so their
+    grid columns would differ in the last bits (the composed twin gate compares them bit for bit). With 1.0, 2**-53
+    and 2**53 W the exactly rounded sum is 2**53 + 2 W, while Python 3.11's ``sum`` drops the 1 W and Python 3.12's
+    compensated ``sum`` drops the 2**-53 W when its error term absorbs the 1 W, so both give 2**53 W.
     """
+    port_values_in_watt = {
+        ("HeatPump", "ElectricalInputPowerBrinePump"): 1.0,
+        ("HeatPump", "ElectricalInputPowerDHW"): 2.0**-53,
+        ("HeatPump", "ElectricalInputPowerForCooling"): 2.0**53,
+    }
     house = MeteredHouse(tmp_path)
     house.wire()
-    published = house.step(
-        {
-            ("HeatPump", "ElectricalInputPowerSH"): 0.1,
-            ("HeatPump", "ElectricalInputPowerForCooling"): 0.2,
-            ("HeatPump", "ElectricalInputPowerBrinePump"): 0.3,
-        }
-    )
-    assert (0.1 + 0.2) + 0.3 != 0.6
-    assert published["ElectricityConsumptionInWatt"] == 0.6
+    published = house.step(port_values_in_watt)
+    exact_total_in_watt = math.fsum(port_values_in_watt.values())
+    assert sum(port_values_in_watt.values()) != exact_total_in_watt
+    assert published["ElectricityConsumptionInWatt"] == exact_total_in_watt
 
 
 @pytest.mark.base
@@ -248,9 +248,7 @@ def test_the_car_battery_s_charging_is_read_and_its_discharge_into_the_car_is_no
     car_battery = advanced_ev_battery_bslib.CarBattery(
         my_simulation_parameters=parameters, config=advanced_ev_battery_bslib.CarBatteryConfig.preset_standard("CarBattery")
     )
-    car_config = generic_car.CarConfig.for_household(name="Car", household_name="CHR01", car_name="SmallCar")
-    car_config.occupancy_identity = "profile of the test"
-    car = generic_car.Car(my_simulation_parameters=parameters, config=car_config)
+    car = generic_car.Car(my_simulation_parameters=parameters, config=generic_car.CarConfig.preset_electric("Car"))
     reads = [(entry.source_component_field_name, entry.source_tags) for entry in house.meter.default_connections_for(car_battery)]
     assert reads == [("AcBatteryChargingPower", [lt.ComponentType.CAR_BATTERY, CONSUMPTION])]
     assert not house.meter.default_connections_for(car)

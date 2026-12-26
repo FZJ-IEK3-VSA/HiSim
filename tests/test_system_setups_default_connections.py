@@ -1,21 +1,26 @@
-"""Test for system setup default connections."""
+"""Test for the default_connections energy system."""
 
 from pathlib import Path
 
 import pytest
 
-from tests import functions_for_testing as fft
-from hisim import hisim_main
 from hisim import utils
+from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
+from tests import functions_for_testing as fft
+
+ENERGY_SYSTEM_YAML: Path = (
+    Path(__file__).resolve().parents[1] / "energy_systems" / "default_connections.energy_system.yaml"
+)
 
 
 @pytest.mark.system_setups
 @utils.measure_execution_time
-def test_basic_household_with_default_connections() -> None:
-    """Test that the basic household system setup runs with default component connections.
+def test_basic_household_with_default_connections(tmp_path: Path) -> None:
+    """Test that the default_connections energy system runs with default component connections.
 
-    Verifies that the system setup defined in `../system_setups/default_connections.py`
+    Verifies that the energy system defined in ``energy_systems/default_connections.energy_system.yaml``
     executes successfully using default connection configurations for a one-day simulation
     with 60-second timesteps. Beyond merely running without raising, the test pins the
     concrete outcome: the simulator populates the result directory, writes its
@@ -25,19 +30,22 @@ def test_basic_household_with_default_connections() -> None:
     than only writing a completion flag, which distinguishes a real, completed run from a
     silent no-op.
     """
-    path = "../system_setups/default_connections.py"
-
     # The shared helper switches on the KPI and cost options, so this exercises post-processing
     # rather than only the timestep loop. CSV export is added on top because this test also asserts
     # that result data was actually emitted, not just a ``finished.flag`` marker.
     simulation_parameters = fft.SetupTestParameters.one_day_with_kpis()
+    simulation_parameters.result_directory = str(tmp_path / "results")
     simulation_parameters.post_processing_options.extend(
         [
             PostProcessingOptions.EXPORT_TO_CSV,
             PostProcessingOptions.EXPORT_RESULTS_IN_ONE_FILE,
         ]
     )
-    hisim_main.main(path, simulation_parameters)
+    with CalculationScope.open(
+        label=str(ENERGY_SYSTEM_YAML),
+        run_directory=simulation_parameters.result_directory,
+    ):
+        simulate_energy_system(ENERGY_SYSTEM_YAML, simulation_parameters)
 
     # The simulator populates ``result_directory`` while preparing the run (it mutates the
     # same SimulationParameters instance passed in above) and writes a ``finished.flag`` file

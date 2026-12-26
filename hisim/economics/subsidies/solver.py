@@ -8,20 +8,11 @@ admissible combination worth most to the applicant (`solve_cumulation`). It also
 
 from __future__ import annotations
 
-from dataclasses import replace
-from typing import (
-    Callable,
-    ClassVar,
-    Dict,
-    FrozenSet,
-    List,
-    Optional,
-    Tuple,
-)
+from dataclasses import dataclass, replace
+from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
 
+from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.financing import loan_principal_in_euro
-from hisim.economics.uncertainty import UncertainValue
-
 from hisim.economics.subsidies.assessment import (
     EligibilityStatus,
     MeasureForSubsidy,
@@ -47,6 +38,41 @@ from hisim.economics.subsidies.catalog import (
     TieredPerUnitBenefit,
 )
 from hisim.economics.subsidies.context import SubsidyDataError
+from hisim.economics.uncertainty import PerSlot, UncertainValue
+from hisim.loadtypes import ComponentType, Units
+
+#: The three per-slot cap ratios of :func:`_overall_cap_ratios`.
+CapRatios = PerSlot[float]
+
+
+@dataclass(frozen=True)
+class StagePurchases:
+    """The sizes one stage buys of each asset class, for a grant that is paid once however many units are bought.
+
+    Example: a grant for the first 4 kW of solar arrays goes to arrays of 2 kW and 3 kW in proportion to their size.
+
+    Attributes:
+        bought: The size bought in the stage, by asset class and unit.
+        paid: The part of it that costs something. A reader's quote for two arrays prices the first and leaves the
+            second at zero, and a grant cannot be more than the price it is for, so the first gets the whole grant.
+    """
+
+    bought: Mapping[Tuple[ComponentType, Units], float]
+    paid: Mapping[Tuple[ComponentType, Units], float]
+
+    @staticmethod
+    def costs_nothing(facts: ComponentCostFacts) -> bool:
+        """Return whether the purchase is stated to cost nothing because another subject's price includes it."""
+        price = facts.purchase_cost_override_in_euro
+        return price is not None and price.maximum <= 0.0
+
+    def shared_amount_in_euro(self, benefit: Union[PerUnitBenefit, TieredPerUnitBenefit], facts: ComponentCostFacts) -> float:
+        """Return one unit's part of the grant for everything the stage buys of its class; nothing for one of size zero or without a price."""
+        key = (facts.asset_class, facts.size_unit)
+        size = facts.size * facts.count
+        if facts.is_not_installed() or self.costs_nothing(facts):
+            return 0.0
+        return benefit.amount_for(self.bought.get(key, size)) * size / self.paid.get(key, size)
 
 
 class CumulationLimits:
@@ -66,7 +92,7 @@ class CumulationLimits:
 
 def _eligible_cost_basis(
     scheme: SubsidyScheme, measure: MeasureForSubsidy, context: SubsidyContext
-) -> Tuple[UncertainValue, Dict[str, bool]]:
+) -> Tuple[UncertainValue, PerSlot[bool]]:
     """Return the eligible cost of a scheme for a measure per slot, with per-slot cap-binding flags.
 
     The eligible cost is the part of the measure's year-0 gross cost a scheme pays on. The steps run in this order: sum
@@ -81,8 +107,8 @@ def _eligible_cost_basis(
         context: The building context, read for the residential share and the dwelling-unit count.
 
     Returns:
-        The eligible-cost band in euro, and a ``{"low"/"best_estimate"/"high": bool}`` map saying in which slots the
-            cap was binding (computed before clamping).
+        The eligible-cost band in euro, and a per-slot flag saying in which worlds the cap was binding (computed
+            before clamping).
     """
     basis = UncertainValue.sum(
         measure.cost_by_category.get(category, UncertainValue.exact(0.0))
@@ -95,13 +121,9 @@ def _eligible_cost_basis(
         if share is not None:
             basis = basis.scale(share)
     cap = scheme.eligible_cost.cap_for_units(context.building.dwelling_units)
-    binding = {"low": False, "best_estimate": False, "high": False}
+    binding = PerSlot(False, False, False)
     if cap is not None:
-        binding = {
-            "low": basis.minimum > cap,
-            "best_estimate": basis.best_estimate > cap,
-            "high": basis.maximum > cap,
-        }
+        binding = basis.per_slot().map(lambda value: value > cap)
         basis = basis.clamp_upper(UncertainValue.exact(cap))
     return basis, binding
 
@@ -116,11 +138,7 @@ def _share_benefit(scheme: SubsidyScheme) -> ShareBenefit:
     return scheme.benefit
 
 
-#: The three cap ratios of :func:`_overall_cap_ratios`, in slot order LOW, BEST_ESTIMATE, HIGH.
-CapRatios = Tuple[float, float, float]
-
-
-def _overall_cap_ratios(total_upfront: UncertainValue, cap: UncertainValue) -> CapRatios:
+def _overall_cap_ratios(total_upfront: UncertainValue, cap: UncertainValue) -> PerSlot[float]:
     """Return how much of the upfront support survives the overall state-aid cap, per slot.
 
     Each slot is a coherent world: in the LOW world both the support and the cap (a share of that world's gross cost)
@@ -133,14 +151,10 @@ def _overall_cap_ratios(total_upfront: UncertainValue, cap: UncertainValue) -> C
             return 1.0
         return min(1.0, max(0.0, cap_slot) / total_slot)
 
-    return (
-        ratio(total_upfront.minimum, cap.minimum),
-        ratio(total_upfront.best_estimate, cap.best_estimate),
-        ratio(total_upfront.maximum, cap.maximum),
-    )
+    return total_upfront.per_slot().zip(cap.per_slot(), ratio)
 
 
-def _scaled_to_cap(amount: UncertainValue, ratios: CapRatios) -> UncertainValue:
+def _scaled_to_cap(amount: UncertainValue, ratios: PerSlot[float]) -> UncertainValue:
     """Apply the per-slot cap ratios to one award while keeping its band ordered.
 
     The ratios need not be monotone across slots: the cap grows with the gross cost, while a statutory lump sum does
@@ -150,14 +164,13 @@ def _scaled_to_cap(amount: UncertainValue, ratios: CapRatios) -> UncertainValue:
     basis. A slot may give up support it would have received alone, which is the conservative direction. With monotone
     ratios, as in every shipped catalog, the result equals the plain per-slot product.
     """
-    low_ratio, best_estimate_ratio, high_ratio = ratios
-    maximum = amount.maximum * high_ratio
-    best_estimate = min(amount.best_estimate * best_estimate_ratio, maximum)
-    minimum = min(amount.minimum * low_ratio, best_estimate)
+    maximum = amount.maximum * ratios.high
+    best_estimate = min(amount.best_estimate * ratios.best_estimate, maximum)
+    minimum = min(amount.minimum * ratios.low, best_estimate)
     return UncertainValue(best_estimate=best_estimate, minimum=minimum, maximum=maximum)
 
 
-def _apply_overall_cap(award: SubsidyAward, ratios: CapRatios) -> None:
+def _apply_overall_cap(award: SubsidyAward, ratios: PerSlot[float]) -> None:
     """Scale one award to the state-aid cap and keep its stated rate consistent with the capped amount.
 
     An award's recorded factors must multiply to the euros it pays, so a report can print `rate x basis = amount`. The
@@ -189,6 +202,7 @@ def _combination_awards(
     measure: MeasureForSubsidy,
     context: SubsidyContext,
     overall_cap_share: Optional[float],
+    stage_purchases: Optional[StagePurchases] = None,
 ) -> List[SubsidyAward]:
     """Value one admissible combination of schemes in all three slots.
 
@@ -208,6 +222,7 @@ def _combination_awards(
         measure: The measure being funded, supplying the cost and its size.
         context: The building context the eligible-cost rules read.
         overall_cap_share: The catalog's state-aid ceiling as a share of gross cost, or ``None`` for no ceiling.
+        stage_purchases: What the stage buys, for a scheme shared by all of it; None values the measure alone.
 
     Returns:
         One award per scheme, in nominal year-0 euro per slot. A loan or VAT award may be zero-valued, since it carries
@@ -228,7 +243,7 @@ def _combination_awards(
         rate_caps = [scheme.combined_rate_cap for scheme in group_schemes if scheme.combined_rate_cap is not None]
         capped_rate = min([total_rate] + rate_caps)
         scale_down = capped_rate / total_rate if total_rate > 0 else 0.0
-        for scheme, scheme_rate in zip(group_schemes, rates):
+        for scheme, scheme_rate in zip(group_schemes, rates, strict=True):
             basis, binding = _eligible_cost_basis(scheme, measure, context)
             rate = scheme_rate * scale_down
             awards.append(
@@ -281,6 +296,8 @@ def _combination_awards(
                     f"sized in {measure.facts.size_unit.value!r}; the amount cannot be priced on that size."
                 )
             amount = UncertainValue.exact(benefit.amount_for(measure.facts.size))
+            if scheme.aggregate_over_subjects_in_stage and stage_purchases is not None:
+                amount = UncertainValue.exact(stage_purchases.shared_amount_in_euro(benefit, measure.facts))
             awards.append(
                 SubsidyAward(
                     scheme_id=scheme.id,
@@ -342,7 +359,7 @@ def _combination_awards(
         cap = gross.scale(overall_cap_share)
         total_upfront = UncertainValue.sum(award.upfront_amount for award in awards)
         ratios = _overall_cap_ratios(total_upfront, cap)
-        if any(ratio < 1.0 for ratio in ratios):
+        if any(ratio < 1.0 for ratio in ratios.values()):
             for award in awards:
                 _apply_overall_cap(award, ratios)
     # The friendly name travels with the award, because the report that shows it is often built
@@ -456,6 +473,7 @@ def scheme_maximum(
     context: SubsidyContext,
     overall_cap_share: Optional[float],
     financed_share: float = 1.0,
+    stage_purchases: Optional[StagePurchases] = None,
 ) -> SchemeMaximum:
     """Return the most one scheme can pay for one measure on its own, whatever its eligibility verdict.
 
@@ -483,6 +501,7 @@ def scheme_maximum(
         overall_cap_share: The catalog's state-aid ceiling, or None.
         financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]; 1.0 when a
             solve states no financing plan, so the principal is the whole measure cost.
+        stage_purchases: What the stage buys, for a scheme shared by all of it; None values the measure alone.
 
     Returns:
         The maximum as a positive band in nominal year-0 euro, or None with the reason.
@@ -491,7 +510,7 @@ def scheme_maximum(
     unstated = _unstated_maximum_note(scheme, measure)
     if unstated is not None:
         return SchemeMaximum(amount_in_euro=None, note=unstated)
-    award = _combination_awards([scheme], measure, context, overall_cap_share)[0]
+    award = _combination_awards([scheme], measure, context, overall_cap_share, stage_purchases)[0]
     if isinstance(benefit, LoanTermsBenefit):
         if not benefit.repayment_grant_rate:
             return SchemeMaximum(amount_in_euro=None, note=SchemeMaximumNotes.SOFT_LOAN)
@@ -564,6 +583,32 @@ def _support_value(
     return value
 
 
+def _support_values_by_slot(
+    awards: List[SubsidyAward],
+    measure: MeasureForSubsidy,
+    discount: Callable[[int], float],
+    slot_getters: PerSlot[Callable[[UncertainValue], float]],
+    financed_share: float,
+) -> PerSlot[float]:
+    """Return one combination's discounted support in each world."""
+    return PerSlot(
+        low=_support_value(awards, measure, discount, slot_getters.low, financed_share),
+        best_estimate=_support_value(
+            awards, measure, discount, slot_getters.best_estimate, financed_share
+        ),
+        high=_support_value(awards, measure, discount, slot_getters.high, financed_share),
+    )
+
+
+def _keep_better(
+    incumbent: Optional[Tuple[float, str]], candidate: float, key: str
+) -> Optional[Tuple[float, str]]:
+    """Return the better of an incumbent and a candidate support value, with its combination key."""
+    if incumbent is None or candidate > incumbent[0] + 1e-9:
+        return candidate, key
+    return incumbent
+
+
 def _check_cumulation_size(count: int, what: str) -> None:
     """Refuse a subset enumeration that would be too large for the cumulation solver.
 
@@ -592,6 +637,7 @@ def solve_cumulation(
     discount: Callable[[int], float],
     admits: Optional[Callable[[str], bool]] = None,
     financed_share: float = 1.0,
+    stage_purchases: Optional[StagePurchases] = None,
 ) -> SubsidyDecision:
     """Pick the best admissible combination of ELIGIBLE schemes for one measure and report everything.
 
@@ -617,6 +663,7 @@ def solve_cumulation(
         financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]. The repayment
             grant is valued on that principal. A solve without a financing plan uses 1.0, so the grant is valued on
             the whole net measure cost.
+        stage_purchases: What the stage buys, for a scheme shared by all of it; None values the measure alone.
 
     Returns:
         The :class:`SubsidyDecision` with the chosen awards, rejected and undetermined schemes, the optimistic bound,
@@ -648,7 +695,7 @@ def solve_cumulation(
 
     for assessment in assessments:
         decision.maximum_by_scheme[assessment.scheme.id] = scheme_maximum(
-            assessment.scheme, measure, context, catalog.overall_cap_share, financed_share
+            assessment.scheme, measure, context, catalog.overall_cap_share, financed_share, stage_purchases
         )
 
     def admissible(combination: List[SubsidyScheme]) -> bool:
@@ -668,37 +715,39 @@ def solve_cumulation(
     best_value = float("-inf")
     best_combination: List[SubsidyScheme] = []
     best_awards: List[SubsidyAward] = []
-    best_per_slot: Dict[str, Optional[str]] = {}
-    slot_getters = {
-        "low": lambda value: value.maximum,  # optimistic world: max support
-        "best_estimate": lambda value: value.best_estimate,
-        "high": lambda value: value.minimum,
-    }
-    best_by_slot: Dict[str, Tuple[float, str]] = {}
+    slot_getters = PerSlot(
+        low=lambda value: value.maximum,  # optimistic world: max support
+        best_estimate=lambda value: value.best_estimate,
+        high=lambda value: value.minimum,
+    )
+    best_by_slot: PerSlot[Optional[Tuple[float, str]]] = PerSlot(None, None, None)
     count = len(eligible)
     for mask in range(1 << count):
         combination = [eligible[index] for index in range(count) if mask & (1 << index)]
         if not admissible(combination):
             continue
-        awards = _combination_awards(combination, measure, context, catalog.overall_cap_share)
+        awards = _combination_awards(combination, measure, context, catalog.overall_cap_share, stage_purchases)
         key = "|".join(sorted(scheme.id for scheme in combination)) or "<none>"
-        best_estimate_value = 0.0
-        for slot_name, getter in slot_getters.items():
-            slot_value = _support_value(awards, measure, discount, getter, financed_share)
-            if slot_name == "best_estimate":
-                best_estimate_value = slot_value
-            if slot_name not in best_by_slot or slot_value > best_by_slot[slot_name][0] + 1e-9:
-                best_by_slot[slot_name] = (slot_value, key)
+        slot_values = _support_values_by_slot(
+            awards, measure, discount, slot_getters, financed_share
+        )
+        best_estimate_value = slot_values.best_estimate
+        best_by_slot = PerSlot(
+            low=_keep_better(best_by_slot.low, slot_values.low, key),
+            best_estimate=_keep_better(
+                best_by_slot.best_estimate, slot_values.best_estimate, key
+            ),
+            high=_keep_better(best_by_slot.high, slot_values.high, key),
+        )
         if best_estimate_value > best_value + 1e-9:
             best_value, best_combination, best_awards = best_estimate_value, combination, awards
     if best_value == float("-inf"):
         best_value = 0.0
     chosen_key = "|".join(sorted(scheme.id for scheme in best_combination)) or "<none>"
-    for slot_name in ("low", "high"):
-        slot_best = best_by_slot.get(slot_name)
-        best_per_slot[slot_name] = slot_best[1] if slot_best and slot_best[1] != chosen_key else None
     decision.applied = best_awards
-    decision.other_slot_optimal_combination = best_per_slot
+    decision.other_slot_optimal_combination = best_by_slot.map(
+        lambda slot_best: slot_best[1] if slot_best and slot_best[1] != chosen_key else None
+    )
     # The objective value the choice was made on, published rather than recomputed downstream.
     decision.discounted_support_in_euro = best_value
     # Optimistic upper bound over undetermined schemes: value if they all were eligible too.
@@ -719,10 +768,10 @@ def solve_cumulation(
             combination = [optimistic[index] for index in range(opt_count) if mask & (1 << index)]
             if not admissible(combination):
                 continue
-            awards = _combination_awards(combination, measure, context, catalog.overall_cap_share)
+            awards = _combination_awards(combination, measure, context, catalog.overall_cap_share, stage_purchases)
             best_optimistic = max(
                 best_optimistic,
-                _support_value(awards, measure, discount, slot_getters["best_estimate"], financed_share),
+                _support_value(awards, measure, discount, slot_getters.best_estimate, financed_share),
             )
         decision.undetermined_upper_bound_in_euro = max(0.0, best_optimistic - best_value)
     return decision

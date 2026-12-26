@@ -12,6 +12,7 @@ import enum
 import gzip
 import json
 import math
+import os
 import subprocess
 import sys
 import types
@@ -21,11 +22,10 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 import numpy as np
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.config import ComponentID
+from hisim import component as cp, loadtypes as lt
 from hisim.component_trace import trace
 from hisim.component_trace.snapshot import StateSnapshot
+from hisim.config import ComponentID
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader, run_energy_system
 from hisim.simulationparameters import ComponentTraceSettings, ComponentTraceSettingsError, SimulationParameters
@@ -67,7 +67,8 @@ def stand_in_wrapper(name: str) -> types.SimpleNamespace:
 def run_diff_command(first: Path, second: Path) -> int:
     """The exit code of ``python -m hisim.component_trace diff-traces first second``."""
     command = [sys.executable, "-m", "hisim.component_trace", "diff-traces", str(first), str(second)]
-    return subprocess.run(command, cwd=REPOSITORY, capture_output=True, check=False).returncode
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    return subprocess.run(command, cwd=REPOSITORY, env=env, capture_output=True, check=False).returncode
 
 
 @pytest.mark.base

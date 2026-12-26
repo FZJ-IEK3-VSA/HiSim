@@ -11,22 +11,18 @@ Each test states the failure mode it catches.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import pandas as pd
 import pytest
-from dataclasses_json import dataclass_json
 
-from hisim.component import CapexCostDataClass, Component, ComponentOutput, OpexCostDataClass
+from hisim.component import Component, ComponentOutput
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.transformer_rectifier import Transformer, TransformerConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.loadtypes import ComponentType, InandOutputType, LoadTypes, Units
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation import opex_calculation
-from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
+from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -292,24 +288,22 @@ def test_two_components_of_different_classes_keep_both_their_kpi_entries() -> No
 
 
 @pytest.mark.base
-def test_a_qualified_fuel_meter_entry_is_still_read_into_the_general_costs() -> None:
-    """Catches qualification zeroing the general fuel costs and emissions KPIs.
+def test_every_meter_of_a_building_is_read_into_the_purchased_energy() -> None:
+    """Catches a meter that is not found because the key of its KPI names the meter, and a figure read from the wrong KPI.
 
-    The general cost and emission KPIs read the meters' entries out of the collection, and doing
-    that by collection key would miss every meter, since a component KPI's key carries its
-    source: the fuel costs would silently become 0. The lookup matches the entry's own name.
+    The meters are read, not checked against each other. 100 kWh of electricity are used, half of it stated as own, with 200 kWh
+    of gas and 100 kWh of oil; the meters say that 40, 150 and 100 kWh were bought. So 40 + 150 + 100 kWh are bought, and
+    (50 % of 100 + 25 % of 200 + 0 % of 100) / 400 kWh = 25 % of the building's energy is its own.
     """
     building = "BUI1"
     preparation = _bare_preparation(building)
     preparation.kpi_collection_dict_unsorted[building] = {
         **_keyed(
             [
-                _component_entry(name, value, "FuelMeter", unit=unit, tag=KpiTagEnumClass.FUEL_METER)
-                for name, unit, value in (
-                    ("OPEX - Energy costs", "EUR", 50.14),
-                    ("OPEX - CO2 Footprint", "kg", 169.63),
-                    ("Total energy consumption", "kWh", 605.83),
-                )
+                _component_entry("Total energy from grid", 40.0, "ElectricityMeter", unit="kWh", tag=KpiTagEnumClass.ELECTRICITY_METER),
+                _component_entry("Total gas demand from grid", 150.0, "GasMeter", unit="kWh", tag=KpiTagEnumClass.GAS_METER),
+                _component_entry("Total gas consumption", 200.0, "GasMeter", unit="kWh", tag=KpiTagEnumClass.GAS_METER),
+                _component_entry("Total energy consumption", 100.0, "OilMeter", unit="kWh", tag=KpiTagEnumClass.FUEL_METER),
             ]
         ),
         "Self-sufficiency rate according to solar htw berlin": KpiEntry(
@@ -320,35 +314,30 @@ def test_a_qualified_fuel_meter_entry_is_still_read_into_the_general_costs() -> 
         ).to_dict(),
     }
 
-    preparation.read_opex_and_capex_costs_from_results(building_object=building)
+    preparation.compute_purchased_energy_and_self_sufficiency(building_object=building)
 
     collected = preparation.kpi_collection_dict_unsorted[building]
-    assert collected["Costs of other heating fuels for simulated period"]["value"] == 50.14
-    assert collected["CO2 footprint of other heating fuels for simulated period"]["value"] == 169.63
+    assert collected["Purchased energy consumption for simulated period"]["value"] == pytest.approx(290.0)
+    assert collected["Total energy self-suffiency rate"]["value"] == pytest.approx(25.0)
 
 
 @pytest.mark.base
-def test_two_fuel_meters_of_one_building_both_reach_the_general_costs() -> None:
-    """Catches a building's second meter being dropped from the general cost and emission KPIs.
+def test_two_fuel_meters_of_one_building_both_reach_the_purchased_energy() -> None:
+    """Catches a building's second meter being dropped from the purchased-energy KPI.
 
     A building can run two meters of one tag -- an oil and a pellet meter heating it together --
-    and each keeps its own entry under its source-qualified key, so both reach the cost reader.
-    Assigning each value made the last meter read stand for all of them; the general KPIs are
+    and each keeps its own entry under its source-qualified key, so both reach the reader.
+    Assigning each value made the last meter read stand for all of them; the general KPI is
     the sum over the meters.
     """
     building = "BUI1"
     preparation = _bare_preparation(building)
     meter_entries = _keyed(
         [
-            _component_entry(name, value, source, unit=unit, tag=KpiTagEnumClass.FUEL_METER)
-            for source, costs_in_euro, co2_in_kg, energy_in_kwh in (
-                ("OilMeter", 50.14, 169.63, 605.83),
-                ("PelletMeter", 20.0, 30.0, 100.0),
-            )
-            for name, unit, value in (
-                ("OPEX - Energy costs", "EUR", costs_in_euro),
-                ("OPEX - CO2 Footprint", "kg", co2_in_kg),
-                ("Total energy consumption", "kWh", energy_in_kwh),
+            _component_entry("Total energy consumption", energy_in_kwh, source, unit="kWh", tag=KpiTagEnumClass.FUEL_METER)
+            for source, energy_in_kwh in (
+                ("OilMeter", 605.83),
+                ("PelletMeter", 100.0),
             )
         ]
     )
@@ -362,11 +351,11 @@ def test_two_fuel_meters_of_one_building_both_reach_the_general_costs() -> None:
         ).to_dict(),
     }
 
-    preparation.read_opex_and_capex_costs_from_results(building_object=building)
+    preparation.compute_purchased_energy_and_self_sufficiency(building_object=building)
 
     collected = preparation.kpi_collection_dict_unsorted[building]
-    assert collected["Costs of other heating fuels for simulated period"]["value"] == pytest.approx(70.14)
-    assert collected["CO2 footprint of other heating fuels for simulated period"]["value"] == pytest.approx(199.63)
+    assert collected["Purchased energy consumption for simulated period"]["value"] == pytest.approx(705.83)
+    assert collected["Total energy self-suffiency rate"]["value"] == pytest.approx(50.0 * 100.0 / 805.83, abs=0.005)
 
 
 @pytest.mark.base
@@ -411,7 +400,7 @@ def test_one_source_name_with_two_addresses_is_refused() -> None:
             unit="kWh",
             value=5.0,
             tag=KpiTagEnumClass.CHP,
-            source=KpiSource.for_component(ComponentID("CHP1"), DisplayConfig.show("Combined heat and power")),
+            source=KpiSource.for_component(ComponentID("CHP1"), DisplayConfig(pretty_name="Combined heat and power")),
             name_of_source_component="CHP1",
         ),
     ]
@@ -503,123 +492,6 @@ def test_two_instances_of_one_component_class_survive_the_whole_collection() -> 
             "display_name": car,
             "label": None,
         }
-
-
-@dataclass_json
-@dataclass
-class _MaintainedDeviceConfig(ConfigBase):
-    """The config of the maintained device below: the five capex fields and nothing else."""
-
-    @classmethod
-    def get_main_classname(cls):
-        """Return the name used in place of a real component class name."""
-        return "tests.test_kpi_preparation.MaintainedDevice"
-
-    component_id: ComponentID
-    device_co2_footprint_in_kg: Optional[float]
-    investment_costs_in_euro: Optional[float]
-    lifetime_in_years: Optional[float]
-    maintenance_costs_in_euro_per_year: Optional[float]
-    subsidy_as_percentage_of_investment_costs: Optional[float]
-
-
-class _MaintainedDevice(Component):
-    """A component that costs 100 EUR of maintenance a year and reports it the ordinary way.
-
-    Its CAPEX goes through the shared helper and its OPEX maintenance through
-    :meth:`Component.calc_maintenance_cost`, so the figure that ends up in the opex table is the
-    one the proration rule produces -- not a number the test wrote there itself.
-    """
-
-    def __init__(self, name: str, my_simulation_parameters: SimulationParameters) -> None:
-        """Builds the device with a 1000 EUR investment, a 10-year life, and 100 EUR/a upkeep."""
-        super().__init__(
-            name=name,
-            my_simulation_parameters=my_simulation_parameters,
-            my_config=_MaintainedDeviceConfig(
-                component_id=ComponentID(name),
-                device_co2_footprint_in_kg=200.0,
-                investment_costs_in_euro=1000.0,
-                lifetime_in_years=10.0,
-                maintenance_costs_in_euro_per_year=100.0,
-                subsidy_as_percentage_of_investment_costs=0.0,
-            ),
-            my_display_config=DisplayConfig(),
-        )
-
-    @staticmethod
-    def get_cost_capex(
-        config: _MaintainedDeviceConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Cost the device through the central helper, config branch."""
-        return CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=ComponentType.HEAT_PUMP,
-            unit=Units.KILOWATT,
-            size_of_energy_system=1.0,
-            config=config,
-        )
-
-    def get_cost_opex(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> OpexCostDataClass:
-        """Report no energy at all, and the maintenance the capital cost data carries."""
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=0.0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0.0,
-            total_consumption_in_kwh=0.0,
-            loadtype=LoadTypes.ANY,
-            # A tag is required rather than cosmetic: the opex writer drops any component whose
-            # cost data carries a None field, and an untagged entry is exactly that.
-            kpi_tag=KpiTagEnumClass.GENERAL,
-        )
-
-
-@pytest.mark.base
-def test_the_building_maintenance_kpi_carries_the_prorated_annual_rate(tmp_path) -> None:
-    """Catches the corrected maintenance not surviving the trip from the device to the KPI.
-
-    Between the proration rule and the building-level KPI sit two boundaries the unit tests of
-    either side cannot see: the opex writer puts the per-period maintenance into a named CSV
-    column, and the KPI preparation reads that column back out of the "Total" row by that same
-    name. A rename on one side alone, or a reader looking for the wrong column, would silently
-    report zero maintenance for the whole building. Driving the writer and the reader in one
-    test is what pins the two names to each other.
-
-    One simulated day of a device with a 100 EUR/a rate is 100 EUR/a * (1/365) a = 0.27 EUR
-    after the writer's rounding. The old rule, which divided by the ten-year lifetime too, would
-    have put 0.03 EUR here, so the assertion tells the two rules apart.
-    """
-    simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
-    simulation_parameters.result_directory = str(tmp_path)
-    device = _MaintainedDevice(name="MaintainedDevice", my_simulation_parameters=simulation_parameters)
-    expected_maintenance_in_euro = round(device.calc_maintenance_cost(), 2)
-
-    opex_calculation(
-        components=[ComponentWrapper(component=device, is_cachable=False, connect_automatically=False)],
-        all_outputs=[],
-        postprocessing_results=pd.DataFrame(),
-        simulation_parameters=simulation_parameters,
-        building_objects_in_district_list=["BUI1"],
-    )
-
-    preparation = _bare_preparation("BUI1")
-    preparation.simulation_parameters = simulation_parameters
-    preparation.kpi_collection_dict_unsorted["BUI1"] = {
-        "Self-sufficiency rate according to solar htw berlin": KpiEntry(
-            name="Self-sufficiency rate according to solar htw berlin", unit="%", value=50.0
-        ).to_dict(),
-        "Total electricity consumption": KpiEntry(
-            name="Total electricity consumption", unit="kWh", value=100.0
-        ).to_dict(),
-    }
-
-    preparation.read_opex_and_capex_costs_from_results(building_object="BUI1")
-
-    collected = preparation.kpi_collection_dict_unsorted["BUI1"]
-    assert expected_maintenance_in_euro == pytest.approx(0.27)
-    assert collected["Maintenance costs for simulated period"]["value"] == pytest.approx(
-        expected_maintenance_in_euro
-    )
 
 
 class TestBatteryLosses:
@@ -824,215 +696,3 @@ class TestElectricityKpisReadTheDeclaredUnit:
             preparation.filter_results_according_to_postprocessing_flags(
                 all_outputs=[output], results=frame, building_objects_in_district=building
             )
-
-
-class TestSelfSufficiencyWithinRounding:
-    """The self-sufficiency rate is at most 100 %, and only the consumption's rounding may push it above."""
-
-    @pytest.mark.base
-    def test_a_rate_up_to_100_percent_is_returned_as_it_is(self) -> None:
-        """Catches the bound changing a rate it has no reason to touch."""
-        assert KpiPreparation.self_sufficiency_within_rounding(99.5, 199.0, 200.0) == 99.5
-        assert KpiPreparation.self_sufficiency_within_rounding(100.0, 200.0, 200.0) == 100.0
-
-    @pytest.mark.base
-    def test_a_rate_above_100_percent_by_the_rounding_of_the_consumption_is_100_percent(self) -> None:
-        """Catches a run whose production covers its consumption in every step failing on the rounded consumption.
-
-        5,272,971.74 kWh self-consumed against the consumption rounded down to 5,272,971.7 kWh is 100.0000008 %.
-        """
-        rate = 100 * 5_272_971.74 / 5_272_971.7
-        assert rate > 100
-        assert KpiPreparation.self_sufficiency_within_rounding(rate, 5_272_971.74, 5_272_971.7) == 100.0
-
-    @pytest.mark.base
-    def test_a_self_consumption_beyond_the_consumption_by_more_than_its_rounding_is_refused(self) -> None:
-        """Catches the bound hiding a self-consumption that exceeds the consumption: a fault of the computation."""
-        with pytest.raises(ValueError, match="should not be over 100 %"):
-            KpiPreparation.self_sufficiency_within_rounding(100 * 201.0 / 200.0, 201.0, 200.0)
-
-
-class TestANegativeProductionIsConsumption:
-    """A producer's negative output, such as a PV inverter's draw at night, counts as consumption in the KPIs."""
-
-    @pytest.mark.base
-    def test_the_night_draw_of_a_pv_system_counts_as_consumption_and_not_as_injection(self) -> None:
-        """Catches the KPI filter clipping a producer's negative output away, which the meter nets and the KPIs dropped.
-
-        Two steps of one hour: a PV system producing 10,000 W and then drawing 100 W at night, a wind turbine drawing
-        50 W at night, a household of 2,000 W, and a battery discharging 2,150 W at night (stored energy drops
-        2,150 Wh, zero loss). The meter sees 8.0 kWh export in step 1 and 0 kWh at night because the battery covers
-        the household and both producer draws. The real KPI methods must book 4.2 kWh total consumption (4.15 rounded
-        to 1 decimal, vs 4.0 if producer draws were clipped) and 8.0 kWh grid injection (vs 8.15 -> 8.2 if clipped).
-        """
-        pv = ComponentOutput(
-            object_name="PVSystem",
-            field_name="ElectricityOutput",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.PV],
-            component_id=ComponentID(name="PVSystem"),
-        )
-        wind = ComponentOutput(
-            object_name="WindTurbine",
-            field_name="ElectricityOutput",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.WINDTURBINE],
-            component_id=ComponentID(name="WindTurbine"),
-        )
-        household = ComponentOutput(
-            object_name="UTSPConnector",
-            field_name="ElectricalPowerConsumption",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
-            component_id=ComponentID(name="UTSPConnector"),
-        )
-        battery_power = ComponentOutput(
-            object_name="Battery",
-            field_name="AcBatteryPowerUsed",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.CHARGE_DISCHARGE, ComponentType.BATTERY],
-            component_id=ComponentID(name="Battery"),
-        )
-        battery_stored = ComponentOutput(
-            object_name="Battery",
-            field_name="StoredEnergyIncrease",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT_HOUR,
-            postprocessing_flag=[InandOutputType.STORED_ENERGY_INCREASE, ComponentType.BATTERY],
-            component_id=ComponentID(name="Battery"),
-        )
-        building = pv.building_label
-        preparation = _bare_preparation(building)
-        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        frame = pd.DataFrame(
-            {
-                0: [10000.0, -100.0],
-                1: [0.0, -50.0],
-                2: [2000.0, 2000.0],
-                3: [0.0, -2150.0],
-                4: [0.0, -2150.0],
-            }
-        )
-
-        filtered = preparation.filter_results_according_to_postprocessing_flags(
-            all_outputs=[pv, wind, household, battery_power, battery_stored],
-            results=frame,
-            building_objects_in_district=building,
-        )
-
-        assert list(filtered["total_production"]) == [10000.0, 0.0]
-        assert list(filtered["pv_production"]) == [10000.0, 0.0]
-        assert list(filtered["total_consumption"]) == [2000.0, 2150.0]
-        assert list(filtered["battery_discharge"]) == [0.0, 2150.0]
-
-        (
-            total_consumption_kwh,
-            _building_consumption_kwh,
-            total_production_kwh,
-            _battery_charge_kwh,
-            _battery_discharge_kwh,
-        ) = preparation.compute_electricity_consumption_and_production_and_battery_kpis(
-            result_dataframe=filtered,
-            building_objects_in_district=building,
-            kpi_tag=KpiTagEnumClass.GENERAL,
-        )
-        preparation.compute_self_consumption_injection_self_sufficiency(
-            result_dataframe=filtered,
-            electricity_production_in_kilowatt_hour=total_production_kwh,
-            electricity_consumption_in_kilowatt_hour=total_consumption_kwh,
-            building_objects_in_district=building,
-            kpi_tag=KpiTagEnumClass.GENERAL,
-        )
-
-        collected = preparation.kpi_collection_dict_unsorted[building]
-        assert collected["Total electricity consumption"]["value"] == pytest.approx(4.2, abs=1e-9)
-        assert collected["Grid injection of electricity"]["value"] == pytest.approx(8.0, abs=1e-9)
-
-    @pytest.mark.base
-    def test_negative_building_production_also_counts_in_building_consumption(self) -> None:
-        """Catches district-level building_consumption dropping negative BUILDINGS production while total_consumption adds it."""
-        building_surplus = ComponentOutput(
-            object_name="DistrictMeter",
-            field_name="SurplusUnusedFromBuildingEMSOutput",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.BUILDINGS],
-            component_id=ComponentID(name="DistrictMeter"),
-        )
-        building_load = ComponentOutput(
-            object_name="DistrictMeter",
-            field_name="BuildingLoad",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED, ComponentType.BUILDINGS],
-            component_id=ComponentID(name="DistrictMeter"),
-        )
-        building = building_surplus.building_label
-        preparation = _bare_preparation(building)
-        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        frame = pd.DataFrame({0: [500.0, -25.0], 1: [100.0, 100.0]})
-
-        filtered = preparation.filter_results_according_to_postprocessing_flags(
-            all_outputs=[building_surplus, building_load],
-            results=frame,
-            building_objects_in_district=building,
-        )
-
-        assert list(filtered["building_production"]) == [500.0, 0.0]
-        assert list(filtered["building_consumption"]) == [100.0, 125.0]
-
-    @pytest.mark.base
-    def test_unpaired_battery_standby_is_refused_and_battery_charge_never_goes_negative(self) -> None:
-        """Catches STANDBY_CONSUMPTION without CHARGE_DISCHARGE, or standby exceeding positive charging power."""
-        standby_only = ComponentOutput(
-            object_name="OrphanBattery",
-            field_name="StandbyPowerInWatt",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.STANDBY_CONSUMPTION, ComponentType.BATTERY],
-            component_id=ComponentID(name="OrphanBattery"),
-        )
-        building = standby_only.building_label
-        preparation = _bare_preparation(building)
-        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        with pytest.raises(ValueError, match="OrphanBattery"):
-            preparation.filter_results_according_to_postprocessing_flags(
-                all_outputs=[standby_only],
-                results=pd.DataFrame({0: [16.0]}),
-                building_objects_in_district=building,
-            )
-
-        charge = ComponentOutput(
-            object_name="Battery",
-            field_name="AcBatteryPowerUsed",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.CHARGE_DISCHARGE, ComponentType.BATTERY],
-            component_id=ComponentID(name="Battery"),
-        )
-        stored = ComponentOutput(
-            object_name="Battery",
-            field_name="StoredEnergyIncrease",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT_HOUR,
-            postprocessing_flag=[InandOutputType.STORED_ENERGY_INCREASE, ComponentType.BATTERY],
-            component_id=ComponentID(name="Battery"),
-        )
-        standby = ComponentOutput(
-            object_name="Battery",
-            field_name="StandbyPowerInWatt",
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT,
-            postprocessing_flag=[InandOutputType.STANDBY_CONSUMPTION, ComponentType.BATTERY],
-            component_id=ComponentID(name="Battery"),
-        )
-        filtered = preparation.filter_results_according_to_postprocessing_flags(
-            all_outputs=[charge, stored, standby],
-            results=pd.DataFrame({0: [10.0], 1: [0.0], 2: [16.0]}),
-            building_objects_in_district=building,
-        )
-        assert list(filtered["battery_charge"]) == [0.0]

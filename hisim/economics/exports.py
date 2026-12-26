@@ -1,11 +1,11 @@
 """Result files and lifecycle KPIs written from an evaluated matrix.
 
-Turns an `EvaluationMatrix` into the machine-readable files a webtool, the RenoVisor uploader, a spreadsheet or an
+Turns an `EvaluationMatrix` into the machine-readable files the RenoVisor uploader, a spreadsheet or an
 archive reader consumes. Every monetary figure is min/best_estimate/max: triplet objects in JSON,
 `*_min`/`*_best_estimate`/`*_max` columns in CSV. Nothing is derived here; numbers are read from the result or
 `views.py`. KPI names carry their unit in brackets and the perspective id in parentheses, e.g. `"Equivalent annual cost
-[EUR/a] (brownfield_net)"`, so all perspectives share one flat KPI namespace. These files sit beside the legacy
-outputs, which stay unchanged until the cutover.
+[EUR/a] (brownfield_net)"`, so all perspectives share one flat KPI namespace. These files sit beside the
+other results of the run.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagE
 class ExportFileNames:
     """Names of the result files the engine writes next to a simulation's results.
 
-    None of them is read or written by legacy code. The input-side names live in
+    The input-side names live in
     `serialization.SerializationFileNames`.
     """
 
@@ -344,13 +344,14 @@ def build_lifecycle_kpi_entries(
                 "EUR/month",
                 comparison.warm_rent_change_per_month_in_euro,
             )
+            neutral_by_slot = comparison.require_warm_rent_neutral_per_slot()
             entries.append(
                 KpiEntry(
                     name=f"Warm-rent neutral ({comparison.perspective_id})",
                     unit="-",
-                    value=str(comparison.warm_rent_neutral_per_slot.get("best_estimate", False)),
+                    value=str(neutral_by_slot.best_estimate),
                     tag=KpiTagEnumClass.COSTS,
-                    description=f"per slot: {comparison.warm_rent_neutral_per_slot}",
+                    description=f"per slot: {neutral_by_slot.to_stored()}",
                 )
             )
     return entries
@@ -363,7 +364,7 @@ def write_lifecycle_kpis(
 ) -> str:
     """Write `lifecycle_kpis.json`: the `build_lifecycle_kpi_entries` list under a "Lifecycle costs" group.
 
-    Kept separate from `all_kpis.json` so the legacy KPIs stay byte-identical whether or not this engine runs.
+    Kept separate from `all_kpis.json`, whose content does not depend on whether this engine runs.
 
     Args:
         matrix: The evaluated perspectives.

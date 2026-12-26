@@ -1,8 +1,8 @@
 """A heat pump sized at a heating reference temperature of -10 °C builds and runs a whole year.
 
 Before the sourced capacity law the generic air/water machine could not be rated below -7 °C ("COP too low"),
-so a Dutch house (NL's design temperature is -10 °C) failed at the build. This test runs the recorded heat-pump
-twin for the whole of 2021 with the weather's design temperature set to -10 °C and checks that the heat pump is
+so a Dutch house (NL's design temperature is -10 °C) failed at the build. This test runs the composed heat-pump
+file for the whole of 2021 with the weather's design temperature set to -10 °C and checks that the heat pump is
 actually rated at -10 °C, heats, and books finite positive energies. It runs an energy-system file end to end, so
 it carries the ``extendedbase`` marker.
 """
@@ -14,27 +14,29 @@ import pytest
 import yaml
 
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.energy_system.assemblies.twins import metered_directly_shape
 from hisim.energy_system.executor import run_energy_system
+from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.simulationparameters import SimulationParameters
 
 pytestmark = pytest.mark.extendedbase
 
 
 class MinusTenYearRun:
-    """Repository paths for the -10 °C full-year heat-pump twin test."""
+    """Repository paths for the -10 °C full-year heat-pump test."""
 
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
-    TWIN: ClassVar[Path] = ROOT / "energy_systems" / "household_heatpump_building_sizer.grouped.energy_system.yaml"
+    COMPOSED: ClassVar[Path] = ROOT / "energy_systems" / "household_heatpump_building_sizer.composed.energy_system.yaml"
 
 
 def test_a_heat_pump_rated_at_minus_ten_runs_a_full_year(tmp_path: Path) -> None:
     """Catches a -10 °C design temperature refusing to build, falling back to -7 °C, or booking no heat."""
-    document: Dict[str, Any] = yaml.safe_load(MinusTenYearRun.TWIN.read_text(encoding="utf-8"))
+    derived = metered_directly_shape(load_energy_system(MinusTenYearRun.COMPOSED))
+    document: Dict[str, Any] = yaml.safe_load(dump_energy_system(derived))
     document["components"]["Weather"]["config"]["heating_reference_temperature_in_celsius"] = -10.0
-    document["variants"]["electricity_management"]["selected"] = "metered_directly"
     energy_system = tmp_path / "minus_ten.energy_system.yaml"
     energy_system.write_text(
-        yaml.safe_dump(document, sort_keys=False).replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
+        yaml.safe_dump(document, sort_keys=False).replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
     )
     parameters = tmp_path / "year.simulation.yaml"
     year_params = SimulationParameters.full_year(year=2021, seconds_per_timestep=900)

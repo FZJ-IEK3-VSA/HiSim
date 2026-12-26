@@ -12,8 +12,12 @@ The first of those refusals happens twice over, and both are pinned here: a clas
 declares neither ``MAIN_CLASS`` nor its own ``get_main_classname`` never becomes a class at all,
 and a class that reaches the resolver unset anyway — by overriding the method and delegating back
 up — still gets the ``NotImplementedError`` that names it.
+
+``MAIN_CLASS`` also equals the public path of every component (``recorded_class_path``), by which the
+JSON schema names it, so the declared import path and the schema never disagree.
 """
 
+import importlib
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -23,6 +27,8 @@ from hisim.components.building import Building
 from hisim.components.building.config import BuildingConfig
 from hisim.components.generic_pv_system import PVSystem, PVSystemConfig
 from hisim.config import ComponentID, ConfigBase
+from hisim.energy_system.schema_classes import recorded_class_path
+from tests.component_sweep import ComponentSweep
 
 
 class Cases:
@@ -30,6 +36,8 @@ class Cases:
 
     #: A component its package re-exports under the short path and pins ``__module__`` to.
     PINNED_SHORT_PATH: ClassVar[str] = "hisim.components.generic_pv_system.PVSystem"
+    #: The package path the JSON schema names and ``MAIN_CLASS`` declares for the building.
+    PACKAGE_PATH: ClassVar[str] = "hisim.components.building.Building"
     #: A component whose package re-exports it but leaves ``__module__`` on the defining module.
     DEFINING_MODULE_PATH: ClassVar[str] = "hisim.components.building.building.Building"
 
@@ -43,16 +51,33 @@ def test_a_pinned_reexport_resolves_to_the_short_path() -> None:
 
 
 @pytest.mark.base
-def test_an_unpinned_reexport_resolves_to_the_defining_module() -> None:
-    """Catches the building's declared path and its resolved path drifting apart again.
+def test_an_unpinned_reexport_declares_the_package_path_and_resolves_to_the_defining_module() -> None:
+    """Catches the building's declared import path and its resolved class name being confused.
 
-    The building package does not pin ``Building.__module__``, so the component spells itself by
-    its defining module and 31 recorded twins spell it the same way; ``MAIN_CLASS`` states that
-    path so the declaration reads as what the method returns.
+    The building package re-exports ``Building``, so ``MAIN_CLASS`` names the package path
+    and imports the class through the folder. The class itself does not pin
+    ``__module__``, so its own ``get_full_classname()`` and the resolver remain the defining module.
     """
-    assert BuildingConfig.MAIN_CLASS == Cases.DEFINING_MODULE_PATH
+    assert BuildingConfig.MAIN_CLASS == Cases.PACKAGE_PATH
     assert BuildingConfig.get_main_classname() == Cases.DEFINING_MODULE_PATH
     assert BuildingConfig.get_main_classname() == Building.get_full_classname()
+
+
+@pytest.mark.base
+def test_every_component_config_declares_the_public_path_of_its_component() -> None:
+    """Catches a ``MAIN_CLASS`` that disagrees with the package path the JSON schema names.
+
+    Every configuration class under ``hisim.components`` is enumerated through the component sweep,
+    resolved to the class its ``MAIN_CLASS`` names, and checked against the rule of the schema:
+    the shortest path whose package ``__init__`` exports that class.
+    """
+    for config_class in ComponentSweep.config_classes():
+        declared = getattr(config_class, "MAIN_CLASS", "")
+        if not declared:
+            continue
+        module_name, _, class_name = declared.rpartition(".")
+        component_class = getattr(importlib.import_module(module_name), class_name)
+        assert declared == recorded_class_path(component_class), config_class.__name__
 
 
 @pytest.mark.base

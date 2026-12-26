@@ -17,42 +17,35 @@ import copy
 import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 import pytest
 
-from hisim.components.heat_distribution_system import HeatDistributionControllerConfig, HeatDistributionSystemType
+from hisim.components.heat_distribution_system import HeatDistributionControllerConfig
+from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
-from hisim.loadtypes import DesignSupplyClass
+from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType
+from hisim.renovisor.apply import apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import DesignTemperatures
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
-from hisim.renovisor.emitters import (
-    DesignDay,
-    DesignDaySupply,
-    EmitterDesignPoint,
-    EmitterOrigin,
-    EmitterRating,
-    GeneratorReach,
-    HouseDesignCondition,
-    RealizedDesignDay,
-)
-from hisim.renovisor.apply import apply
+from hisim.renovisor.emitters import DesignDay, DesignDaySupply, EmitterDesignPoint, EmitterOrigin, EmitterRating, GeneratorReach, HouseDesignCondition, RealizedDesignDay
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.kpis import HeatingAdequacySources, KpiField
 from hisim.renovisor.request import Request
 from hisim.renovisor.result import ResultBuilder
-from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
+from hisim.renovisor.roles import ComposedRoleTable, WriteRole
+from hisim.renovisor.translate import Targets, TranslatedSystem, Translator
+from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
 from hisim.renovisor.whitelist import Whitelist
 from hisim.simulationparameters import SimulationParameters
 
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
-#: The heat-pump twin's generator, the one ``flow_temperature_in_celsius`` is written onto.
-HEAT_PUMP = "MoreAdvancedHeatPumpHPLib"
+#: The heat-pump base's generator address, the one ``flow_temperature_in_celsius`` lands on.
+HEAT_PUMP = "heating-HeatPump"
 
 #: The package entries the tests combine, the capability probe set's smallest ones.
 HEAT_PUMP_MEASURE = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
@@ -65,7 +58,7 @@ def translate(document: Mapping[str, Any]) -> TranslatedSystem:
     whitelist = Whitelist.load()
     request = Request.parse(copy.deepcopy(dict(document)))
     applied = apply(request, request.measures, whitelist)
-    return Translator(BASE_FILES, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 def mockup(measures: List[Dict[str, Any]], country: str = "IE") -> Dict[str, Any]:
@@ -122,8 +115,10 @@ def realized_record(system: TranslatedSystem) -> Any:
 
 
 def _all_entries(system: TranslatedSystem) -> Dict[str, Any]:
-    """Return every entry of the selected world, by name."""
+    """Return every entry of the selected world, by name (expanding imports when composed)."""
     model = system.model
+    if model.imports:
+        model, _ = expand_imports(model, default_assembly_resolver())
     entries = dict(model.components)
     for group in model.groups.values():
         if group.enabled:
@@ -437,14 +432,6 @@ class TestDesignDay:
 
         assert supply == pytest.approx(58.87, abs=0.01)
 
-    @pytest.mark.parametrize("supply, rating", [(35.0, 52.0), (52.0, 52.0), (60.27, 60.27), (73.73, 73.73)])
-    def test_a_heat_pump_is_rated_at_the_design_day_supply_but_not_below_52_degrees(
-        self, supply: float, rating: float
-    ) -> None:
-        """max(T_dd, 52 °C): never smaller than the recorded twins' machine (owner decision 2026-12-01)."""
-        assert DesignDay.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS == 52.0
-        assert DesignDay.heat_pump_rating_flow_temperature_in_celsius(supply) == rating
-
     def test_the_note_names_the_emitters_the_house_t_dd_and_the_rating_written(self) -> None:
         """The report's sentence carries the numbers it was computed from and the field the rating landed on."""
         design_day = DesignDay(6030.0, 16270.0, 20.0, HeatDistributionSystemType.RADIATOR, DesignSupplyClass.CONVENTIONAL)
@@ -455,14 +442,15 @@ class TestDesignDay:
         assert "6030 W" in note
         assert "45.1 °C" in note
         assert "heated to 20 °C" in note
-        assert "HeatPump.config.flow_temperature_in_celsius is written as max(T_dd, 52 °C) = 52.0 °C" in note
+        assert "HeatPump.config.flow_temperature_in_celsius is written as T_dd = 45.1 °C" in note
+        assert "52" not in note
 
 
 @pytest.mark.base
 class TestRealizedDesignDay:
     """The same T_dd, read from a realized heating curve, whose emitter type the record writes by name."""
 
-    CURVE: Dict[str, Any] = {
+    CURVE: ClassVar[Dict[str, Any]] = {
         "building_heating_load_in_watt": 16781.0,
         "emitter_design_load_in_watt": 16781.0,
         "set_heating_temperature_for_building_in_celsius": 20.0,
@@ -495,38 +483,35 @@ class TestRealizedDesignDay:
 class TestGeneratorReach:
     """The hottest supply a generator delivers on the design day (owner decision 2026-11-30)."""
 
-    @pytest.mark.parametrize("design_temperature, maximal", [(-10.0, 75.0), (-7.0, 75.0), (-3.0, 75.0), (0.0, 75.0)])
-    def test_the_generic_air_water_line(self, design_temperature: float, maximal: float) -> None:
-        """The machine's own 75 °C outlet limit, the highest flow temperature of R290 units' datasheets."""
-        reach = GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
-            model="Generic",
-            group_id=1,
-            heating_reference_temperature_in_celsius=design_temperature,
-            flow_temperature_in_celsius=35.0,
-            thermal_power_in_watt=9000.0,
-        )
+    @pytest.mark.parametrize("configured_limit_in_celsius", [60.0, 65.0])
+    def test_the_reach_reads_the_configured_space_heating_limit(self, configured_limit_in_celsius: float) -> None:
+        """The heat pump's reach is its realized configured space-heating supply limit, not a machine-law constant."""
+        heat_pump = {
+            "maximal_space_heating_supply_temperature_in_celsius": configured_limit_in_celsius,
+        }
 
-        assert reach == pytest.approx(maximal, abs=0.01)
+        reach = GeneratorReach.maximal_supply_temperature_in_celsius("MoreAdvancedHeatPumpHPLib", heat_pump)
 
-    def test_the_line_does_not_depend_on_the_size_or_the_rating_point(self) -> None:
-        """6 kW at W35 and 16 kW at W52 reach the same outlet."""
-        small = GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
-            model="Generic", group_id=1, heating_reference_temperature_in_celsius=-3.0,
-            flow_temperature_in_celsius=35.0, thermal_power_in_watt=6000.0,
-        )
-        large = GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
-            model="Generic", group_id=1, heating_reference_temperature_in_celsius=-3.0,
-            flow_temperature_in_celsius=52.0, thermal_power_in_watt=16000.0,
-        )
+        assert reach == pytest.approx(configured_limit_in_celsius)
 
-        assert small == pytest.approx(large)
+    def test_a_missing_space_heating_limit_is_an_error(self) -> None:
+        """Catches a silent fallback to a hardcoded limit when the realized record lacks the configured field."""
+        heat_pump = {
+            "model": "Generic",
+            "group_id": 1,
+            "heating_reference_temperature_in_celsius": -7.0,
+            "flow_temperature_in_celsius": 52.0,
+            "set_thermal_output_power_in_watt": 9000.0,
+        }
+
+        with pytest.raises(KeyError):
+            GeneratorReach.maximal_supply_temperature_in_celsius("MoreAdvancedHeatPumpHPLib", heat_pump)
 
     def test_each_generator_class(self) -> None:
-        """A heat pump's line, a boiler's configured maximum, and nothing for a substation."""
-        heat_pump = {"model": "Generic", "group_id": 1, "heating_reference_temperature_in_celsius": -7.0,
-                     "flow_temperature_in_celsius": 52.0, "set_thermal_output_power_in_watt": 9000.0}
+        """A heat pump's configured limit, a boiler's configured maximum, and nothing for a substation."""
+        heat_pump = {"maximal_space_heating_supply_temperature_in_celsius": 60.0}
 
-        assert GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump) == pytest.approx(75.0, abs=0.01)
+        assert GeneratorReach.maximal_supply_temperature_in_celsius("MoreAdvancedHeatPumpHPLib", heat_pump) == pytest.approx(60.0)
         assert GeneratorReach.maximal_supply_temperature_in_celsius(
             "GenericBoiler", {"maximal_flow_temperature_in_celsius": 80.0}
         ) == 80.0
@@ -558,7 +543,7 @@ class TestDesignDaySupply:
         """
         system = translate(mockup([HEAT_PUMP_MEASURE]))
 
-        supply = DesignDaySupply.of_realized(realized_record(system), BaseFiles.generator_component(system.base_file_name))
+        supply = DesignDaySupply.of_realized(realized_record(system), system.names.generator)
 
         assert supply is not None
         assert supply.required_supply_temperature_in_celsius == pytest.approx(75.03, abs=0.01)
@@ -568,17 +553,18 @@ class TestDesignDaySupply:
         assert "emitters of 16781 W at 70/55 °C in a house of" in supply.source
 
     def test_a_heat_pump_on_the_kept_radiators_of_an_insulated_house_is_not_flagged(self) -> None:
-        """The insulated house needs 61.6 °C from its oversized old radiators, below the line's 63.8 °C at -3 °C."""
+        """The insulated house needs 61.2 °C from its oversized old radiators, below the 75 °C limit."""
         system = translate(mockup([HEAT_PUMP_MEASURE, insulation()]))
 
         supply = DesignDaySupply.of_realized(realized_record(system), HEAT_PUMP)
 
         assert supply is not None
-        assert supply.required_supply_temperature_in_celsius < 75.0
+        assert supply.required_supply_temperature_in_celsius == pytest.approx(61.2, abs=0.1)
+        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(75.0, abs=0.01)
         assert supply.cannot_reach() is False
 
     def test_a_heat_pump_on_new_radiators_gets_them_at_55_45_and_is_not_flagged(self) -> None:
-        """New radiators beside a heat pump are 55/45 °C (D11) and need exactly 55 °C, below the 75 °C limit.
+        """New radiators beside a heat pump are 55/45 °C and need exactly 55 °C, below the 75 °C limit.
 
         Before bead f080 the translator wrote them at 70/55 °C, which needed 70 °C and was flagged.
         """
@@ -607,7 +593,7 @@ class TestDesignDaySupply:
         """The unrenovated house's own gas boiler and radiators: 75.0 °C against the boiler's 80 °C."""
         system = translate(mockup([]))
 
-        supply = DesignDaySupply.of_realized(realized_record(system), BaseFiles.generator_component(system.base_file_name))
+        supply = DesignDaySupply.of_realized(realized_record(system), system.names.generator)
 
         assert supply is not None
         assert supply.maximal_supply_temperature_in_celsius == 80.0
@@ -618,7 +604,7 @@ class TestDesignDaySupply:
         system = translate(mockup([{"id": "heating_system", "options": {"type_of_system": "electric_heating"}}]))
 
         assert DesignDaySupply.of_realized(
-            realized_record(system), BaseFiles.generator_component(system.base_file_name)
+            realized_record(system), system.names.generator
         ) is None
 
     def test_a_generator_the_record_does_not_carry_is_an_error(self) -> None:
@@ -729,31 +715,30 @@ class TestTheTranslatorRatesTheEmitters:
     @pytest.mark.parametrize(
         "measures, design_point",
         [
-            ([], (35.0, 28.0)),
-            ([HEAT_PUMP_MEASURE], (35.0, 28.0)),
-            ([NEW_LOW_TEMPERATURE_RADIATORS], (35.0, 28.0)),
-            ([HEAT_PUMP_MEASURE, NEW_LOW_TEMPERATURE_RADIATORS], (35.0, 28.0)),
+            ([], (HeatDistributionSystemType.FLOORHEATING, 35.0, 28.0)),
+            ([HEAT_PUMP_MEASURE], (HeatDistributionSystemType.FLOORHEATING, 35.0, 28.0)),
+            ([NEW_LOW_TEMPERATURE_RADIATORS], (HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, 55.0, 45.0)),
+            ([HEAT_PUMP_MEASURE, NEW_LOW_TEMPERATURE_RADIATORS], (HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, 45.0, 35.0)),
         ],
         ids=["boiler", "heat pump", "boiler, new low-temperature radiators", "heat pump, new low-temperature radiators"],
     )
-    def test_floor_heating_is_35_28_under_every_generator(self, measures: List[Dict[str, Any]], design_point: Any) -> None:
-        """Floor heating is 35/28 °C under a boiler and a heat pump (D11).
-
-        New low-temperature radiators are written as floor heating until hisim-renovisor-translator-epc.1 (D9), so
-        they are 35/28 °C too; from then on they are 45/35 °C beside a heat pump.
-        """
+    def test_floor_heating_keeps_its_design_point_and_new_low_temperature_radiators_follow_the_generator(self, measures: List[Dict[str, Any]], design_point: Any) -> None:
+        """In a house with floor heating: that is 35/28 °C under a boiler and a heat pump, new low-temperature radiators 55/45 and 45/35 °C."""
         document = mockup(measures)
         document["home_inventory"]["already_performed_measures"]["heat_distribution_system"]["type_of_system"] = "surface_heating"
         curve = realized(translate(document))["HeatingCurveController"]
 
-        assert curve.heat_distribution_system_type is HeatDistributionSystemType.FLOORHEATING
-        assert (curve.emitter_design_supply_temperature_in_celsius, curve.emitter_design_return_temperature_in_celsius) == design_point
+        assert (
+            curve.heat_distribution_system_type, curve.emitter_design_supply_temperature_in_celsius, curve.emitter_design_return_temperature_in_celsius
+        ) == design_point
 
     def test_a_package_with_the_emitter_measure_sizes_new_emitters_to_its_own_load(self) -> None:
         """The probe pair's second half: the field stays AUTO, and the report states the rating its rule resolves to.
 
-        1.1 times the package's 11,587 W in the 21 °C rooms is 13,331 W at 20 °C for 55/45 °C radiators beside the
+        1.1 times the package's 11,439 W in the 21 °C rooms is 13,161 W at 20 °C for 55/45 °C radiators beside the
         package's heat pump (13,155 W at 70/55 °C before bead f080; 12,746 W, 1.1 L, before the 2026-12-08 amendment).
+        The package states no thickness, so its EPS is as thick as SEAI's grant needs; at the usual
+        100 mm the load was 11,587 W and the emitters 13,331 W.
         """
         system = translate(mockup([HEAT_PUMP_MEASURE, insulation(), NEW_RADIATORS]))
         package = realized(system)
@@ -763,7 +748,7 @@ class TestTheTranslatorRatesTheEmitters:
         assert EmitterRating.FIELD not in written
         assert written[EmitterDesignPoint.FIELD] == DesignSupplyClass.LOW_TEMPERATURE.name
         assert package["HeatDistributionController"].emitter_design_supply_class is DesignSupplyClass.LOW_TEMPERATURE
-        assert resolved == pytest.approx(13331.4, abs=0.1)
+        assert resolved == pytest.approx(13161.1, abs=0.1)
         rating = line(system, EmitterRating.REPORT_PATH)
         assert rating.value == pytest.approx(resolved)
         assert "1.1 x the package's heating load in rooms at 21 °C" in rating.note
@@ -803,6 +788,76 @@ class TestTheTranslatorRatesTheEmitters:
         assert "has no water circuit, so the package's emitters are new" in rating.note
         assert package[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(55.0)
 
+    def test_a_heat_pump_bringing_the_first_water_circuit_to_a_house_that_states_no_emitters_gets_new_emitters(self) -> None:
+        """A house stating ``heat_distribution_system: none`` gets new emitters when the package brings a water circuit.
+
+        Owner decision of 2026-12-05 and bead hisim-renovisor-electric-house-no-emitters-heat-pump-a9e2: ``none``
+        describes the base case's lack of a water circuit, so the heat pump's twin gets conventional radiators at
+        its 55/45 °C design point (19,308 W on the mockup's house) and the report names the default.
+        """
+        document = mockup([HEAT_PUMP_MEASURE])
+        stated = document["home_inventory"]["already_performed_measures"]
+        stated["heating_system"] = {"type_of_system": "electric_heating"}
+        stated["heat_distribution_system"] = "none"
+        stated["hot_water_system"] = {"type_of_system": "electric_storage_water_heater"}
+        system = translate(document)
+        package = realized(system)
+        load = package["HeatingCurveController"].building_heating_load_in_watt
+
+        assert load == pytest.approx(16781.0, abs=1.0)
+        assert EmitterRating.FIELD not in selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config
+        resolved = package["HeatDistributionController"].emitter_design_load_in_watt
+        assert selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config[EmitterDesignPoint.FIELD] == "LOW_TEMPERATURE"
+        assert resolved == pytest.approx(19307.5, abs=0.1)
+        rating = line(system, EmitterRating.REPORT_PATH)
+        assert rating.value == pytest.approx(resolved)
+        assert "has no water circuit, so the package's emitters are new" in rating.note
+        assert package[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(55.0)
+        answer = system.report.line(InventoryPaths.occurrence("heat_distribution_system"))
+        assert answer is not None
+        assert (answer.status, answer.value) == (ReportStatus.DEFAULTED, {"type_of_system": "conventional_radiator"})
+        assert answer.note is not None
+        assert "conventional radiators" in answer.note and "default" in answer.note
+
+    @pytest.mark.parametrize("stated_emitters", ["none", None], ids=["none", "unstated"])
+    def test_a_warm_air_measure_beside_a_new_heat_pump_does_not_report_the_defaulted_emitter_as_used(
+        self, stated_emitters: Any
+    ) -> None:
+        """A warm-air plan on a house with no emitters defaults once and never claims the request stated RADIATOR."""
+        document = mockup([
+            HEAT_PUMP_MEASURE,
+            {"id": "heat_distribution_system", "options": {"type_of_system": "warm_air_heating"}},
+        ])
+        stated = document["home_inventory"]["already_performed_measures"]
+        stated["heating_system"] = {"type_of_system": "electric_heating"}
+        stated["heat_distribution_system"] = stated_emitters
+        stated["hot_water_system"] = {"type_of_system": "electric_storage_water_heater"}
+        system = translate(document)
+        system.report.assert_complete(document)
+
+        answer = system.report.line(InventoryPaths.occurrence("heat_distribution_system"))
+        assert answer is not None
+        assert (answer.status, answer.value) == (ReportStatus.DEFAULTED, {"type_of_system": "conventional_radiator"})
+        option = InventoryPaths.occurrence_option("heat_distribution_system", "type_of_system")
+        assert system.report.line(option) is None
+        assert realized(system)["HeatDistributionController"].heating_system is HeatDistributionSystemType.RADIATOR
+
+    def test_no_emitters_beside_direct_electric_heating_stay_the_house_without_a_water_circuit(self) -> None:
+        """``none`` with no package bringing a water circuit still reports the electric twin's absence of one."""
+        document = mockup([])
+        stated = document["home_inventory"]["already_performed_measures"]
+        stated["heating_system"] = {"type_of_system": "electric_heating"}
+        stated["heat_distribution_system"] = "none"
+        stated["hot_water_system"] = {"type_of_system": "electric_storage_water_heater"}
+        system = translate(document)
+        answer = system.report.line(InventoryPaths.occurrence("heat_distribution_system"))
+
+        assert answer is not None
+        assert (answer.status, answer.value) == (ReportStatus.USED, "none")
+        assert answer.note is not None
+        assert "no water circuit" in answer.note
+        assert system.report.line(EmitterRating.REPORT_PATH) is None
+
     @pytest.mark.parametrize(
         "measures",
         [
@@ -813,21 +868,21 @@ class TestTheTranslatorRatesTheEmitters:
         ],
         ids=["unrenovated", "kept emitters", "new emitters", "new floor heating"],
     )
-    def test_the_heat_pump_is_rated_at_the_design_day_supply_the_run_sets_but_not_below_52_degrees(
+    def test_the_heat_pump_is_rated_at_the_design_day_supply_the_run_sets(
         self, measures: List[Dict[str, Any]]
     ) -> None:
-        """The written flow temperature is max(the realized curve's own T_dd, 52 °C), and the report says so."""
+        """The written flow temperature is the realized curve's own T_dd, and the report names the field and value."""
         packages = [insulation() if entry == {"id": "external_insulation"} else entry for entry in measures]
         system = translate(mockup(packages))
         configs = realized(system)
         supply = RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(configs["HeatingCurveController"]))
 
-        assert configs[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(max(supply, 52.0))
+        assert configs[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(supply)
         design_day = line(system, DesignDay.REPORT_PATH)
         assert design_day.value == pytest.approx(supply)
-        assert design_day.target is None
-        assert f"{Targets.describe(HEAT_PUMP, Targets.FLOW_TEMPERATURE)} is written as max(T_dd, 52 °C) = " \
-               f"{max(supply, 52.0):.1f} °C" in design_day.note
+        flow_target = ComposedRoleTable.composed_report_target(WriteRole.HEATING_FLOW_TEMPERATURE)
+        assert design_day.target == flow_target
+        assert f"{flow_target} is written as T_dd = {supply:.1f} °C" in design_day.note
 
     def test_the_capability_probes_of_the_pair_translate_kept_and_new(self) -> None:
         """The two probes the capability document runs: the rating written once, left to the rule once."""
@@ -856,7 +911,7 @@ class TestTheTranslatorRatesTheEmitters:
         [
             ("conventional_oil_heating", "boilers follow the heating curve"),
             ("district_heating", "substation supplies the house's water circuit at the heating curve's temperature"),
-            ("electric_heating", "direct electric heating has no water circuit"),
+            ("electric_heating", "direct electric heating, which HiSim also uses for a storage heater, has no water circuit"),
         ],
     )
     def test_a_stated_flow_temperature_is_listed_with_its_generators_own_reason(self, generator: str, reason: str) -> None:
@@ -908,18 +963,19 @@ class TestTheResultReadsFlagAFromTheWrittenRecord:
     def test_a_package_keeping_a_solar_collector_gets_the_flag_and_the_design_day_supply(self, tmp_path: Path) -> None:
         """The solar twins' record once failed to load (its controller's empty config block), which dropped flag (a).
 
-        The heat pump and external insulation keep the base case's radiators and the house's solar collector; the
-        twin is built for one day without a simulation, its records are written, and the result builder reads them.
-        The occupancy reads its predefined profile, as the build alone needs no new load profile.
+        The heat pump and external insulation keep the base case's radiators and the house's solar collector; they
+        need 61.2 °C on the design day, below the heat pump's 75 °C limit, so the flag is false. The twin is
+        built for one day without a simulation, its records are written, and the result builder reads them. The
+        occupancy reads its predefined profile, as the build alone needs no new load profile.
         """
         document = mockup([HEAT_PUMP_MEASURE, insulation()])
         document["home_inventory"]["already_performed_measures"]["solar_thermal_system"] = {"supplies": "dhw_only"}
         whitelist = Whitelist.load()
         request = Request.parse(document)
         applied = apply(request, request.measures, whitelist)
-        system = Translator(BASE_FILES, whitelist).translate(request, applied)
+        system = Translator(whitelist).translate(request, applied)
         energy_system = tmp_path / system.file_name
-        energy_system.write_text(system.yaml_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+        energy_system.write_text(system.yaml_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
         parameters.result_directory = str(tmp_path / "results")
         write_records(build_energy_system(energy_system, parameters), str(tmp_path))
@@ -928,7 +984,7 @@ class TestTheResultReadsFlagAFromTheWrittenRecord:
 
         reach = result["kpis"][KpiField.GENERATOR_REACH.value]
         supply = RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(realized(system)["HeatingCurveController"]))
-        assert "solar_thermal" in system.base_file_name
+        assert "solar" in system.model.imports
         assert reach[HeatingAdequacySources.REQUIRED_SUPPLY]["value"] == pytest.approx(supply)
         assert reach[HeatingAdequacySources.CANNOT_REACH]["value"] is False
         assert not [entry for entry in result["missing"] if entry["field"].endswith(HeatingAdequacySources.CANNOT_REACH)]

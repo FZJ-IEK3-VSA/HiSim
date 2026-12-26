@@ -3,8 +3,8 @@
 `write_report_plots` draws the report set next to `lifecycle_report.html`, one set per perspective
 (`lifecycle_<chart>_<perspective_id>.png`) plus `lifecycle_perspective_costs.png` once; comparison charts are drawn
 only for the perspective the reference variant names. `write_audit_plots` draws the year × category ledger heatmap next
-to `cost_audit.csv` on every cost run, which makes matplotlib a dependency of the plain cost path. The PNGs are for
-pasting into documents; the HTML report is the full output.
+to `cost_audit.csv`, only when a run asks for it (option LIFECYCLE_COST_AUDIT_HEATMAP, or `evaluate --audit-heatmap`).
+The PNGs are for pasting into documents; the HTML report is the full output.
 
 Nothing is computed here: figures come from `views.py` and `results.py`, colours and display groups from
 `presentation_style.py`, and the shared captions from `report_prose.py`. A chart with nothing to draw writes no file
@@ -27,40 +27,20 @@ matplotlib.use("Agg")  # postprocessing runs headless
 # The backend has to be chosen before pyplot is imported, which is exactly what both linters
 # read as a misplaced import; every import below this line is in that position on purpose.
 # pylint: disable=wrong-import-position
-import matplotlib.pyplot as plt  # noqa: E402  — backend must be set before pyplot
-from matplotlib.axes import Axes  # noqa: E402
-from matplotlib.colors import SymLogNorm  # noqa: E402
-from matplotlib.figure import Figure  # noqa: E402
-from matplotlib.patches import PathPatch, Rectangle  # noqa: E402
-from matplotlib.path import Path as MplPath  # noqa: E402
+import matplotlib.pyplot as plt  # backend must be set before pyplot
+from matplotlib.axes import Axes
+from matplotlib.colors import SymLogNorm
+from matplotlib.figure import Figure
+from matplotlib.patches import PathPatch, Rectangle
+from matplotlib.path import Path as MplPath
 
-from hisim.economics import views  # noqa: E402
-from hisim.economics.presentation_style import (  # noqa: E402
-    ChromeColors,
-    PresentationStyle,
-    SankeyLayout,
-    SequentialRamp,
-    group_name,
-    group_of,
-    sankey_node_boxes,
-    squarified_layout,
-)
-from hisim.economics.report_prose import (  # noqa: E402
-    ReportProse,
-    payback_interval_sentence,
-    treemap_disclosure,
-)
-from hisim.economics.results import (  # noqa: E402
-    EvaluationMatrix,
-    LifecycleCostResult,
-    VariantComparison,
-    compare,
-    cumulative_discounted_savings,
-    PaybackEnvelope,
-)
-from hisim.economics.timeline import CostCategory  # noqa: E402
-from hisim.economics.uncertainty import Slot  # noqa: E402
-from hisim.postprocessing.chartbase import SavedChartResolution  # noqa: E402
+from hisim.economics import views
+from hisim.economics.presentation_style import ChromeColors, PresentationStyle, SankeyLayout, SequentialRamp, group_name, group_of, sankey_node_boxes, squarified_layout
+from hisim.economics.report_prose import ReportProse, payback_interval_sentence, treemap_disclosure
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison, compare, cumulative_discounted_savings
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import PerSlot
+from hisim.postprocessing.chartbase import SavedChartResolution
 
 # pylint: enable=wrong-import-position
 
@@ -241,14 +221,14 @@ def _stack_positive_negative(
             draw(places, positives, label=group_name(index), color=color, linewidth=edge_width,
                  edgecolor=_Palette.SURFACE,
                  **{baseline_keyword: bottom_positive, size_keyword: bar_size})
-            bottom_positive = [base + value for base, value in zip(bottom_positive, positives)]
+            bottom_positive = [base + value for base, value in zip(bottom_positive, positives, strict=True)]
         if any(negatives):
             # A group with bars on both sides is one legend entry, not two: the second call is
             # the same colour and the same name, and a repeated legend row reads as two groups.
             draw(places, negatives, label=None if any(positives) else group_name(index),
                  color=color, linewidth=edge_width, edgecolor=_Palette.SURFACE,
                  **{baseline_keyword: bottom_negative, size_keyword: bar_size})
-            bottom_negative = [base + value for base, value in zip(bottom_negative, negatives)]
+            bottom_negative = [base + value for base, value in zip(bottom_negative, negatives, strict=True)]
     return bottom_positive, bottom_negative
 
 
@@ -342,7 +322,7 @@ def plot_investment_waterfall(
         axis.barh(positions, subsidy_values, left=net_values,
                   color=PresentationStyle.GROUP_COLORS_LIGHT[3],
                   label="covered by subsidies", edgecolor=_Palette.SURFACE, linewidth=0.6)
-        for position, (gross, net) in enumerate(zip(gross_values, net_values)):
+        for position, (gross, net) in enumerate(zip(gross_values, net_values, strict=True)):
             axis.text(gross * 1.01, position, f"{net:,.0f} net / {gross:,.0f} gross", va="center",
                       fontsize=7.5, color=_Palette.MUTED)
         axis.set_yticks(list(positions), subjects, fontsize=8, color=_Palette.INK)
@@ -385,7 +365,7 @@ def plot_perspective_costs(matrix: EvaluationMatrix, path: str) -> str:
                       color=PresentationStyle.GROUP_COLORS_LIGHT[0],
                       ecolor=PresentationStyle.GROUP_COLORS_LIGHT[0], elinewidth=2, capsize=3, markersize=7,
                       markeredgecolor=_Palette.SURFACE, markeredgewidth=1.5)
-        for position, (_label, best_estimate) in enumerate(zip(labels, best_estimates)):
+        for position, (_label, best_estimate) in enumerate(zip(labels, best_estimates, strict=True)):
             axis.text(best_estimates[position] + highs[position] + max(best_estimates) * 0.02, position,
                       f"{best_estimate:,.0f} EUR/a", va="center", fontsize=7.5, color=_Palette.MUTED)
         axis.set_yticks(list(positions), labels, fontsize=8, color=_Palette.INK)
@@ -432,7 +412,7 @@ def _component_label_geometry(
         The x each row's label starts at, the gap to leave before the text, and the widest extent any row reaches.
     """
     label_starts = [
-        max(cost_end, maximum, 0.0) for cost_end, maximum in zip(cost_ends, band_maxima)
+        max(cost_end, maximum, 0.0) for cost_end, maximum in zip(cost_ends, band_maxima, strict=True)
     ]
     span = max(label_starts + [abs(value) for value in credit_ends] + [1.0])
     return label_starts, span * _LABEL_GAP_SHARE + 1.0, span
@@ -563,15 +543,14 @@ def plot_payback_curve(
     y label name the basis via `_comparison_basis`.
     """
     curves = cumulative_discounted_savings(reference, variant)
-    years = list(range(len(curves["best_estimate"])))
+    years = list(range(len(curves.best_estimate)))
     with _figure(height=3.6) as (figure, axes):
         axis = axes[0]
         # Named by world, not as optimistic/pessimistic: which one pays back first depends on
         # which uncertainty dominates the savings.
-        styles = {"low": (":", 1.2, "LOW world"), "best_estimate": ("-", 2.2, "expected"),
-                  "high": ("--", 1.2, "HIGH world")}
-        for slot, (linestyle, linewidth, label) in styles.items():
-            axis.plot(years, curves[slot], linestyle, linewidth=linewidth,
+        styles = PerSlot(low=(":", 1.2, "LOW world"), best_estimate=("-", 2.2, "expected"), high=("--", 1.2, "HIGH world"))
+        for curve, (linestyle, linewidth, label) in zip(curves.values(), styles.values(), strict=True):
+            axis.plot(years, curve, linestyle, linewidth=linewidth,
                       color=PresentationStyle.GROUP_COLORS_LIGHT[0], label=label)
         axis.axhline(0, color=_Palette.MUTED, linewidth=0.8)
         axis.set_xlabel("year", color=_Palette.MUTED, fontsize=9)
@@ -860,8 +839,8 @@ def plot_liquidity_fan(
             cumulative series.
     """
     nominal = views.cumulative_nominal_cost_series(result)
-    years = list(range(len(nominal[Slot.BEST_ESTIMATE])))
-    if not any(any(nominal[slot]) for slot in (Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH)):
+    years = list(range(len(nominal.best_estimate)))
+    if not any(any(series) for series in nominal.values()):
         _skip(
             skips, "liquidity fan", result.perspective_id,
             "the cumulative cash position is zero in every year of every world, so both panels "
@@ -870,9 +849,9 @@ def plot_liquidity_fan(
         return None
     hue = PresentationStyle.GROUP_COLORS_LIGHT[0]
     with _figure(height=6.0, panels=(2, 1), share_x=True) as (figure, axes):
-        axes[0].fill_between(years, nominal[Slot.LOW], nominal[Slot.HIGH], color=hue, alpha=0.18,
+        axes[0].fill_between(years, nominal.low, nominal.high, color=hue, alpha=0.18,
                              linewidth=0, label="min/max envelope")
-        axes[0].plot(years, nominal[Slot.BEST_ESTIMATE], color=hue, linewidth=2.2, label="best estimate")
+        axes[0].plot(years, nominal.best_estimate, color=hue, linewidth=2.2, label="best estimate")
         axes[0].axhline(0, color=_Palette.MUTED, linewidth=0.8)
         worst_year, worst_amount = views.worst_liquidity_position(result)
         late = worst_year > len(years) / 2
@@ -883,13 +862,14 @@ def plot_liquidity_fan(
         )
         axes[0].set_ylabel("cumulative nominal cost [EUR]", color=_Palette.MUTED, fontsize=9)
         axes[0].legend(fontsize=7.5, frameon=False, labelcolor=_Palette.INK)
-        axes[0].set_title(
-            f"Cash curve — {result.perspective_id} (cumulative position, costs plotted upward)",
-            fontsize=10, color=_Palette.INK, loc="left",
-        )
+        axes[0].set_title(f"Cash curve — {result.perspective_id} (cumulative position, costs plotted upward)", fontsize=10, color=_Palette.INK, loc="left")
         if comparison is not None:
             curves = comparison.cumulative_discounted_savings_in_euro
-            low, best_estimate, high = curves["low"], curves["best_estimate"], curves["high"]
+            if curves is None or any(not curve for curve in curves.values()):
+                raise views.CostDataError(
+                    f"The comparison of perspective {comparison.perspective_id!r} carries no complete cumulative savings curves, so the cash curve cannot draw its band."
+                )
+            low, best_estimate, high = curves.low, curves.best_estimate, curves.high
             if len(best_estimate) != len(years):
                 raise views.CostDataError(
                     f"The cash curve of perspective {result.perspective_id!r} spans "
@@ -903,9 +883,7 @@ def plot_liquidity_fan(
             note = payback_interval_sentence(envelope.earliest, envelope.central, envelope.latest)
         else:
             discounted = views.cumulative_discounted_cost_series(result)
-            low = discounted[Slot.LOW]
-            best_estimate = discounted[Slot.BEST_ESTIMATE]
-            high = discounted[Slot.HIGH]
+            low, best_estimate, high = discounted.low, discounted.best_estimate, discounted.high
             lower_label = "cumulative discounted cost [EUR]"
             note = f"end point = NPV {result.total_npv_in_euro.best_estimate:,.0f} EUR"
         axes[1].fill_between(years, low, high, color=hue, alpha=0.18, linewidth=0)
@@ -1141,7 +1119,8 @@ AUDIT_HEATMAP_FILE_NAME = "cost_audit_timeline_heatmap.png"
 def write_audit_plots(result: LifecycleCostResult, result_directory: str) -> PlotsWritten:
     """Write the audit-side heatmap next to `cost_audit.csv`.
 
-    Called by `bridge.compute_lifecycle_costs` and the `evaluate` CLI command, the two writers of `cost_audit.csv`. A
+    Called by `bridge.compute_lifecycle_costs` and the `evaluate` CLI command, the two writers of `cost_audit.csv`,
+    only when the run opted in (option LIFECYCLE_COST_AUDIT_HEATMAP, or `evaluate --audit-heatmap`). A
     rendering failure becomes a skip (with the exception's type and message as reason) rather than a run failure,
     because a failed run removes its exports and the CSV must not be lost over a picture. A half-written PNG is
     removed.
@@ -1273,7 +1252,7 @@ def plot_cost_treemap(
     ) as (figure, axes):
         for axis, (basis, tiles), headline in zip(
             axes, bases, ("gross cost", "net of credits")
-        ):
+        , strict=True):
             drawable = [tile for tile in tiles.tiles if tile.area_in_euro > 0]
             drawable.sort(key=lambda tile: (tile.group, -tile.area_in_euro))
             axis.set_xlim(0, 1)
@@ -1281,7 +1260,7 @@ def plot_cost_treemap(
             axis.axis("off")
             for tile, (x, y, width, height) in zip(
                 drawable, squarified_layout([tile.area_in_euro for tile in drawable], 0.0, 0.0, 1.0, 1.0)
-            ):
+            , strict=True):
                 axis.add_patch(
                     Rectangle((x, y), width, height,
                               facecolor=PresentationStyle.GROUP_COLORS_LIGHT[tile.group],
@@ -1620,10 +1599,10 @@ def plot_wealth_benchmark(
                          color=SequentialRamp.LIGHT[index], label=f"{rate:.0%}")
         parameter = benchmark.parameter_series_by_slot
         axes[0].fill_between(
-            range(len(parameter[Slot.BEST_ESTIMATE])), parameter[Slot.LOW], parameter[Slot.HIGH],
+            range(len(parameter.best_estimate)), parameter.low, parameter.high,
             color=PresentationStyle.GROUP_COLORS_LIGHT[0], alpha=0.18, linewidth=0,
         )
-        axes[0].plot(range(len(parameter[Slot.BEST_ESTIMATE])), parameter[Slot.BEST_ESTIMATE], linewidth=2.4,
+        axes[0].plot(range(len(parameter.best_estimate)), parameter.best_estimate, linewidth=2.4,
                      color=PresentationStyle.GROUP_COLORS_LIGHT[0],
                      label=f"parameter rate {benchmark.parameter_rate:.1%}")
         axes[0].axhline(0, color=_Palette.MUTED, linewidth=0.8)
@@ -1711,7 +1690,7 @@ def plot_monthly_burden(
         if reserve:
             # One dashed segment per bar rather than one line across the chart: the reserve is a
             # constant, but what the reader budgets is the bar *plus* the reserve, which is not.
-            for year, band in zip(years, totals):
+            for year, band in zip(years, totals, strict=True):
                 axis.hlines(
                     band.best_estimate + reserve, year - 0.41, year + 0.41, colors=_Palette.INK,
                     linestyles="dashed", linewidth=1.2,

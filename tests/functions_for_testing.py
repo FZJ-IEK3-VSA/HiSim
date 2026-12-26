@@ -1,13 +1,17 @@
 """Helper functions for testing."""
 import dataclasses
 from types import SimpleNamespace
-from typing import Any, ClassVar, Optional, Sequence, Tuple, Type
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Type
 
+import numpy as np
 import pandas as pd
 import yaml
 
+from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.component import ComponentOutput
 from hisim.components.example_component import ExampleComponentConfig
+from hisim.components.weather import WeatherConfig
+from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.codec import ConfigValueCodec
@@ -19,8 +23,14 @@ from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
 from hisim.energy_system.wiring import WiredSystem
+from hisim.lpg.calcspec import LpgCalcSpec
+from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
+from hisim.lpg.store import LpgProfileStore
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.preparation.phase import PreparationPhase
+from hisim.preparation.step import PreparationStep, UnsizedConfigView
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
@@ -239,7 +249,7 @@ class BindingRules(FamilyRules):
     @staticmethod
     def file(entries: str) -> EnergySystemFile:
         """The file of a ``demo`` system whose ``components`` block holds the given entries, indented by two spaces."""
-        text = f"schema_version: 3\nname: binding rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
+        text = f"schema_version: 6\nname: binding rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
         return EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
 
     @classmethod
@@ -316,20 +326,18 @@ class SetupTestParameters:
     OPTIONS: ClassVar[Tuple[PostProcessingOptions, ...]] = (
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_OPEX,
     )
 
     @classmethod
     def one_day_with_kpis(cls, year: int = 2021, seconds_per_timestep: int = 60) -> SimulationParameters:
-        """Return one-day parameters that compute KPIs and costs.
+        """Return one-day parameters that compute KPIs.
 
         Args:
             year: the simulation year.
             seconds_per_timestep: the resolution.
 
         Returns:
-            SimulationParameters: one day, with the KPI and cost options enabled.
+            SimulationParameters: one day, with the KPI options enabled.
         """
         parameters = SimulationParameters.one_day_only(year=year, seconds_per_timestep=seconds_per_timestep)
         parameters.post_processing_options.extend(cls.OPTIONS)
@@ -438,3 +446,157 @@ def add_global_index_of_components(list_of_components: list) -> None:
         list_of_components=list_of_real_components,
         number_of_fake_inputs=number_of_fake_inputs,
     )
+
+
+def prepare_components(*components: Any) -> PreparedSeriesStore:
+    """Runs the preparation phase for components built outside a simulator and hands each of them the store.
+
+    A test that calls ``i_prepare_simulation()`` on a bare component calls this first, because the component looks its
+    series up in the calculation's prepared series; the simulator does the
+    same for the components it adds. The phase runs with the first component's simulation parameters.
+
+    Example::
+
+        occupancy = LpgHousehold(config=config, my_simulation_parameters=parameters)
+        prepare_components(occupancy)
+        occupancy.i_prepare_simulation()
+
+    Args:
+        components: the components, in the order whose LPG households are numbered.
+
+    Returns:
+        PreparedSeriesStore: the store the components were handed.
+    """
+    store = PreparedSeriesStore()
+    PreparationPhase.run([component.config for component in components], components[0].my_simulation_parameters, store)
+    for component in components:
+        component.set_prepared_series(store)
+    return store
+
+
+def prepare_together(*components: Any) -> None:
+    """Prepares components built outside a simulator as the simulator does: the prepared series, then their own preparation.
+
+    Example: ``prepare_together(weather, pv_system)`` runs the weather's step and the array's, which
+    reads it, and then both components' ``i_prepare_simulation``.
+
+    Args:
+        components: the components of one calculation, in the order the simulator would prepare them.
+    """
+    prepare_components(*components)
+    for component in components:
+        component.i_prepare_simulation()
+
+
+def prepare_alone(component: Any) -> None:
+    """Prepares one component that reads no other's series, a weather or an occupancy, by :func:`prepare_together`.
+
+    Args:
+        component: the component.
+    """
+    prepare_together(component)
+
+
+def synthetic_weather_year(rows: int, seconds_per_timestep: int = 3600, first_irradiance: float = 100.0) -> WeatherYearSeries:
+    """Return a prepared weather from 1 January 2021 whose sun stands in the south at 45° and whose other series rise by one per row.
+
+    Args:
+        rows: the number of timesteps.
+        seconds_per_timestep: the length of one.
+        first_irradiance: the first value of the rising series, the irradiances and the temperature among them.
+
+    Returns:
+        WeatherYearSeries: the series.
+    """
+    constant = {"azimuth_in_degrees": 180.0, "apparent_zenith_in_degrees": 45.0, "direct_normal_irradiance_extra_in_watt_per_square_meter": 1400.0}
+    arrays = {
+        name: np.full(rows, constant[name]) if name in constant else first_irradiance + np.arange(float(rows))
+        for name in WeatherYearSeries.COLUMN_PER_SERIES
+    }
+    labels = pd.date_range("2021-01-01", periods=rows, freq=f"{seconds_per_timestep}s")
+    return WeatherYearSeries(source="a synthetic sky", standard_time_labels=labels, **arrays)
+
+
+def weather_cache_entry(config: WeatherConfig, parameters: SimulationParameters) -> CacheEntry:
+    """Return the cache entry a run's weather step looks its series up in, for a test that files a small frame there.
+
+    Args:
+        config: the weather configuration.
+        parameters: the run's parameters, which name the cache directory.
+
+    Returns:
+        CacheEntry: where the entry is or will be, and whether it is there.
+    """
+    [step] = PreparationStep.steps_of(type(config))
+    [request] = step.requests_of(UnsizedConfigView(config, step.kind), parameters, {})
+    return CacheClient.from_environment().lookup_producer(CacheKey.for_producer(step.kind.value, step.key_module, request), parameters.cache_locations())
+
+
+class LocalLpgStandIn:
+    """Answers every household the local LoadProfileGenerator would compute with a constant profile of a stated yearly sum.
+
+    A test of a setup or a file in ``USE_COMPUTED_PROFILE`` mode installs it so the preparation phase stays fast, offline and
+    writes no cache entry: the profile store's ``results_of`` is replaced, so neither the cache nor the generator is
+    asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
+    so the yearly electricity fact of a common year is the stated sum. It reports the two cars of the set ``Bus and two
+    30 km/h Cars`` (:attr:`CARS`), which stay at home, so every recorded file that names a car finds it.
+
+    Example: ``seen = LocalLpgStandIn.install(monkeypatch, 4_658.0)`` makes the CHR01 occupancy of 2021 contribute
+    4,658 kWh/a, and ``seen`` lists the calcspecs the phase asked for.
+    """
+
+    #: The minutes of a common year, over which the stated yearly sum is spread.
+    MINUTES_PER_COMMON_YEAR: ClassVar[int] = 365 * 24 * 60
+    #: The minutes of the profile: a year and the first day of the next, as the generator delivers.
+    MINUTES_OF_THE_PROFILE: ClassVar[int] = 366 * 24 * 60
+    #: The cars' names, as the LoadProfileGenerator writes them.
+    CARS: ClassVar[Tuple[str, ...]] = ("Car 1, 22kW Charging Power, avg. Speed 30 km/h", "Car 2, 22kW Charging Power, avg. Speed 30 km/h")
+
+    @classmethod
+    def install(cls, monkeypatch: Any, consumption_in_kwh_per_year: float) -> List[LpgCalcSpec]:
+        """Replace the profile store's lookup and return the list that collects every calcspec asked for.
+
+        Args:
+            monkeypatch: pytest's monkeypatch fixture.
+            consumption_in_kwh_per_year: the yearly electricity of every household, in kWh.
+
+        Returns:
+            List[LpgCalcSpec]: filled as the phase asks for profiles.
+        """
+        seen: List[LpgCalcSpec] = []
+        profile = cls.profile_of(consumption_in_kwh_per_year)
+
+        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgHouseholdResult]:
+            del store
+            seen.extend(calcspecs)
+            return [profile for _calcspec in calcspecs]
+
+        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+        return seen
+
+    @classmethod
+    def profile_of(cls, consumption_in_kwh_per_year: float) -> LpgHouseholdResult:
+        """Return the stand-in's constant profile of a stated yearly electricity, in kWh.
+
+        Example: ``profile_of(525.6).electricity_per_minute_in_kwh[0]`` is 0.001.
+        """
+        minutes = cls.MINUTES_OF_THE_PROFILE
+        return LpgHouseholdResult(
+            start_time="2021-01-01T00:00:00",
+            persons_at_high_activity=[1.0] * minutes,
+            persons_at_low_activity=[0.0] * minutes,
+            electricity_per_minute_in_kwh=[consumption_in_kwh_per_year / cls.MINUTES_PER_COMMON_YEAR] * minutes,
+            electricity_without_flexible_appliances_per_minute_in_kwh=[0.0] * minutes,
+            warm_water_per_minute_in_liter=[0.0] * minutes,
+            inner_device_heat_gains_per_minute_in_kwh=[0.0] * minutes,
+            cars=[
+                LpgCarRecord(
+                    car_name=car_name,
+                    household_name="CHR01 Couple both at Work",
+                    location_code_per_minute=[1] * minutes,
+                    driven_distance_per_minute_in_meter=[0.0] * minutes,
+                )
+                for car_name in cls.CARS
+            ],
+            flexibility_events=[],
+        )

@@ -28,8 +28,6 @@ from hisim.renovisor.run import Calculation, ExitCode, LifecycleCosts, Outputs
 from hisim.renovisor.simulation import SimulationParameters
 from hisim.simulator import ProgressEvent, SimulationProgress
 
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
 
 class SilentRunner:
     """A simulation that does nothing, so the output collection can be tested in milliseconds."""
@@ -102,7 +100,6 @@ def calculation(request: Path, out: Path, runner: Any = None) -> Calculation:
     return Calculation(
         request_path=request,
         output_directory=out,
-        base_files_directory=BASE_FILES,
         simulation_runner=runner or SilentRunner(),
     )
 
@@ -150,6 +147,7 @@ class TestExitZero:
             "base_file",
             "energy_system_file",
             "fields",
+            "writes",
             "measures",
             # The economics half (step 10 §4.2): which measure created which cost subject, and
             # which of those subjects the request carried no price for.
@@ -161,6 +159,8 @@ class TestExitZero:
             "subject_notes",
             # The reference subjects each measure subject replaces (hisim-ryw1).
             "replaces_subjects",
+            # The acted-on measures whose effect on energy use HiSim does not simulate.
+            "energy_effect_not_simulated",
             # The same economics keys, the stage's measures and the measure tables, as the plain
             # record ``python -m hisim.economics staged`` reads (``EconomicsStageRecord``).
             "economics_stage",
@@ -207,7 +207,6 @@ class TestProgress:
         run = Calculation(
             request_path=request,
             output_directory=out,
-            base_files_directory=BASE_FILES,
             simulation_runner=LoopReportingRunner(progress),
             progress=progress,
         )
@@ -244,7 +243,6 @@ class TestProgress:
         run = Calculation(
             request_path=request,
             output_directory=tmp_path / "out",
-            base_files_directory=BASE_FILES,
             simulation_runner=LoopReportingRunner(progress),
             progress=progress,
         )
@@ -315,6 +313,39 @@ class TestExitTwo:
             ("package.measures[1].options.type_of_system", "heat_distribution.no_water_circuit")
         ]
         assert "heat_distribution_system" in problems[0]["message"]
+
+    def test_a_planned_set_point_at_kept_floor_heating_return_beside_warm_air_is_exit_two(
+        self, tmp_path: Path, capsys: Any
+    ) -> None:
+        """Bead hisim-warm-air-set-point-check-1575: validate and translate refuse 28 °C beside kept floor heating."""
+        document = copy.deepcopy(ContractFiles.request_mockup())
+        occurrences = document["home_inventory"].setdefault("already_performed_measures", {})
+        occurrences["heating_system"] = {"type_of_system": "conventional_gas_heating"}
+        occurrences["heat_distribution_system"] = {"type_of_system": "surface_heating"}
+        occurrences["temperature_setpoints"] = {"heating_setpoint_in_celsius": 21}
+        document["package"] = {
+            "measures": [
+                {"id": "heat_distribution_system", "options": {"type_of_system": "warm_air_heating"}},
+                {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 28}},
+            ]
+        }
+        request = tmp_path / "request.json"
+        request.write_text(json.dumps(document), encoding="utf-8")
+        expected = [
+            (
+                "package.measures[1].options.heating_setpoint_in_celsius",
+                "heating.set_point.not_below_emitter_return",
+            )
+        ]
+
+        assert RenovisorCommandLine.main(["validate", str(request)]) == int(ExitCode.REQUEST_INVALID)
+        validated = json.loads(capsys.readouterr().out)["problems"]
+        assert [(problem["path"], problem["code"]) for problem in validated] == expected
+
+        out = tmp_path / "out"
+        assert calculation(request, out).translate_only() == ExitCode.REQUEST_INVALID
+        translated = json.loads((out / Outputs.PROBLEMS).read_text(encoding="utf-8"))["problems"]
+        assert [(problem["path"], problem["code"]) for problem in translated] == expected
 
     def test_a_file_that_is_not_a_request_is_exit_two_as_well(self, tmp_path: Path) -> None:
         """An unreadable file is the same kind of answer as an unreadable field."""

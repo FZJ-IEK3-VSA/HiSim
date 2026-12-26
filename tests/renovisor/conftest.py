@@ -1,37 +1,93 @@
 """The RenoVisor builds every test module reads, made once per test session, and the CI job of the tests that read them.
 
-A capability document runs the whole probe set through ``validate`` + ``apply`` + ``translate``,
-about a hundred seconds in CI, and the translation map is rendered from one. The tests that read
-them share :func:`fixture_capability_document` and :func:`fixture_translation_map_page`; the
-tests that claim two builds are identical compare the shared build with the one deliberately
-independent second build, :func:`fixture_independent_capability_document`, which is made only
-when such a test runs. A test that needs a build under a patch makes its own.
+One ``VerificationRunner`` pass over the whole probe set translates it once through one
+``ArtefactCache`` (about 250 s measured in one process): the tier-1 path-verification
+report, the capability document assembled from the same retained probe results, and the
+translation map rendered from that document all come from that single pass. The tests that read
+them share :func:`fixture_verification_report`, :func:`fixture_capability_document` and
+:func:`fixture_translation_map_page`. A test that needs a build under a patch makes its own.
 
-**The marker.** Every test that reads one of these three fixtures, directly or through another
+**The marker.** Every test that reads one of these fixtures, directly or through another
 fixture, carries the marker ``renovisor_probes`` and not ``base``. The ``renovisor-probes`` job of
-``tests.yml`` runs them in one process, so the document is built once per CI run (twice with the
-determinism build); in the ``base`` job each of its four xdist workers that picked up one of these
-modules built it again. :class:`ProbeTier` checks the marking at collection time in every run.
+``tests.yml`` runs them in one process, so the probe set is translated once per CI run; in the
+``base`` job each of its four xdist workers that picked up one of these modules built it again.
+:class:`ProbeTier` checks the marking at collection time in every run.
 """
 
+from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar, FrozenSet, Iterable, List
 
 import pytest
 
 from hisim.renovisor.capabilities import CapabilityDocument
 from hisim.renovisor.map import TranslationMap
+from hisim.renovisor.verify import LOG_DIRECTORY, hisim_log_in
+from hisim.renovisor.verify.render import ReportWriter
+from hisim.renovisor.verify.runner import ArtefactCache, VerificationReport, VerificationRunner
+from hisim.renovisor.whitelist import Whitelist
+
+#: Where the ``renovisor-probes`` CI job writes the tier-1 report artifact from its single probe pass.
+REPORT_DIRECTORY = Path(__file__).resolve().parents[2] / "results" / "path-verification-report"
+
+
+@dataclass(frozen=True)
+class ProbeBuild:
+    """The single probe pass the RenoVisor tests share.
+
+    Args:
+        verification_report: Tier 1 over the whole probe set.
+        capability_document: The document assembled from the same retained probe results.
+    """
+
+    verification_report: VerificationReport
+    capability_document: CapabilityDocument
+
+
+@pytest.fixture(name="collector_not_built_beside_oil")
+def fixture_collector_not_built_beside_oil(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    """List the solar collector as not implemented beside an oil boiler, and return the note.
+
+    The committed list may name no such measure at a given time, and what the translator does with one is tested anyway.
+    """
+    note = "No collector beside an oil boiler."
+    path = tmp_path / "not_implemented_yet.yaml"
+    entry = (
+        "\n- measure: solar_thermal_system\n"
+        "  when: heating.type_of_system in [conventional_oil_heating, condensing_oil_heating]\n"
+        f"  note: {note}\n  tracked: hisim-1\n"
+    )
+    path.write_text(Whitelist.PATH.read_text(encoding="utf-8") + entry, encoding="utf-8")
+    monkeypatch.setattr(Whitelist, "PATH", path)
+    return note
+
+
+@pytest.fixture(scope="session", name="probe_build")
+def fixture_probe_build() -> ProbeBuild:
+    """Run the whole probe set once through one ``ArtefactCache`` for both the report and the document.
+
+    The report is written before the document is assembled, so the CI artifact exists even when a
+    translation error makes :meth:`VerificationRunner.results` raise during assembly. The logger is
+    pointed at the report's ``logs/`` for the pass and restored afterwards.
+    """
+    runner = VerificationRunner(cache=ArtefactCache())
+    with hisim_log_in(REPORT_DIRECTORY / LOG_DIRECTORY):
+        report = runner.run()
+    ReportWriter.write(report, REPORT_DIRECTORY)
+    document = CapabilityDocument.from_results(runner.results, runner.whitelist)
+    return ProbeBuild(verification_report=report, capability_document=document)
+
+
+@pytest.fixture(scope="session", name="verification_report")
+def fixture_verification_report(probe_build: ProbeBuild) -> VerificationReport:
+    """Return the tier-1 verification report of the shared probe pass."""
+    return probe_build.verification_report
 
 
 @pytest.fixture(scope="session", name="capability_document")
-def fixture_capability_document() -> CapabilityDocument:
-    """Build the capability document once; every test in the session reads the same probe run."""
-    return CapabilityDocument.build()
-
-
-@pytest.fixture(scope="session", name="independent_capability_document")
-def fixture_independent_capability_document() -> CapabilityDocument:
-    """A second build of the same state, for the determinism tests and for nothing else."""
-    return CapabilityDocument.build()
+def fixture_capability_document(probe_build: ProbeBuild) -> CapabilityDocument:
+    """Return the capability document assembled from the shared probe pass."""
+    return probe_build.capability_document
 
 
 @pytest.fixture(scope="session", name="translation_map_page")
@@ -54,7 +110,7 @@ class ProbeTier:
     FORBIDDEN: ClassVar[str] = "base"
     #: The session fixtures of this file that build the probe set, or render from such a build.
     FIXTURES: ClassVar[FrozenSet[str]] = frozenset(
-        {"capability_document", "independent_capability_document", "translation_map_page"}
+        {"probe_build", "verification_report", "capability_document", "translation_map_page"}
     )
 
     @classmethod

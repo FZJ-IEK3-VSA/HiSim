@@ -17,19 +17,14 @@ silently rot.
 Each test states the failure mode it catches.
 """
 
+import importlib
 from typing import ClassVar, Dict, Mapping
 
 import pytest
 
-from hisim.energy_system import (
-    EnergySystemBindingError,
-    EnergySystemErrorId,
-    EnergySystemFile,
-    expand_groups,
-    parse_energy_system,
-)
+from hisim.energy_system import EnergySystemBindingError, EnergySystemErrorId, EnergySystemFile, EnergySystemFormatError, PathResolver, expand_groups, parse_energy_system
 from hisim.energy_system.bindings import facts_read_by
-from hisim.energy_system.classes import collect_class_failures, validate_classes
+from hisim.energy_system.classes import ClassBinder, collect_class_failures, validate_classes
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.loader import EnergySystemReader
 from tests.test_energy_system_loader import Mockups
@@ -61,7 +56,7 @@ class Systems:
         Returns:
             The parsed, unexpanded file.
         """
-        text = f"schema_version: 3\nname: class rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
+        text = f"schema_version: 6\nname: class rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
         return EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
 
 
@@ -346,6 +341,101 @@ def test_a_config_key_that_is_no_field_is_refused_with_the_field_list() -> None:
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("line", ["profile_with_washing_machine_and_dishwasher: false", "predictive_control: false", "result_dir_path: ${utsp_results}", "cars: null"])
+def test_an_old_file_that_states_a_removed_household_field_is_refused_by_name(line: str) -> None:
+    """Catches an old file whose line is ignored: with ``false`` for the appliances it would run, with them, and say nothing.
+
+    Nothing read three of these fields, and the household always publishes the electricity with the washing machine and the
+    dishwasher. A realized file of an earlier version states all four. The path variable of the third is gone too.
+    """
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(
+            Systems.of(
+                f"""  household:
+    class: hisim.components.lpg_household.LpgHousehold
+    preset: couple_both_at_work
+    config:
+      {line}
+"""
+            )
+        )
+
+    field = line.split(":", maxsplit=1)[0]
+    assert raised.value.error_id is EnergySystemErrorId.UNKNOWN_CONFIG_FIELD
+    assert f"'household' sets '{field}', which is no field of LpgHouseholdConfig" in str(raised.value)
+    with pytest.raises(EnergySystemFormatError, match="names no registered path variable. Valid path variables: cache, cwd, inputs"):
+        PathResolver.default().resolve("${utsp_results}")
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("component", "preset", "config_class", "field"),
+    [
+        ("hisim.components.building.Building", "german_single_family_home", "BuildingConfig", "weather_identity"),
+        ("hisim.components.generic_pv_system.PVSystem", "rooftop", "PVSystemConfig", "weather_identity"),
+        ("hisim.components.generic_car.Car", "electric", "CarConfig", "occupancy_identity"),
+    ],
+)
+def test_an_old_file_that_states_an_identity_fact_is_refused_by_name(component: str, preset: str, config_class: str, field: str) -> None:
+    """Catches an old file whose line is ignored, in its configuration or among the sources a realized file writes down.
+
+    Recorded and realized files of earlier versions state the field for the building, the PV system and the car.
+    """
+    entry = f"  thing:\n    class: {component}\n    preset: {preset}\n"
+
+    with pytest.raises(EnergySystemBindingError) as stated:
+        validate_classes(Systems.of(entry + f"    config:\n      {field}: Aachen/DWD_TRY/aachen_center\n"))
+    with pytest.raises(EnergySystemBindingError) as sourced:
+        validate_classes(Systems.of(entry + f"    sizing_sources:\n      {field}: provider.{field}\n"))
+
+    assert stated.value.error_id is EnergySystemErrorId.UNKNOWN_CONFIG_FIELD
+    assert f"'thing' sets '{field}', which is no field of {config_class}" in str(stated.value)
+    assert sourced.value.error_id.value == "EF-43"
+    assert "'thing'" in str(sourced.value) and field in str(sourced.value)
+
+
+@pytest.mark.base
+def test_an_old_household_entry_is_refused_naming_the_new_class_and_mode() -> None:
+    """Catches a stored file, every one of which has a household, refused without a word on what its class is called now."""
+    old = """  household:
+    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_LOCAL_LPG
+"""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(Systems.of(old))
+    assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
+    assert "of 'household' was renamed. Write 'class: hisim.components.lpg_household.LpgHousehold'" in str(raised.value)
+    assert "'data_acquisition_mode: USE_COMPUTED_PROFILE' where the entry says USE_LOCAL_LPG." in str(raised.value)
+
+
+@pytest.mark.base
+def test_every_renamed_class_is_gone_and_its_remedy_names_one_that_exists() -> None:
+    """Catches a remedy that sends the author to a class path that does not import, or a renamed path that still does."""
+    for old_path, remedy in ClassBinder.RENAMED_CLASSES.items():
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(old_path.rpartition(".")[0])
+        new_module, _, new_class = remedy.split("'class: ")[1].split("'")[0].rpartition(".")
+        assert hasattr(importlib.import_module(new_module), new_class), remedy
+
+
+@pytest.mark.base
+def test_an_old_car_entry_is_refused_naming_every_field_that_moved_to_its_driving() -> None:
+    """Catches an old car entry, which named its household and car itself, read as a car without a driving."""
+    old = """  car:
+    class: hisim.components.generic_car.Car
+    preset: electric
+    config:
+      household_name: CHR01_Couple_both_at_Work_HH1
+      car_name: Car_2_22kW_Charging_Power_avg_Speed_30_kmh
+"""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(Systems.of(old))
+    assert "'household_name'" in str(raised.value)
+
+
+@pytest.mark.base
 def test_writing_the_component_identity_into_a_config_block_is_refused() -> None:
     """Catches a file carrying a second, contradictable spelling of a component's identity.
 
@@ -430,9 +520,9 @@ def test_a_sizing_source_for_the_runs_year_is_refused() -> None:
     The occupancy's yearly electricity reads the run's year, which no component provides and no line can point at,
     so ``simulation_year`` is no fact the occupancy reads as far as a file is concerned, and the schema offers no key.
     """
-    from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
+    from hisim.components.lpg_household import LpgHouseholdConfig
 
-    assert "simulation_year" not in facts_read_by(UtspLpgConnectorConfig)
+    assert "simulation_year" not in facts_read_by(LpgHouseholdConfig)
     with pytest.raises(EnergySystemBindingError) as raised:
         validate_classes(
             Systems.of(
@@ -440,7 +530,7 @@ def test_a_sizing_source_for_the_runs_year_is_refused() -> None:
     class: hisim.components.weather.Weather
     preset: aachen
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     sizing_sources:
       simulation_year: weather.simulation_year

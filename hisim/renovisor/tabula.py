@@ -11,8 +11,11 @@ whose workbook HiSim ships in processed form at
 ``hisim/components/building/tabula_derivation.py`` reads it (``sep=";"``, ``decimal=","``,
 ``encoding="cp1252"``), so the two cannot disagree about a decimal comma or an umlaut.
 
-A selectable code is ``<CC>.N.<TYPE>.<NN>.Gen.ReEx.001.<VVV>``. Only the generic examples are
-indexed; special sub-typologies such as ``IE.N.SFH.01.325SB…`` are deliberately excluded. ``VVV``
+A selectable code is ``<CC>.<REGION>.<TYPE>.<NN>.Gen.ReEx.001.<VVV>``. The region is ``N``, the whole
+country, except for Spain, whose only typology describes the houses of the Mediterranean region
+(``ES.ME``). The rows are read with HiSim's corrections
+(:class:`~hisim.components.building.tabula_corrections.TabulaCorrections`), as the ``Building`` reads
+them. Only the generic examples are indexed; special sub-typologies such as ``IE.N.SFH.01.325SB…`` are deliberately excluded. ``VVV``
 is the refurbishment variant, and ``building_config.general.retrofit_status`` chooses it (§5.3 step 3 of the
 calculation-request specification): ``unrenovated`` -> ``001``, ``usual_refurb`` -> ``002``,
 ``advanced_refurb`` -> ``003``, absent -> ``001``. The variant matters although a request may
@@ -29,8 +32,8 @@ variant -- TABULA has no ``002`` for IE SFH and AB band 10, NL band 06 and BE ba
 and the note names the missing variant. A band with no ``001`` row at all (``IE.N.TH.10``) is not a band
 of the index.
 
-Two things can go wrong and each has one answer. A country with no ``.N.`` typology -- ``ES``
-today -- is a data gap and is refused with ``location.country.unsupported``. A construction year
+Two things can go wrong and each has one answer. A country without a typology is a data gap and is
+refused with ``location.country.unsupported``. A construction year
 outside every band of its typology is clamped to the nearest band, and the note says which band
 was wanted. The former third answer -- rows whose door or window area is zero crash the
 ``Building`` component and are skipped for a neighbouring band -- is gone: the ``Building``
@@ -54,6 +57,7 @@ from typing import ClassVar, Collection, Dict, FrozenSet, List, Mapping, Optiona
 
 from hisim import utils
 from hisim.components.building import BuildingConfig, BuildingModelParameters
+from hisim.components.building.tabula_corrections import TabulaCorrections
 from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
 
 
@@ -109,10 +113,10 @@ class BuildingCode:
     """One selected TABULA code, with everything the mapping report has to say about it.
 
     Args:
-        code: The full ``<CC>.N.<TYPE>.<NN>.Gen.ReEx.001.<VVV>`` code.
+        code: The full ``<CC>.<REGION>.<TYPE>.<NN>.Gen.ReEx.001.<VVV>`` code.
         typology: The typology the code carries, for the note.
-        notes: One sentence per approximation of the typology or the band; empty when the code
-            is the exact band of the exact typology.
+        notes: One sentence per approximation of the typology, its region or the band; empty when the
+            code is the exact band of the exact typology.
         variant_note: The sentence naming a variant the band lacks, which the selection
             replaced by ``001``; ``None`` when the wanted variant was used.
     """
@@ -128,8 +132,16 @@ class BuildingCode:
         return self.code.rsplit(".", 1)[-1]
 
     def is_approximated(self) -> bool:
-        """Return whether the typology or the band was approximated; the variant has its own note."""
+        """Return whether the typology, its region or the band was approximated; the variant has its own note."""
         return bool(self.notes)
+
+    @property
+    def row_notes(self) -> Tuple[str, ...]:
+        """Return what HiSim corrects in the code's row, and what is unusual about it; empty for most rows.
+
+        Example: ``ES.ME.SFH.01``'s rows have the note that their wall is one metre of adobe.
+        """
+        return TabulaCorrections.shipped().notes_of(self.code)
 
     @property
     def retrofit_status(self) -> Optional[RetrofitStatus]:
@@ -148,8 +160,21 @@ class TabulaIndex:
 
     #: Only the generic examples; the special sub-typologies are excluded on purpose.
     CODE_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(
-        r"^(?P<country>[A-Z]{2})\.N\.(?P<typology>[A-Z]+)\.(?P<band>\d{2})\.Gen\.ReEx\.001\.(?P<variant>\d{3})$"
+        r"^(?P<country>[A-Z]{2})\.(?P<region>[A-Z]+)\.(?P<typology>[A-Z]+)\.(?P<band>\d{2})\.Gen\.ReEx\.001\.(?P<variant>\d{3})$"
     )
+
+    #: The region part of a code: a typology of the whole country, unless the country is listed here. TABULA's Spanish
+    #: houses are those of the Mediterranean region; HiSim uses them for every Spanish region it has weather for.
+    NATIONAL_REGION: ClassVar[str] = "N"
+    REGION_BY_COUNTRY: ClassVar[Dict[str, str]] = {"ES": "ME"}
+
+    #: What a report says of a house whose typology describes one region only.
+    REGION_NOTES: ClassVar[Dict[str, str]] = {
+        "ES": (
+            "the house is a Mediterranean house type: TABULA describes Spanish houses for the Mediterranean region only, "
+            "and HiSim uses them for every region of Spain it has weather for"
+        ),
+    }
 
     #: The existing state: the variant a band is indexed by and every missing variant falls back to.
     EXISTING_STATE: ClassVar[str] = "001"
@@ -164,6 +189,17 @@ class TabulaIndex:
     CODE_COLUMN: ClassVar[str] = "Code_BuildingVariant"
     YEAR_START_COLUMN: ClassVar[str] = "Year1_Building"
     YEAR_END_COLUMN: ClassVar[str] = "Year2_Building"
+
+    @classmethod
+    def stem(cls, country: str, typology: str, band: Optional[str] = None) -> str:
+        """Return the start of a country's codes: ``ES.ME.SFH.04`` for Spain, SFH and band 04, without a band ``ES.ME.SFH``."""
+        region = cls.REGION_BY_COUNTRY.get(country, cls.NATIONAL_REGION)
+        return ".".join((country, region, typology) if band is None else (country, region, typology, band))
+
+    @classmethod
+    def code(cls, country: str, typology: str, band: str, variant: str) -> str:
+        """Return one full code: ``IE.N.SFH.05.Gen.ReEx.001.002`` for Ireland, SFH, band 05 and variant 002."""
+        return f"{cls.stem(country, typology, band)}.Gen.ReEx.001.{variant}"
 
     @classmethod
     @lru_cache(maxsize=1)
@@ -209,7 +245,7 @@ class TabulaIndex:
     @classmethod
     @lru_cache(maxsize=1)
     def rows_by_code(cls) -> Mapping[str, Mapping[str, str]]:
-        """Return every generic-example row of the table by its code, each column as the CSV spells it.
+        """Return every generic-example row of the table by its code, corrected, each column as the CSV spells it.
 
         Example: ``rows_by_code()["IE.N.SFH.05.Gen.ReEx.001.002"]["Code_Measure_Wall_1"]`` is
         ``"IE.Wall.Fill Bead10cm.01"``, and its ``"U_Actual_Wall_1"`` is ``"0,320"`` -- a decimal comma,
@@ -241,12 +277,12 @@ class TabulaIndex:
                 may name, so a note never lists a band no request can reach.
 
         Returns:
-            ``<CC>.N.<TYPE>.<NN>`` per band of *countries* that has no row of *variant*, sorted; empty
+            ``<CC>.<REGION>.<TYPE>.<NN>`` per band of *countries* that has no row of *variant*, sorted; empty
             when every such band has one.
         """
         return tuple(
             sorted(
-                f"{country}.N.{typology}.{band.band}"
+                cls.stem(country, typology, band.band)
                 for (country, typology), bands in cls.bands().items()
                 if country in countries
                 for band in bands
@@ -256,13 +292,17 @@ class TabulaIndex:
 
     @classmethod
     def _rows(cls) -> List[Tuple["re.Match[str]", Dict[str, str]]]:
-        """Return every generic-example row of the processed table with its parsed code."""
+        """Return every generic-example row of the processed table, corrected, with its parsed code.
+
+        A country's rows count only in the one region its houses are taken from (:attr:`REGION_BY_COUNTRY`).
+        """
+        corrections = TabulaCorrections.shipped()
         rows: List[Tuple["re.Match[str]", Dict[str, str]]] = []
         with open(utils.HISIMPATH["housing"], encoding=cls.ENCODING) as handle:
             for row in csv.DictReader(handle, delimiter=cls.DELIMITER):
                 match = cls.CODE_PATTERN.match(row.get(cls.CODE_COLUMN, "") or "")
-                if match is not None:
-                    rows.append((match, row))
+                if match is not None and match.group("region") == cls.REGION_BY_COUNTRY.get(match.group("country"), cls.NATIONAL_REGION):
+                    rows.append((match, corrections.applied_to_text_row(row)))
         return rows
 
 
@@ -304,9 +344,9 @@ class BuildingCodeSelector:
         bands = TabulaIndex.bands().get((country, typology))
         if not bands:
             raise TabulaUnresolvable(
-                f"the TABULA table carries no generic-example rows for '{country}.N.{typology}'"
+                f"the TABULA table carries no generic-example rows for '{TabulaIndex.stem(country, typology)}'"
             )
-        notes: List[str] = []
+        notes: List[str] = [TabulaIndex.REGION_NOTES[country]] if country in TabulaIndex.REGION_NOTES else []
         band, band_note = cls._band(bands, construction_year, country, typology)
         if band_note is not None:
             notes.append(band_note)
@@ -332,13 +372,13 @@ class BuildingCodeSelector:
             typology: The TABULA typology code, e.g. ``"SFH"``.
             band: One band of :meth:`TabulaIndex.bands` for that country and typology.
             status: The retrofit status, which selects the variant.
-            notes: The sentences on how the band was approximated, carried into the code unchanged.
+            notes: The sentences on how the typology, its region or the band was approximated, carried into the code unchanged.
 
         Returns:
             The code with its notes.
         """
-        variant, variant_note = cls._variant(band, status, f"{country}.N.{typology}.{band.band}")
-        code = f"{country}.N.{typology}.{band.band}.Gen.ReEx.001.{variant}"
+        variant, variant_note = cls._variant(band, status, TabulaIndex.stem(country, typology, band.band))
+        code = TabulaIndex.code(country, typology, band.band, variant)
         return BuildingCode(code=code, typology=typology, notes=notes, variant_note=variant_note)
 
     @classmethod
@@ -373,7 +413,7 @@ class BuildingCodeSelector:
             return wanted, None
         nearest = min(bands, key=lambda band: (band.distance_to(construction_year), band.band))
         return nearest, (
-            f"no {country}.N.{typology} age band covers construction year {construction_year}; "
+            f"no {TabulaIndex.stem(country, typology)} age band covers construction year {construction_year}; "
             f"the nearest band {nearest.describe()} is used"
         )
 
@@ -384,9 +424,12 @@ class ElementDefault:
 
     Args:
         u_value_in_watt_per_m2_per_kelvin: The U-value the simulation uses.
-        adjustment_factor: The transmission adjustment factor it is paired with.
-        adjustment_factor_from_row: Whether that factor is the row's own ``b_Transmission``
-            (floor, facade, roof) rather than HiSim's fixed one (window, door).
+        adjustment_factor: The transmission adjustment factor it is paired with: the
+            Building's U-value-times-area-weighted row factor for floor, facade and roof,
+            or HiSim's fixed one for window and door.
+        adjustment_factor_from_row: Whether that factor is derived from the row's own
+            ``b_Transmission`` columns (floor, facade, roof) rather than HiSim's fixed one
+            (window, door).
         origin: Where the U-value comes from, in a phrase the report can quote.
         fixed_adjustment_factor: The factor the ``Building`` uses once the element's U-value is
             written -- stated or insulated --, which is HiSim's fixed one (floor 0.5, others 1)
@@ -408,16 +451,18 @@ class ArchetypeEnvelope:
     area and the request's door area and leaves every U-value unset, and read off its
     :py:meth:`~hisim.components.building.BuildingModelParameters.element_values`, so each value here is
     the one the simulation will use for an element the request does not describe: the area-weighted
-    average of the row's sub-element U-values with the adjustment factor the ``Building`` pairs it
-    with. A row with a door area of its own whose refurbished door U-value is ``0`` gets the row's own
-    unrefurbished ``U_Door_1`` when that is positive, otherwise the ``Building``'s estimated door U-value.
+    average of the row's sub-element U-values with the U-value-times-area-weighted adjustment factor
+    the ``Building`` pairs it with (or HiSim's fixed factor for window and door). A row with a door
+    area of its own whose refurbished door U-value is ``0`` gets the row's own unrefurbished
+    ``U_Door_1`` when that is positive, otherwise the ``Building``'s estimated door U-value.
 
     Args:
         code: The TABULA code.
         elements: One :class:`ElementDefault` per envelope element.
         air_infiltration_rate_per_hour: The row's ``n_air_infiltration``.
         thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: The surcharge the ``Building`` uses,
-            the row's ``delta_U_ThermalBridging`` (0.1 where the row says 0).
+            the row's ``delta_U_ThermalBridging`` (0.1 where the row says 0 and
+            HiSim's corrections do not confirm it).
     """
 
     code: str

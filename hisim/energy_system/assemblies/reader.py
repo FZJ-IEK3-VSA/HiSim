@@ -33,7 +33,6 @@ from hisim.energy_system.assemblies.model import (
 )
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.entries import EntryReader
-from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
 from hisim.energy_system.imports_model import ParameterReference, Port
 from hisim.energy_system.imports_reader import CutConstructs, ImportsReader
 from hisim.energy_system.names import NameRules
@@ -67,15 +66,7 @@ class AssemblyReader:
     def build(cls, document: Mapping[str, Any], origin: str) -> AssemblyFile:
         """Builds the model from a parsed document."""
         ImportsReader.check_keys(document, origin, AssemblyFile.TOP_LEVEL_KEYS, "an assembly file")
-        version = document.get("schema_version")
-        if version != AssemblyFile.SCHEMA_VERSION or isinstance(version, bool):
-            raise EnergySystemFormatError(
-                EnergySystemErrorId.SCHEMA_VERSION,
-                f"{origin}.schema_version",
-                f"an assembly file declares schema_version {AssemblyFile.SCHEMA_VERSION}, not {version!r}.",
-                alternatives=[str(AssemblyFile.SCHEMA_VERSION)],
-                alternatives_label="schema versions",
-            )
+        RawDocument.check_schema_version(document, origin, AssemblyFile.SCHEMA_VERSION)
         if document.get("kind") != AssemblyFile.KIND:
             raise ImportsReader.shape_error(
                 f"{origin}.kind", f"an assembly file says 'kind: {AssemblyFile.KIND}', not {document.get('kind')!r}."

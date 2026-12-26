@@ -1,16 +1,17 @@
 """ L2 Controller for PtX Buffer Battery operation. """
 
+from dataclasses import dataclass
 from enum import Enum, unique
 from typing import Any, ClassVar, Dict, List
-from dataclasses import dataclass
+
 from dataclasses_json import dataclass_json
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor
-from hisim.component import L2ControllerComponent, ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
 
 from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
+from hisim.component import ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues
+from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.economics.facts import CostRelevance
+from hisim.simulationparameters import SimulationParameters
 
 
 @unique
@@ -238,6 +239,7 @@ class PTXController(L2ControllerComponent):
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KWH,
             output_description="Charges or discharges the battery",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.load_to_system: ComponentOutput = self.add_output(
@@ -362,16 +364,6 @@ class PTXController(L2ControllerComponent):
         """
         (load_to_system, power_to_battery) = self.system_operation(self.operation_mode, res_load)
 
-        """
-        if self.system_state == "OFF":
-            if 0.30 < stsv.get_input_value(self.soc):
-                print(stsv.get_input_value(self.soc))
-                self.system_state = "ON"
-                print(self.system_state)
-
-            power_to_battery = res_load
-            load_to_system = 0.0
-        """
         self.total_energy_to_battery += power_to_battery * (self.my_simulation_parameters.seconds_per_timestep / 3600)
 
         stsv.set_output_value(self.load_to_battery, power_to_battery)

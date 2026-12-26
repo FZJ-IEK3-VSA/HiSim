@@ -11,8 +11,9 @@
     "DIESEL": 0.03
   },
   "asset_classes": {},
-  "source_ids": [
-    "src_expert_engine_defaults"
-  ],
+  "provenance": {
+    "carriers": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_expert_engine_defaults"]},
+    "asset_classes": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_expert_engine_defaults"]}
+  },
   "notes": "Per-asset-class table deliberately empty until reviewed sources exist (roadmap/cost_spec.md Q2)."
 }

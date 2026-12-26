@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
+import yaml
 
+from hisim.components.csvloader import CSVLoaderConfig
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.errors import EnergySystemAssemblyError
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemFormatError
 from hisim.energy_system.loader import dump_energy_system, parse_energy_system
 from hisim.energy_system.model import AggregatorFeed, DefaultInputs, ExplicitWire
 from hisim.energy_system.source_lines import LineIndex
@@ -51,7 +55,7 @@ def test_the_expansion_is_idempotent() -> None:
     """Catches a second expansion changing the flat file the first one produced."""
     flat, _record = expand_house()
     again, record = expand_imports(flat, both_libraries())
-    assert again is flat and record.is_empty and flat.schema_version == 3
+    assert again is flat and record.is_empty and flat.schema_version == 6
 
 
 @pytest.mark.assemblies
@@ -167,15 +171,17 @@ def test_parameters_are_substituted_and_the_lowered_items_land_at_their_placehol
 @pytest.mark.assemblies
 def test_a_parameter_at_its_presets_value_auto_or_none_writes_no_config_line() -> None:
     """Catches the expansion writing a line the twin has not (G9, D28): a value the preset gives, AUTO or none."""
-    house = site(Real.WEATHER) + imports("pv: {assembly: pv/array}", "battery: {assembly: storage/battery}")
+    house = (
+        site(Real.WEATHER, Real.OCCUPANCY)
+        + imports("pv: {assembly: pv/array}", "battery: {assembly: storage/battery}")
+    )
     flat, _record = expand_text(house)
-    # azimuth 180 and tilt 30 are the rooftop preset's, the share 1.0 too, and the power resolves to AUTO; the
-    # location is a literal of the assembly, not a parameter.
-    assert flat.components["pv-PVSystem"].config == {"location": "AACHEN"}
+    # azimuth 180 and tilt 30 are the rooftop preset's, the share 1.0 too, and the power resolves to AUTO.
+    assert flat.components["pv-PVSystem"].config == {}
     # The capacity and the inverter power resolve to AUTO, which leaves both fields with their laws.
     assert flat.components["battery-Battery"].config == {}
     flat, _record = expand_text(array("{tilt_in_degree: 40}"))
-    assert flat.components["pv-PVSystem"].config == {"location": "AACHEN", "tilt": 40}
+    assert flat.components["pv-PVSystem"].config == {"tilt": 40}
 
 
 @pytest.mark.assemblies
@@ -201,7 +207,7 @@ def test_a_member_without_a_preset_compares_with_the_field_default(tmp_path: Pat
     library.add(
         "test/plain_tank",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/plain_tank
         description: A tank configured by its own block.
@@ -231,33 +237,33 @@ def test_a_member_configured_by_a_named_constructor_always_writes_its_fed_fields
     """Pins G9's one exception: a constructor member's ``$param`` field is written even at the field's default.
 
     A named constructor computes its configuration from its arguments, so the expansion has no origin to
-    compare with before the build; it writes every fed field that carries a value. Here
-    ``predictive_control: false`` equals both the field default and what ``for_location`` gives, and is
-    written all the same. Comparing with the field default instead would drop a value the constructor
-    may set otherwise.
+    compare with before the build; it writes every fed field that carries a value. Here the constructor
+    builds a loader of a file separated by ``;`` and the parameter asks for ``,``, which is the field's default. Fails when
+    the expansion compares with the field default instead: the line is dropped and the loader keeps the ``;``.
     """
     library = Library(tmp_path)
     library.add(
-        "test/built_weather",
+        "test/built_loader",
         """
-        schema_version: 4
+        schema_version: 6
         kind: assembly
-        name: test/built_weather
-        description: A weather configured by its named constructor.
+        name: test/built_loader
+        description: A file loader configured by its named constructor.
         parameters:
-          predictive:
-            {type: bool, default: false, description: Whether the weather offers predictions.}
+          separator:
+            {type: string, default: ",", description: What separates the columns of the file.}
         components:
-          Weather:
-            class: hisim.components.weather.Weather
+          Loader:
+            class: hisim.components.csvloader.CSVLoader
             constructor:
-              for_location: {location: AACHEN, data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0}
-            config: {predictive_control: {$param: predictive}}
+              for_csv_file: {csv_filename: wind.csv, column: 1, loadtype: ELECTRICITY, unit: WATT, column_name: wind, sep: ";"}
+            config: {sep: {$param: separator}}
         tests: {bounds: [], monotone: []}
         """,
     )
-    flat, _record = expand_text(site(imports="weather: {assembly: test/built_weather}"), library.resolver())
-    assert flat.components["weather-Weather"].config == {"predictive_control": False}
+    assert {field.name: field.default for field in dataclasses.fields(CSVLoaderConfig)}["sep"] == ","
+    flat, _record = expand_text(site(imports="profile: {assembly: test/built_loader}"), library.resolver())
+    assert flat.components["profile-Loader"].config == {"sep": ","}
 
 
 @pytest.mark.assemblies
@@ -378,7 +384,7 @@ def test_stating_one_member_of_an_exactly_one_of_unstates_the_others_defaults(tm
     """
     flat, record = expand_text(array("{power_in_watt: 5000}"))
     assert record.instance("pv").parameters_resolved["share_of_maximum_pv_potential"] is None
-    assert flat.components["pv-PVSystem"].config == {"location": "AACHEN", "power_in_watt": 5000}
+    assert flat.components["pv-PVSystem"].config == {"power_in_watt": 5000}
     text = array("{share_of_maximum_pv_potential: 0.5}")
     flat, record = expand_text(text)
     assert record.instance("pv").parameters_resolved["power_in_watt"] is None
@@ -389,7 +395,7 @@ def test_stating_one_member_of_an_exactly_one_of_unstates_the_others_defaults(tm
     half, whole = (
         dict(
             build_text(
-                array(parameters, Real.OCCUPANCY, Real.ROOM_THERMOSTAT, Real.HEATING_CURVE_BESIDE_BUILDING, Real.BUILDING_BESIDE_PV),
+                array(parameters, Real.OCCUPANCY, Real.ROOM_THERMOSTAT, Real.HEATING_CURVE_BESIDE_BUILDING, Real.BUILDING),
                 tmp_path / name,
             ).wired.components
         )[
@@ -427,8 +433,10 @@ def test_an_import_writing_two_members_of_an_exactly_one_of_is_refused(parameter
 
 
 def battery(parameters: str) -> str:
-    """A house of a weather station, a real PV array at a stated power and a real battery with the given parameters."""
-    return site(Real.WEATHER) + imports(Real.PV, f"battery: {{assembly: storage/battery, parameters: {parameters}}}")
+    """A house of a weather station, residents, a real PV array and a real battery with the given parameters."""
+    return site(Real.WEATHER, Real.OCCUPANCY) + imports(
+        Real.PV, f"battery: {{assembly: storage/battery, parameters: {parameters}}}"
+    )
 
 
 @pytest.mark.assemblies
@@ -452,14 +460,16 @@ def test_a_battery_import_stating_one_size_is_refused(parameters: str, stated: s
 @pytest.mark.assemblies
 def test_a_battery_import_stating_both_sizes_or_neither_expands() -> None:
     """Regression: both sizes stated write both lines; neither stated leaves both fields to their laws."""
-    flat, record = expand_text(battery("{capacity_in_kwh: 10, power_in_watt: 5000}"))
-    assert flat.components["battery-Battery"].config == {
+    stated, record = expand_text(battery("{capacity_in_kwh: 10, power_in_watt: 5000}"))
+    assert stated.components["battery-Battery"].config == {
         "custom_battery_capacity_generic_in_kilowatt_hour": 10,
         "custom_pv_inverter_power_generic_in_watt": 5000,
     }
+    assert "pv_peak_power_in_watt" not in stated.components["battery-Battery"].sizing_sources
     assert record.instance("battery").parameters_resolved["power_in_watt"] == 5000
-    flat, _record = expand_text(battery("{}"))
-    assert flat.components["battery-Battery"].config == {}
+    auto, _record = expand_text(battery("{}"))
+    assert auto.components["battery-Battery"].config == {}
+    assert "pv_peak_power_in_watt" in auto.components["battery-Battery"].sizing_sources
 
 
 @pytest.mark.assemblies
@@ -491,7 +501,7 @@ def test_a_written_dispatch_target_component_is_renamed_to_the_expanded_member(t
     library.add(
         "test/steered_battery",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/steered_battery
         description: A battery, its controller and a manager whose feed offers to the controller.
@@ -521,3 +531,238 @@ def test_a_written_dispatch_target_component_is_renamed_to_the_expanded_member(t
     assert isinstance(feed, AggregatorFeed) and feed.dispatch is not None
     assert feed.source == "storage-Battery"
     assert feed.dispatch.target_component == "storage-Controller"
+
+
+def boiler_assembly_library(tmp_path: Path) -> Library:
+    """A temporary library with the real GenericBoiler and a controller that declares no installation_year field."""
+    library = Library(tmp_path)
+    library.add(
+        "test/boiler_and_controller",
+        """
+        schema_version: 6
+        kind: assembly
+        name: test/boiler_and_controller
+        description: A boiler declaring installation_year and a controller that does not.
+        components:
+          Boiler:
+            class: hisim.components.generic_boiler.GenericBoiler
+            preset: condensing_gas
+          Controller:
+            class: hisim.components.generic_boiler.GenericBoilerController
+            preset: modulating
+        tests: {bounds: [], monotone: []}
+        """,
+    )
+    return library
+
+
+@pytest.mark.assemblies
+def test_an_imports_installation_year_reaches_only_the_member_declaring_the_field(tmp_path: Path) -> None:
+    """Catches the reserved year dropped before the boiler or written to a member without the field (D18)."""
+    library = boiler_assembly_library(tmp_path)
+    flat, record = expand_text(
+        site(imports="boiler: {assembly: test/boiler_and_controller, installation_year: 1985}"),
+        library.resolver(),
+    )
+    assert flat.components["boiler-Boiler"].config == {"installation_year": 1985}
+    assert flat.components["boiler-Controller"].config == {}
+    assert record.instance("boiler").reserved == {"installation_year": 1985}
+
+
+@pytest.mark.assemblies
+def test_each_instance_passes_its_own_installation_year_and_leaves_an_unstated_one_out(tmp_path: Path) -> None:
+    """Catches an instance sharing another's year, or an unstated year writing a line to the boiler."""
+    library = boiler_assembly_library(tmp_path)
+    flat, record = expand_text(
+        site(
+            imports=(
+                "boiler:\n"
+                "  assembly: test/boiler_and_controller\n"
+                "  instances:\n"
+                "    old: {installation_year: 1985}\n"
+                "    current: {}\n"
+            )
+        ),
+        library.resolver(),
+    )
+    assert flat.components["boiler-old-Boiler"].config == {"installation_year": 1985}
+    assert flat.components["boiler-current-Boiler"].config == {}
+    assert flat.components["boiler-old-Controller"].config == {}
+    assert record.instance("boiler", "old").reserved == {"installation_year": 1985}
+    assert record.instance("boiler", "current").reserved == {}
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize("reserved", ["installation_year: 1985", "quote: {source: mock}"], ids=lambda value: value.split(":")[0])
+def test_an_import_with_instances_refuses_import_level_reserved_fields(tmp_path: Path, reserved: str) -> None:
+    """Catches an import-level year or quote silently discarded beside instances (D18)."""
+    library = boiler_assembly_library(tmp_path)
+    imports_text = (
+        "boiler:\n"
+        "  assembly: test/boiler_and_controller\n"
+        "  instances:\n"
+        "    old: {}\n"
+        f"  {reserved}\n"
+    )
+    with pytest.raises(EnergySystemFormatError, match="EF-70") as refusal:
+        expand_text(site(imports=imports_text), library.resolver())
+    key = reserved.split(":", maxsplit=1)[0]
+    assert key in str(refusal.value) and "each instance states its own" in str(refusal.value)
+
+
+@pytest.mark.assemblies
+def test_an_installation_year_equal_to_the_members_preset_writes_no_override_but_a_different_one_does(tmp_path: Path) -> None:
+    """Catches G9's override suppression dropped or inverted for the reserved year (D18, D28)."""
+    library = Library(tmp_path)
+    library.add(
+        "test/aged_boiler",
+        f"""
+        schema_version: 6
+        kind: assembly
+        name: test/aged_boiler
+        description: A boiler whose preset already carries an installation year.
+        components:
+          Boiler:
+            class: {Mocks.CLASSES}.MockBoiler
+            preset: aged
+        tests: {{bounds: [], monotone: []}}
+        """,
+    )
+    equal_flight, equal_record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler, installation_year: 1985}"), library.resolver()
+    )
+    assert equal_flight.components["boiler-Boiler"].config == {}
+    assert equal_record.instance("boiler").reserved == {"installation_year": 1985}
+
+    different_flight, different_record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler, installation_year: 1990}"), library.resolver()
+    )
+    assert different_flight.components["boiler-Boiler"].config == {"installation_year": 1990}
+    assert different_record.instance("boiler").reserved == {"installation_year": 1990}
+
+    unstated_flight, unstated_record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler}"), library.resolver()
+    )
+    assert unstated_flight.components["boiler-Boiler"].config == {}
+    assert unstated_record.instance("boiler").reserved == {}
+
+
+@pytest.mark.assemblies
+def test_the_reserved_installation_year_is_authoritative_over_a_member_config_literal(tmp_path: Path) -> None:
+    """Catches G9 suppression leaving a member literal year or the record and member carrying different years (D18)."""
+    library = Library(tmp_path)
+    library.add(
+        "test/aged_boiler_literal",
+        f"""
+        schema_version: 6
+        kind: assembly
+        name: test/aged_boiler_literal
+        description: A boiler whose preset and literal config both carry an installation year.
+        components:
+          Boiler:
+            class: {Mocks.CLASSES}.MockBoiler
+            preset: aged
+            config:
+              installation_year: 1990
+        tests: {{bounds: [], monotone: []}}
+        """,
+    )
+    flat, record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler_literal, installation_year: 1985}"), library.resolver()
+    )
+    assert flat.components["boiler-Boiler"].config == {}
+    assert record.instance("boiler").reserved == {"installation_year": 1985}
+
+    overridden, overridden_record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler_literal, installation_year: 1988}"), library.resolver()
+    )
+    assert overridden.components["boiler-Boiler"].config == {"installation_year": 1988}
+    assert overridden_record.instance("boiler").reserved == {"installation_year": 1988}
+
+
+@pytest.mark.assemblies
+def test_installation_year_handles_constructor_and_no_preset_members(tmp_path: Path) -> None:
+    """Catches constructor members dropping installation_year or no-preset members ignoring field defaults."""
+    library = Library(tmp_path)
+    library.add(
+        "test/ctor_and_default_boiler",
+        f"""
+        schema_version: 6
+        kind: assembly
+        name: test/ctor_and_default_boiler
+        description: One boiler built by constructor and one without a preset.
+        components:
+          CtorBoiler:
+            class: {Mocks.CLASSES}.MockBoiler
+            constructor:
+              preset_aged: {{name: CtorBoiler}}
+          PlainBoiler:
+            class: {Mocks.CLASSES}.MockBoiler
+        tests: {{bounds: [], monotone: []}}
+        """,
+    )
+    flat, _record = expand_text(
+        site(imports="boiler: {assembly: test/ctor_and_default_boiler, installation_year: 1985}"),
+        library.resolver(),
+    )
+    assert flat.components["boiler-CtorBoiler"].config == {"installation_year": 1985}
+    assert flat.components["boiler-PlainBoiler"].config == {"installation_year": 1985}
+
+
+def gas_house_document() -> Dict[str, Any]:
+    """The gas composed file as an editable document."""
+    document: Dict[str, Any] = yaml.safe_load(Real.GAS_HOUSE.read_text(encoding="utf-8"))
+    return document
+
+
+def without_imports(document: Dict[str, Any], *keys: str) -> str:
+    """The document without the named imports, and without binding verbs that name them."""
+    for key in keys:
+        del document["imports"][key]
+    for entry in list(document["components"].values()) + list(document["imports"].values()):
+        bindings = entry.get("optional-bind")
+        if not bindings:
+            continue
+        kept = {port: partner for port, partner in bindings.items() if partner not in keys}
+        if kept:
+            entry["optional-bind"] = kept
+        else:
+            del entry["optional-bind"]
+    return str(yaml.safe_dump(document, sort_keys=False))
+
+
+@pytest.mark.assemblies
+def test_a_composed_house_with_two_pv_instances_builds_and_reads_both_inverters_heat(tmp_path: Path) -> None:
+    """The Building's selector reads every array's heat: two instances need no port each, and both wire."""
+    document = gas_house_document()
+    document["imports"]["pv"]["instances"] = {
+        "east": {"power_in_watt": 5000},
+        "west": {"power_in_watt": 3000},
+    }
+    built = build_text(str(yaml.safe_dump(document, sort_keys=False)), tmp_path)
+    heat = [item for item in built.model.components["Building"].inputs if isinstance(item, AggregatorFeed)]
+    assert [(item.source, item.output, item.tags, item.weight) for item in heat] == [
+        ("pv-east-PVSystem", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+        ("pv-west-PVSystem", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+        ("heating-Buffer", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+        ("dhw-DHWStorage", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+        ("battery-battery-Battery", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+    ]
+    wired = {(wire.source_name, wire.target_name, wire.source_output) for wire in built.wired.wires}
+    assert ("pv-east-PVSystem", "Building", "HeatToHeatedZoneInWatt") in wired
+    assert ("pv-west-PVSystem", "Building", "HeatToHeatedZoneInWatt") in wired
+
+
+@pytest.mark.assemblies
+def test_a_composed_house_without_a_pv_import_builds_and_wires_its_other_heat_devices(tmp_path: Path) -> None:
+    """No array import leaves the Building's selector reading the heat devices that are present, without a pv port."""
+    document = gas_house_document()
+    built = build_text(without_imports(document, "pv", "battery"), tmp_path)
+    heat = [item for item in built.model.components["Building"].inputs if isinstance(item, AggregatorFeed)]
+    assert [(item.source, item.output) for item in heat] == [
+        ("heating-Buffer", "HeatToHeatedZoneInWatt"),
+        ("dhw-DHWStorage", "HeatToHeatedZoneInWatt"),
+    ]
+    wired = {(wire.source_name, wire.target_name, wire.source_output) for wire in built.wired.wires}
+    assert ("heating-Buffer", "Building", "HeatToHeatedZoneInWatt") in wired
+    assert ("dhw-DHWStorage", "Building", "HeatToHeatedZoneInWatt") in wired

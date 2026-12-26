@@ -66,11 +66,13 @@ single-day chart both name their days by.
 """
 
 import datetime
-from pathlib import Path
 import re
-from typing import Any, ClassVar, Dict, List, Tuple
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Tuple
+
 import numpy as np
+
 from hisim import result_path_provider
 
 
@@ -208,10 +210,10 @@ class AxisUnit:
         return float(finite.max()) if finite.size else 0.0
 
 
-class Chart:  # noqa: too-few-public-methods
+class Chart:
     """Parent class for plots to be exported."""
 
-    months_abbrev_uppercase = [
+    months_abbrev_uppercase: ClassVar = [
         "JAN",
         "FEB",
         "MAR",
@@ -225,7 +227,7 @@ class Chart:  # noqa: too-few-public-methods
         "NOV",
         "DEC",
     ]
-    label_months_lowercase = [
+    label_months_lowercase: ClassVar = [
         "January",
         "February",
         "March",
@@ -340,7 +342,7 @@ class Chart:  # noqa: too-few-public-methods
         self.filepath = str(Path(self.directory_path) / self.filename)
         self.filepath2 = str(Path(self.component_output_folder_path) / self.filename)
         # Resolve the path-length checker: tests may inject a no-op to avoid the
-        # hidden ``result_path_provider`` singleton; production keeps the default.
+        # hidden result path provider; production keeps the default.
         if path_checker is None:
             path_checker = result_path_provider.check_path_length
         path_checker(path=self.filepath)
@@ -435,11 +437,10 @@ class SavedChartResolution:
 
     The output charts (line, carpet, single day, monthly bar; through :class:`ChartFontsAndSize`)
     and the lifecycle cost charts (``hisim.economics.report_plots``) are drawn at this resolution.
-    A chart's size in inches and its font sizes in points do not depend on it, so the PDF report,
-    which places a figure at its size in inches, shows it at the same size whatever the value;
-    only the number of pixels changes. Example: a 6 x 4 inch line chart is 1800 x 1200 pixels at
-    300 dpi. 300 dpi is the usual print resolution; at 600 dpi a full-year run wrote 143 MB of
-    time-series images and a 201 MB report for no visible gain.
+    A chart's size in inches and its font sizes in points do not depend on it, so only the number
+    of pixels changes. Example: a 6 x 4 inch line chart is 1800 x 1200 pixels at 300 dpi. 300 dpi
+    is the usual print resolution; at 600 dpi a full-year run wrote 143 MB of time-series images
+    for no visible gain.
     """
 
     #: Dots per inch of every saved chart.

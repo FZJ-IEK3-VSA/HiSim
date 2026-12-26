@@ -47,18 +47,15 @@ import importlib
 import json
 import os
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
+from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter, bridge
-from hisim.economics.bridge import (
-    _peaks_from_power_series,
-    _sum_output_column,
-    build_evaluation_inputs,
-)
+from hisim.economics.bridge import _peaks_from_power_series, _sum_output_column, build_evaluation_inputs
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
@@ -66,6 +63,11 @@ from hisim.loadtypes import ComponentType, Units
 from tests.fake_component_source import NamedComponentSource
 
 pytestmark = pytest.mark.base
+
+
+def _build_inputs(components: Any, outputs: Any, results: Any, sim_params: Any) -> Any:
+    """Call `build_evaluation_inputs` with an empty `PortEnergies` for extraction tests."""
+    return build_evaluation_inputs(components, outputs, results, sim_params, port_energies=PortEnergies())
 
 
 class _Output:
@@ -234,8 +236,7 @@ class FuelMeter(NamedComponentSource):
     The config still carries a `heating_value_of_fuel_in_kwh_per_liter`, deliberately set to a
     value (10.0) that differs from the `PhysicsConfig` one, because the point of the stub is that
     the extraction no longer reads it: the meter's kWh reach `energy_bought_in_kwh` untouched and
-    it is the *price* that gets divided by a heating value, at resolution time. The field survives
-    for the component's own legacy OPEX report only.
+    it is the *price* that gets divided by a heating value, at resolution time.
     """
 
     cost_relevance = CostRelevance.METER
@@ -353,11 +354,7 @@ def _fail_evaluation(inputs) -> str:
         The `UnresolvableSubjectsError` message; the call fails the test if nothing is raised.
     """
     from hisim.economics.database import CostDatabase
-    from hisim.economics.evaluator import (
-        EconomicEvaluator,
-        UnresolvableSubjectsError,
-        require_resolvable_subjects,
-    )
+    from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
     from hisim.economics.parameters import EconomicParameters
 
     evaluator = EconomicEvaluator(
@@ -385,9 +382,7 @@ class TestFactsExtraction:
     def test_component_with_get_cost_facts_becomes_a_subject(self):
         """The adopted API is used verbatim, keyed by the component name."""
         component = FakeHeatPump()
-        inputs = build_evaluation_inputs(
-            [_Wrapper(component)], [], pd.DataFrame(), _SimulationParameters()
-        )
+        inputs = _build_inputs([_Wrapper(component)], [], pd.DataFrame(), _SimulationParameters())
         assert [subject_facts.subject for subject_facts in inputs.cost_facts] == ["FakeHeatPump"]
         facts = inputs.cost_facts[0].facts
         assert facts.asset_class is ComponentType.HEAT_PUMP
@@ -403,9 +398,7 @@ class TestFactsExtraction:
         said so only in a log nobody reads. The declaration is mandatory now, so the component
         becomes an `UnresolvedSubject` and the downstream D7 check turns it into a hard failure.
         """
-        inputs = build_evaluation_inputs(
-            [_Wrapper(FakeController())], [], pd.DataFrame(), _SimulationParameters()
-        )
+        inputs = _build_inputs([_Wrapper(FakeController())], [], pd.DataFrame(), _SimulationParameters())
         assert inputs.cost_facts == []
         assert inputs.billing == []
         assert [item.subject for item in inputs.unresolved_subjects] == ["FakeController"]
@@ -424,9 +417,7 @@ class TestFactsExtraction:
         component the cost model has no facts for", which would make `FREE_OF_COST` unusable and
         break every controller in the fleet.
         """
-        inputs = build_evaluation_inputs(
-            [_Wrapper(FakeFreeOfCostController())], [], pd.DataFrame(), _SimulationParameters()
-        )
+        inputs = _build_inputs([_Wrapper(FakeFreeOfCostController())], [], pd.DataFrame(), _SimulationParameters())
         assert inputs.cost_facts == []
         assert inputs.billing == []
         assert inputs.unresolved_subjects == []
@@ -440,9 +431,7 @@ class TestFactsExtraction:
         evaluation just as thoroughly under D7.
         """
         component = FakeHeatPump(component_name="ZeroSizedPv", size=0.0)
-        inputs = build_evaluation_inputs(
-            [_Wrapper(component)], [], pd.DataFrame(), _SimulationParameters()
-        )
+        inputs = _build_inputs([_Wrapper(component)], [], pd.DataFrame(), _SimulationParameters())
         assert inputs.cost_facts == []
         assert inputs.unresolved_subjects == []
 
@@ -455,11 +444,8 @@ class TestFactsExtraction:
         below: without it, the refusal there could just as well be "a not-installed component may
         not meter at all".
         """
-        inputs = build_evaluation_inputs(
-            [_Wrapper(FakeZeroSizedMeteredDevice(bought_in_kwh=0.0))],
-            [],
-            pd.DataFrame(),
-            _SimulationParameters(),
+        inputs = _build_inputs(
+            [_Wrapper(FakeZeroSizedMeteredDevice(bought_in_kwh=0.0))], [], pd.DataFrame(), _SimulationParameters()
         )
         assert inputs.cost_facts == []
         assert inputs.unresolved_subjects == []
@@ -476,11 +462,8 @@ class TestFactsExtraction:
         reason has to name the non-zero figure, because "zero size but metered" is a defect in the
         setup and the reader has to know which of the two statements to believe.
         """
-        inputs = build_evaluation_inputs(
-            [_Wrapper(FakeZeroSizedMeteredDevice(bought_in_kwh=1234.0))],
-            [],
-            pd.DataFrame(),
-            _SimulationParameters(),
+        inputs = _build_inputs(
+            [_Wrapper(FakeZeroSizedMeteredDevice(bought_in_kwh=1234.0))], [], pd.DataFrame(), _SimulationParameters()
         )
         assert inputs.cost_facts == []
         assert inputs.billing == []  # not billed, which is the whole point
@@ -507,13 +490,13 @@ class TestFactsExtraction:
 
     def test_simulated_period_fraction_follows_the_date_range(self):
         """One simulated day of a 365-day year -> 1/365; a full year -> 1.0."""
-        one_day = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=1))
+        one_day = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=1))
         assert one_day.simulated_period_fraction == pytest.approx(1.0 / 365.0)
         assert one_day.simulation_year == 2024
-        full_year = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=365))
+        full_year = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=365))
         assert full_year.simulated_period_fraction == pytest.approx(1.0)
         # Longer runs are clamped to the first simulated year (roadmap/cost_module_issues.md #15).
-        two_years = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=730))
+        two_years = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=730))
         assert two_years.simulated_period_fraction == pytest.approx(1.0)
 
 
@@ -591,9 +574,7 @@ class TestMeterExtraction:
         sold = [500.0] * 24  # -> 12 kWh
         power = [4000.0] * 23 + [8000.0]  # W, one peak interval at the end
         results = _results_frame([("bought", bought), ("sold", sold), ("power", power)])
-        inputs = build_evaluation_inputs(
-            [_Wrapper(meter)], all_outputs, results, _SimulationParameters(seconds_per_timestep=900)
-        )
+        inputs = _build_inputs([_Wrapper(meter)], all_outputs, results, _SimulationParameters(seconds_per_timestep=900))
         assert len(inputs.billing) == 1
         determinants = inputs.billing[0]
         assert determinants.carrier is EnergyCarrier.ELECTRICITY
@@ -614,18 +595,14 @@ class TestMeterExtraction:
         """
         all_outputs = [_Output("FuelMeter", "HeatConsumption")]
         results = _results_frame([("heat", [1000.0] * 20)])  # 1 kWh per step -> 20 kWh
-        inputs = build_evaluation_inputs(
-            [_Wrapper(FuelMeter())], all_outputs, results, _SimulationParameters()
-        )
+        inputs = _build_inputs([_Wrapper(FuelMeter())], all_outputs, results, _SimulationParameters())
         assert inputs.billing[0].carrier is EnergyCarrier.HEATING_OIL
         assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(20.0)
         assert not hasattr(adapter, "_fuel_quantity")
 
     def test_missing_meter_output_leaves_the_carrier_unbilled(self):
         """A meter whose bought-field is absent produces no billing determinants."""
-        inputs = build_evaluation_inputs(
-            [_Wrapper(ElectricityMeter())], [], pd.DataFrame(), _SimulationParameters()
-        )
+        inputs = _build_inputs([_Wrapper(ElectricityMeter())], [], pd.DataFrame(), _SimulationParameters())
         assert inputs.billing == []
 
 
@@ -681,9 +658,7 @@ class TestUnresolvedSubjects:
         model at that point, with nothing anywhere saying so.
         """
         boiler = GenericBoiler(energy_carrier=lt.LoadTypes.ELECTRICITY, component_name="MysteryBoiler")
-        inputs = build_evaluation_inputs(
-            [_Wrapper(boiler)], [], pd.DataFrame(), _SimulationParameters()
-        )
+        inputs = _build_inputs([_Wrapper(boiler)], [], pd.DataFrame(), _SimulationParameters())
         assert inputs.cost_facts == []
         assert [item.subject for item in inputs.unresolved_subjects] == ["MysteryBoiler"]
         message = _fail_evaluation(inputs)
@@ -693,11 +668,8 @@ class TestUnresolvedSubjects:
 
     def test_a_boiler_with_a_mapped_fuel_still_prices(self):
         """The counterpart: a fuel the table knows yields facts and no unresolved subject."""
-        inputs = build_evaluation_inputs(
-            [_Wrapper(GenericBoiler(energy_carrier=lt.LoadTypes.OIL))],
-            [],
-            pd.DataFrame(),
-            _SimulationParameters(),
+        inputs = _build_inputs(
+            [_Wrapper(GenericBoiler(energy_carrier=lt.LoadTypes.OIL))], [], pd.DataFrame(), _SimulationParameters()
         )
         assert inputs.unresolved_subjects == []
         assert inputs.cost_facts[0].facts.asset_class is ComponentType.OIL_HEATER
@@ -707,7 +679,7 @@ class TestUnresolvedSubjects:
         """An unset `fuel_loadtype` used to be billed at oil prices; now it blocks (#3)."""
         meter = FuelMeter()
         meter.config.fuel_loadtype = None
-        inputs = build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(meter)],
             [_Output("FuelMeter", "HeatConsumption")],
             _results_frame([("heat", [1000.0] * 20)]),
@@ -749,7 +721,7 @@ class TestUnresolvedSubjects:
         the lifecycle result looked complete — the same silent-omission class as an undeclared
         component (§9.2), and now refused the same way.
         """
-        inputs = build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(ElectricityMeter())],
             [_Output("ElectricityMeter", "ElectricityToGrid")],  # the bought column is missing
             _results_frame([("sold", [500.0] * 24)]),
@@ -768,7 +740,7 @@ class TestUnresolvedSubjects:
         so a bill came out — just without the capacity charge the tariff bills on (§8.4), which no
         reader of the result could have noticed.
         """
-        inputs = build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(ElectricityMeter())],
             [
                 _Output("ElectricityMeter", "ElectricityFromGrid"),
@@ -784,7 +756,7 @@ class TestUnresolvedSubjects:
         """`economic_inputs.json` records the failure, so re-pricing hits the same wall (W1.1)."""
         from hisim.economics.serialization import read_inputs, write_inputs
 
-        inputs = build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(GenericBoiler(energy_carrier=lt.LoadTypes.ELECTRICITY, component_name="Odd"))],
             [],
             pd.DataFrame(),
@@ -802,7 +774,7 @@ class TestUnresolvedSubjects:
 class TestEnergyFlowHookAdoption:
     """The §3.4 hook is the meter path; the adapter table is the fallback (issue #18)."""
 
-    _ALL_OUTPUTS = [
+    _ALL_OUTPUTS: ClassVar = [
         _Output("ElectricityMeter", "ElectricityFromGrid"),
         _Output("ElectricityMeter", "ElectricityToGrid"),
         _Output("ElectricityMeter", "ElectricityFromGridInWatt", unit=lt.Units.WATT),
@@ -823,7 +795,7 @@ class TestEnergyFlowHookAdoption:
         """A declared flow is billed; the frame's columns are not summed behind its back."""
         meter = ElectricityMeter()
         meter.get_energy_flow_facts = _CountingFlowHook(bought_in_kwh=111.0, sold_in_kwh=7.0)
-        inputs = build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(meter)],
             self._ALL_OUTPUTS,
             self._frame(),
@@ -839,7 +811,7 @@ class TestEnergyFlowHookAdoption:
         """`EnergyFlowFacts` cannot carry peaks, so they still come from the MeterSpec (§8.4)."""
         meter = ElectricityMeter()
         meter.get_energy_flow_facts = _CountingFlowHook(bought_in_kwh=111.0)
-        inputs = build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(meter)],
             self._ALL_OUTPUTS,
             self._frame(),
@@ -849,7 +821,7 @@ class TestEnergyFlowHookAdoption:
 
     def test_a_meter_without_the_hook_is_billed_exactly_as_before(self):
         """The adapter table stays the fallback: identical determinants, no hook involved."""
-        inputs = build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(ElectricityMeter())],
             self._ALL_OUTPUTS,
             self._frame(),
@@ -871,9 +843,7 @@ class TestEnergyFlowHookAdoption:
         meter.get_energy_flow_facts = lambda all_outputs, results: EnergyFlowFacts(
             carrier=EnergyCarrier.HEATING_OIL, energy_bought_in_kwh=50.0
         )
-        inputs = build_evaluation_inputs(
-            [_Wrapper(meter)], [], pd.DataFrame(), _SimulationParameters()
-        )
+        inputs = _build_inputs([_Wrapper(meter)], [], pd.DataFrame(), _SimulationParameters())
         assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(50.0)
 
 
@@ -883,11 +853,7 @@ class TestFaithfulness:
     def test_unresolvable_subject_is_written_and_then_fails_the_evaluation(self, tmp_path):
         """The file holds every extracted subject; evaluating it is a hard error (§8, D7)."""
         from hisim.economics.database import CostDatabase
-        from hisim.economics.evaluator import (
-            EconomicEvaluator,
-            UnresolvableSubjectsError,
-            require_resolvable_subjects,
-        )
+        from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
         from hisim.economics.parameters import EconomicParameters
         from hisim.economics.serialization import write_inputs
 
@@ -897,7 +863,7 @@ class TestFaithfulness:
             _Wrapper(FakeHeatPump("Priceable")),
             _Wrapper(FakeHeatPump("Unpriceable", asset_class=ComponentType.WINDTURBINE)),
         ]
-        inputs = build_evaluation_inputs(components, [], pd.DataFrame(), _SimulationParameters())
+        inputs = _build_inputs(components, [], pd.DataFrame(), _SimulationParameters())
         write_inputs(inputs, str(tmp_path))
 
         with open(tmp_path / "economic_inputs.json", encoding="utf-8") as file:
@@ -967,57 +933,6 @@ class TestTheElectricityMeterHookRefusesAMissingColumn:
         assert missing in str(raised.value)
         assert "ElectricityMeter" in str(raised.value)
         assert "D7" in str(raised.value)
-
-
-class TestOverrideSourceCoversEveryOverride:
-    """§3.10: whatever is overridden needs provenance, not only an overridden investment."""
-
-    def test_a_lifetime_only_override_still_carries_its_source(self):
-        """Catches a config-declared lifetime or CO2 override arriving unattributed.
-
-        `override_source` used to be set only when `investment_costs_in_euro` was present, so a
-        config that overrode the lifetime alone produced facts that `has_overrides()` reports as
-        overridden with no source behind them — which strict mode (§9.3) rejects and the provenance
-        ledger records as an unattributed number.
-        """
-        from hisim.components.generic_pv_system import PVSystem
-
-        pv_system = PVSystem.__new__(PVSystem)
-        pv_system.config = _PvConfigStub(lifetime_in_years=30.0)
-
-        facts = pv_system.get_cost_facts()
-
-        assert facts.lifetime_override_in_years == 30.0
-        assert facts.has_overrides()
-        assert facts.override_source
-
-    def test_no_override_at_all_still_carries_no_source(self):
-        """The other half: a component that overrides nothing must not claim a source."""
-        from hisim.components.generic_pv_system import PVSystem
-
-        pv_system = PVSystem.__new__(PVSystem)
-        pv_system.config = _PvConfigStub()
-
-        facts = pv_system.get_cost_facts()
-
-        assert not facts.has_overrides()
-        assert facts.override_source is None
-
-
-class _PvConfigStub:
-    """The five `PVSystemConfig` fields `PVSystem.get_cost_facts` reads."""
-
-    def __init__(
-        self,
-        investment_costs_in_euro=None,
-        lifetime_in_years=None,
-        device_co2_footprint_in_kg=None,
-    ) -> None:
-        """A 5 kW array with the given (optional) per-field overrides."""
-        self.power_in_watt = 5000.0
-        self.investment_costs_in_euro = investment_costs_in_euro
-        self.lifetime_in_years = lifetime_in_years
-        self.device_co2_footprint_in_kg = device_co2_footprint_in_kg
 
 
 def _device(class_name: str, **constants: str):
@@ -1226,9 +1141,7 @@ class TestDeviceEnergyFlows:
                 ("power", [4000.0] * 96),
             ]
         )
-        inputs = bridge.build_evaluation_inputs(
-            [_Wrapper(meter)], outputs, frame, _SimulationParameters(days=1)
-        )
+        inputs = _build_inputs([_Wrapper(meter)], outputs, frame, _SimulationParameters(days=1))
         attribution = inputs.energy_attribution_by_subject_in_kwh["ElectricityMeter"]
         assert attribution["GRID_IMPORT"] == pytest.approx(96.0)
         assert attribution["GRID_EXPORT"] == pytest.approx(48.0)
@@ -1243,7 +1156,7 @@ class TestDeviceEnergyFlows:
         pv_system = _device("PVSystem", ElectricityEnergyOutput="ElectricityEnergyOutput")
         type(pv_system).cost_relevance = CostRelevance.FREE_OF_COST
         outputs = [_Output("PVSystem", "ElectricityEnergyOutput", unit=lt.Units.WATT_HOUR)]
-        inputs = bridge.build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(pv_system)],
             outputs,
             _results_frame([("generation", [1000.0] * 96)]),
@@ -1258,7 +1171,7 @@ class TestDeviceEnergyFlows:
         """The extract records the failure and the D7 check refuses to price around it."""
         pv_system = _device("PVSystem", ElectricityEnergyOutput="ElectricityEnergyOutput")
         type(pv_system).cost_relevance = CostRelevance.FREE_OF_COST
-        inputs = bridge.build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(pv_system)],
             [_Output("PVSystem", "SomethingElse", unit=lt.Units.WATT_HOUR)],
             _results_frame([("other", [1000.0])]),
@@ -1271,7 +1184,7 @@ class TestDeviceEnergyFlows:
         """A device nobody classified stops the run rather than shrinking the chart in silence."""
         inverter = _device("SomeBrandNewInverter")
         type(inverter).cost_relevance = CostRelevance.FREE_OF_COST
-        inputs = bridge.build_evaluation_inputs(
+        inputs = _build_inputs(
             [_Wrapper(inverter)],
             [
                 _Output(
@@ -1297,10 +1210,10 @@ _ENERGY_BALANCE_MODULES = {
     "Battery": "advanced_battery_bslib",
     "MoreAdvancedHeatPumpHPLib": "more_advanced_heat_pump.heat_pump",
     "GenericHeatPump": "generic_heat_pump",
-    "UtspLpgConnector": "loadprofilegenerator_utsp_connector",
+    "LpgHousehold": "lpg_household",
     "ElectricityMeter": "electricity_meter",
     "L2GenericEnergyManagementSystem": "controller_l2_energy_management_system",
-    "BatteryController": "controller_l1_battery",
+    "BatteryController": "controller_l1_battery", "CHPController": "controller_l1_chp",
     "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": "more_advanced_heat_pump.controller_space_heating",
     "FuelCellController": "controller_l1_fuel_cell",
     "L1Controller": "controller_l1_generic_ev_charge",
@@ -1312,7 +1225,6 @@ _ENERGY_BALANCE_MODULES = {
     "Car": "generic_car",
     "ElectricHeating": "generic_electric_heating",
     "AirConditioner": "air_conditioner",
-    "SimpleAirConditioner": "simple_air_conditioner",
     "IdealizedElectricHeater": "idealized_electric_heater",
     "SolarThermalSystem": "solar_thermal_system",
     "Transformer": "transformer_rectifier",

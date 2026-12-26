@@ -9,24 +9,15 @@ import pandas as pd
 import pytest
 
 import hisim.simulator as sim
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
-from hisim.components import (
-    building,
-    electricity_meter,
-    generic_pv_system,
-    idealized_electric_heater,
-)
-from hisim import utils, loadtypes
+from hisim import loadtypes, log, utils
+from hisim.components import building, electricity_meter, generic_pv_system, idealized_electric_heater, lpg_household, weather
 from hisim.config import SizingContext
-from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.simulator import SimulationParameters
-from hisim import log
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
-
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_electricity_meter.py"
@@ -61,7 +52,6 @@ def _build_system(
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=120,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=loadtypes.InstallationLocation.UNHEATED_SPACE,
         )
     )
@@ -71,7 +61,6 @@ def _build_system(
     )
     # Build Building
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -85,8 +74,8 @@ def _build_system(
         config=my_building_config, my_simulation_parameters=my_simulation_parameters
     )
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
@@ -171,7 +160,7 @@ def _build_system(
 
 def _load_kpi_summary(result_directory: str) -> KpiFinder:
     """A finder over the KPI collection written to the simulation result directory."""
-    with open(str(Path(result_directory) / "all_kpis.json"), "r", encoding="utf-8") as file:
+    with open(str(Path(result_directory) / "all_kpis.json"), encoding="utf-8") as file:
         jsondata = json.load(file)
 
     return KpiFinder(jsondata)

@@ -8,20 +8,30 @@ bslib's tested AC system S2 (Siemens Junelight 9.9) also gives on the local-LPG 
 76.6 % to 80.7 % on the predefined profile); the upper end is
 the product of the best mean path efficiencies HTW measures in the lab (charging, cells and discharging, about 88 %),
 which weight high powers more than a house's night load does. The owner widened that sourced 78-88 % to 78-90 % on
-2026-12-14, so that the heat-pump twin passes with today's oversized battery (22.27 kWh, 11.1 kW: 88 %); the sizing
-rule of the bead's second part is expected to bring both twins to about 84-85 %.
+2026-12-14, so that the heat-pump twin passes with the old oversized battery (22.27 kWh, 11.1 kW: 88 %); the sizing
+rule of the bead's second part (amended 2026-12-20 to 2.0x mean daily consumption, 10 kWh floor) gives both twins a
+16.5 kWh / 8.25 kW battery on the shipped profile and a 25.5 kWh / 12.75 kW battery on local LPG.
+
+The twins' committed full-year goldens from ``golden-year`` carry the battery charging and discharging energies at
+60 s and 900 s, so the band is checked without re-running the year. Fork pull requests skip golden-year and only
+re-check the committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11) that leaves them the live
+week tier in golden-check.yml.
 """
 
 from pathlib import Path
-from typing import Any, ClassVar, Tuple
+from typing import Any, ClassVar, Mapping, Tuple
 
-import numpy as np
 import pytest
 
-from hisim.components.advanced_battery_bslib import Battery
-from hisim.energy_system.executor import run_energy_system
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
+from hisim.energy_system.configure import configure_energy_system
+from hisim.energy_system.loader import load_energy_system
+from hisim.simulationparameters import SimulationParameters
+from scripts.golden_kpis import load_golden
+from tests.functions_for_testing import LocalLpgStandIn
 
-pytestmark = pytest.mark.extendedbase
+pytestmark = pytest.mark.base
 
 
 class RoundTripBand:
@@ -29,9 +39,13 @@ class RoundTripBand:
 
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The gas twin, whose battery alone uses the surplus, and the heat-pump twin, whose heat pump shares it; both carry
-    #: the fleet's battery of 22.27 kWh with an 11.1 kW inverter.
+    #: The gas twin, whose battery alone uses the surplus, and the heat-pump twin, whose heat pump shares it; both are
+    #: sized by the consumption-and-PV law to 16.5 kWh with an 8.25 kW inverter on this shipped profile (25.5 kWh and
+    #: 12.75 kW on local LPG).
     TWINS: ClassVar[Tuple[str, ...]] = ("household_gas_building_sizer", "household_heatpump_building_sizer")
+
+    #: The committed full-year goldens read at both resolutions.
+    PARAMETER_SETS: ClassVar[Tuple[str, ...]] = ("full_year_60s", "full_year_900s")
 
     #: The lower end of the band, as a share: HTW Berlin, Stromspeicher-Inspektion 2026, a very efficient system
     #: discharging at 200 W, https://solar.htw-berlin.de/wp-content/uploads/HTW-aquu-Stromspeicher-Inspektion-2026.pdf.
@@ -41,54 +55,93 @@ class RoundTripBand:
     #: (same source), about 88 %, widened to 90 % by owner decision 2026-12-14 for the heat-pump twin's oversized battery.
     HIGHEST_ROUND_TRIP: ClassVar[float] = 0.90
 
-    #: The seconds in an hour, which turn a sum of W over the steps into Wh.
-    SECONDS_PER_HOUR: ClassVar[float] = 3600.0
+    #: The building battery's charging and discharging KPI names.
+    CHARGING_KPI_NAME: ClassVar[str] = "Battery charging energy"
+    DISCHARGING_KPI_NAME: ClassVar[str] = "Battery discharging energy"
 
-    #: The step of the year's run, in s: the twins' recorded resolution of the field comparison.
-    SECONDS_PER_TIMESTEP: ClassVar[int] = 900
+    @classmethod
+    def leaves(cls, setup: str, parameter_set: str) -> Mapping[str, Mapping[str, Any]]:
+        """The committed full-year golden of ``setup`` and ``parameter_set``."""
+        path = cls.ROOT / "golden_references" / f"{setup}__{parameter_set}.json"
+        return load_golden(path)
 
+    @classmethod
+    def battery_energy_in_kilowatt_hour(cls, setup: str, parameter_set: str, kpi_name: str) -> float:
+        """One battery energy KPI of the golden, in kWh.
 
-def battery_column(frame: Any, field_name: str) -> np.ndarray:
-    """Return the one result column of a battery output, by field name, as W per step."""
-    prefix = f"Battery - {field_name} ["
-    matches = [name for name in frame.columns if name.startswith(prefix)]
-    assert len(matches) == 1, f"expected one result column for Battery.{field_name}, found {matches}"
-    return np.asarray(frame[matches[0]].to_numpy(dtype=float), dtype=float)
+        Raises:
+            AssertionError: When the golden holds not exactly one such KPI, or its unit is not kWh.
+        """
+        path = cls.ROOT / "golden_references" / f"{setup}__{parameter_set}.json"
+        matches = [
+            leaf
+            for leaf in cls.leaves(setup, parameter_set).values()
+            if leaf["name"] == kpi_name and leaf["tag"] == "Battery" and leaf["building"] == "BUI1"
+        ]
+        assert len(matches) == 1, (str(path), kpi_name, len(matches))
+        assert matches[0]["unit"] == "kWh", (str(path), kpi_name, matches[0]["unit"])
+        return float(matches[0]["value"])
 
 
 @pytest.mark.parametrize("setup", RoundTripBand.TWINS)
-def test_the_yearly_round_trip_of_a_sizer_twin_lies_in_the_field_band(setup: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("profile_mode", "consumption_in_kwh_per_year", "capacity_in_kilowatt_hour", "power_in_watt"),
+    [
+        ("USE_PREDEFINED_PROFILE", None, 16.5, 8_250.0),
+        ("USE_COMPUTED_PROFILE", 4_658.0, 25.5, 12_750.0),
+    ],
+)
+def test_a_sizer_twin_sizes_its_battery_from_the_profile_mode(
+    setup: str,
+    profile_mode: str,
+    consumption_in_kwh_per_year: Any,
+    capacity_in_kilowatt_hour: float,
+    power_in_watt: float,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Catches a local-LPG twin falling back to the shipped profile's 16.5 kWh battery or the law drifting.
+
+    The shipped CHR01 profile uses 2,972 kWh/a, giving 16.5 kWh (8.25 kW inverter) at 2.0x mean
+    daily use. The local LoadProfileGenerator's CHR01 profile uses 4,658 kWh/a and gives a
+    25.5 kWh battery with its 12.75 kW inverter. The local mode is answered from that documented
+    yearly sum here (:class:`tests.functions_for_testing.LocalLpgStandIn`) so the test stays fast and
+    offline; the twin's occupancy mode and year still have to reach the phase.
+    """
+    twin_text = (RoundTripBand.ROOT / "energy_systems" / f"{setup}.composed.energy_system.yaml").read_text(encoding="utf-8")
+    if profile_mode == "USE_PREDEFINED_PROFILE":
+        twin_text = twin_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE")
+    else:
+        seen = LocalLpgStandIn.install(monkeypatch, consumption_in_kwh_per_year)
+
+    expanded, _ = expand_imports(load_energy_system(twin_text), AssemblyResolver.default())
+    configured = configure_energy_system(expanded, simulation_parameters=SimulationParameters.one_day_only(year=2021))
+    battery = configured.config_of("battery-battery-Battery")
+    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(capacity_in_kilowatt_hour)
+    assert battery.custom_pv_inverter_power_generic_in_watt == pytest.approx(power_in_watt)
+    if profile_mode == "USE_COMPUTED_PROFILE":
+        assert [(calcspec.household.name, calcspec.first_day) for calcspec in seen] == [("CHR01 Couple both at Work", "2021-01-01")]
+
+
+@pytest.mark.parametrize("parameter_set", RoundTripBand.PARAMETER_SETS)
+@pytest.mark.parametrize("setup", RoundTripBand.TWINS)
+def test_the_yearly_round_trip_of_a_sizer_twin_lies_in_the_field_band(setup: str, parameter_set: str) -> None:
     """Catches a battery loss model that loses far more or far less than measured home storage over a year.
 
-    The twin runs the year 2021 at 900 s, offline on the shipped predefined load profile. Its battery's discharged
-    over its charged AC energy, without standby, must lie in 78 % to 90 %: measured 84.1 % (gas) and 88.1 % (heat
-    pump) on the predefined profile (vs 63.7 % / 68.7 % before the fix; on local LPG the twins move from 72 % to
-    86.8 % / 88.5 %).
+    The committed full-year goldens run the year 2021 at 60 s and 900 s, offline on the local occupancy profile. The
+    battery's discharged over its charged AC energy, without standby, must lie in 78 % to 90 % (both twins size to
+    25.5 kWh / 12.75 kW on local LPG; 16.5 kWh / 8.25 kW on the predefined profile; 86.8 % / 88.6 % with the old
+    22.27 kWh / 11.1 kW battery).
     """
-    twin_text = (RoundTripBand.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
-    twin = tmp_path / "household.energy_system.yaml"
-    twin.write_text(twin_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
-    parameters = tmp_path / "year.simulation.yaml"
-    parameters.write_text(
-        "start_date: '2021-01-01T00:00:00'\n"
-        "end_date: '2022-01-01T00:00:00'\n"
-        f"seconds_per_timestep: {RoundTripBand.SECONDS_PER_TIMESTEP}\n"
-        "country: DE\n"
-        "logging_level: 3\n"
-        "post_processing_options: []\n",
-        encoding="utf-8",
+    charged_in_kilowatt_hour = RoundTripBand.battery_energy_in_kilowatt_hour(
+        setup, parameter_set, RoundTripBand.CHARGING_KPI_NAME
     )
-    built = run_energy_system(twin, parameters, result_directory=str(tmp_path / "results"))
-    frame = built.simulator.results_data_frame
-    power_in_watt = battery_column(frame, Battery.AcBatteryPowerUsed)
-    standby_in_watt = battery_column(frame, Battery.StandbyPowerInWatt)
-    watt_hour_per_watt_step = RoundTripBand.SECONDS_PER_TIMESTEP / RoundTripBand.SECONDS_PER_HOUR
-    # the battery's AC power includes its standby draw, which the round trip leaves out
-    charged_in_watt_hour = float(np.clip(power_in_watt, 0.0, None).sum() - standby_in_watt.sum()) * watt_hour_per_watt_step
-    discharged_in_watt_hour = -float(np.clip(power_in_watt, None, 0.0).sum()) * watt_hour_per_watt_step
-
-    round_trip = discharged_in_watt_hour / charged_in_watt_hour
+    discharged_in_kilowatt_hour = RoundTripBand.battery_energy_in_kilowatt_hour(
+        setup, parameter_set, RoundTripBand.DISCHARGING_KPI_NAME
+    )
+    assert charged_in_kilowatt_hour > 1000.0
+    assert discharged_in_kilowatt_hour > 0.0
+    round_trip = discharged_in_kilowatt_hour / charged_in_kilowatt_hour
     assert RoundTripBand.LOWEST_ROUND_TRIP <= round_trip <= RoundTripBand.HIGHEST_ROUND_TRIP, (
-        f"{setup}: the battery returned {round_trip:.1%} of the {charged_in_watt_hour / 1e3:.0f} kWh it "
-        f"charged over the year, outside {RoundTripBand.LOWEST_ROUND_TRIP:.0%} to {RoundTripBand.HIGHEST_ROUND_TRIP:.0%}"
+        f"{setup} at {parameter_set}: the battery returned {round_trip:.1%} of the {charged_in_kilowatt_hour:.0f} kWh "
+        f"it charged over the year, outside {RoundTripBand.LOWEST_ROUND_TRIP:.0%} to {RoundTripBand.HIGHEST_ROUND_TRIP:.0%}"
     )

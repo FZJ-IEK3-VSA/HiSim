@@ -27,8 +27,11 @@ So every declared component node and every meter that fails its balance carries 
 carriers once its red residual edge is drawn, and one that closes does so up to its within-tolerance residual.
 ``overall`` is the one connected graph in which energy changes carrier along the chain (D2); each carrier's view
 keeps the edges of that carrier only, so a converting node there shows one side, and a converter's residual, which
-has no carrier, appears only in ``overall``. Links are coloured by carrier with the colour-blind-safe Okabe-Ito
-palette; the renderer is plotly (D4).
+has no carrier, appears only in ``overall``. ``cooling`` stays the pure ``COOLING``-carrier filter; beside it, a run
+with cooling gets ``cooling_subsystem`` (owner decision of 2026-12-17, bead hisim-i7yq): all ``COOLING`` links plus
+the ambient-heat rejection links and the explicitly marked cooling electricity of every cooling device, so the
+device's seasonal EER is readable from the flow widths without repurposing a carrier key. Links are coloured by
+carrier with the colour-blind-safe Okabe-Ito palette; the renderer is plotly (D4).
 
 ``energy_sankey.json`` keeps every edge of every view. :class:`SankeyDrawing` decides what a view's HTML draws
 (spec §4.8, owner amendment of 2026-11-06, bead hisim-sankey-readability-8e20): ``overall`` starts a component that
@@ -89,6 +92,8 @@ class SankeyLink:
         carrier: The carrier's value, or None for a residual of a component that converts between carriers.
         label: The port or the relation the flow comes from, shown on hover.
         kind: What kind of edge it is.
+        source_label: The source output's port label, for a link into a receiver input; empty otherwise.
+        cooling_kilowatt_hours: The cooling part of a shared electricity flow over the run, in kWh, or None.
     """
 
     source: str
@@ -97,6 +102,8 @@ class SankeyLink:
     carrier: Optional[str]
     label: str
     kind: EdgeKind
+    source_label: str = ""
+    cooling_kilowatt_hours: Optional[float] = None
 
 
 class SankeyNodes:
@@ -170,14 +177,26 @@ class SankeyBuilder:
         return self.node(peer.name, self.NODE_OF_PEER[peer.kind])
 
     def add(
-        self, source: str, target: str, kilowatt_hours: float, carrier: Optional[str], label: str, kind: EdgeKind
+        self,
+        source: str,
+        target: str,
+        kilowatt_hours: float,
+        carrier: Optional[str],
+        label: str,
+        kind: EdgeKind,
+        source_label: str = "",
+        cooling_kilowatt_hours: Optional[float] = None,
     ) -> None:
         """Add an edge, turned round when its value is negative; one below the smallest link is left out."""
         if abs(kilowatt_hours) < self.SMALLEST_LINK_IN_KILOWATT_HOUR:
             return
         if kilowatt_hours < 0:
             source, target, kilowatt_hours = target, source, -kilowatt_hours
-        self.links.append(SankeyLink(source, target, kilowatt_hours, carrier, label, kind))
+            if cooling_kilowatt_hours is not None:
+                cooling_kilowatt_hours = -cooling_kilowatt_hours
+        self.links.append(
+            SankeyLink(source, target, kilowatt_hours, carrier, label, kind, source_label, cooling_kilowatt_hours)
+        )
 
     def build(self) -> List[SankeyLink]:
         """All yearly edges of the run; :attr:`kinds` then holds the kind of every node they name."""
@@ -257,14 +276,18 @@ class SankeyBuilder:
         role = series.port.role
         label = series.name
         edge = self.EDGE_OF_PEER[series.peer.kind]
+        cooling = (
+            None if series.cooling_kilowatt_hours is None else float(series.cooling_kilowatt_hours.sum())
+        )
         if role == lt.EnergyRole.CONSUMPTION:
-            self.add(self.node_of(series.peer), component, total, carrier, label, edge)
+            source_label = "" if series.reads is None else f"{series.reads[0]}.{series.reads[1]}"
+            self.add(self.node_of(series.peer), component, total, carrier, label, edge, source_label, cooling)
         elif role == lt.EnergyRole.STORED_CHANGE:
             self.add(component, self.node_of(series.peer), total, carrier, label, EdgeKind.STORAGE)
         elif role == lt.EnergyRole.LOSS:
             loss = self.node(SankeyNodes.loss_of(series), NodeKind.LOSS)
-            self.add(component, loss, total, carrier, label, EdgeKind.LOSS)
-            self.add(loss, self.node_of(series.peer), total, carrier, label, EdgeKind.LOSS)
+            self.add(component, loss, total, carrier, label, EdgeKind.LOSS, cooling_kilowatt_hours=cooling)
+            self.add(loss, self.node_of(series.peer), total, carrier, label, EdgeKind.LOSS, cooling_kilowatt_hours=cooling)
         elif (component, series.peer.name, carrier) not in paired:
             self.add(component, self.node_of(series.peer), total, carrier, label, edge)
         # a PRODUCTION port of a paired transfer is drawn once, at the receiver's value, by the receiver's CONSUMPTION port
@@ -318,6 +341,8 @@ class SankeyDiagram:
     LINK_OPACITY: ClassVar[float] = 0.45
     #: The name of the connected all-carrier diagram.
     OVERALL: ClassVar[str] = "overall"
+    #: The name of the explicit multi-carrier cooling-subsystem view, beside the pure ``cooling`` carrier filter.
+    COOLING_SUBSYSTEM: ClassVar[str] = "cooling_subsystem"
 
     @classmethod
     def link_colour(cls, carrier: Optional[str]) -> str:
@@ -354,25 +379,99 @@ class SankeyDiagram:
                     "carrier": link.carrier,
                     "kind": link.kind.value,
                     "label": link.label,
+                    "source_label": link.source_label,
                 }
                 for link in links
             ],
         }
 
     @classmethod
-    def views(cls, links: Sequence[SankeyLink], kinds: Mapping[str, NodeKind]) -> Dict[str, Dict[str, Any]]:
-        """``overall``, the one connected graph (D2), then one filter per carrier that has a link.
+    def cooling_links(cls, links: Sequence[SankeyLink], kinds: Optional[Mapping[str, NodeKind]] = None) -> List[SankeyLink]:
+        """The edges of the cooling subsystem: all ``COOLING`` links, rejection and explicitly marked cooling electricity.
 
-        A carrier's filter keeps the edges of that carrier; a converter's residual, which has no carrier, is only
-        in ``overall``.
+        A cooling device is a component that takes heat on a ``COOLING`` link. Beside every ``COOLING`` link, the view
+        keeps the ambient-heat rejection links of each cooling device (outgoing ``AMBIENT_HEAT`` links other than
+        losses, to the ambient sink or a ground source) and its cooling electricity inputs and losses. Cooling
+        electricity is never guessed from a port label or a fallback to every electricity input: it comes only from a
+        port marked ``cooling_only`` or from the cooling share the port names with ``cooling_share_output`` (owner
+        decision of 2026-12-17, bead hisim-i7yq). A shared electricity link is drawn at its cooling share, and one
+        with no cooling share is left out, so the seasonal EER is the ``COOLING`` width over the cooling electricity
+        width and the cooling device closes on cooling electricity, ambient rejection and its own cooling losses.
+
+        Args:
+            links: Every edge of the run, in view order.
+            kinds: The kind of every node, so that a loss or boundary node is never taken for a cooling device; without
+                it only links that do not end at a loss, storage or residual node name a cooling device.
+
+        Returns:
+            The selected edges in the order of ``links``; empty when the run has no ``COOLING`` link.
+
+        Raises:
+            ValueError: If a marked cooling share is negative, which a consumption port cannot carry.
+        """
+        cooling = lt.EnergyBalanceCarrier.COOLING.value
+        electricity = lt.EnergyBalanceCarrier.ELECTRICITY.value
+        ambient_heat = lt.EnergyBalanceCarrier.AMBIENT_HEAT.value
+        selected = {index for index, link in enumerate(links) if link.carrier == cooling}
+        if not selected:
+            return []
+        if kinds is None:
+            devices = {
+                links[index].target
+                for index in selected
+                if links[index].kind not in (EdgeKind.LOSS, EdgeKind.STORAGE, EdgeKind.RESIDUAL)
+            }
+        else:
+            device_kinds = (NodeKind.COMPONENT, NodeKind.UNDECLARED)
+            devices = {links[index].target for index in selected if kinds.get(links[index].target) in device_kinds}
+        cooling_electricity: Dict[int, float] = {}
+        for index, link in enumerate(links):
+            if link.carrier == electricity and link.cooling_kilowatt_hours is not None:
+                share = link.cooling_kilowatt_hours
+                if share < -SankeyBuilder.SMALLEST_LINK_IN_KILOWATT_HOUR:
+                    raise ValueError(
+                        f"Cooling electricity of {link.source} -> {link.target} ({link.label}) is negative: "
+                        f"{share!r} kWh."
+                    )
+                if share >= SankeyBuilder.SMALLEST_LINK_IN_KILOWATT_HOUR:
+                    selected.add(index)
+                    cooling_electricity[index] = share
+            elif (
+                link.carrier == ambient_heat
+                and link.source in devices
+                and link.kind not in (EdgeKind.LOSS, EdgeKind.STORAGE, EdgeKind.RESIDUAL)
+            ):
+                selected.add(index)
+        selected_links: List[SankeyLink] = []
+        for index, link in enumerate(links):
+            if index not in selected:
+                continue
+            if index in cooling_electricity:
+                selected_links.append(replace(link, kilowatt_hours=cooling_electricity[index]))
+            else:
+                selected_links.append(link)
+        return selected_links
+
+    @classmethod
+    def views(cls, links: Sequence[SankeyLink], kinds: Mapping[str, NodeKind]) -> Dict[str, Dict[str, Any]]:
+        """``overall``, the one connected graph (D2), one filter per carrier, then the cooling subsystem if any.
+
+        A carrier's view keeps the edges of that carrier; a converter's residual, which has no carrier, is only in
+        ``overall``. The ``cooling`` key stays that pure carrier filter; the explicit multi-carrier cooling-subsystem
+        view is emitted beside it as ``cooling_subsystem`` by :meth:`cooling_links` when the run has a ``COOLING``
+        link (owner decision of 2026-12-17, bead hisim-i7yq).
 
         Args:
             links: Every edge of the run.
             kinds: The kind of every node the edges name.
         """
         diagrams: Dict[str, Dict[str, Any]] = {cls.OVERALL: cls.data(links, kinds)}
-        for carrier in sorted({link.carrier for link in links if link.carrier is not None}):
+        cooling = lt.EnergyBalanceCarrier.COOLING.value
+        carriers = sorted({link.carrier for link in links if link.carrier is not None})
+        for carrier in carriers:
             diagrams[carrier] = cls.data([link for link in links if link.carrier == carrier], kinds)
+        if cooling in carriers:
+            diagrams[cls.COOLING_SUBSYSTEM] = cls.data(cls.cooling_links(links, kinds), kinds)
         return diagrams
 
     @classmethod
@@ -538,6 +637,7 @@ class SankeyDrawing:
                 link["carrier"],
                 link["label"],
                 EdgeKind(link["kind"]),
+                str(link.get("source_label", "")),
             )
             for link in diagram["links"]
         ]
@@ -577,16 +677,17 @@ class SankeyDrawing:
                 received[link.target] = received.get(link.target, 0.0) + link.kilowatt_hours
         netted: List[SankeyLink] = []
         for link in kept:
+            netted_link = link
             if link.carrier == solar and link.target in lost:
                 share = 1.0 - lost[link.target] / received[link.target]
                 if share <= 0.0:
                     continue
-                link = replace(
+                netted_link = replace(
                     link,
                     kilowatt_hours=link.kilowatt_hours * share,
                     label=f"{link.label}, net of {link.target}'s solar losses ({lost[link.target]:,.1f} kWh)",
                 )
-            netted.append(link)
+            netted.append(netted_link)
         return netted
 
     @staticmethod
@@ -717,8 +818,10 @@ class SankeyDrawing:
             label = parts[0].label
             if len(parts) > 1:
                 label = "<br>".join(f"{part.label}: {cls.amount(part.kilowatt_hours)} kWh" for part in parts)
+            labels = {part.source_label for part in parts}
+            source_label = parts[0].source_label if len(labels) == 1 else ""
             result.append(
-                SankeyLink(entry[0], entry[1], sum(part.kilowatt_hours for part in parts), entry[2], label, parts[0].kind)
+                SankeyLink(entry[0], entry[1], sum(part.kilowatt_hours for part in parts), entry[2], label, parts[0].kind, source_label)
             )
         others = [MergedNode(name, tuple(nodes), flows[name]) for name, nodes in members.items()]
         return result, others

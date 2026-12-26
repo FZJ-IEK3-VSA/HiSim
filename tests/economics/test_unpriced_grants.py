@@ -45,7 +45,6 @@ from hisim.economics.subsidies import (
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_scheme,
@@ -359,12 +358,7 @@ class TestWarmerHomesOnAnUnpricedMeasure:
 
     def test_it_is_undetermined_on_the_price_with_no_cap(self) -> None:
         """Not "up to EUR 0" and not an award of zero: a question, and nothing booked."""
-        from hisim.economics.subsidies import (  # pylint: disable=import-outside-toplevel
-            ApplicantProfile,
-            DwellingType,
-            SubsidyBuildingContext,
-            SubsidyCatalog,
-        )
+        from hisim.economics.subsidies import ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyCatalog  # pylint: disable=import-outside-toplevel
 
         context = SubsidyContext(
             applicant=ApplicantProfile(receives_means_tested_benefit=True),

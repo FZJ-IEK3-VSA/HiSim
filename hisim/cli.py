@@ -12,11 +12,9 @@ named constructors and their parameters, how each sizable field is computed and 
 and which facts it contributes to the rest of a system. ``hisim energy-system facts`` takes a
 whole file and prints the resolution table — every fact somebody provides, every fact somebody
 reads, and which provider each read resolved to — without running a single timestep.
-``hisim energy-system schema`` writes the JSON Schema an editor binds to. ``hisim energy-system
-record`` goes the other way and writes a Python setup out as such a file, which is how the setups
-this repository already has become declarative twins without anybody retyping them. And ``hisim
-energy-system run`` runs a file, which is the same thing ``hisim_main.py`` does when handed one, and ``hisim
-energy-system sankey`` redraws the matplotlib Sankey figure of a finished run from its result directory.
+``hisim energy-system schema`` writes the JSON Schema an editor binds to. ``hisim energy-system run`` runs a file, which
+is the same thing ``hisim_main.py`` does when handed one, and ``hisim energy-system sankey`` redraws the matplotlib
+Sankey figure of a finished run from its result directory.
 A second noun reads what a run wrote: ``hisim kpis list`` prints the address, value and unit of
 every KPI of one ``all_kpis.json``, filtered by building, tag, name, source, import or instance.
 A third, ``hisim setup-rules``, lists the rules every setup obeys and the kinds that waive them,
@@ -36,28 +34,17 @@ import importlib
 import json
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, TextIO
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, TextIO
 
-from dotenv import load_dotenv
-
+from hisim import log
 from hisim.cli_exit import ExitCodes
-from hisim.cli_grouping import GroupingCommands, GroupingPaths
-from hisim.config.introspection import describe_config
-from hisim.cli_render import DescriptionRenderer, FactsRenderer, KpiAddressRenderer
 from hisim.cli_setup_rules import SetupRuleCommands, Verb
-from hisim.energy_system.assemblies.describe import AssemblyDescription
-from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.assemblies.schema import AssemblySchemaBuilder, export_assembly_schema
 from hisim.energy_system.errors import EnergySystemError
-from hisim.energy_system.executor import run_energy_system
-from hisim.energy_system.executor import SimulationParametersReader
-from hisim.energy_system.recording.grouping_overview import OverviewPage
-from hisim.energy_system.recording.session import RecordingSession, record_setup
-from hisim.energy_system.schema_classes import ComponentClassScan
-from hisim.energy_system.schema_export import default_schema_path, export_schema
-from hisim.postprocessing.energy_balance.figure import DrawnGraph, FigureFiles, GraphBuilder, SankeyInputError, SankeyInputs, draw_overall
-from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.energy_system.repository import RepositoryLayout
 from hisim.setup_rules.rule import SetupRuleViolation
+
+if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
+    from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph
 
 
 class ClassLookup:
@@ -86,6 +73,8 @@ class ClassLookup:
         """
         if "." not in path:
             raise ValueError(f"'{path}' is not a dotted path; write '<module>.<ClassName>'.")
+        from hisim.energy_system.schema_classes import ComponentClassScan  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         module_path, class_name = path.rsplit(".", 1)
         try:
             module = importlib.import_module(module_path)
@@ -106,7 +95,7 @@ class ClassLookup:
 
 
 class EnergySystemCommands:
-    """The six verbs of the ``energy-system`` noun, one method each.
+    """The five verbs of the ``energy-system`` noun, one method each.
 
     Each method takes the parsed arguments and the two streams, does one thing and returns an
     exit code. Keeping them free of argument parsing is what lets a test drive them the way a
@@ -121,6 +110,11 @@ class EnergySystemCommands:
         An argument with a slash (``pv/array``) names an assembly (``assemblies_spec.md`` §9.3),
         resolved along the library search path; anything else is a dotted class path.
         """
+        from hisim.cli_render import DescriptionRenderer  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.config.introspection import describe_config  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.assemblies.describe import AssemblyDescription  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.assemblies.resolver import AssemblyResolver  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         if AssemblyDescription.is_assembly_path(arguments.class_path):
             resolved = AssemblyResolver.default().resolve(arguments.class_path, "describe")
             AssemblyDescription.render(resolved, out)
@@ -128,7 +122,7 @@ class EnergySystemCommands:
         try:
             config_class = ClassLookup.resolve(arguments.class_path)
         except ValueError as error:
-            print(str(error), file=error_stream)
+            log.console(str(error), stream=error_stream)
             return ExitCodes.USAGE
         DescriptionRenderer.render(describe_config(config_class), out)
         return ExitCodes.OK
@@ -136,73 +130,31 @@ class EnergySystemCommands:
     @classmethod
     def facts(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Prints the sizing resolution of one energy-system file without running it."""
+        from hisim.cli_render import FactsRenderer  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         del error_stream  # every command shares one signature; this one reports nothing separately
         return FactsRenderer.render(Path(arguments.energy_system), out)
 
     @classmethod
     def schema(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Writes the JSON Schema of the format, either to the committed file or to a given path."""
+        from hisim.energy_system.assemblies.schema import export_assembly_schema  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.schema_export import export_schema  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         del error_stream  # every command shares one signature; this one reports nothing separately
         written = export_schema(arguments.out)
-        print(
+        log.console(
             f"Wrote the schema of the energy-system format to {written}, and the schema of the assembly file "
             f"beside it, {export_assembly_schema(written.parent)}.",
-            file=out,
+            stream=out,
         )
         return ExitCodes.OK
-
-    @classmethod
-    def record(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
-        """Records one Python setup as an energy-system file and proves the file builds again.
-
-        The verb that turns the existing Python setups into declarative twins: it runs the setup,
-        observes what it built and writes the file that describes it, then loads that file back
-        through the executor. A recorded file that does not build is reported as a failure of the
-        recording rather than written and left for somebody to discover.
-
-        With ``--grouping`` it runs the second pass of the grouping workflow instead: every probe of
-        the setup's probe list is recorded, the grouped file is built from the decisions that file
-        carries, and every probe column is checked against it byte for byte.
-        """
-        if arguments.grouping:
-            return GroupingCommands.record(arguments, out, error_stream)
-        del error_stream  # every command shares one signature; a refusal propagates to main()
-        module = Path(arguments.setup)
-        directory = Path(arguments.out) if arguments.out else RecordingSession.default_output_directory(module)
-        parameters = SimulationParametersReader.read(Path(arguments.simulation_parameters))
-        result = record_setup(
-            module,
-            parameters,
-            directory,
-            module_config=Path(arguments.module_config) if arguments.module_config else None,
-            probe=arguments.probe,
-            probes=arguments.probes,
-        )
-        origin = "wrote" if result.parameters.written else "referenced"
-        print(
-            f"Recorded {result.setup} as {result.path} "
-            f"({len(result.model.components)} components); {origin} {result.parameters.path}.",
-            file=out,
-        )
-        return ExitCodes.OK
-
-    @classmethod
-    def grouping(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
-        """Dispatches the three grouping verbs, which are a workflow rather than a single command."""
-        actions = {
-            "probe": GroupingCommands.probe,
-            "import": GroupingCommands.import_workbook,
-            "overview": GroupingCommands.overview,
-        }
-        action = actions.get(getattr(arguments, "action", None) or "")
-        if action is None:
-            print("Usage: hisim energy-system grouping {probe,import,overview} ...", file=error_stream)
-            return ExitCodes.USAGE
-        return action(arguments, out, error_stream)
 
     @classmethod
     def run(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Runs one energy-system file over one simulation period."""
+        from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         del error_stream  # every command shares one signature; failures propagate as exceptions
         built = run_energy_system(
             arguments.energy_system,
@@ -211,15 +163,12 @@ class EnergySystemCommands:
             rerun=arguments.rerun,
         )
         directory = built.simulator.get_simulation_parameters().result_directory
-        print(f"Results of '{built.model.name}' are in {directory}.", file=out)
+        log.console(f"Results of '{built.model.name}' are in {directory}.", stream=out)
         return ExitCodes.OK
 
 
 class SankeyCommand:
     """The ``energy-system sankey`` verb: redraw the Sankey figure of a finished run without simulating again."""
-
-    #: The sub-directory of a result directory the figure goes to by default.
-    DEFAULT_SUBDIRECTORY = FigureFiles.SUBDIRECTORY
 
     @classmethod
     def sankey(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
@@ -229,24 +178,26 @@ class SankeyCommand:
         (every node with its role and parent, the chain, the residuals). Returns 0 when the layout has no fault, 4 when
         it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input.
         """
+        from hisim.postprocessing.energy_balance.figure import FigureFiles, GraphBuilder, SankeyInputError, SankeyInputs, draw_overall  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         directory = Path(arguments.result_directory)
         try:
             inputs = SankeyInputs.from_result_directory(directory)
         except SankeyInputError as error:
-            print(str(error), file=error_stream)
+            log.console(str(error), stream=error_stream)
             return ExitCodes.USAGE
         if arguments.graph:
             for line in cls.graph_lines(GraphBuilder.build(inputs)):
-                print(line, file=out)
+                log.console(line, stream=out)
             return ExitCodes.OK
-        target = Path(arguments.out) if arguments.out else directory / cls.DEFAULT_SUBDIRECTORY
+        target = Path(arguments.out) if arguments.out else directory / FigureFiles.SUBDIRECTORY
         layout, written = draw_overall(inputs, target, Path(arguments.pins) if arguments.pins else None)
         if layout.nothing_to_draw:
-            print(f"{directory}: the overall view has no component to draw; no figure written.", file=out)
+            log.console(f"{directory}: the overall view has no component to draw; no figure written.", stream=out)
             return ExitCodes.OK
-        print(f"Wrote {', '.join(path.name for path in written)} to {target}.", file=out)
+        log.console(f"Wrote {', '.join(path.name for path in written)} to {target}.", stream=out)
         for fault in layout.faults:
-            print(f"layout fault ({fault.kind}): {fault.message}", file=error_stream)
+            log.console(f"layout fault ({fault.kind}): {fault.message}", stream=error_stream)
         return ExitCodes.LAYOUT_FAULTS if layout.faults else ExitCodes.OK
 
     @staticmethod
@@ -281,15 +232,18 @@ class KpiCommands:
     @classmethod
     def list(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Prints the address, value and unit of every KPI matching the filters."""
+        from hisim.cli_render import KpiAddressRenderer  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         try:
             path = KpiAddressRenderer.document_path(Path(arguments.path))
         except FileNotFoundError as error:
-            print(str(error), file=error_stream)
+            log.console(str(error), stream=error_stream)
             return ExitCodes.FILE_REJECTED
         try:
             finder = KpiFinder(json.loads(path.read_text(encoding="utf-8")))
         except ValueError as error:  # json.JSONDecodeError is a ValueError, and so is a refused collection
-            print(f"{path}: {error}", file=error_stream)
+            log.console(f"{path}: {error}", stream=error_stream)
             return ExitCodes.FILE_REJECTED
         entries = finder.entries(
             building=arguments.building,
@@ -334,60 +288,8 @@ def build_parser() -> argparse.ArgumentParser:
     schema.add_argument(
         "--out",
         default=None,
-        help=f"where to write the energy-system schema (default: {default_schema_path()}); the assembly "
-        f"schema, {AssemblySchemaBuilder.FILENAME}, goes beside it",
-    )
-
-    record = verbs.add_parser("record", help="write a Python setup out as an energy-system file")
-    record.add_argument("setup", metavar="SETUP", help="the system_setups/*.py module to record")
-    record.add_argument(
-        "simulation_parameters",
-        metavar="SIMULATION",
-        help="the *.simulation.yaml or *.simulation.json file the setup is run with",
-    )
-    record.add_argument(
-        "--out",
-        default=None,
-        help=f"where the recorded file goes (default: the repository's {RecordingSession.DEFAULT_OUTPUT_DIRECTORY}/)",
-    )
-    record.add_argument(
-        "--grouping",
-        default=None,
-        help="a *.grouping.yaml decision; records every probe of its list and writes the grouped file",
-    )
-    record.add_argument(
-        "--module-config",
-        dest="module_config",
-        default=None,
-        help="a module-configuration file to hand the setup (one probe of a grouping pass)",
-    )
-    record.add_argument(
-        "--probe", default="", help="the probe column this recording fills, written into its name and header"
-    )
-    record.add_argument("--probes", default="", help="the probe list the column comes from")
-
-    grouping = verbs.add_parser("grouping", help="prefill, and apply, the grouping table of one setup")
-    actions = grouping.add_subparsers(dest="action")
-    probe = actions.add_parser("probe", help="record every probe and write the workbook to fill in")
-    probe.add_argument("setup", metavar="SETUP", help="the system_setups/*.py module to probe")
-    probe.add_argument("probes", metavar="PROBES", help="the authored *.probes.yaml list")
-    probe.add_argument("--out", default=None, help="where the workbook goes (it is never committed)")
-    probe.add_argument(
-        "--simulation",
-        dest="simulation_parameters",
-        default=None,
-        help=f"the parameters each probe is recorded with (default: {GroupingPaths.DEFAULT_PARAMETERS})",
-    )
-    probe.add_argument(
-        "--grouping", default=None, help="a decision to carry into the workbook (default: the committed one)"
-    )
-    importer = actions.add_parser("import", help="normalise a filled-in workbook into the committed file")
-    importer.add_argument("workbook", metavar="WORKBOOK", help="the filled-in *.grouping.xlsx")
-    importer.add_argument("--out", default=None, help="where the *.grouping.yaml goes")
-
-    overview = actions.add_parser("overview", help="render the committed page describing every decision")
-    overview.add_argument(
-        "--out", default=None, help=f"where the page goes (default: the repository's {OverviewPage.DEFAULT_OUTPUT})"
+        help=f"where to write the energy-system schema (default: {RepositoryLayout.default_schema_path()}); the assembly "
+        f"schema, {RepositoryLayout.ASSEMBLY_SCHEMA_FILENAME}, goes beside it",
     )
 
     run = verbs.add_parser("run", help="run a file over a simulation period")
@@ -440,10 +342,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         rejected — the message having gone to the standard error stream.
     """
     # The two documented ways to run the same setup have to see the same configuration, so the
-    # console script reads the `.env` holding UTSP_URL and UTSP_API_KEY exactly as
+    # console script reads the `.env` holding HiSim's environment variables exactly as
     # `hisim/hisim_main.py` does: python-dotenv walks up from the directory of the module that
     # calls it, which is `hisim/` for both of them, so both find the same file. It is read here
     # and not at import, because importing a library should not read files.
+    from dotenv import load_dotenv  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
     load_dotenv()
     parser = build_parser()
     try:
@@ -454,8 +358,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "energy-system": {
             "describe": EnergySystemCommands.describe,
             "facts": EnergySystemCommands.facts,
-            "grouping": EnergySystemCommands.grouping,
-            "record": EnergySystemCommands.record,
             "schema": EnergySystemCommands.schema,
             "run": EnergySystemCommands.run,
             "sankey": SankeyCommand.sankey,
@@ -470,7 +372,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         return verb(arguments, sys.stdout, sys.stderr)
     except (EnergySystemError, SetupRuleViolation) as error:
-        print(str(error), file=sys.stderr)
+        log.console(str(error), error=True)
         return ExitCodes.FILE_REJECTED
 
 

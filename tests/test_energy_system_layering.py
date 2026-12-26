@@ -84,9 +84,8 @@ def test_the_channel_types_are_importable_from_the_format_as_well() -> None:
     The declarations moved; where they are imported from did not have to. Both spellings resolve
     to the same objects, which is what makes the move invisible to everything but the import graph.
     """
-    from hisim.config import channels as leaf  # noqa: PLC0415  (the point of the test)
-    from hisim.energy_system import channels as matcher  # noqa: PLC0415
-    from hisim.energy_system import resolution  # noqa: PLC0415
+    from hisim.config import channels as leaf  # the point of the test
+    from hisim.energy_system import channels as matcher, resolution
 
     assert matcher.DynamicConnectionChannel is leaf.DynamicConnectionChannel
     assert matcher.DispatchRule is leaf.DispatchRule
@@ -101,12 +100,8 @@ def test_a_channel_that_cannot_mean_anything_is_refused_at_declaration() -> None
     They are what turns a mistyped aggregator declaration into a failure in that component's own
     test rather than into a silently unmatched participant in somebody's simulation months later.
     """
-    from hisim import loadtypes as lt  # noqa: PLC0415  (one test only)
-    from hisim.config.channels import (  # noqa: PLC0415
-        ChannelDeclarationError,
-        DispatchRule,
-        DynamicConnectionChannel,
-    )
+    from hisim import loadtypes as lt  # one test only
+    from hisim.config.channels import ChannelDeclarationError, DispatchRule, DynamicConnectionChannel
 
     with pytest.raises(ChannelDeclarationError, match="declares no tags"):
         DynamicConnectionChannel(

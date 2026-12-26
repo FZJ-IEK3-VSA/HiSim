@@ -69,14 +69,9 @@ The stages that need the component classes live in their own modules and are del
       and what JSON Schema accepts the values one configuration field holds.
     - :mod:`hisim.energy_system.schema_export` — the generated JSON Schema of the format, which an
       editor binds to through the ``# yaml-language-server:`` line at the top of a file.
-    - :mod:`hisim.energy_system.parity` — the resolved wiring of an assembled system as plain,
-      comparable data, the table translating the port names two build paths give one connection,
-      and the comparison of two result frames. It is what proves that a system built from a file
-      and the same system built by Python are the same system.
-    - :mod:`hisim.energy_system.recording` — the only part of this package that runs the other way:
-      it observes a system a Python ``setup_function`` built and writes the file describing it.
+    - :mod:`hisim.energy_system.parity` — the comparison of the results of two runs.
     - :mod:`hisim.energy_system.imports_model` and :mod:`hisim.energy_system.imports_reader` — the
-      blocks schema version 4 adds (imports, the binding verbs, ports, the placeholders), shared by
+      blocks assemblies add (imports, the binding verbs, ports, the placeholders), shared by
       the energy-system file and the assembly file, with :mod:`hisim.energy_system.source_lines` and
       :mod:`hisim.energy_system.address_table`; and :mod:`hisim.energy_system.assemblies`, the
       assemblies of ``assemblies_spec.md`` §13.1, whose expansion of imports runs in front of the
@@ -91,18 +86,22 @@ package. :mod:`hisim.energy_system.channel_matching` sits on top of the first an
 that picks a channel for a feed.
 
 **Layering rule.** The re-exported modules import :mod:`hisim.config`, the standard library
-and PyYAML, and nothing else of HiSim. In particular no component module is imported while a
-file is read, modelled, expanded or structurally validated: an editor, a schema exporter or a
-batch-authoring tool can therefore check a file without pulling in HiSim's component tree,
-and a file may be verified for shape before the classes it names have even been written.
-Component classes are imported only by :mod:`hisim.energy_system.classes` and the stages
-built on it, and only under the dotted paths the file itself writes.
+and PyYAML, and nothing else of HiSim. Reading and modelling a file and loading it as read import
+no component module, and neither does expanding a schema-3 file's imports and groups and checking
+its shape: an editor, a schema exporter or a batch-authoring tool can therefore check such a file
+without pulling in HiSim's component tree, and a file may be verified for shape before the classes
+it names have even been written. The expansion of a schema-4 file's imports can import component
+classes through :mod:`hisim.energy_system.classes` to resolve assembly members' configurations,
+facts and ports, before the expanded document is structurally checked. Component classes are
+otherwise imported only by :mod:`hisim.energy_system.classes` and the stages built on it, and only
+under the dotted paths the file itself writes.
 
 Importing the names from this package — ``from hisim.energy_system import
 load_energy_system`` — is the canonical spelling; the submodules are equally importable
 for code that prefers the fully-qualified path.
 """
 
+from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import (
     EnergySystemBindingError,
     EnergySystemCatalogueError,
@@ -111,11 +110,11 @@ from hisim.energy_system.errors import (
     EnergySystemErrorId,
     EnergySystemFormatError,
     EnergySystemRecordError,
-    EnergySystemRecordingError,
     EnergySystemSizingError,
     EnergySystemWiringError,
 )
-from hisim.energy_system.names import NameRules
+from hisim.energy_system.groups import DroppedInputItem, ExpansionRecord, GroupExpander, ShrunkSizingList, VariantSelection, enabled_component_names, expand_groups
+from hisim.energy_system.loader import EnergySystemReader, dump_energy_system, load_energy_system, parse_energy_system
 from hisim.energy_system.model import (
     AggregatorFeed,
     ComponentEntry,
@@ -130,22 +129,7 @@ from hisim.energy_system.model import (
     Variant,
     VariantOption,
 )
-from hisim.energy_system.emitter import EnergySystemEmitter
-from hisim.energy_system.groups import (
-    DroppedInputItem,
-    ExpansionRecord,
-    GroupExpander,
-    ShrunkSizingList,
-    VariantSelection,
-    enabled_component_names,
-    expand_groups,
-)
-from hisim.energy_system.loader import (
-    EnergySystemReader,
-    dump_energy_system,
-    load_energy_system,
-    parse_energy_system,
-)
+from hisim.energy_system.names import NameRules
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver, PathVariable
 
 __all__ = [
@@ -165,7 +149,6 @@ __all__ = [
     "EnergySystemFormatError",
     "EnergySystemReader",
     "EnergySystemRecordError",
-    "EnergySystemRecordingError",
     "EnergySystemSizingError",
     "EnergySystemWiringError",
     "ExpansionRecord",

@@ -15,14 +15,26 @@ it (requirement R14, decision Q26), and every contract field that could not be p
 under ``missing`` with a reason rather than being filled with a plausible zero (decision R8)::
 
     {
+      "schema_version": 1,
       "translator_version": "...", "calculation_version": {"image_digest": null},
       "contract": {"commit": "...", "files": {...}},
-      "base_file": "household_heatpump_building_sizer.grouped.energy_system.yaml",
-      "weather_basis": {"location": "IE", "dataset": "NSRDB_15MIN", "year": 2019},
+      "base_file": "hydronic_buffer.site.yaml",
+      "weather_basis": {"location": "IE", "dataset": "OPEN_METEO", "year": 2019},
       "period": {"start": "...", "end": "...", "fraction_of_year": 0.0027},
       "kpis": {...},
-      "missing": [{"field": "costs.grant_in_euro", "reason": "..."}]
+      "missing": [{"field": "costs.grant_in_euro", "reason": "..."}],
+      "component_addresses": {"heating-HeatPump": {"import": "heating", "member": "HeatPump", "assembly": "heating/air_source_heat_pump", ...}},
+      "input_values": [...], "input_sources": [...], "value_inputs": {"/kpis/embodied_co2_in_kg": [2, 3, 4, 5], ...}
     }
+
+``schema_version`` 1 added the version, ``partial_reasons`` on every KPI leaf (``short_run``,
+``unreviewed_input``: an input of the cost database an AI estimated and nobody checked makes a figure ``PARTIAL``;
+``energy_effect_not_simulated``: the package carries out a measure that changes energy use and HiSim does not simulate,
+so the figures it would change leave its effect out) and the three input sections of
+:mod:`hisim.renovisor.result_inputs`; the document stated no version before.
+
+``component_addresses`` says for every component that comes out of an imported assembly where it belongs, so a reader need
+not take the names of the KPIs and cost subjects apart; the components of the base file itself are not in it.
 
 A failure inside the builder is a crash, not a degraded payload: the run's records and its report
 are already on disk and stay there, the outcome becomes ``failed`` with reason code
@@ -36,15 +48,20 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 from hisim import log
+from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage
 from hisim.renovisor.costs import CostBuilder
+from hisim.renovisor.emitters import DesignDaySupply
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.kpis import KpiBuilder, KpiDocument, LifecycleCo2
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
-from hisim.renovisor.request import House, Request
-from hisim.renovisor.emitters import DesignDaySupply
-from hisim.renovisor.translate import BaseFiles, TranslatedSystem
 from hisim.renovisor.provenance import MissingField, Period
+from hisim.renovisor.request import House, Request
+from hisim.renovisor.result_inputs import ResultInputs
+from hisim.renovisor.roles import ComposedNames
+from hisim.renovisor.translate import TranslatedSystem
+from hisim.renovisor.translate_editor import config_with_constructor_args_of
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -60,9 +77,9 @@ class WeatherBasis:
     """
 
     #: The component whose configuration carries the weather.
-    COMPONENT: ClassVar[str] = "Weather"
+    COMPONENT: ClassVar[str] = ComposedNames.SHARED.weather
 
-    #: The constructor argument naming the country the location was chosen for.
+    #: The constructor argument naming the station: by the country, or by the region where a country has several.
     LOCATION_ARGUMENT: ClassVar[str] = "location"
 
     #: The resolved config key naming the station.
@@ -74,8 +91,13 @@ class WeatherBasis:
     #: The resolved config key holding the weather file.
     SOURCE_PATH_KEY: ClassVar[str] = "source_path"
 
-    #: The four-digit year at the end of an NSRDB file stem, e.g. ``…_-6.26_2019.csv``.
+    #: The four-digit year at the end of a weather file's stem, e.g. ``…_-6.26_2019.csv``.
     YEAR_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"_(\d{4})\.csv$")
+
+    #: The credit a data set's licence asks for wherever a result based on it is shown, by the data set's name.
+    ATTRIBUTIONS: ClassVar[Mapping[str, str]] = {
+        "OPEN_METEO": "Weather data by Open-Meteo.com (https://open-meteo.com/), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+    }
 
     @classmethod
     def of(cls, translated: Any, realized: Any) -> Dict[str, Any]:
@@ -83,12 +105,12 @@ class WeatherBasis:
 
         Args:
             translated: The translated energy-system model, whose ``Weather`` constructor
-                names the country the location was chosen for.
+                names the station the location selected, e.g. ``IE``, or ``ES_BI`` in a country with several.
             realized: The realized record's model, whose ``Weather`` config holds the station, the
                 data set and the file that was read; ``None`` when the record could not be read.
 
         Returns:
-            ``{"location": …, "station": …, "dataset": …, "year": …}``, with ``None`` for anything
+            ``{"location": …, "station": …, "dataset": …, "year": …, "attribution": …}``, with ``None`` for anything
             neither model states.
         """
         arguments = cls._constructor_arguments(translated)
@@ -100,6 +122,7 @@ class WeatherBasis:
             "station": config.get(cls.STATION_KEY),
             "dataset": config.get(cls.DATASET_KEY),
             "year": int(match.group(1)) if match is not None else None,
+            "attribution": cls.ATTRIBUTIONS.get(str(config.get(cls.DATASET_KEY))),
         }
 
     @classmethod
@@ -154,7 +177,7 @@ class RealizedRecord:
     FILE_NAME: ClassVar[str] = "realized.energy_system.yaml"
 
     #: The component whose config carries the envelope areas.
-    BUILDING_COMPONENT: ClassVar[str] = "Building"
+    BUILDING_COMPONENT: ClassVar[str] = ComposedNames.SHARED.building
 
     #: Why there is no record when the output directory holds none.
     MISSING_REASON: ClassVar[str] = "the run wrote no realized.energy_system.yaml"
@@ -265,11 +288,15 @@ class ResultBuilder:
         reading = RealizedRecord.load(self._output)
         realized = reading.model
         house = House.from_dict(self._applied.house)
-        areas = ElementAreas.resolve(RealizedRecord.building_config(realized), house)
-        layers = EnvelopeLayers.of(self._applied.layers, areas)
+        # The record states the Building as its description; the translated system still names the TABULA code.
+        translated_config = config_with_constructor_args_of(self._translated.model.components.get(self._translated.names.building))
+        areas = ElementAreas.resolve(RealizedRecord.building_config(realized), house, translated_config)
+        measure_paths = {layer.measure_id: InventoryPaths.package_measure_of(self._request.document, layer.measure_id) for layer in self._applied.layers}
+        layers = EnvelopeLayers.of(self._applied.layers, areas, measure_paths)
         period = Period.from_parameters(self._parameters)
         country = self._country()
 
+        names = self._translated.names
         kpis = KpiBuilder(
             document=KpiDocument.load(results),
             period=period,
@@ -277,13 +304,12 @@ class ResultBuilder:
             lifecycle_co2=LifecycleCo2.load(results),
             country=country,
             design_day_supply=(
-                DesignDaySupply.of_realized(
-                    realized, BaseFiles.generator_component(self._translated.base_file_name)
-                )
+                DesignDaySupply.of_realized(realized, names.generator)
                 if realized is not None
                 else None
             ),
             unread_record_reason=reading.unread_reason,
+            energy_effect_not_simulated=self._translated.report.energy_effect_not_simulated(),
         ).build()
         # No figures, only the reasons: the money moved to economics_result.json in step 10, and
         # `missing` is where the payload says so field by field.
@@ -291,6 +317,7 @@ class ResultBuilder:
 
         missing: List[MissingField] = list(kpis.missing) + list(costs.missing)
         return {
+            "schema_version": ResultInputs.SCHEMA_VERSION,
             "translator_version": TRANSLATOR_VERSION,
             "calculation_version": {"image_digest": self._image_digest},
             "contract": dict(contract),
@@ -299,15 +326,35 @@ class ResultBuilder:
             "period": period.to_json(),
             "kpis": kpis.values,
             "missing": [entry.to_json() for entry in missing],
+            "component_addresses": self.component_addresses(realized),
+            **ResultInputs(kpis.inputs).sections(),
+        }
+
+    @staticmethod
+    def component_addresses(realized: Optional[EnergySystemFile]) -> Dict[str, Dict[str, Any]]:
+        """Return, by component name, the parts of the address of every member of an imported assembly.
+
+        Example: ``pv-azimuth_180_tilt_30-PVSystem`` gives the import ``pv``, its instance ``azimuth_180_tilt_30``, the member ``PVSystem``
+        and the assembly ``pv/array``. A run without a readable record of what it built has none.
+        """
+        if realized is None:
+            return {}
+        return {
+            name: {
+                "import": cid.path[0].import_key,
+                "instance": cid.path[0].instance,
+                "path": [{"import": step.import_key, "instance": step.instance} for step in cid.path],
+                "member": cid.name,
+                "assembly": cid.assembly,
+            }
+            for name, cid in sorted(realized.addresses.items())
         }
 
     def _country(self) -> str:
         """Return the country code the dwelling is in, as the request stated it.
 
         It is ``location.country``, which is what selects the cost engine's data files and the
-        subsidy catalogue. The simulation parameters' ``country`` is a different thing -- the
-        country whose legacy emission and price factors the KPI path uses -- and the two are
-        read separately on purpose.
+        subsidy catalogue.
 
         Returns:
             The country code.

@@ -205,9 +205,12 @@ class IssuesFile:
             new_bead, count = cls._rewrite_value(bead, renaming, pattern)
             if new_bead["id"] != bead["id"] and bead.get("issue_type") == "epic":
                 new_bead = cls._with_note(new_bead, renaming.note(bead["id"]))
-            if new_bead != bead:
-                line = json.dumps(new_bead, ensure_ascii=False, separators=cls.separators(line, bead))
-            rewritten.append((new_bead["id"], line))
+            out_line = (
+                json.dumps(new_bead, ensure_ascii=False, separators=cls.separators(line, bead))
+                if new_bead != bead
+                else line
+            )
+            rewritten.append((new_bead["id"], out_line))
             total += count
         rewritten.sort(key=lambda entry: entry[0])
         return "\n".join(line for _, line in rewritten) + ("\n" if trailing else ""), total

@@ -33,15 +33,11 @@ from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.generic_pv_system import PVSystem
 from hisim.components.sumbuilder import SumBuilderForTwoInputs
 from hisim.components.tariff_provider import TariffProvider
+from hisim.contracts.port_energies import PortEnergies
 from hisim.economics.bridge import build_evaluation_inputs
 from hisim.economics.facts import CostRelevance
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.components import (
-    CostRelevanceDeclared,
-    PricedHasCostFacts,
-    UndeclaredCostRelevanceError,
-    UnpriceableComponentError,
-)
+from hisim.setup_rules.components import CostRelevanceDeclared, PricedHasCostFacts, UndeclaredCostRelevanceError, UnpriceableComponentError
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
@@ -170,7 +166,11 @@ class TestPreRunCheckRefusesAnUndeclaredFleet:
 
     @pytest.mark.parametrize(
         "option",
-        [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, PostProcessingOptions.LIFECYCLE_COST_REPORT],
+        [
+            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,
+            PostProcessingOptions.LIFECYCLE_COST_REPORT,
+            PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
+        ],
     )
     def test_an_undeclared_component_aborts_the_run(self, option):
         """Both options that imply the computation refuse the run, naming class and module.
@@ -248,7 +248,11 @@ class TestPreRunCheckRefusesAPricedComponentNothingCanDescribe:
 
     @pytest.mark.parametrize(
         "option",
-        [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, PostProcessingOptions.LIFECYCLE_COST_REPORT],
+        [
+            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,
+            PostProcessingOptions.LIFECYCLE_COST_REPORT,
+            PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
+        ],
     )
     def test_a_priced_component_without_a_facts_source_aborts_the_run(self, option):
         """Catches an unpriceable device costing a full simulation before anyone is told.
@@ -370,11 +374,7 @@ class TestBridgeStillFailsOnUndeclaredComponents:
         component after the pre-run check take, so it must keep failing on its own.
         """
         from hisim.economics.database import CostDatabase
-        from hisim.economics.evaluator import (
-            EconomicEvaluator,
-            UnresolvableSubjectsError,
-            require_resolvable_subjects,
-        )
+        from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
         from hisim.economics.parameters import EconomicParameters
 
         inputs = build_evaluation_inputs(
@@ -382,6 +382,7 @@ class TestBridgeStillFailsOnUndeclaredComponents:
             [],
             pd.DataFrame(),
             _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
 
         assert inputs.cost_facts == []
@@ -439,7 +440,6 @@ class TestPostprocessingLetsTheFailurePropagate:
         the same silent omission as an undeclared component, only fleet-wide. The raise happens
         before `economic_inputs.json` is written, so a misconfigured run leaves no half-extract.
         """
-        from hisim.contracts.port_energies import PortEnergies
         from hisim.economics.bridge import compute_lifecycle_costs
         from hisim.economics.catalog_entries import CostDataError
         from hisim.economics.parameters import EconomicParameters

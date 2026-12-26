@@ -35,7 +35,8 @@ class ShippedStations:
             6.0983619036603,
         ),
         (WeatherDataSourceEnum.NSRDB, "NSRDB/Seville/Seville", "Seville", 37.37, -5.98),
-        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv", "165308", 53.37, -6.26),
+        (WeatherDataSourceEnum.OPEN_METEO, "open_meteo/spain/bilbao-airport_43.298_-2.906_2019.csv", "Bilbao airport", 43.298, -2.906),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/London/337089_51.49_-0.10_2019.csv", "337089", 51.49, -0.10),
         (
             WeatherDataSourceEnum.DWD_10MIN,
             "dwd_10min_data/dwd_10min_2021-2022_AACHEN_6.08_50.77.csv",

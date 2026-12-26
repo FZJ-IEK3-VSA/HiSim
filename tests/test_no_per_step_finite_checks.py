@@ -42,8 +42,8 @@ class HotPathScan:
 
     #: Documented exceptions, as (path relative to the repository root, function name), each with its reason.
     #: - The PV and solar-thermal irradiance functions replace NaN by 0 for a dark sky: logic, not validation.
-    #: - The window's solar gain runs in the solar-gains cache producer, once per step when the cache is built and
-    #:   never per pass, and names the weather gap that caused a NaN.
+    #: - The irradiance on the building's planes is computed by the solar-gains cache producer, once per plane for the
+    #:   whole run when the cache is built, and names the weather gap that caused a NaN.
     #: - The heat pump's minimum output, nominal flow and defrost sizing factory are its configuration's sizing laws,
     #:   evaluated once when the component is sized, and refuse a rated power that is not a finite positive power.
     #: - The buffer's heat capacity is evaluated once, when the buffer is sized and built, and refuses a volume that

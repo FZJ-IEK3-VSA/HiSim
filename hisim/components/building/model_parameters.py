@@ -12,12 +12,12 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Tuple
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Tuple, Union
 
 import pandas as pd
 
 from hisim import loadtypes as lt
-from hisim.components.building.description import BuildingDescription, ElementOrigin
+from hisim.components.building.description import BuildingDescription, ElementDescription, ElementOrigin, SkyFacingSurfaceDescription
 from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt, solar_collecting_area_in_m2
 from hisim.components.building.solar_gains import OpaqueSurfaceGeometry, WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
@@ -615,15 +615,18 @@ class BuildingModelParameters:
             ValueError: If R_se · U > 1 for an element; the message states R_se, the element and the product.
         """
         resistance = radiation.external_surface_resistance_in_m2_kelvin_per_watt
-        elements = [("a wall or roof plane", surface.area_in_m2, surface.u_value_in_watt_per_m2_per_kelvin) for surface in description.sky_facing_surfaces]
-        elements += [(name, element.area_in_m2, element.u_value_in_watt_per_m2_per_kelvin) for name, element in (("the windows", description.window), ("the door", description.door))]
-        for name, area_in_m2, u_value_in_watt_per_m2_per_kelvin in elements:
-            share = resistance * u_value_in_watt_per_m2_per_kelvin
+        elements: List[Tuple[str, Union[SkyFacingSurfaceDescription, ElementDescription]]] = [
+            *(("a wall or roof plane", surface) for surface in description.sky_facing_surfaces),
+            ("the windows", description.window),
+            ("the door", description.door),
+        ]
+        for name, element in elements:
+            share = resistance * element.u_value_in_watt_per_m2_per_kelvin
             if share > 1.0:
                 raise ValueError(
-                    f"R_se * U = {share!r} of {name} ({area_in_m2!r} m2, U {u_value_in_watt_per_m2_per_kelvin!r} W/m2K, R_se "
-                    f"{resistance!r} m2K/W) exceeds 1: the inward share of the radiation at the outer surface cannot exceed "
-                    f"the whole, so U must not exceed 1 / R_se; building: {description.source}"
+                    f"R_se * U = {share!r} of {name} ({element.area_in_m2!r} m2, U {element.u_value_in_watt_per_m2_per_kelvin!r} "
+                    f"W/m2K, R_se {resistance!r} m2K/W) exceeds 1: the inward share of the radiation at the outer surface cannot "
+                    f"exceed the whole, so U must not exceed 1 / R_se; building: {description.source}"
                 )
 
     @staticmethod

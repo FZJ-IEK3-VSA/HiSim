@@ -28,7 +28,7 @@ inputs, so naming it is enough. A changed weather file, a changed timestep or an
 calculation moves the weather's digest, and with it every gains entry computed from it, without this
 module knowing anything about how the series were made.
 
-**The layering rule.** This module may import pandas and the window model; it may not import the
+**The layering rule.** This module may import numpy, pandas and the window model; it may not import the
 component base class or the simulator (:class:`hisim.caching.keys.ProducerLayering`
 checks it and ``tests/test_building_solar_gains_producer.py`` asserts the closure as an exact set).
 ``hisim.components.building.window`` is in the closure on purpose: the window optics *are* the
@@ -43,8 +43,9 @@ a static producer fixes it as a side effect: compute, write, then simulate.
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import ClassVar, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+import numpy as np
 import pandas as pd
 
 from hisim.caching.keys import KeyMaterial
@@ -140,6 +141,19 @@ class OpaqueSurfaceGeometry:
     shaded_collecting_area_in_m2: float
 
 
+#: A plane as its tilt and its azimuth in degrees; the azimuth of a horizontal plane is ``None``.
+Plane = Tuple[float, Optional[float]]
+
+
+class PlaneShare(NamedTuple):
+    """A window or an opaque surface as the sum over the planes needs it."""
+
+    #: The plane it lies on.
+    plane: Plane
+    #: Times the irradiance on the plane, its gain: for a window its area times its reduction factors, in m².
+    collecting_area_in_m2: float
+
+
 @dataclass(frozen=True)
 class SolarGainsInputs:
     """Everything :func:`produce_solar_gains` depends on, and nothing else.
@@ -165,11 +179,8 @@ class SolarGainsInputs:
     seconds_per_timestep: int
 
     #: How many values the series has. Unlike the weather's frame, which always covers the full year,
-    #: this series is produced for the simulated span only: it costs one pvlib call per plane per
-    #: daylight timestep, which for the nine planes of the default house (five window planes, four roof
-    #: planes; the walls share the window planes) is some 2.4 million calls over a year of minutes. A
-    #: one-week run and a one-year run of the same building therefore deliberately do not share an
-    #: entry -- the cheaper of the two would have to pay for the longer one.
+    #: this series is produced for the simulated span only, so a one-week run and a one-year run of the
+    #: same building do not share an entry.
     timesteps: int
 
     #: The run's first instant, ISO 8601 without a time zone, for example ``"2021-07-01T00:00:00"``.
@@ -186,24 +197,24 @@ class SolarGainsInputs:
     opaque_surfaces: Tuple[OpaqueSurfaceGeometry, ...]
 
     #: Sun azimuth in degrees, one value per timestep. Payload: identified by the artifact key.
-    azimuth_in_degrees: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    azimuth_in_degrees: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Direct normal irradiance in W/m², one value per timestep. Payload.
-    direct_normal_irradiance_in_watt_per_square_meter: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    direct_normal_irradiance_in_watt_per_square_meter: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Diffuse horizontal irradiance in W/m², one value per timestep. Payload. The component and the
     #: window model have always called this one "direct horizontal", which it is not; the name is
     #: corrected here and the wiring it comes from is unchanged.
-    diffuse_horizontal_irradiance_in_watt_per_square_meter: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    diffuse_horizontal_irradiance_in_watt_per_square_meter: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Global horizontal irradiance in W/m², one value per timestep. Payload.
-    global_horizontal_irradiance_in_watt_per_square_meter: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    global_horizontal_irradiance_in_watt_per_square_meter: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Extraterrestrial direct normal irradiance in W/m², one value per timestep. Payload.
-    direct_normal_irradiance_extra_in_watt_per_square_meter: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    direct_normal_irradiance_extra_in_watt_per_square_meter: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Apparent solar zenith in degrees, one value per timestep. Payload.
-    apparent_zenith_in_degrees: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    apparent_zenith_in_degrees: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: The names of the six payload series, in the order :meth:`weather_series` returns them. Only
     #: an error message needs them, and an index would not say which series is too short.
@@ -216,11 +227,11 @@ class SolarGainsInputs:
         "apparent zenith",
     )
 
-    def weather_series(self) -> Tuple[Tuple[float, ...], ...]:
-        """Return the six payload series in the order :func:`produce_solar_gains` reads them.
+    def weather_series(self) -> Tuple[np.ndarray, ...]:
+        """Return the six payload series in the order :func:`irradiance_on_plane_in_watt_per_m2` reads them.
 
         Returns:
-            Tuple[Tuple[float, ...], ...]: azimuth, DNI, DHI, GHI, DNI extra, apparent zenith.
+            Tuple[np.ndarray, ...]: azimuth, DNI, DHI, GHI, DNI extra, apparent zenith.
         """
         return (
             self.azimuth_in_degrees,
@@ -235,9 +246,8 @@ class SolarGainsInputs:
         """Refuse inputs whose weather series are shorter than the span they are read over.
 
         Raises:
-            ValueError: if any of the six series has fewer values than :attr:`timesteps`. Indexing
-                past the end would otherwise fail deep inside the loop, with a message naming a
-                tuple rather than the weather.
+            ValueError: if any of the six series has fewer values than :attr:`timesteps`. The sum would
+                otherwise fail with a message about array shapes rather than the weather.
         """
         for name, series in zip(self.SERIES_NAMES, self.weather_series(), strict=True):
             if len(series) < self.timesteps:
@@ -252,8 +262,9 @@ def produce_solar_gains(inputs: SolarGainsInputs) -> pd.DataFrame:
     """Produce the solar-gain series the building simulates from.
 
     Two values per timestep: the sum over the windows of the total irradiance on the window's plane
-    times its reduction factor and area, and the sum over the opaque surfaces of the irradiance on the
-    surface's plane times its F_sh · A_sol. A surface with F_sh · A_sol = 0 (α = 0) is skipped. The
+    times its reduction factor and area, and the sum over the walls and roof planes of the irradiance on
+    the plane times its F_sh · A_sol. The irradiance is computed once per distinct plane (tilt, azimuth)
+    and shared by every window and surface on it; a surface with F_sh · A_sol = 0 (α = 0) needs none. The
     result is a pure function of ``inputs``; it is what the cache stores under the key built from them.
 
     Args:
@@ -263,74 +274,65 @@ def produce_solar_gains(inputs: SolarGainsInputs) -> pd.DataFrame:
         pd.DataFrame: one row per timestep, with the columns of :class:`SeriesColumn`.
     """
     inputs.check_series_cover_the_span()
-    windows = [geometry.as_window() for geometry in inputs.windows]
-    opaque_surfaces = [surface for surface in inputs.opaque_surfaces if surface.shaded_collecting_area_in_m2 != 0.0]
-    (
-        azimuth,
-        direct_normal_irradiance,
-        diffuse_horizontal_irradiance,
-        global_horizontal_irradiance,
-        direct_normal_irradiance_extra,
-        apparent_zenith,
-    ) = inputs.weather_series()
-    series: List[Tuple[float, float]] = [
-        solar_heat_gains(
-            windows=windows,
-            opaque_surfaces=opaque_surfaces,
-            azimuth=azimuth[timestep],
-            direct_normal_irradiance=direct_normal_irradiance[timestep],
-            diffuse_horizontal_irradiance=diffuse_horizontal_irradiance[timestep],
-            global_horizontal_irradiance=global_horizontal_irradiance[timestep],
-            direct_normal_irradiance_extra=direct_normal_irradiance_extra[timestep],
-            apparent_zenith=apparent_zenith[timestep],
-        )
-        for timestep in range(inputs.timesteps)
+    windows = [
+        PlaneShare((geometry.tilt_angle_in_degrees, geometry.azimuth_angle_in_degrees), geometry.as_window().reduction_factor_with_area)
+        for geometry in inputs.windows
     ]
-    return pd.DataFrame(series, columns=[column.value for column in SeriesColumn])
+    opaque_surfaces = [
+        PlaneShare((surface.tilt_angle_in_degrees, surface.azimuth_angle_in_degrees), surface.shaded_collecting_area_in_m2)
+        for surface in inputs.opaque_surfaces
+        if surface.shaded_collecting_area_in_m2 != 0.0
+    ]
+    planes = dict.fromkeys(share.plane for share in windows + opaque_surfaces)
+    irradiance_by_plane = {plane: irradiance_on_plane_in_watt_per_m2(plane, inputs) for plane in planes}
+    return pd.DataFrame(
+        {
+            SeriesColumn.THROUGH_WINDOWS.value: gains_in_watt(windows, irradiance_by_plane, inputs.timesteps),
+            SeriesColumn.THROUGH_OPAQUE_ELEMENTS.value: gains_in_watt(opaque_surfaces, irradiance_by_plane, inputs.timesteps),
+        }
+    )
 
 
-def solar_heat_gains(
-    windows: Sequence[Window],
-    opaque_surfaces: Sequence[OpaqueSurfaceGeometry],
-    azimuth: float,
-    direct_normal_irradiance: float,
-    diffuse_horizontal_irradiance: float,
-    global_horizontal_irradiance: float,
-    direct_normal_irradiance_extra: float,
-    apparent_zenith: float,
-) -> Tuple[float, float]:
-    """Calculate the solar gain through the windows and through the opaque surfaces for one timestep, in W.
+def irradiance_on_plane_in_watt_per_m2(plane: Plane, inputs: SolarGainsInputs) -> np.ndarray:
+    """Return the irradiance on a plane in every timestep, in W/m², exactly 0 where the weather has none.
 
-    Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header).
+    Example: a south wall gets 0 W/m² at night, whatever the sun's angles are then.
 
-    With no irradiance at all there is no gain, and skipping the pvlib call is what keeps a full year of
-    minutes affordable. Otherwise the irradiance is evaluated once per distinct plane (tilt, azimuth) and
-    shared by every window and surface on it.
+    Args:
+        plane: the plane's tilt and azimuth.
+        inputs: the calculation's inputs, for the weather series.
 
-    Returns:
-        Tuple[float, float]: the gain through the windows and the gain through the opaque surfaces.
+    Raises:
+        ValueError: if a gap in the weather makes the irradiance something else than a finite number.
     """
-    solar_heat_gains_through_windows = 0.0
-    solar_heat_gains_through_opaque_surfaces = 0.0
+    series = [np.asarray(values)[: inputs.timesteps] for values in inputs.weather_series()]
+    _azimuth, direct_normal, diffuse_horizontal, global_horizontal, _extra, _zenith = series
+    is_daylight = (direct_normal != 0) | (diffuse_horizontal != 0) | (global_horizontal != 0)
+    azimuth, direct_normal, diffuse_horizontal, global_horizontal, extra, zenith = (values[is_daylight] for values in series)
+    irradiance_in_watt_per_m2 = np.zeros(inputs.timesteps)
+    irradiance_in_watt_per_m2[is_daylight] = Window.irradiance_on_plane_in_watt_per_m2(
+        *plane,
+        sun_azimuth_in_degrees=azimuth,
+        direct_normal_irradiance_in_watt_per_m2=direct_normal,
+        diffuse_horizontal_irradiance_in_watt_per_m2=diffuse_horizontal,
+        global_horizontal_irradiance_in_watt_per_m2=global_horizontal,
+        direct_normal_irradiance_extra_in_watt_per_m2=extra,
+        apparent_zenith_in_degrees=zenith,
+    )
+    return irradiance_in_watt_per_m2
 
-    if direct_normal_irradiance != 0 or diffuse_horizontal_irradiance != 0 or global_horizontal_irradiance != 0:
-        irradiance_on_plane: Dict[Tuple[float, Optional[float]], float] = {}
-        planes = [(window.window_tilt_angle, window.window_azimuth_angle) for window in windows] + [
-            (surface.tilt_angle_in_degrees, surface.azimuth_angle_in_degrees) for surface in opaque_surfaces
-        ]
-        for plane in planes:
-            if plane not in irradiance_on_plane:
-                irradiance_on_plane[plane] = Window.irradiance_on_plane_in_watt_per_m2(
-                    *plane,
-                    sun_azimuth=azimuth,
-                    direct_normal_irradiance=direct_normal_irradiance,
-                    diffuse_horizontal_irradiance=diffuse_horizontal_irradiance,
-                    global_horizontal_irradiance=global_horizontal_irradiance,
-                    direct_normal_irradiance_extra=direct_normal_irradiance_extra,
-                    apparent_zenith=apparent_zenith,
-                )
-        for window, plane in zip(windows, planes[: len(windows)], strict=True):
-            solar_heat_gains_through_windows += irradiance_on_plane[plane] * window.reduction_factor_with_area
-        for surface, plane in zip(opaque_surfaces, planes[len(windows) :], strict=True):
-            solar_heat_gains_through_opaque_surfaces += irradiance_on_plane[plane] * surface.shaded_collecting_area_in_m2
-    return solar_heat_gains_through_windows, solar_heat_gains_through_opaque_surfaces
+
+def gains_in_watt(shares: Sequence[PlaneShare], irradiance_by_plane: Mapping[Plane, np.ndarray], timesteps: int) -> np.ndarray:
+    """Return the sum of the gains of windows or surfaces in every timestep, in W, added in their order; 0 for none.
+
+    Example: 100 W/m² on a plane with a collecting area of 0.12 m² and 200 W/m² on one with 0.3 m² give 72 W.
+
+    Args:
+        shares: the windows or the surfaces.
+        irradiance_by_plane: the irradiance on each of their planes, in W/m².
+        timesteps: the number of timesteps.
+    """
+    total_in_watt = np.zeros(timesteps)
+    for share in shares:
+        total_in_watt = total_in_watt + irradiance_by_plane[share.plane] * share.collecting_area_in_m2
+    return total_in_watt

@@ -14,6 +14,7 @@ The sky is the same in both: the sun in the south at a zenith of 60°, a direct 
 
 import math
 
+import numpy as np
 import pytest
 
 from hisim.components.building.window import Window
@@ -38,18 +39,17 @@ def _window(window_azimuth_angle: float) -> Window:
 
 def _irradiance(tilt_angle_in_degrees: float, azimuth_angle_in_degrees, **weather) -> float:
     """The irradiance on a plane under the module's sky, with any weather value overridden."""
-    return float(
-        Window.irradiance_on_plane_in_watt_per_m2(
-            tilt_angle_in_degrees,
-            azimuth_angle_in_degrees,
-            sun_azimuth=weather.get("sun_azimuth", SUN_AZIMUTH),
-            direct_normal_irradiance=weather.get("direct_normal_irradiance", DNI),
-            diffuse_horizontal_irradiance=weather.get("diffuse_horizontal_irradiance", DHI),
-            global_horizontal_irradiance=weather.get("global_horizontal_irradiance", GHI),
-            direct_normal_irradiance_extra=weather.get("direct_normal_irradiance_extra", 1361.0),
-            apparent_zenith=weather.get("apparent_zenith", APPARENT_ZENITH),
-        )
-    )
+    sky = {
+        "sun_azimuth_in_degrees": SUN_AZIMUTH,
+        "direct_normal_irradiance_in_watt_per_m2": DNI,
+        "diffuse_horizontal_irradiance_in_watt_per_m2": DHI,
+        "global_horizontal_irradiance_in_watt_per_m2": GHI,
+        "direct_normal_irradiance_extra_in_watt_per_m2": 1361.0,
+        "apparent_zenith_in_degrees": APPARENT_ZENITH,
+    }
+    series = {name: np.array([value]) for name, value in {**sky, **weather}.items()}
+    [irradiance_in_watt_per_m2] = Window.irradiance_on_plane_in_watt_per_m2(tilt_angle_in_degrees, azimuth_angle_in_degrees, **series)
+    return float(irradiance_in_watt_per_m2)
 
 
 def _gain(window: Window, **weather) -> float:
@@ -97,7 +97,7 @@ def test_a_south_window_facing_the_sun_receives_the_beam_on_top_of_the_diffuse_l
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("corrupt_value", ["diffuse_horizontal_irradiance", "apparent_zenith"])
+@pytest.mark.parametrize("corrupt_value", ["diffuse_horizontal_irradiance_in_watt_per_m2", "apparent_zenith_in_degrees"])
 def test_a_window_refuses_a_weather_value_that_is_not_a_finite_number(corrupt_value: str) -> None:
     """A gap in the weather file is corrupt input, not a timestep without sun, so the run fails.
 
@@ -106,12 +106,21 @@ def test_a_window_refuses_a_weather_value_that_is_not_a_finite_number(corrupt_va
     """
     south_window = _window(window_azimuth_angle=180.0)
 
-    with pytest.raises(ValueError, match="not a finite number"):
+    with pytest.raises(ValueError, match="not a finite number in 1 timesteps"):
         _gain(south_window, **{corrupt_value: float("nan")})
 
 
 @pytest.mark.base
-def test_a_horizontal_plane_without_an_azimuth_receives_what_it_receives_at_any_azimuth() -> None:
-    """A horizontal plane states no azimuth; at a tilt of 0 the azimuth cancels, so None and any value agree."""
-    assert _irradiance(0.0, None) == pytest.approx(_irradiance(0.0, 180.0), rel=1e-12)
-    assert _irradiance(0.0, None) == pytest.approx(_irradiance(0.0, 90.0), rel=1e-12)
+def test_a_horizontal_plane_receives_the_beam_and_the_whole_sky_whatever_its_azimuth() -> None:
+    """A flat roof sees the beam under cos(zenith), the whole sky and no ground; it states no azimuth, and any would do."""
+    expected = DNI * math.cos(math.radians(APPARENT_ZENITH)) + DHI
+    for azimuth_angle_in_degrees in (None, 180.0, 90.0):
+        assert _irradiance(0.0, azimuth_angle_in_degrees) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.base
+def test_a_tilted_plane_receives_beam_sky_and_ground_by_its_tilt() -> None:
+    """A south roof at 45° under a sun at 60° zenith: incidence 15°, 85.4 % of the sky and 14.6 % of the ground."""
+    sky_share = (1.0 + math.cos(math.radians(45.0))) / 2.0
+    expected = DNI * math.cos(math.radians(15.0)) + sky_share * DHI + (1.0 - sky_share) * Window.ALBEDO * GHI
+    assert _irradiance(45.0, 180.0) == pytest.approx(expected, rel=1e-12)

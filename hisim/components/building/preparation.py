@@ -107,7 +107,7 @@ class SolarGainsStep:
             upstream: the weather's prepared result.
 
         Returns:
-            One request, whose weather series are views of the prepared arrays until :meth:`series_of` needs them.
+            One request, whose weather series are views of the prepared arrays.
 
         Raises:
             WindowOffsetError: if the weather does not cover the run's window.
@@ -147,22 +147,6 @@ class SolarGainsStep:
         return [cls.series_of(request, simulation_parameters) for request in requests]
 
     @classmethod
-    def with_python_floats(cls, request: SolarGainsInputs) -> SolarGainsInputs:
-        """Return a request whose weather series are tuples of Python floats, which the producer computes with value by value.
-
-        Only a miss needs them: at 60 s for a year the six tuples take about 100 MB, so a request carries views of the
-        prepared arrays, and the tuples live as long as the computation.
-
-        Args:
-            request: the request, with its series as arrays.
-
-        Returns:
-            SolarGainsInputs: an equal request with the series as tuples.
-        """
-        series: Dict[str, Any] = {name: tuple(np.asarray(getattr(request, name)).tolist()) for name in cls.WEATHER_SERIES}
-        return dataclasses.replace(request, **series)
-
-    @classmethod
     def series_of(cls, request: SolarGainsInputs, simulation_parameters: SimulationParameters) -> SolarGainSeries:
         """Return the series of one request, computing and filing it if no cache directory holds it.
 
@@ -182,7 +166,7 @@ class SolarGainsStep:
             log.information(f"Building solar gains cache hit: {entry.path}")
             return SolarGainSeries.of_frame(pd.read_csv(entry.path, sep=",", decimal="."), request.timesteps, str(entry.path))
         log.information(f"Building solar gains cache miss: computing them and filing them at {entry.path}")
-        frame = solar_gains.produce_solar_gains(cls.with_python_floats(request))
+        frame = solar_gains.produce_solar_gains(request)
         with entry.writing() as temporary_cache_filepath:
             frame.to_csv(temporary_cache_filepath, sep=",", decimal=".", index=False)
         return SolarGainSeries.of_frame(frame, request.timesteps, "the solar-gains producer")

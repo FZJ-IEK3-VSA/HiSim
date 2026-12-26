@@ -10,21 +10,16 @@ touch the key. And the window geometry is key material, so two buildings with di
 share a series.
 """
 
+import math
 import pathlib
 from typing import Any, Dict, List, Optional, Tuple
 
+import numpy as np
 import pytest
 
 from hisim.caching import CacheKey, ImportClosure, ProducerLayering
 from hisim.components.building import solar_gains, window
-from hisim.components.building.solar_gains import (
-    ARTIFACT_KIND,
-    OpaqueSurfaceGeometry,
-    SeriesColumn,
-    SolarGainsInputs,
-    WindowGeometry,
-    produce_solar_gains,
-)
+from hisim.components.building.solar_gains import ARTIFACT_KIND, OpaqueSurfaceGeometry, SeriesColumn, SolarGainsInputs, WindowGeometry, produce_solar_gains
 from hisim.components.building.window import Window
 from tests.producer_probe import ProducerCopy
 
@@ -100,16 +95,16 @@ def opaque_surface(**overrides: Any) -> OpaqueSurfaceGeometry:
     return OpaqueSurfaceGeometry(**baseline)
 
 
-def daylight_series(value: float) -> Tuple[float, ...]:
+def daylight_series(value: float) -> np.ndarray:
     """Two timesteps of one constant, so a DTO can be built without a weather file.
 
     Args:
         value: the value both timesteps carry.
 
     Returns:
-        Tuple[float, ...]: the series.
+        np.ndarray: the series.
     """
-    return (value, value)
+    return np.array([value, value])
 
 
 def calculation_inputs(**overrides: Any) -> SolarGainsInputs:
@@ -183,7 +178,7 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "every HiSim module in the closure is hashed into the gains' cache key, so adding one means its "
         "edits invalidate every cached gains series; pass plain values through the DTO instead"
     )
-    assert set(closure.third_party_top_levels) == {"pandas", "pvlib"}
+    assert set(closure.third_party_top_levels) == {"numpy", "pandas", "pvlib"}
     assert not closure.dynamic_import_sites
 
 
@@ -202,8 +197,8 @@ def test_an_edit_to_the_producer_changes_its_code_fingerprint(
 
     source = probe.source(ProducerCopy.PRODUCER)
     edited = source.replace(
-        "if direct_normal_irradiance != 0 or diffuse_horizontal_irradiance != 0",
-        "if direct_normal_irradiance > 0 or diffuse_horizontal_irradiance != 0",
+        "(direct_normal != 0) | (diffuse_horizontal != 0)",
+        "(direct_normal > 0) | (diffuse_horizontal != 0)",
     )
     assert edited != source, "the line the edit targets has moved; point this test at another line"
     probe.write(ProducerCopy.PRODUCER, edited)
@@ -331,20 +326,18 @@ def test_what_changes_the_series_changes_the_key() -> None:
 def test_the_produced_series_has_one_value_per_timestep_and_is_dark_at_night() -> None:
     """The series covers the simulated span, and a timestep with no irradiance at all carries no gain.
 
-    The short circuit is what makes a full year of minutes affordable -- it skips the pvlib call for
-    every dark timestep -- and it is also load-bearing for the result: the optics return NaN for a sun
-    below the horizon, which the component would otherwise propagate into the thermal model.
+    The optics only see the timesteps with irradiance: the sun's position at night may be missing.
 
-    Catches: an off-by-one in the produced length, and a short circuit that stops short-circuiting.
+    Catches: an off-by-one in the produced length, and a gain or a refusal at night.
     """
     inputs = calculation_inputs(
         timesteps=3,
-        azimuth_in_degrees=(180.0, 180.0, 180.0),
-        direct_normal_irradiance_in_watt_per_square_meter=(620.0, 0.0, 620.0),
-        diffuse_horizontal_irradiance_in_watt_per_square_meter=(145.0, 0.0, 145.0),
-        global_horizontal_irradiance_in_watt_per_square_meter=(480.0, 0.0, 480.0),
-        direct_normal_irradiance_extra_in_watt_per_square_meter=(1361.0, 0.0, 1361.0),
-        apparent_zenith_in_degrees=(40.0, 95.0, 40.0),
+        azimuth_in_degrees=np.array([180.0, 180.0, 180.0]),
+        direct_normal_irradiance_in_watt_per_square_meter=np.array([620.0, 0.0, 620.0]),
+        diffuse_horizontal_irradiance_in_watt_per_square_meter=np.array([145.0, 0.0, 145.0]),
+        global_horizontal_irradiance_in_watt_per_square_meter=np.array([480.0, 0.0, 480.0]),
+        direct_normal_irradiance_extra_in_watt_per_square_meter=np.array([1361.0, 0.0, 1361.0]),
+        apparent_zenith_in_degrees=np.array([40.0, math.nan, 40.0]),
     )
 
     produced = produce_solar_gains(inputs)
@@ -365,18 +358,18 @@ class CountingIrradiance:
         """Start with no calls."""
         self.planes: List[Tuple[float, Optional[float]]] = []
 
-    def __call__(self, tilt_angle_in_degrees: float, azimuth_angle_in_degrees: Optional[float], **weather: float) -> float:
+    def __call__(self, tilt_angle_in_degrees: float, azimuth_angle_in_degrees: Optional[float], **weather: np.ndarray) -> np.ndarray:
         """Record the plane and return 100 W/m² on a vertical, 200 W/m² on any other plane."""
         self.planes.append((tilt_angle_in_degrees, azimuth_angle_in_degrees))
-        return 100.0 if tilt_angle_in_degrees == 90.0 else 200.0
+        return np.full(len(weather["sun_azimuth_in_degrees"]), 100.0 if tilt_angle_in_degrees == 90.0 else 200.0)
 
 
 @pytest.mark.base
 def test_a_surface_on_a_windows_plane_uses_the_windows_irradiance(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The irradiance is evaluated once per plane and timestep, and every window and surface on it multiplies it.
+    """The irradiance is evaluated once per plane, and every window and surface on it multiplies it.
 
-    Catches: one evaluation per surface, which would nearly double the pvlib calls of a house whose walls lie on its
-    window planes, and a surface summed with another plane's irradiance.
+    Catches: one evaluation per surface of a house whose walls lie on its window planes, and a surface summed with
+    another plane's irradiance.
     """
     counting = CountingIrradiance()
     monkeypatch.setattr(Window, "irradiance_on_plane_in_watt_per_m2", staticmethod(counting))
@@ -386,7 +379,7 @@ def test_a_surface_on_a_windows_plane_uses_the_windows_irradiance(monkeypatch: p
     produced = produce_solar_gains(inputs)
 
     assert counting.planes == [(90.0, 180.0), (45.0, 180.0)]
-    assert produced[SeriesColumn.THROUGH_WINDOWS].tolist() == [100.0 * window_geometry().as_window().reduction_factor_with_area]
+    assert produced[SeriesColumn.THROUGH_WINDOWS].tolist() == [pytest.approx(100.0 * 0.6 * 0.9 * 0.6 * (1.0 - 0.3) * 6.5)]
     assert produced[SeriesColumn.THROUGH_OPAQUE_ELEMENTS].tolist() == [100.0 * 0.12 + 200.0 * 0.3]
 
 
@@ -394,7 +387,7 @@ def test_a_surface_on_a_windows_plane_uses_the_windows_irradiance(monkeypatch: p
 def test_a_surface_that_collects_nothing_adds_no_plane(monkeypatch: pytest.MonkeyPatch) -> None:
     """With α = 0 a surface's F_sh · A_sol is 0, and its plane is not evaluated: the opaque column is exactly zero.
 
-    Catches: a switched-off absorption that still pays a pvlib call per daylight timestep for every roof plane.
+    Catches: a switched-off absorption that still evaluates every roof plane.
     """
     counting = CountingIrradiance()
     monkeypatch.setattr(Window, "irradiance_on_plane_in_watt_per_m2", staticmethod(counting))
@@ -422,11 +415,24 @@ def test_the_surfaces_leave_the_window_column_bit_identical() -> None:
 
 
 @pytest.mark.base
+def test_the_gains_are_added_in_the_order_of_the_windows() -> None:
+    """Each gain is its plane's irradiance times its collecting area, added left to right; none at all give zeros."""
+    south: solar_gains.Plane = (90.0, 180.0)
+    roof: solar_gains.Plane = (45.0, 180.0)
+    irradiance_by_plane = {south: np.array([100.0, 0.0]), roof: np.array([200.0, 50.0])}
+    shares = [solar_gains.PlaneShare(south, 0.12), solar_gains.PlaneShare(roof, 0.3), solar_gains.PlaneShare(south, 0.1)]
+
+    gains = solar_gains.gains_in_watt(shares, irradiance_by_plane, 2)
+
+    assert gains.tolist() == [100.0 * 0.12 + 200.0 * 0.3 + 100.0 * 0.1, 50.0 * 0.3]
+    assert solar_gains.gains_in_watt([], irradiance_by_plane, 2).tolist() == [0.0, 0.0]
+
+
+@pytest.mark.base
 def test_weather_series_shorter_than_the_span_are_refused() -> None:
     """A series that does not cover the simulated span stops the producer, naming what is wrong.
 
-    Catches: an IndexError from the middle of the loop, which would say ``tuple index out of range``
-    and nothing about the weather.
+    Catches: an error about array shapes that says nothing about the weather.
     """
     inputs = calculation_inputs(timesteps=5)
 

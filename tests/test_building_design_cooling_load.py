@@ -1,7 +1,7 @@
 """Tests for the cooling a house needs on the days with the highest load (hisim/components/building/design_cooling_load.py)."""
 
 import dataclasses
-from typing import ClassVar, Dict, Optional, Tuple
+from typing import Any, ClassVar, Dict, Optional, Tuple
 
 import numpy as np
 import pytest
@@ -45,7 +45,7 @@ class Given:
         return DesignCoolingLoad.in_watt(BuildingModelParameters(building), year, set_point_in_celsius=set_point_in_celsius, number_of_residents=2)
 
     @staticmethod
-    def information(**fields: float) -> BuildingModelParameters:
+    def information(**fields: Any) -> BuildingModelParameters:
         """Return the Dutch terraced house as built, with the given fields of its configuration."""
         building = BuildingConfig.for_tabula_code("Building", "NL.N.TH.02.Gen.ReEx.001.001", 1.0, 110.0)
         building.heating_reference_temperature_in_celsius = -10.0

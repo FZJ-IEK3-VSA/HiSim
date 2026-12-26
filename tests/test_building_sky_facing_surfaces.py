@@ -10,7 +10,7 @@ with the four radiation values of the configuration; an element whose R_se · U 
 
 import dataclasses
 import math
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 import pandas as pd
 import pytest
@@ -142,7 +142,8 @@ def test_the_sky_term_follows_the_configured_values() -> None:
 def test_a_radiation_value_is_stored_as_a_float(value: int) -> None:
     """Fails if an integer stays one: a record writes 1 and 1.0 differently, so a repeated run would not give the same record."""
     config = BuildingConfig.for_tabula_code("Building", building_code=GERMAN_SINGLE_FAMILY_HOME)
-    stored = dataclasses.replace(config, **{field_name: value for field_name in EnvelopeRadiationParameters.RANGES})
+    stated: Dict[str, Any] = dict.fromkeys(EnvelopeRadiationParameters.RANGES, value)
+    stored = dataclasses.replace(config, **stated)
     assert [type(getattr(stored, field_name)) for field_name in EnvelopeRadiationParameters.RANGES] == [float] * 4
 
 

@@ -6,57 +6,10 @@ verbatim from the former single-module ``building.py``.
 """
 
 import math
-from functools import lru_cache
 from typing import ClassVar, Optional
 
+import numpy as np
 import pvlib
-
-
-@lru_cache(maxsize=16)
-def _plane_of_array_global_irradiance_in_watt_per_m2(  # pylint: disable=too-many-arguments
-    *,
-    sun_azimuth_in_degree: float,
-    direct_normal_irradiance_in_watt_per_m2: float,
-    diffuse_horizontal_irradiance_in_watt_per_m2: float,
-    global_horizontal_irradiance_in_watt_per_m2: float,
-    direct_normal_irradiance_extra_in_watt_per_m2: float,
-    apparent_zenith_in_degree: float,
-    window_tilt_angle_in_degree: float,
-    window_azimuth_angle_in_degree: float,
-    albedo: float,
-) -> float:
-    """Return the global irradiance on a window's plane, in W/m², from weather, geometry and albedo.
-
-    pvlib sums beam, sky-diffuse and ground-reflected irradiance under an isotropic sky. Keeping the
-    memo at module level rather than on a method of ``Window`` avoids holding strong references to
-    ``Window`` instances across calculations.
-
-    Args:
-        sun_azimuth_in_degree: Sun azimuth angle, in degrees.
-        direct_normal_irradiance_in_watt_per_m2: Direct normal irradiance, in W/m².
-        diffuse_horizontal_irradiance_in_watt_per_m2: Diffuse horizontal irradiance, in W/m².
-        global_horizontal_irradiance_in_watt_per_m2: Global horizontal irradiance, in W/m².
-        direct_normal_irradiance_extra_in_watt_per_m2: Extraterrestrial direct normal irradiance, in W/m².
-        apparent_zenith_in_degree: Apparent solar zenith angle, in degrees.
-        window_tilt_angle_in_degree: Window tilt angle from horizontal, in degrees.
-        window_azimuth_angle_in_degree: Window azimuth angle, in degrees.
-        albedo: Dimensionless ground reflectance (0 to 1).
-
-    Returns:
-        The plane-of-array global irradiance, in W/m².
-    """
-    poa_irrad = pvlib.irradiance.get_total_irradiance(
-        window_tilt_angle_in_degree,
-        window_azimuth_angle_in_degree,
-        apparent_zenith_in_degree,
-        sun_azimuth_in_degree,
-        direct_normal_irradiance_in_watt_per_m2,
-        global_horizontal_irradiance_in_watt_per_m2,
-        diffuse_horizontal_irradiance_in_watt_per_m2,
-        direct_normal_irradiance_extra_in_watt_per_m2,
-        albedo=albedo,
-    )
-    return float(poa_irrad["poa_global"])
 
 
 # =====================================================================================================================================
@@ -152,56 +105,56 @@ class Window:
     def irradiance_on_plane_in_watt_per_m2(
         tilt_angle_in_degrees: float,
         azimuth_angle_in_degrees: Optional[float],
-        sun_azimuth: float,
-        direct_normal_irradiance: float,
-        diffuse_horizontal_irradiance: float,
-        global_horizontal_irradiance: float,
-        direct_normal_irradiance_extra: float,
-        apparent_zenith: float,
-    ) -> float:
-        """Return the total irradiance on a plane for one timestep, in W/m².
+        *,
+        sun_azimuth_in_degrees: np.ndarray,
+        direct_normal_irradiance_in_watt_per_m2: np.ndarray,
+        diffuse_horizontal_irradiance_in_watt_per_m2: np.ndarray,
+        global_horizontal_irradiance_in_watt_per_m2: np.ndarray,
+        direct_normal_irradiance_extra_in_watt_per_m2: np.ndarray,
+        apparent_zenith_in_degrees: np.ndarray,
+    ) -> np.ndarray:
+        """Return the total irradiance on a plane, in W/m², one value per timestep of the weather series.
 
         Beam, sky-diffuse and ground-reflected share, as ``pvlib.irradiance.get_total_irradiance`` sums them under an
         isotropic sky (ISO 13790:2008, 11.3.2 to 11.4.2; the TABULA calculation method, Loga et al. 2013). A window's
-        solar gain is this times its reduction factor and area, an opaque surface's this times F_sh · A_sol. A horizontal
+        solar gain is this times its reduction factor and area, a wall's or roof's this times F_sh · A_sol. A horizontal
         plane has no azimuth (``None``) and is passed to pvlib with 0, which cancels at a tilt of 0.
 
         Args:
             tilt_angle_in_degrees: The plane's tilt against the horizontal, 0 horizontal, 90 vertical.
             azimuth_angle_in_degrees: The plane's azimuth, 180 being south; ``None`` for a horizontal plane.
-            sun_azimuth: Azimuth angle of the sun in degrees, 180 being south.
-            direct_normal_irradiance: Direct normal irradiance from the weather in W/m².
-            diffuse_horizontal_irradiance: Diffuse horizontal irradiance from the weather in W/m².
-            global_horizontal_irradiance: Global horizontal irradiance from the weather in W/m².
-            direct_normal_irradiance_extra: Extraterrestrial normal irradiance in W/m².
-            apparent_zenith: Apparent zenith angle of the sun in degrees.
-
-        Returns:
-            The irradiance on the plane in W/m².
+            sun_azimuth_in_degrees: Azimuth angle of the sun, 180 being south.
+            direct_normal_irradiance_in_watt_per_m2: Direct normal irradiance from the weather.
+            diffuse_horizontal_irradiance_in_watt_per_m2: Diffuse horizontal irradiance from the weather.
+            global_horizontal_irradiance_in_watt_per_m2: Global horizontal irradiance from the weather.
+            direct_normal_irradiance_extra_in_watt_per_m2: Extraterrestrial normal irradiance.
+            apparent_zenith_in_degrees: Apparent zenith angle of the sun.
 
         Raises:
-            ValueError: When the irradiance on the plane is not a finite number, which it is whenever one of the
-                weather values given is not.
+            ValueError: When the irradiance on the plane is not a finite number in a timestep, which a gap in one of the
+                weather series that enter it causes.
         """
-        irradiance_in_watt_per_m2 = _plane_of_array_global_irradiance_in_watt_per_m2(
-            sun_azimuth_in_degree=sun_azimuth,
-            direct_normal_irradiance_in_watt_per_m2=direct_normal_irradiance,
-            diffuse_horizontal_irradiance_in_watt_per_m2=diffuse_horizontal_irradiance,
-            global_horizontal_irradiance_in_watt_per_m2=global_horizontal_irradiance,
-            direct_normal_irradiance_extra_in_watt_per_m2=direct_normal_irradiance_extra,
-            apparent_zenith_in_degree=apparent_zenith,
-            window_tilt_angle_in_degree=tilt_angle_in_degrees,
-            window_azimuth_angle_in_degree=0 if azimuth_angle_in_degrees is None else azimuth_angle_in_degrees,
-            albedo=Window.ALBEDO,
+        irradiance_in_watt_per_m2 = np.asarray(
+            pvlib.irradiance.get_total_irradiance(
+                tilt_angle_in_degrees,
+                0 if azimuth_angle_in_degrees is None else azimuth_angle_in_degrees,
+                apparent_zenith_in_degrees,
+                sun_azimuth_in_degrees,
+                direct_normal_irradiance_in_watt_per_m2,
+                global_horizontal_irradiance_in_watt_per_m2,
+                diffuse_horizontal_irradiance_in_watt_per_m2,
+                direct_normal_irradiance_extra_in_watt_per_m2,
+                albedo=Window.ALBEDO,
+            )["poa_global"]
         )
-
-        if not math.isfinite(irradiance_in_watt_per_m2):
+        gaps = np.flatnonzero(~np.isfinite(irradiance_in_watt_per_m2))
+        if gaps.size:
+            gap = gaps[0]
             raise ValueError(
-                f"The irradiance on the plane of tilt {tilt_angle_in_degrees}° and azimuth {azimuth_angle_in_degrees}° "
-                f"is {irradiance_in_watt_per_m2}, not a finite number, "
-                f"from a direct normal {direct_normal_irradiance}, diffuse horizontal "
-                f"{diffuse_horizontal_irradiance} and global horizontal {global_horizontal_irradiance} "
-                f"W/m² at zenith {apparent_zenith}°. A gap in the weather file carries straight through."
+                f"The irradiance on the plane of tilt {tilt_angle_in_degrees}° and azimuth {azimuth_angle_in_degrees}° is not a "
+                f"finite number in {gaps.size} timesteps with daylight, first {irradiance_in_watt_per_m2[gap]} from a direct normal "
+                f"{direct_normal_irradiance_in_watt_per_m2[gap]}, diffuse horizontal {diffuse_horizontal_irradiance_in_watt_per_m2[gap]} "
+                f"and global horizontal {global_horizontal_irradiance_in_watt_per_m2[gap]} W/m² at sun azimuth {sun_azimuth_in_degrees[gap]}° "
+                f"and zenith {apparent_zenith_in_degrees[gap]}°. A gap in the weather file carries straight through."
             )
-
         return irradiance_in_watt_per_m2

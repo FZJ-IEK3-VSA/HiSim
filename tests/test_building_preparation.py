@@ -220,22 +220,18 @@ def test_buildings_with_equal_windows_walls_and_roof_share_one_series(monkeypatc
     assert len(asked) == 3 and one is two and len({id(one), id(large), id(insulated)}) == 3
 
 
-def test_the_request_carries_views_of_the_runs_window_and_the_producer_gets_python_floats() -> None:
-    """Catches the weather copied into every request, a window read from the start of the year, or numpy scalars in the optics."""
+def test_the_request_carries_views_of_the_runs_window() -> None:
+    """Catches the weather copied into every request, or a window read from the start of the year."""
     upstream = Given.upstream(72)
     year = upstream[PreparedKind.WEATHER_SERIES][0].result
     second_day = SimulationParameters(pd.Timestamp("2021-01-02").to_pydatetime(), pd.Timestamp("2021-01-03").to_pydatetime(), 3600)
 
     [request] = SolarGainsStep.requests_of(Given.house(), second_day, upstream)
-    for_the_producer = SolarGainsStep.with_python_floats(request)
 
     assert request.window_start == "2021-01-02T00:00:00" and request.timesteps == 24
     for name in SolarGainsStep.WEATHER_SERIES:
-        view, floats = getattr(request, name), getattr(for_the_producer, name)
-        assert np.shares_memory(view, getattr(year, name)), name
-        assert floats == tuple(getattr(year, name)[24:48]) and {type(value) for value in floats} == {float}, name
-    [step] = PreparationStep.steps_of(BuildingConfig)
-    assert step.key_of(for_the_producer) == step.key_of(request)
+        view = getattr(request, name)
+        assert np.shares_memory(view, getattr(year, name)) and view.tolist() == getattr(year, name)[24:48].tolist(), name
     payload = [field.name for field in dataclasses.fields(SolarGainsInputs) if field.metadata]
     assert sorted(payload) == sorted(SolarGainsStep.WEATHER_SERIES)
 

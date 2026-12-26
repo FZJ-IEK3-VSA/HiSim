@@ -13,7 +13,7 @@ from typing import List
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate, escalate
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 def build_maintenance_entries(

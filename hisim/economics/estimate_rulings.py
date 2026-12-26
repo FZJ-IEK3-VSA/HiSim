@@ -16,7 +16,7 @@ from datetime import date
 from typing import Any, ClassVar, FrozenSet, Iterable, Tuple
 
 from hisim.economics.catalog_entries import CostDataError
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class RulingFields:

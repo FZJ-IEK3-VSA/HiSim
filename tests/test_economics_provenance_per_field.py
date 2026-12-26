@@ -20,11 +20,12 @@ from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError, DeviceEntry, EnergyPriceEntry, EscalationDefaults, ProvenancedEntry
 from hisim.economics.database import CostDatabase
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
-from hisim.economics.provenance import Derivation, ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.contracts.provenance import Derivation, ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.sources import EvidenceStatement, FieldEvidence
 from hisim.economics.subsidies import SubsidyCatalog
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 
 pytestmark = pytest.mark.base

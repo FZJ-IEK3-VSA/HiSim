@@ -13,8 +13,10 @@ import json
 import pytest
 
 from hisim.economics.calculators.context_resolution import RegisterStatement
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, InstallationYearOrigin
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset, InstallationYearOrigin
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.serialization import asset_from_json, asset_to_json
 from hisim.economics.subsidies import SubsidyContext
 from hisim.loadtypes import ComponentType, Units

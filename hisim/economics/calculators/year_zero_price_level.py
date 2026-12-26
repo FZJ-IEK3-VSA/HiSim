@@ -19,7 +19,7 @@ from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import BenefitKind
 from hisim.economics.tariffs import TariffContract
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 @dataclass

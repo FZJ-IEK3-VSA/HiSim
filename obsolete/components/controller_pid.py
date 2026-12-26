@@ -18,7 +18,7 @@ from hisim.components.building import Building
 from hisim import log
 from hisim.sim_repository_singleton import SingletonSimRepository, SingletonDictKeyEnum
 from hisim.config import ConfigBase, ComponentID, DisplayConfig
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 
 __authors__ = "Marwa Alfouly"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

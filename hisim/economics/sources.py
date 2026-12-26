@@ -22,9 +22,10 @@ from datetime import date, datetime
 from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim.economics.catalog_entries import CostDataError
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
-from hisim.economics.provenance import Derivation, ResolvedSource
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
+from hisim.contracts.provenance import Derivation
+from hisim.economics.provenance import ResolvedSource
+from hisim.contracts.uncertainty import UncertainValue
 
 
 @dataclass(frozen=True)

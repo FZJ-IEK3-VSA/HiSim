@@ -18,8 +18,8 @@ from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple, Type
 
 from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import InstallationYearOrigin
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement

@@ -15,11 +15,12 @@ import pytest
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants, ExistingAsset
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.results import compare
-from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -57,11 +58,7 @@ def write_subsidy_catalog(tmp_path, schemes) -> str:
     import copy
     import json
 
-    payload: Dict[str, Any] = {
-        "catalog_snapshot_date": "2026-01-01",
-        "overall_cap_share": None,
-        "schemes": [],
-    }
+    payload: Dict[str, Any] = {"catalog_snapshot_date": "2026-01-01", "overall_cap_share": None, "schemes": []}
     for overrides in schemes:
         scheme = copy.deepcopy(SCHEME_TEMPLATE)
         scheme.update(copy.deepcopy(overrides))

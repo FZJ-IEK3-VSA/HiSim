@@ -37,7 +37,7 @@ import yaml
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, SourceRegistry
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.envelope import UValueComposer
 from hisim.renovisor.request import MaterialTable

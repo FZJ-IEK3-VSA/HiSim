@@ -18,7 +18,7 @@ from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
 from hisim.economics.estimate_batches import AgentEstimate, BatchEstimate, CommittedEstimates, EstimateBatch
 from hisim.economics.sources import SourceRegistry
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.validation import validate_all, validate_estimate_batches
 
 pytestmark = pytest.mark.base

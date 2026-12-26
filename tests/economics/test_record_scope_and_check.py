@@ -13,8 +13,9 @@ from datetime import date
 import pytest
 
 from hisim.economics.database import CostDatabase
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, HumanCheck, PriceScope
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, HumanCheck, PriceScope
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.sources import Authorship
 from hisim.loadtypes import ComponentType
 

@@ -20,17 +20,19 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.subsidies import BenefitKind, Condition, EligibleCostSpec, LumpSumBenefit, PayoutKind, ShareBenefit, SubsidyAward
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 from tests.test_economics_subsidy_solver import make_catalog, make_scheme

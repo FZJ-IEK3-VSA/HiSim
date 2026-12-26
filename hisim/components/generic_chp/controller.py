@@ -16,7 +16,7 @@ from dataclasses_json import dataclass_json
 # Generic/Built-in
 from hisim import component as cp, utils
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.loadtypes import LoadTypes, OutputAggregation, Units
 from hisim.simulationparameters import SimulationParameters
 

@@ -39,7 +39,8 @@ from hisim.economics import views
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
@@ -51,7 +52,7 @@ from hisim.economics.reporting.scaffold import ReportChapters, _ChapterContext
 from hisim.economics.reporting.sections_charts import _energy_balance_section_html, _monthly_burden_section_html, _points, _treemap_section_html
 from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, compare
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.views import CostDataError
 from hisim.loadtypes import ComponentType, Units
 from tests.economics_report_test_helpers import rects, rendered_sections

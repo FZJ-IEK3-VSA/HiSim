@@ -12,7 +12,7 @@ from dataclasses_json import dataclass_json
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, StatisticRole, Units
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass

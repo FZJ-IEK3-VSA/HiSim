@@ -95,6 +95,14 @@ The bottom layer, imported by everything else and importing nothing from the res
 DisplayConfig` — `hisim/component.py` deliberately keeps no compatibility aliases for
 them, so the layering is visible at every call site.
 
+### Contracts (`hisim/contracts/`)
+Dedicated submodules for plain data types that cross module-graph seams (`port_energies`, `kpi_structure`,
+`kpi_address`, `setup_kind`, `chartbase`, `cost_errors`, `uncertainty`, `carriers`, `evidence_vocabulary`,
+`provenance`, `cost_facts`). `hisim/contracts/__init__.py` keeps no re-exports; callers import directly from each
+submodule (e.g. `from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance`). Contracts may import
+only `leaves`, `physics_constants`, `config`, and `parameters` (`system_docs/module_graph.yaml`), never `economics`,
+`postprocessing`, `components`, `simulator`, `setup_rules`, or `energy_system` (`tests/test_contracts_isolation.py`).
+
 ### Component model (`hisim/component.py`)
 The rules every component follows -- the component kinds (data source, physics, L1 and L2 controller, meter),
 black boxes that talk only through port quantities, who decides what -- are in

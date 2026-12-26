@@ -28,10 +28,11 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult, RateOrigin
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

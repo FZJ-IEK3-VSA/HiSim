@@ -43,7 +43,7 @@ from hisim.economics.results import (
     cumulative_discounted_savings,
 )
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind, discount_factor
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.views import _terminal_zero_crossings
 
 pytestmark = pytest.mark.base

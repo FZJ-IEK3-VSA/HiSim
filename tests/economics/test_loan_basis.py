@@ -21,7 +21,7 @@ from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_charges import StageCharges
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

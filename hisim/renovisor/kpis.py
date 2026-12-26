@@ -41,7 +41,8 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.economics.provenance import ParameterProvenance, ProvenanceLedger
+from hisim.contracts.provenance import ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
 from hisim.renovisor.economics_only import EconomicsOnly

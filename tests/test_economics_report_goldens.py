@@ -42,7 +42,8 @@ from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
@@ -51,7 +52,7 @@ from hisim.economics.reporting import build_cost_summary_markdown, build_lifecyc
 from hisim.economics.results import EvaluationMatrix, compare
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base

@@ -17,12 +17,13 @@ from typing import Any, Callable, ClassVar, Dict, Iterable, List, Optional, Set,
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import SourceEntry, SourceRegistry
-from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
 from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.subsidies.context import SubsidyContextFields, SubsidyDataError
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 

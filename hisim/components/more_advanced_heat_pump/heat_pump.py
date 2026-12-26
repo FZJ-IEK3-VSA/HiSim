@@ -58,7 +58,7 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.part_load import PartLoadCommand

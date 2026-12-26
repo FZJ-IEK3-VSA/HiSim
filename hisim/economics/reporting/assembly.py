@@ -88,7 +88,7 @@ from hisim.economics.reporting.summary import (
 )
 from hisim.economics.results import EvaluationMatrix, HeatCostNaming, LifecycleCostResult, VariantComparison
 from hisim.economics.timeline import Actor
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 def _perspective_section_html(matrix: EvaluationMatrix, context: _ChapterContext) -> str:

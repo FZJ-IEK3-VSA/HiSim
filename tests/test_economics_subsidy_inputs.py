@@ -19,11 +19,13 @@ from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, InstallationYearOrigin
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset, InstallationYearOrigin
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.serialization import subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.subsidies import (

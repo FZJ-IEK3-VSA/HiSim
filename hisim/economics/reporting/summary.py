@@ -17,7 +17,7 @@ from hisim.economics.plausibility import CheckIds, CheckStatus, PlausibilityFind
 from hisim.economics.presentation_style import PresentationStyle, group_name
 from hisim.economics.report_prose import format_euro
 from hisim.economics.results import EvaluationMatrix, HeatCostNaming, LifecycleCostResult, VariantComparison
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class ReportFileNames:

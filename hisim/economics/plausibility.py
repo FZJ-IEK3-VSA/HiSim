@@ -16,7 +16,7 @@ from typing import Dict, List, Optional, Tuple
 from hisim.economics.database import CostDatabase
 from hisim.economics.results import EvaluationMatrix, HeatCostNaming, LifecycleCostResult
 from hisim.economics.timeline import CategoryRules, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class CheckStatus:

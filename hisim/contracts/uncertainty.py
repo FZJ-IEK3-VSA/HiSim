@@ -1,9 +1,9 @@
-"""The uncertainty band type of the lifecycle cost engine.
+"""The uncertainty band type shared across components, contracts, and the lifecycle cost engine.
 
 Every monetary value is an `UncertainValue`, a (minimum, best_estimate, maximum) band. The engine evaluates three
 coherent worlds, called slots (LOW, BEST_ESTIMATE, HIGH), in one pass; arithmetic is slot-wise. LOW and HIGH are
-envelopes, "everything comes in cheap / expensive", not confidence intervals. This is the package's leaf module and
-imports nothing from it; which categories are revenue-type is decided in `timeline.CategoryRules`.
+envelopes, "everything comes in cheap / expensive", not confidence intervals. This module is self-contained and
+imports nothing from the rest of HiSim; which categories are revenue-type is decided in ``timeline.CategoryRules``.
 """
 
 from __future__ import annotations
@@ -187,9 +187,7 @@ class PerSlot(Generic[T]):
                 f"{context} is keyed by evaluation slot, and {', '.join(slot.value for slot in missing)} is missing "
                 f"from {dict(stored)!r}; every slot is required."
             )
-        resolved = {
-            slot: by_slot[slot] if slot in by_slot else default for slot in Slot
-        }
+        resolved = {slot: by_slot[slot] if slot in by_slot else default for slot in Slot}
         return cls(
             low=resolved[Slot.LOW],
             best_estimate=resolved[Slot.BEST_ESTIMATE],

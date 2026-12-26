@@ -13,8 +13,8 @@ from hisim.component import ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts, missing_meter_column_error
+from hisim.contracts.carriers import EnergyCarrier
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts, missing_meter_column_error
 from hisim.energy_port import MeteredExchange
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters

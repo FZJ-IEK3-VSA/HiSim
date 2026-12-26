@@ -85,7 +85,7 @@ from hisim import loadtypes
 # Import modules from HiSim
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 

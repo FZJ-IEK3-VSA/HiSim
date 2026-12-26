@@ -11,7 +11,8 @@ request.
 
 import pytest
 
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 
 pytestmark = pytest.mark.base
 

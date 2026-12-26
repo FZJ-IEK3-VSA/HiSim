@@ -12,13 +12,14 @@ import pytest
 
 from hisim.economics.calculators.context_resolution import installation_verdict
 from hisim.economics.evaluator import EconomicEvaluator, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext
 from hisim.economics.staged import IncrementSubjects, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_register import PlannedPart, StagedRegister
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, device_facts, entry_signature, state_inputs, write_database
 

@@ -22,7 +22,7 @@ from hisim.components.weather import Weather
 from hisim.simulationparameters import SimulationParameters
 from hisim.contracts.kpi_structure import KpiTagEnumClass, KpiEntry
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 
 __authors__ = "Jonas Hoppe"
 __copyright__ = ""

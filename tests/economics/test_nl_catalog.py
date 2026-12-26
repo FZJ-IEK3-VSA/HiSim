@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterable, Optional
 
 import pytest
 
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -22,7 +22,7 @@ from hisim.economics.subsidies import (
     solve_cumulation,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.validation import validate_subsidy_catalog
 from hisim.loadtypes import ComponentType, Units
 

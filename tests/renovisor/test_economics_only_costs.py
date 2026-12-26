@@ -14,10 +14,12 @@ import pytest
 from hisim.economics.bridge import EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.database import CostDatabase
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext
-from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge

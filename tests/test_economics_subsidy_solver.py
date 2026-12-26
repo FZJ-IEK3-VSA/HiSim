@@ -15,7 +15,8 @@ import pytest
 
 from hisim.economics.calculators.financing_application import FinancingConstants, LoanTermRecords, build_financing_flows, compute_year0_net_investment
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
@@ -44,7 +45,7 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.subsidies.solver import _support_value
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.contracts.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base

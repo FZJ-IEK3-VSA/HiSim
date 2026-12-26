@@ -51,13 +51,13 @@ from hisim.economics.bridge import EconomicContext
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.plausibility import CheckIds, CheckStatus, run_plausibility_checks
 from hisim.economics.reporting import render_plausibility_findings
 from hisim.economics.scenarios import ScenarioSet
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulator import SimulationParameters

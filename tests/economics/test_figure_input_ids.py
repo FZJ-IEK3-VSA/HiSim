@@ -23,7 +23,7 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.results import EmbodiedCo2Basis, LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.serialization import result_from_json
 from hisim.economics.staged import StagedEvaluator
@@ -32,7 +32,7 @@ from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import BenefitKind, OperationalBenefit, SubsidyCatalog
 from hisim.economics.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from tests.economics.ledger_completeness import LedgerCompleteness
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, heat_pump_stage, write_database
 from tests.economics.test_entry_citations import Ids, _costing

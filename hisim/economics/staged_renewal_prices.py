@@ -19,11 +19,11 @@ from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 from hisim.economics.calculators.escalation import escalate, resolve_investment_escalation_rate
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.staged import InvestmentOverride, Stage
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class PriceStatement(str, enum.Enum):

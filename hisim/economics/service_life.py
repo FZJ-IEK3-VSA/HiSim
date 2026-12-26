@@ -15,7 +15,7 @@ from typing import Optional, Tuple
 
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.loadtypes import ComponentType
 

@@ -15,13 +15,14 @@ from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.categories import EngineCategoryRules
 from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
 from hisim.economics.carriers import validate_energy_attribution
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.results import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result
 from hisim.economics.timeline import Actor, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 @dataclass

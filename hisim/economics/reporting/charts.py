@@ -17,7 +17,7 @@ from hisim.economics import views
 from hisim.economics.presentation_style import PresentationStyle, RibbonSegment, SankeyGeometry, SankeyLayout, group_name, sankey_node_boxes, squarified_layout
 from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.results import LifecycleCostResult, VariantComparison
-from hisim.economics.uncertainty import PerSlot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 
 
 class _ReportStyle:

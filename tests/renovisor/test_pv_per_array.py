@@ -12,7 +12,8 @@ import yaml
 from hisim.economics.bridge import EconomicContext, SubjectCostOverride, _merge_context
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.staged import Stage, StagedEvaluator
@@ -20,7 +21,7 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_record import MainSubjectError, MainSubjectRule, MainSubjectRuleKind
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import dump_energy_system
 from hisim.loadtypes import ComponentType, Units

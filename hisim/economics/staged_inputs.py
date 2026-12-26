@@ -24,7 +24,8 @@ from hisim.economics.actors import TenancyFact
 from hisim.economics.carriers import bill_subjects
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
-from hisim.economics.provenance import ParameterProvenance, ProvenanceLedger, ResolvedSource
+from hisim.contracts.provenance import ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.staged import StagedResult
 from hisim.economics.subsidies import SubsidyDecision

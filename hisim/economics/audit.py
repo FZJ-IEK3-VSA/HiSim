@@ -18,7 +18,7 @@ from hisim.economics.input_audit import InputAuditReport, OriginKind, ResolvedIn
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ResolvedSource
 from hisim.economics.results import LifecycleCostResult
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import Units
 
 

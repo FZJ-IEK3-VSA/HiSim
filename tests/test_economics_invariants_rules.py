@@ -13,7 +13,8 @@ from typing import List, Optional, Tuple
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.subsidies import (
     ApplicantProfile,
@@ -38,7 +39,7 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply, TimeOfUseBand, apply_tariff
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base

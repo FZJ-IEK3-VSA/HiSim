@@ -35,7 +35,8 @@ import pytest
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
@@ -47,7 +48,7 @@ from hisim.economics.reporting.scaffold import _ChapterContext
 from hisim.economics.reporting.summary import _fmt
 from hisim.economics.results import EvaluationMatrix
 from hisim.economics.timeline import Actor, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.views import CostDataError, StatementPartitions, landlord_statement, levy_transfer_reconciles, perspective_statement
 from hisim.loadtypes import ComponentType, Units
 from tests.economics_report_test_helpers import back_link_target, rendered_sections

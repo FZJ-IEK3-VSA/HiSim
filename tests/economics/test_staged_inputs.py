@@ -14,16 +14,17 @@ from typing import Any, ClassVar, Dict, List
 import jsonschema
 import pytest
 
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, HumanCheck
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, HumanCheck
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, envelope_stage, grant_and_soft_loan_catalog, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base

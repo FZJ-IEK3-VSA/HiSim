@@ -26,7 +26,7 @@ from hisim.economics.database import CostDataError, SourceRegistry
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 # =========================================================================== data
 # Contract data, the §8.2 schema and catalog loading; this half knows nothing about bills. `TariffContract`'s

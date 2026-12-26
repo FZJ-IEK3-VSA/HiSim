@@ -23,11 +23,12 @@ from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 from tests.economics import test_year_zero_prices as year_zero
 from tests.economics.ledger_completeness import DatabaseReadTracker, LedgerCompleteness

@@ -17,8 +17,9 @@ the file that ships.
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset
 from hisim.economics.subsidies import (
     ApplicantProfile,
     DwellingType,
@@ -32,7 +33,7 @@ from hisim.economics.subsidies import (
     solve_cumulation,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.validation import ValidationConstants
 from hisim.loadtypes import ComponentType, Units
 

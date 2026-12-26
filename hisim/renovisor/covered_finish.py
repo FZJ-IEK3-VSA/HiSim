@@ -36,9 +36,9 @@ from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 from hisim.economics.catalog_entries import DeviceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import ParameterOrigin
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.cost_origins import RequestCostOrigins

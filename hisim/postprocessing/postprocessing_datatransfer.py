@@ -18,8 +18,8 @@ class PostProcessingDataTransfer:
     (:attr:`run_record`) built by :class:`~hisim.simulator.Simulator`, which
     every post-processing reader consumes instead of live component objects.
     The legacy ``all_outputs`` and ``wrapped_components`` slots remain on the
-    carrier strictly for the lifecycle-cost bridge until ``hisim-seam-economics-input-5d07``
-    switches economics onto its own frozen record.
+    carrier only for external callers that still construct it directly; neither
+    post-processing nor economics reads them.
     """
 
     def __init__(

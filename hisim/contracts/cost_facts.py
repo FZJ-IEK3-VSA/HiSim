@@ -13,7 +13,7 @@ import json
 import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, Union
 
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_errors import CostDataError
@@ -24,6 +24,31 @@ from hisim.loadtypes import ComponentType, Units
 
 #: Largest admissible maintenance rate, a dimensionless share of gross investment per year.
 MAX_MAINTENANCE_RATE_PER_YEAR: float = 1.0
+
+#: Component class names for which ``hisim.economics.adapter.FactsExtractors.BY_CLASS_NAME`` provides a
+#: compatibility extractor. Pinned equal to ``frozenset(FactsExtractors.BY_CLASS_NAME)`` by
+#: ``tests/test_economics_adapter_contract.py`` and ``tests/test_economics_input.py`` so ``hisim.setup_rules``
+#: can enforce ``CB-09`` without importing ``hisim.economics``.
+ADAPTER_PRICED_CLASS_NAMES: FrozenSet[str] = frozenset(
+    {
+        "MoreAdvancedHeatPumpHPLib",
+        "Battery",
+        "PVSystem",
+        "GenericBoiler",
+        "DistrictHeating",
+        "ElectricHeating",
+        "HeatDistribution",
+        "SimpleHotWaterStorage",
+        "SimpleDHWStorage",
+        "StratifiedDHWStorage",
+        "SolarThermalSystem",
+        "ElectricityMeter",
+        "GasMeter",
+        "L2GenericEnergyManagementSystem",
+        "Electrolyzer",
+        "Transformer",
+    }
+)
 
 
 def check_maintenance_rate_per_year(rate: UncertainValue, context: str) -> None:
@@ -64,6 +89,27 @@ class CostRelevance(str, enum.Enum):
     METER = "METER"  # must provide EnergyFlowFacts / BillingDeterminants
 
 
+def describe_undeclared_class_name(class_name: str, module_name: str) -> str:
+    """Return one sentence naming an undeclared component class, its module, and what its author must write.
+
+    Takes plain strings so frozen run records and ``hisim.economics.bridge`` can produce the exact same
+    diagnostic as :func:`describe_undeclared_class` without holding a live component class object.
+
+    Args:
+        class_name: The component class's ``__name__``.
+        module_name: The component class's ``__module__``.
+
+    Returns:
+        The message, without trailing newline or bullet, usable as an `UnresolvedSubject.reason`.
+    """
+    return (
+        f"{class_name} (module {module_name}) declares no "
+        "cost_relevance, so nothing can say whether it costs money: declare "
+        "cost_relevance = CostRelevance.PRICED, CostRelevance.METER or "
+        "CostRelevance.FREE_OF_COST in the class body (roadmap/cost_spec.md §9.2)"
+    )
+
+
 def describe_undeclared_class(component_class: type) -> str:
     """Return one sentence naming an undeclared component class, its module, and what its author must write.
 
@@ -76,12 +122,7 @@ def describe_undeclared_class(component_class: type) -> str:
     Returns:
         The message, without trailing newline or bullet, usable as an `UnresolvedSubject.reason`.
     """
-    return (
-        f"{component_class.__name__} (module {component_class.__module__}) declares no "
-        "cost_relevance, so nothing can say whether it costs money: declare "
-        "cost_relevance = CostRelevance.PRICED, CostRelevance.METER or "
-        "CostRelevance.FREE_OF_COST in the class body (roadmap/cost_spec.md §9.2)"
-    )
+    return describe_undeclared_class_name(component_class.__name__, component_class.__module__)
 
 
 def describe_unpriceable_class(component_class: type) -> str:

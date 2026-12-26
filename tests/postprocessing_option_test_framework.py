@@ -105,7 +105,14 @@ class PostProcessingOptionTestFramework:
         post_processor = postprocessing_main.PostProcessor()
         if option == PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER:
             post_processor.open_dir_in_file_explorer = lambda ppdt: None  # type: ignore[method-assign]
-        post_processor.run(ppdt=ppdt)
+        port_energies = post_processor.run(ppdt=ppdt)
+        if PostProcessingOptions.requests_lifecycle_costs(options):
+            economics_input = case.simulator.freeze_economics_input(
+                run_record=ppdt.run_record,
+                port_energies=port_energies,
+                simulation_parameters=simulation_parameters,
+            )
+            Simulator.compute_lifecycle_costs(economics_input)
         files_after_postprocessing = _file_signatures_below(run_directory)
         files_changed_by_postprocessing = _changed_files(
             before=files_before_postprocessing,
@@ -182,7 +189,14 @@ class PostProcessingOptionTestFramework:
         ppdt = _clone_ppdt(case=case, simulation_parameters=simulation_parameters)
         log.current_logger().reset()
         log.current_logger().setup(run_directory)
-        postprocessing_main.PostProcessor().run(ppdt=ppdt)
+        port_energies = postprocessing_main.PostProcessor().run(ppdt=ppdt)
+        if PostProcessingOptions.requests_lifecycle_costs(options):
+            economics_input = case.simulator.freeze_economics_input(
+                run_record=ppdt.run_record,
+                port_energies=port_energies,
+                simulation_parameters=simulation_parameters,
+            )
+            Simulator.compute_lifecycle_costs(economics_input)
         return Path(run_directory)
 
     @staticmethod

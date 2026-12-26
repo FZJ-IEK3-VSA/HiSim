@@ -7,7 +7,6 @@ numbers can be read off the test: a heat pump and a PV system whose electricity 
 into as much electricity; the meter publishes 0.6 kWh imported and 0.6 kWh exported.
 """
 
-from types import SimpleNamespace
 from typing import Any, Dict, Tuple
 from unittest import mock
 
@@ -18,7 +17,6 @@ from hisim import component as cp, loadtypes as lt
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.energy_port import FluidLoop, LoopFluid
 from hisim.postprocessing.energy_balance import ports as balance_ports
-from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.simulationparameters import SimulationParameters
 from tests.test_energy_balance import house, report
 
@@ -195,16 +193,36 @@ class TestMemberNamed:
 
 
 class TestTheWayIn:
-    """Post-processing hands the cost engine the record of the balance it judged."""
+    """The simulator hands the cost engine the frozen ``EconomicsInput`` carrying the balance's port energies."""
 
     def test_the_cost_engine_gets_the_balance_s_record(self) -> None:
         """Catches the cost engine being called without the record, or with one the balance did not compute."""
+        import pandas as pd
+
+        from hisim.contracts.economics_input import EconomicsInput
+        from hisim.contracts.run_record import PostProcessingInput, RunParameters
+        from hisim.simulator import Simulator
+
         balance = house(through_the_manager=False)
         parameters = SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
-        ppdt = SimpleNamespace(
-            wrapped_components=[], all_outputs=[], results=None, simulation_parameters=parameters, post_processing_options=[]
+        simulator = Simulator(
+            module_directory=".",
+            module_filename="test_port_energies",
+            my_simulation_parameters=parameters,
+        )
+        run_record = PostProcessingInput(
+            results=pd.DataFrame(),
+            outputs=(),
+            components=(),
+            run_parameters=RunParameters.from_simulation_parameters(parameters),
+        )
+        economics_input = simulator.freeze_economics_input(
+            run_record=run_record,
+            port_energies=balance.port_energies(),
         )
         with mock.patch("hisim.economics.bridge.compute_lifecycle_costs") as engine:
-            PostProcessor().compute_lifecycle_costs(ppdt, balance)  # type: ignore[arg-type]
+            Simulator.compute_lifecycle_costs(economics_input)
 
-        assert engine.call_args.kwargs["port_energies"] == balance.port_energies()
+        passed = engine.call_args.args[0]
+        assert isinstance(passed, EconomicsInput)
+        assert passed.port_energies == balance.port_energies()

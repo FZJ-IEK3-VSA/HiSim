@@ -17,6 +17,9 @@ from hisim import log, postprocessingoptions, utils
 from hisim.calculation_progress import ProgressEvent, SimulationProgress
 from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
+from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError
+from hisim.contracts.economics_input import EconomicsInput
+from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
 from hisim.contracts.setup_kind import SetupKind
 from hisim.evaluation_order import (
@@ -51,7 +54,13 @@ class Simulator:
     """Core class of HiSim that orchestrates the simulation lifecycle.
 
     Manages component registration, input/output connections, timestep iteration
-    with convergence checking, and post-processing of results.
+    with convergence checking, and the end-of-run handoff across the frozen contract seams:
+    after the timestep loop finishes, :meth:`run_all_timesteps` freezes
+    :class:`~hisim.contracts.run_record.PostProcessingInput`, invokes AFTER_RUN hooks,
+    runs :class:`~hisim.postprocessing.postprocessing_main.PostProcessor` (which returns
+    the frozen :class:`~hisim.contracts.port_energies.PortEnergies`), and then—when
+    lifecycle costs were requested—freezes :class:`~hisim.contracts.economics_input.EconomicsInput`
+    and invokes the lifecycle cost engine directly via :meth:`compute_lifecycle_costs`.
     """
 
     #: The order in which the kinds of components are evaluated within a pass (:meth:`evaluation_positions`): what
@@ -763,7 +772,23 @@ class Simulator:
         from hisim.postprocessing import postprocessing_main as pp  # pylint: disable=import-outside-toplevel
 
         my_post_processor = pp.PostProcessor()
-        my_post_processor.run(ppdt=postprocessing_datatransfer, energy_balance=energy_balance)
+        port_energies = my_post_processor.run(ppdt=postprocessing_datatransfer, energy_balance=energy_balance)
+        if postprocessingoptions.PostProcessingOptions.requests_lifecycle_costs(
+            self._simulation_parameters.post_processing_options
+        ):
+            try:
+                economics_input = self.freeze_economics_input(
+                    run_record=postprocessing_datatransfer.run_record,
+                    port_energies=port_energies,
+                )
+            except CostDataError:
+                raise
+            except Exception as err:  # pylint: disable=broad-except
+                if postprocessing_datatransfer.run_record.run_parameters.lifecycle_costs_required:
+                    raise LifecycleCostEngineError(err) from err
+                log.error(f"Lifecycle cost engine failed (legacy outputs are unaffected): {err}")
+            else:
+                self.compute_lifecycle_costs(economics_input)
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines
@@ -997,6 +1022,54 @@ class Simulator:
             for wrapped in self.wrapped_components
         }
         ppdt.run_record = ppdt.run_record.with_component_kpis(kpis_by_component)
+
+    def freeze_economics_input(
+        self,
+        *,
+        run_record: PostProcessingInput,
+        port_energies: PortEnergies,
+        simulation_parameters: Optional[SimulationParameters] = None,
+    ) -> EconomicsInput:
+        """Freeze the finished run's component cost declarations, meter flows, and parameters into :class:`EconomicsInput`."""
+        params = simulation_parameters if simulation_parameters is not None else self._simulation_parameters
+        options = params.post_processing_options
+        return EconomicsInput(
+            results=run_record.results,
+            outputs=run_record.outputs,
+            components=tuple(
+                wrapped.economics_record(self.all_outputs, run_record.results) for wrapped in self.wrapped_components
+            ),
+            run_parameters=run_record.run_parameters,
+            port_energies=port_energies,
+            economic_parameters=getattr(params, "economic_parameters", None),
+            economic_context=getattr(params, "economic_context", None),
+            generate_report=postprocessingoptions.PostProcessingOptions.LIFECYCLE_COST_REPORT in options,
+            audit_heatmap=postprocessingoptions.PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP in options,
+        )
+
+    @staticmethod
+    def compute_lifecycle_costs(economics_input: EconomicsInput) -> None:
+        """Run the lifecycle cost engine on a frozen :class:`EconomicsInput` with HiSim's failure policy.
+
+        A :class:`~hisim.contracts.cost_errors.CostDataError` always propagates. Any other failure is logged
+        and the rest of the run's outputs remain unaffected, unless ``economics_input.run_parameters.lifecycle_costs_required``
+        is set (``SimulationParameters.require_lifecycle_costs``), in which case it is re-raised as a
+        :class:`~hisim.contracts.cost_errors.LifecycleCostEngineError`.
+        """
+        log.information("Computing lifecycle costs (parallel cost engine).")
+        start = time.perf_counter()
+        try:
+            from hisim.economics import bridge as economics_bridge  # pylint: disable=import-outside-toplevel
+
+            economics_bridge.compute_lifecycle_costs(economics_input)
+        except CostDataError:
+            raise
+        except Exception as err:  # pylint: disable=broad-except
+            if economics_input.run_parameters.lifecycle_costs_required:
+                raise LifecycleCostEngineError(err) from err
+            log.error(f"Lifecycle cost engine failed (legacy outputs are unaffected): {err}")
+        duration = time.perf_counter() - start
+        log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
 
     def show_progress(
         self,

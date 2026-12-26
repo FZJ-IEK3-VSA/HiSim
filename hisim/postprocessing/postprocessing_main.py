@@ -41,8 +41,7 @@ Execution flow
 2. **Exports** -- the result ``DataFrame`` is written to CSV and/or Pickle.
 3. **Network charts** -- system/connection diagrams showing how component outputs feed
    into inputs are produced.
-4. **Costs and KPIs** -- lifecycle costs and key-performance-indicator computations run
-   and write their exports and KPI collections.
+4. **KPIs** -- key-performance-indicator computations run and collect KPI entries.
 5. **Database and scenario evaluation** -- CSV generation for the housing database and
    pyam-style output preparation for scenario evaluation.
 6. **JSON outputs** -- KPIs are written to ``all_kpis.json``.
@@ -50,10 +49,13 @@ Execution flow
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged
    and never fail the run.
+
+After :meth:`PostProcessor.run` returns the frozen :class:`~hisim.contracts.port_energies.PortEnergies`,
+:class:`hisim.simulator.Simulator` freezes :class:`~hisim.contracts.economics_input.EconomicsInput` and invokes the
+lifecycle cost engine directly when lifecycle costs were requested; post-processing never imports ``hisim.economics``.
 """
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import pickle
@@ -66,6 +68,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from hisim import log, utils
+from hisim.contracts.port_energies import PortEnergies
 from hisim.postprocessing.chart_selection import ChartSelection
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
@@ -104,47 +107,6 @@ def region_of(ppdt: PostProcessingDataTransfer) -> str:
     return " / ".join(locations)
 
 
-def _propagating_cost_errors() -> Tuple[type, ...]:
-    """Exception types a lifecycle-cost failure must propagate instead of logging and continuing.
-
-    Computing lifecycle costs is opt-in, so a cost model that cannot describe the simulated fleet
-    is a failed run rather than a log line (roadmap/cost_spec.md §9.2, decision D7). `CostDataError` is
-    the typed marker for exactly that class of failure — `UnresolvableSubjectsError`, raised for
-    an undeclared or otherwise undescribable component, is one — while everything else coming out
-    of the engine is an accident that must still not cost a user their simulation results.
-
-    Resolved behind a guard so that the *handler* can never fail: if `hisim.economics` itself will
-    not import, there is no typed error to recognize and the caller's broad handler should log
-    whatever went wrong rather than re-raise blindly.
-
-    Returns:
-        A tuple usable directly as the second argument of `isinstance`; empty when the cost
-        package could not be imported, which makes every exception fall through to the log.
-    """
-    try:
-        catalog_entries = importlib.import_module("hisim.economics.catalog_entries")
-        return (getattr(catalog_entries, "CostDataError"),)
-    except Exception:  # pylint: disable=broad-except
-        return ()
-
-
-class LifecycleCostEngineError(RuntimeError):
-    """The lifecycle cost engine failed in a run that cannot finish without its answer.
-
-    Raised only when the run asked for it (`SimulationParameters.require_lifecycle_costs`); a
-    plain simulation logs the engine's failure and keeps its legacy outputs. The message names the
-    engine's own error by type and text, because the caller shows it as the job's error message.
-    """
-
-    def __init__(self, cause: BaseException) -> None:
-        """Wrap one engine error.
-
-        Args:
-            cause: What the engine raised.
-        """
-        super().__init__(f"the lifecycle cost engine failed: {type(cause).__name__}: {cause}")
-
-
 class PostProcessor:
     """Entry point that orchestrates HiSim's post-processing stage.
 
@@ -175,70 +137,13 @@ class PostProcessor:
             raise ValueError("No results directory name was defined.")
         self.dirname = dirname
 
-    def compute_lifecycle_costs(self, ppdt: PostProcessingDataTransfer, energy_balance: "EnergyBalanceReport") -> None:
-        """Runs the parallel lifecycle cost engine and decides what its failure means (roadmap/cost_spec.md §10).
-
-        A `CostDataError` always fails postprocessing. Any other failure is logged and the legacy
-        outputs are written as always, unless the run declared that it cannot finish without the
-        engine's answer (`SimulationParameters.require_lifecycle_costs`, which a RenoVisor
-        calculation does): then the failure is re-raised as a `LifecycleCostEngineError` naming it.
-        The engine receives the energy of every declared port from the run's energy balance, computed
-        once after the run; it derives no energy itself.
-
-        Args:
-            ppdt: The postprocessing data of the run.
-            energy_balance: The run's energy balance, as the setup rules after the run judged it.
-
-        Raises:
-            LifecycleCostEngineError: When the engine failed and the run requires its answer.
-        """
-        log.information("Computing lifecycle costs (parallel cost engine).")
-        start = timer()
-        try:
-            economics_bridge = importlib.import_module("hisim.economics.bridge")
-            compute_lifecycle_costs = getattr(economics_bridge, "compute_lifecycle_costs")
-            compute_lifecycle_costs(
-                wrapped_components=ppdt.wrapped_components,
-                all_outputs=ppdt.all_outputs,
-                postprocessing_results=ppdt.results,
-                simulation_parameters=ppdt.simulation_parameters,
-                port_energies=energy_balance.port_energies(),
-                generate_report=(
-                    PostProcessingOptions.LIFECYCLE_COST_REPORT in ppdt.post_processing_options
-                ),
-                audit_heatmap=(
-                    PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP in ppdt.post_processing_options
-                ),
-            )
-        except Exception as err:  # pylint: disable=broad-except
-            # Asking for lifecycle costs is opt-in, so an answer that cannot be produced is a
-            # failed run rather than a log line: a CostDataError — and hence the D7
-            # UnresolvableSubjectsError raised for an undeclared or otherwise undescribable
-            # component (roadmap/cost_spec.md §9.2, §8) — propagates and fails postprocessing.
-            # Everything else is an accident in the parallel engine and must still not cost a
-            # user their simulation results, so it stays a logged error. What that leniency
-            # must not do is leave a *partial* cost export set behind for a later reader to
-            # take as complete, and it does not: `compute_lifecycle_costs` removes the files it
-            # had already written before letting anything propagate, so this branch is reached
-            # with the cost files either all there or none of them.
-            if isinstance(err, _propagating_cost_errors()):
-                raise
-            if getattr(ppdt.simulation_parameters, "lifecycle_costs_required", False):
-                # The caller's answer is the money (SimulationParameters.require_lifecycle_costs):
-                # a run without it is a failed run, and its error names the engine's own.
-                raise LifecycleCostEngineError(err) from err
-            log.error(f"Lifecycle cost engine failed (legacy outputs are unaffected): {err}")
-        end = timer()
-        duration = end - start
-        log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
-
     @utils.measure_execution_time
     @utils.measure_memory_leak
     def run(
         self,
         ppdt: PostProcessingDataTransfer,
         energy_balance: Optional["EnergyBalanceReport"] = None,
-    ) -> None:
+    ) -> PortEnergies:
         """Run every enabled post-processing step for a finished simulation.
 
         This is the primary entry point of the post-processing stage, called by
@@ -263,8 +168,10 @@ class PostProcessor:
                 list that selects which steps run.
 
         Returns:
-            None. All output is produced through the file I/O and plotting side effects
-            described above.
+            The frozen :class:`~hisim.contracts.port_energies.PortEnergies` computed from the
+            run's energy balance, handed back to :class:`~hisim.simulator.Simulator` so it can
+            freeze :class:`~hisim.contracts.economics_input.EconomicsInput` for the lifecycle
+            cost engine.
 
         Raises:
             UndeclaredSetupKindError: If the run carries no setup kind.
@@ -350,10 +257,6 @@ class PostProcessor:
             end = timer()
             duration = end - start
             log.information("Computing network charts took " + f"{duration:1.2f}s.")
-        # Lifecycle cost engine (roadmap/cost_spec.md): opt-in via COMPUTE_LIFECYCLE_COSTS.
-        # LIFECYCLE_COST_REPORT and LIFECYCLE_COST_AUDIT_HEATMAP imply the computation and add files.
-        if PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options):
-            self.compute_lifecycle_costs(ppdt, resolved_energy_balance)
 
         if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
             log.information("Computing KPIs.")
@@ -399,6 +302,7 @@ class PostProcessor:
         self.export_sankeys(ppdt, resolved_energy_balance)
 
         log.information("Finished main post processing function.")
+        return resolved_energy_balance.port_energies()
 
     def make_network_charts(self, ppdt: PostProcessingDataTransfer) -> List[SystemChartEntry]:
         """Generates the network charts that show the connection of the elements."""

@@ -1038,7 +1038,7 @@ class Inventory:
         RuleRecord(
             rule_id="costs.lifecycle_engine", nature=RuleNature.LAW, when="post-processing", enforcement="E / L",
             checks="the cost engine finished; CostDataError always propagates, other errors fail only with require_lifecycle_costs",
-            lives="hisim/postprocessing/postprocessing_main.py:PostProcessor.compute_lifecycle_costs", note="the engine's own policy",
+            lives="hisim/simulator.py:Simulator.compute_lifecycle_costs", note="the engine's own policy",
         ),
         RuleRecord(
             rule_id="run.write_guard", nature=RuleNature.LAW, when="every write", enforcement="E",

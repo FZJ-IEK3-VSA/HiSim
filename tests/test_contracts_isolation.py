@@ -60,6 +60,7 @@ def test_importing_all_contracts_submodules_loads_no_higher_layer() -> None:
         "hisim.contracts.chartbase",
         "hisim.contracts.cost_errors",
         "hisim.contracts.cost_facts",
+        "hisim.contracts.economics_input",
         "hisim.contracts.energy_ports",
         "hisim.contracts.evidence_vocabulary",
         "hisim.contracts.kpi_address",

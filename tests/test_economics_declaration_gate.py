@@ -401,36 +401,52 @@ class TestBridgeStillFailsOnUndeclaredComponents:
 class TestPostprocessingLetsTheFailurePropagate:
     """The D7 abort must reach the caller, not end up in `log.error` (README, §9.2).
 
-    `postprocessing_main` wraps the bridge call in a broad handler so an *accident* in the
-    parallel cost engine cannot cost a user their simulation results. That handler used to
-    swallow the deliberate D7 failure too, which is what made "undeclared" survivable in
-    practice however loudly the bridge complained. It now re-raises the typed cost errors and
-    logs only the rest, and `_propagating_cost_errors` is the list it re-raises on.
+    `Simulator.compute_lifecycle_costs` wraps the bridge call in a broad handler so an *accident* in
+    the parallel cost engine cannot cost a user their simulation results unless the run requires
+    lifecycle costs. `CostDataError` (including `UnresolvableSubjectsError`) always propagates.
     """
 
+    @staticmethod
+    def _empty_economics_input() -> Any:
+        """Return a minimal frozen `EconomicsInput` with `lifecycle_costs_required=False`."""
+        from hisim.contracts.economics_input import EconomicsInput
+        from hisim.contracts.run_record import RunParameters
+
+        parameters = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+        return EconomicsInput(
+            results=pd.DataFrame(),
+            outputs=(),
+            components=(),
+            run_parameters=RunParameters.from_simulation_parameters(parameters),
+            port_energies=PortEnergies(),
+        )
+
     def test_the_exempted_type_covers_the_d7_abort(self):
-        """`CostDataError` is the marker, and `UnresolvableSubjectsError` is one of them.
+        """`CostDataError` and `UnresolvableSubjectsError` propagate out of `Simulator.compute_lifecycle_costs`."""
+        from unittest import mock
 
-        Failure mode caught: the exemption being narrowed to `UnresolvableSubjectsError` alone (a
-        missing device entry raised straight out of the database would start being swallowed
-        again) or the error hierarchy changing so that the D7 abort is no longer a
-        `CostDataError` and falls through to the log.
-        """
-        from hisim.economics.catalog_entries import CostDataError
-        from hisim.economics.evaluator import UnresolvableSubjectsError
-        from hisim.postprocessing.postprocessing_main import _propagating_cost_errors
+        from hisim.contracts.cost_errors import CostDataError
+        from hisim.economics.evaluator import ResolutionProblem, UnresolvableSubjectsError
 
-        exempted = _propagating_cost_errors()
-        assert CostDataError in exempted
-        assert issubclass(UnresolvableSubjectsError, exempted)
-        assert isinstance(CostDataError("no device entry"), exempted)
+        economics_input = self._empty_economics_input()
+        with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=CostDataError("no device entry")):
+            with pytest.raises(CostDataError, match="no device entry"):
+                Simulator.compute_lifecycle_costs(economics_input)
+
+        d7_error = UnresolvableSubjectsError([ResolutionProblem(message="missing row", subject="Broken")])
+        with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=d7_error):
+            with pytest.raises(UnresolvableSubjectsError):
+                Simulator.compute_lifecycle_costs(economics_input)
 
     def test_an_unrelated_accident_is_not_exempted(self):
-        """A bug in the engine still degrades to a logged error rather than failing the run."""
-        from hisim.postprocessing.postprocessing_main import _propagating_cost_errors
+        """A bug in the engine still degrades to a logged error rather than failing an unrequired run."""
+        from unittest import mock
 
-        assert not isinstance(RuntimeError("some engine bug"), _propagating_cost_errors())
-        assert not isinstance(KeyError("a renamed column"), _propagating_cost_errors())
+        economics_input = self._empty_economics_input()
+        with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=RuntimeError("some engine bug")):
+            Simulator.compute_lifecycle_costs(economics_input)
+        with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=KeyError("a renamed column")):
+            Simulator.compute_lifecycle_costs(economics_input)
 
     def test_an_unreadable_cost_database_fails_the_run_instead_of_skipping_the_costs(self):
         """`compute_lifecycle_costs` lets a database that will not load raise, writing nothing.

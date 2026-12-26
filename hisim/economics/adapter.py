@@ -10,15 +10,16 @@ carrier; fuels quoted per ton or liter are converted on the price side (`databas
 from __future__ import annotations
 
 from dataclasses import dataclass
+import numbers
 from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 
 from hisim import loadtypes as lt, log
-from hisim.config import concrete
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.economics_input import ComponentEconomicsRecord
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole
 from hisim.economics.catalog_entries import CostDataError
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.loadtypes import ComponentType, Units
-from hisim.contracts.kpi_structure import KpiTagEnumClass
 
 
 @dataclass
@@ -46,6 +47,27 @@ def _quantity_value(value: Any) -> float:
     return float(getattr(value, "value", value))
 
 
+def _resolved_float(value: Any, field_name: str) -> float:
+    """Return a plain float from a resolved numeric value, refusing unresolved or non-numeric values."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise TypeError(f"expected a concrete numeric value for {field_name}, got {value!r}")
+    return float(value)
+
+
+def _class_name_of(component: Any) -> str:
+    """Return the component class name for either a frozen :class:`ComponentEconomicsRecord` or a component stub."""
+    if isinstance(component, ComponentEconomicsRecord):
+        return component.class_name
+    return type(component).__name__
+
+
+def _config_of(component: Any) -> Any:
+    """Return the resolved scalar config view of a :class:`ComponentEconomicsRecord`, or ``component.config``."""
+    if isinstance(component, ComponentEconomicsRecord):
+        return component.config_view()
+    return component.config
+
+
 def _boiler_facts(config: Any) -> Optional[ComponentCostFacts]:
     """Return the cost facts of a `GenericBoiler`, whose asset class depends on the fuel it burns.
 
@@ -69,7 +91,7 @@ def _boiler_facts(config: Any) -> Optional[ComponentCostFacts]:
     asset_class, kpi_tag = mapping
     return ComponentCostFacts(
         asset_class=asset_class,
-        size=concrete(config.maximal_thermal_power_in_watt) * 1e-3,
+        size=_resolved_float(config.maximal_thermal_power_in_watt, "maximal_thermal_power_in_watt") * 1e-3,
         size_unit=Units.KILOWATT,
         kpi_tag=kpi_tag,
     )
@@ -98,7 +120,7 @@ def _hds_facts(config: Any) -> Optional[ComponentCostFacts]:
         return None
     return ComponentCostFacts(
         asset_class=asset_class,
-        size=concrete(config.absolute_conditioned_floor_area_in_m2),
+        size=_resolved_float(config.absolute_conditioned_floor_area_in_m2, "absolute_conditioned_floor_area_in_m2"),
         size_unit=Units.SQUARE_METER,
         kpi_tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
     )
@@ -157,25 +179,25 @@ class FactsExtractors:
         # components' own legacy capex path keeps THERMAL_ENERGY_STORAGE.
         "SimpleHotWaterStorage": lambda config: ComponentCostFacts(
             asset_class=ComponentType.SPACE_HEATING_STORAGE,
-            size=concrete(config.volume_heating_water_storage_in_liter),
+            size=_resolved_float(config.volume_heating_water_storage_in_liter, "volume_heating_water_storage_in_liter"),
             size_unit=Units.LITER,
             kpi_tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
         ),
         "SimpleDHWStorage": lambda config: ComponentCostFacts(
             asset_class=ComponentType.DOMESTIC_HOT_WATER_STORAGE,
-            size=concrete(config.volume_heating_water_storage_in_liter),
+            size=_resolved_float(config.volume_heating_water_storage_in_liter, "volume_heating_water_storage_in_liter"),
             size_unit=Units.LITER,
             kpi_tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
         ),
         "StratifiedDHWStorage": lambda config: ComponentCostFacts(
             asset_class=ComponentType.DOMESTIC_HOT_WATER_STORAGE,
-            size=concrete(config.volume_heating_water_storage_in_liter),
+            size=_resolved_float(config.volume_heating_water_storage_in_liter, "volume_heating_water_storage_in_liter"),
             size_unit=Units.LITER,
             kpi_tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
         ),
         "SolarThermalSystem": lambda config: ComponentCostFacts(
             asset_class=ComponentType.SOLAR_THERMAL_SYSTEM,
-            size=concrete(config.area_m2),
+            size=_resolved_float(config.area_m2, "area_m2"),
             size_unit=Units.SQUARE_METER,
             kpi_tag=KpiTagEnumClass.SOLAR_THERMAL,
         ),
@@ -295,12 +317,12 @@ class MeterOutputContracts:
             power_constant="ElectricityFromGridInWatt",
         ),
         "GasMeter": MeterOutputContract(
-            carrier_of=lambda component: _gas_meter_carrier(component.config),
+            carrier_of=lambda component: _gas_meter_carrier(_config_of(component)),
             bought_constant="GasFromGrid",
         ),
         "FuelMeter": MeterOutputContract(
             carrier_of=lambda component: _fuel_meter_carrier(
-                component.config, getattr(component, "component_name", type(component).__name__)
+                _config_of(component), getattr(component, "component_name", _class_name_of(component))
             ),
             bought_constant="HeatConsumption",
         ),
@@ -330,11 +352,16 @@ def _declared_output_name(component: Any, constant_name: str, table_name: str) -
         CostDataError: If the class has no such constant (a renamed or deleted output); `bridge.py` reports it as an
             unresolved subject.
     """
-    component_class = type(component)
-    field_name = getattr(component_class, constant_name, None)
+    if isinstance(component, ComponentEconomicsRecord):
+        class_name = component.class_name
+        field_name = component.output_constant(constant_name)
+    else:
+        component_class = type(component)
+        class_name = component_class.__name__
+        field_name = getattr(component_class, constant_name, None)
     if not isinstance(field_name, str):
         raise CostDataError(
-            f"Component class {component_class.__name__} declares no output-name constant "
+            f"Component class {class_name} declares no output-name constant "
             f"{constant_name!r}, so the cost engine cannot tell which results column that row of "
             f"adapter.{table_name} refers to. The constant was renamed or removed; update "
             f"adapter.{table_name} to match."
@@ -353,7 +380,7 @@ def get_meter_spec(component: Any) -> Optional[MeterSpec]:
         CostDataError: For a fuel meter whose `fuel_loadtype` maps to no pricing carrier, or a meter class missing one
             of the named output constants; `bridge.py` reports both as unresolved subjects.
     """
-    contract = MeterOutputContracts.BY_CLASS_NAME.get(type(component).__name__)
+    contract = MeterOutputContracts.BY_CLASS_NAME.get(_class_name_of(component))
     if contract is None:
         return None
     table = "MeterOutputContracts"
@@ -553,7 +580,7 @@ def resolve_device_energy_flows(component: Any) -> Optional[Tuple[ResolvedDevice
     Raises:
         CostDataError: If a row names an output constant the class does not declare.
     """
-    specs = DeviceEnergySpecs.BY_CLASS_NAME.get(type(component).__name__)
+    specs = DeviceEnergySpecs.BY_CLASS_NAME.get(_class_name_of(component))
     if specs is None:
         return None
     return tuple(
@@ -592,22 +619,32 @@ def extract_cost_facts(component: Any) -> FactsExtraction:  # pylint: disable=to
         A `FactsExtraction` with facts, an unresolved reason, a not-installed reason, or nothing for an unknown
             undeclared class.
     """
-    getter = getattr(component, "get_cost_facts", None)
-    if getter is not None:
-        facts: Optional[ComponentCostFacts]
-        try:
-            facts = getter()
-        except NotImplementedError:
-            facts = None
-        if facts is not None:
-            return _resolved_or_not_installed(component, facts)
-        relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
+    if isinstance(component, ComponentEconomicsRecord):
+        if component.declared_cost_facts_error is not None:
+            return FactsExtraction(unresolved_reason=component.declared_cost_facts_error)
+        if component.declared_cost_facts is not None:
+            return _resolved_or_not_installed(component, component.declared_cost_facts)
+        relevance = component.cost_relevance
         if relevance == CostRelevance.FREE_OF_COST:
             return FactsExtraction()
-    class_name = type(component).__name__
+    else:
+        getter = getattr(component, "get_cost_facts", None)
+        if getter is not None:
+            facts: Optional[ComponentCostFacts]
+            try:
+                facts = getter()
+            except NotImplementedError:
+                facts = None
+            if facts is not None:
+                return _resolved_or_not_installed(component, facts)
+            relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
+            if relevance == CostRelevance.FREE_OF_COST:
+                return FactsExtraction()
+        relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
+    class_name = _class_name_of(component)
     extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
     if extractor is None:
-        if getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED) == CostRelevance.PRICED:
+        if relevance == CostRelevance.PRICED:
             return FactsExtraction(
                 unresolved_reason=(
                     f"class {class_name} declares cost_relevance PRICED, but neither "
@@ -617,7 +654,7 @@ def extract_cost_facts(component: Any) -> FactsExtraction:  # pylint: disable=to
             )
         return FactsExtraction()
     try:
-        extracted: Optional[ComponentCostFacts] = extractor(component.config)
+        extracted: Optional[ComponentCostFacts] = extractor(_config_of(component))
     except CostDataError as err:
         return FactsExtraction(unresolved_reason=str(err))
     except (AttributeError, TypeError, ValueError) as err:
@@ -658,7 +695,7 @@ def _resolved_or_not_installed(component: Any, facts: ComponentCostFacts) -> Fac
         return FactsExtraction(facts=facts)
     return FactsExtraction(
         not_installed_reason=(
-            f"{type(component).__name__} ({facts.asset_class.value}) is configured at zero size — "
+            f"{_class_name_of(component)} ({facts.asset_class.value}) is configured at zero size — "
             "not installed, so it is excluded from pricing"
         )
     )
@@ -690,6 +727,10 @@ def get_energy_flow_facts(
         The declared flows, or None. A hook raising `NotImplementedError` counts as not implemented; any other
             exception propagates, so a failing meter is never billed as zero.
     """
+    if isinstance(component, ComponentEconomicsRecord):
+        if component.declared_energy_flow_facts_error is not None:
+            raise CostDataError(component.declared_energy_flow_facts_error)
+        return component.declared_energy_flow_facts
     getter = getattr(component, "get_energy_flow_facts", None)
     if getter is None:
         return None
@@ -714,5 +755,7 @@ def effective_cost_relevance(component: Any) -> CostRelevance:
     Returns:
         The declared `CostRelevance`, or `CostRelevance.UNDECLARED`.
     """
+    if isinstance(component, ComponentEconomicsRecord):
+        return component.cost_relevance
     declared: CostRelevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
     return declared

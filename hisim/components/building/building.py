@@ -700,7 +700,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             output_description="The effective heating set temperature the thermostat publishes in this step, in °C.",
         )
         self.add_energy_port_outputs()
-        self.add_air_conditioner_outputs()
 
         # =================================================================================================================================
         # Add and get default connections
@@ -1244,12 +1243,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
         stsv.set_output_value(
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
-        )
-        self.publish_what_the_air_does_without_air_conditioner(
-            stsv, net_heat_in_watt=net_heat_of_air_conditioner_in_watt,
-            air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
-            air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
-            aired_temperature_in_celsius=aired_temperature_in_celsius, outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
 
     # =================================================================================================================================

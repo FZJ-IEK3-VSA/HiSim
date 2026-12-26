@@ -743,7 +743,7 @@ class TabulaBuildingDerivation:
         """
         roof_estimate_in_m2 = float(self.buildingdata_ref[self.ESTIMATED_ROOF_AREA_COLUMN].values[0])
         upper_ceiling_estimate_in_m2 = float(self.buildingdata_ref[self.ESTIMATED_UPPER_CEILING_AREA_COLUMN].values[0])
-        if roof_estimate_in_m2 + upper_ceiling_estimate_in_m2 == 0:
+        if not roof_estimate_in_m2 + upper_ceiling_estimate_in_m2 > 0:  # also an empty cell of the row
             raise UnclearRoofError(
                 f"TABULA building {self.buildingcode}: the share of its roof that faces the sky is unknown. The roof has an "
                 f"area, but the row states neither {self.ESTIMATED_ROOF_AREA_COLUMN} nor {self.ESTIMATED_UPPER_CEILING_AREA_COLUMN}"
@@ -791,8 +791,8 @@ class TabulaBuildingDerivation:
             UnclearRoofError: If the row's roof faces the sky without a known tilt.
             ValueError: If a derived value lies outside its range. Both messages name the code.
         """
-        sky_facing_surfaces = self.get_sky_facing_surfaces()  # its refusals name the code already
         try:
+            sky_facing_surfaces = self.get_sky_facing_surfaces()
             return BuildingDescription(
                 source=self.source(),
                 conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
@@ -830,6 +830,8 @@ class TabulaBuildingDerivation:
                 number_of_apartments=self.number_of_apartments,
                 thermal_bridging_surcharge_in_watt_per_m2_per_kelvin=self._thermal_bridging_surcharge_in_watt_per_m2_per_kelvin(),
             )
+        except UnclearRoofError:
+            raise  # it names the code already
         except ValueError as error:
             raise ValueError(f"TABULA building {self.buildingcode}: {error}") from error
 

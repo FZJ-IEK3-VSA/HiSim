@@ -95,7 +95,7 @@ class TestTheThickness:
     def test_it_is_the_larger_of_the_usual_and_the_needed_one(
         self, country: Country, measure_id: str, asp_id: str, u_value_before: float, expected_in_mm: int
     ) -> None:
-        """The usual layer, or a thicker one in steps of 10 mm."""
+        """The usual layer, or a thicker one, rounded up to 10 mm but not beyond the thickest board."""
         thickness_in_mm, _ = GrantThickness(country).default_for(measure_id, Material.of(asp_id), u_value_before)
         assert thickness_in_mm == expected_in_mm
 

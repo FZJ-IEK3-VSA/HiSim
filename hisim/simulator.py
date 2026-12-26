@@ -29,7 +29,6 @@ from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
 
-
 #: What :meth:`Simulator.add_progress_callback` accepts: anything that takes one progress report.
 ProgressCallback = Callable[[SimulationProgress], None]
 

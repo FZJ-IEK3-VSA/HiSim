@@ -90,7 +90,7 @@ class PriceGrowth:
         """Return a price band that holds for the reference thickness, at another one: each end times its end of :meth:`factor`.
 
         Example: 25 / 43 / 66 EUR/m2 for mineral wool below a Dutch basement ceiling hold for 115 mm. At 230 mm the best
-        estimate is 21 EUR higher, 64; the lower end is 25 x 1.39 = 35 and the upper end 66 x 1.61 = 107.
+        estimate is 21 EUR higher, 64; the lower end is 25 x 1.39 = 35 and the upper end 66 x 1.615 = 107.
         """
         return band_in_euro_per_m2.multiply_band(self.factor(thickness_in_mm))
 

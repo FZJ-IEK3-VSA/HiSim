@@ -24,6 +24,7 @@ from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoop
 from hisim.postprocessing.energy_balance import DeclaredPorts, EnergyBalanceReport, LoopColumns, PeerKind
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder
 from hisim.setup_rules.energy_ports import EnergyPortWiringError
+from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.results import EnergyBalanceError
 from tests import functions_for_testing as fft
 
@@ -671,7 +672,7 @@ def test_an_other_end_that_declares_no_ports_is_drawn_as_undeclared() -> None:
         {"Boiler": [LoopRig.SUPPLY_END]},
     )
     assert not report.declared.loop_faults and report.declared.undeclared == ["Tank"]
-    fft.AfterRunRules.refuse(report)
+    fft.AfterRunRules.refuse(report, kind=SetupKind.DEMO)
     links = SankeyBuilder(report.declared, report.balances, (), report.links).build()
     assert ("Boiler", "undeclared: Tank") in {(link.source, link.target) for link in links}
 

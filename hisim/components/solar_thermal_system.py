@@ -19,11 +19,7 @@ from hisim.part_load import PartLoadCommand, PartLoadControl
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
-from hisim.subcomponents.solar_collector_node import (
-    FlatPlateCollectorCurve,
-    SolarCollectorThermalNode,
-    flat_plate_collector_heat_w_m2,
-)
+from hisim.subcomponents.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode, flat_plate_collector_heat_w_m2
 
 __all__ = [
     "FlatPlateCollectorCurve",
@@ -138,7 +134,6 @@ class SolarThermalSystemConfig(ConfigBase):
     #: it runs, a new one 10 W (the estimates of SolarThermalSystem.OLD_PUMP_POWER_IN_WATT and
     #: SolarThermalSystem.PUMP_POWER_IN_WATT).
     old_solar_pump: bool = False
-
 
     #: Weight of the component, which defines its place in the control hierarchy. Source: an
     #: implementation convention, not a physical quantity -- 1 is the default rank of
@@ -1234,7 +1229,11 @@ class SolarThermalSystemController(L1ControllerComponent):
         return [
             ComponentConnection(SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
-            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"),
+            ComponentConnection(
+                SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius,
+                storage_classname,
+                "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius",
+            ),
         ]
 
     def get_default_connections_from_solar_thermal_system(

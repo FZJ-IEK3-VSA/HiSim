@@ -29,8 +29,6 @@ def test_preset_standard_returns_config_with_documented_defaults() -> None:
     assert config.efficiency == pytest.approx(0.95)
     assert config.rated_power_in_kilowatt == pytest.approx(1000.0)
     assert config.received_carrier == lt.EnergyBalanceCarrier.ELECTRICITY
-    # All five cost fields stay unset so that postprocessing looks the figures up from the device
-    # database for the simulated year and country instead of freezing them into every caller.
 
 
 @pytest.mark.base
@@ -349,5 +347,3 @@ def test_transformer_config_refuses_a_non_positive_rated_power() -> None:
             TransformerConfig(
                 component_id=ComponentID(name="Transformer"), efficiency=0.95, rated_power_in_kilowatt=wrong
             )
-
-

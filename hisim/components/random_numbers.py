@@ -1,6 +1,5 @@
 """Module for generating random numbers."""
 
-# Generic/Built-in
 import random
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional
@@ -8,8 +7,6 @@ from typing import ClassVar, List, Optional
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-
-# Owned
 from hisim.component import DataSourceComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.economics.facts import CostRelevance

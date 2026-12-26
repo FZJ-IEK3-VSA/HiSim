@@ -13,7 +13,9 @@ The module contains the following classes:
        Inputs of the building class are the heating device, occupancy and weather.
        Outputs are for example temperature, stored energy and solar gains through windows.
     6. class Window - taken from the RC simulator project, calculates for example solar gains through windows.
-    7. class BuildingInformation - gets important building parameters and properties
+    7. class BuildingModelParameters - computes the model parameters of the building from its building description
+    8. class BuildingDescription - every quantity the model parameters need, in final form; a TABULA building gets
+       it from the TABULA building derivation (TabulaBuildingDerivation(config).description)
 
 Note on the EPISCOPE/TABULA project:
      Ths project involves a collection of multiple typologies of residences from 12 European countries, listing among others,
@@ -41,10 +43,14 @@ Another paper using the 5R1C model from EN ISO 13790:
 Note on the package layout:
     This module was split mechanically (zero behavior change) from a single 3,000-line
     ``building.py`` into a package: ``config.py`` holds ``BuildingConfig``,
-    ``information.py`` holds ``BuildingInformation``, ``window.py`` holds ``Window`` and
-    ``building.py`` holds ``Building`` together with its ``BuildingState``.
-    ``solar_gains.py`` joined them later: the static producer of the gains-through-windows
-    series, whose cache key carries a fingerprint of its own source and of the window optics
+    ``model_parameters.py`` holds ``BuildingModelParameters``, ``window.py`` holds ``Window``,
+    ``state.py`` holds ``BuildingState`` and ``building.py`` holds ``Building``.
+    ``description.py`` holds the building description and ``tabula_derivation.py`` the TABULA
+    building derivation, which turns a TABULA code and its overrides into a description.
+    ``envelope.py`` computes the solar radiation the opaque envelope absorbs and the heat the
+    envelope radiates to the sky (ISO 13790 11.3) from the sky-facing surfaces, the solar windows and the door.
+    ``solar_gains.py`` joined them later: the static producer of the solar
+    gains through windows, walls and roof, whose cache key carries a fingerprint of its own source and of the window optics
     (``roadmap/cache_service_spec.md`` §3). It is not re-exported here -- a producer is
     imported by its module, because that module object is what the key is computed from. This
     ``__init__`` re-exports all public names, so the public import path is stable:
@@ -63,20 +69,29 @@ import importlib
 from typing import TYPE_CHECKING, Any, Dict, List
 
 if TYPE_CHECKING:
-    from hisim.components.building.building import Building, BuildingState
+    from hisim.components.building.building import Building
     from hisim.components.building.config import BuildingConfig
-    from hisim.components.building.information import BuildingInformation, CellarCondition, ZeroReferenceWindowAreaError
+    from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
+    from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
+    from hisim.components.building.state import BuildingState
+    from hisim.components.building.tabula_derivation import UnclearRoofError, ZeroReferenceWindowAreaError
     from hisim.components.building.window import Window
 
 #: Public names re-exported from one of the package's submodules, and where each lives.
 _MODULE_PER_NAME: Dict[str, str] = {
     "Building": "hisim.components.building.building",
     "BuildingConfig": "hisim.components.building.config",
-    "BuildingInformation": "hisim.components.building.information",
-    "BuildingState": "hisim.components.building.building",
-    "CellarCondition": "hisim.components.building.information",
+    "BuildingDescription": "hisim.components.building.description",
+    "BuildingModelParameters": "hisim.components.building.model_parameters",
+    "BuildingState": "hisim.components.building.state",
+    "CellarCondition": "hisim.components.building.model_parameters",
+    "ElementDescription": "hisim.components.building.description",
+    "OpaqueElementDescription": "hisim.components.building.description",
+    "SkyFacingSurfaceDescription": "hisim.components.building.description",
+    "UnclearRoofError": "hisim.components.building.tabula_derivation",
     "Window": "hisim.components.building.window",
-    "ZeroReferenceWindowAreaError": "hisim.components.building.information",
+    "WindowDescription": "hisim.components.building.description",
+    "ZeroReferenceWindowAreaError": "hisim.components.building.tabula_derivation",
 }
 
 
@@ -121,8 +136,14 @@ __status__ = "development"
 __all__ = [
     "Building",
     "BuildingConfig",
-    "BuildingInformation",
+    "BuildingDescription",
+    "BuildingModelParameters",
+    "ElementDescription",
+    "OpaqueElementDescription",
+    "SkyFacingSurfaceDescription",
+    "WindowDescription",
     "CellarCondition",
+    "UnclearRoofError",
     "ZeroReferenceWindowAreaError",
     "BuildingState",
     "Window",

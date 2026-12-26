@@ -48,12 +48,12 @@ class Expected:
     """The configuration of the July week, the floor and the bounds the run must hold."""
 
     #: The heat-pump sizer twin, with cooling in its space-heating controller's mode 2 and in the distribution valve. Its
-    #: occupants keep the windows shut, as in every house with a cooling device.
+    #: occupants keep the windows shut in this week, since the building knows that its heating device cools too.
     SETUP: ClassVar[str] = "household_heatpump_building_sizer"
     OVERRIDES: ClassVar[Mapping[str, Mapping[str, Any]]] = {
         "heating-ControllerSH": {"mode": 2},
         "HeatDistributionController": {"cooling_enabled": True},
-        "Building": {"enable_opening_windows": False},
+        "Building": {"heating_device_also_cools": True},
     }
     WEEK: ClassVar[Tuple[str, str]] = ("2021-07-01", "2021-07-08")
     STEP_LENGTHS_IN_SECONDS: ClassVar[Tuple[int, ...]] = (60, 900, 3600)
@@ -110,6 +110,8 @@ class CoolingControllerStep:
             buffer_start_in_celsius: The buffer's start-of-step temperature, in °C.
             supply_set_in_celsius: The heating curve's supply temperature, in °C.
             floor_in_celsius: The heating curve's condensation floor, in °C.
+            buffer_end_in_celsius: The buffer's temperature at the end of the step, in °C.
+            buffer_end_without_hp_in_celsius: The same if the heat pump had stood still, in °C.
 
         Returns:
             Every output of the controller by field name.

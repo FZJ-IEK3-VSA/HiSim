@@ -2354,8 +2354,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         elif self.cycling_mode is not False:
             raise ValueError("Cycling mode of the advanced HPLib unknown.")
 
-        actual_ratio = self.space_heating_actual_ratio(stsv, on_off=on_off, on_off_space_heating=on_off_space_heating)
         hot_water_ratio = self.hot_water_actual_ratio(stsv, on_off=on_off, on_off_dhw=on_off_dhw)
+        actual_ratio = self.space_heating_actual_ratio(
+            stsv, on_off=on_off, on_off_space_heating=on_off_space_heating, hot_water_ratio=hot_water_ratio
+        )
         frost, defrost_start_state, frost_capacity_and_cop_factor = self.defrost_at_step_start(conditions)
         operation = self.operation_in_mode(
             on_off,
@@ -2659,34 +2661,23 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         return share_of_full_load * full_load_electrical_power_in_watt
 
     def space_heating_actual_ratio(
-        self, stsv: SingleTimeStepValues, *, on_off: float, on_off_space_heating: float
+        self, stsv: SingleTimeStepValues, *, on_off: float, on_off_space_heating: float, hot_water_ratio: float = 0.0
     ) -> float:
-        """Return the actual ratio, the fraction of the step the space-heating charge runs.
+        """Return the actual ratio, the fraction of the step the space-heating or cooling charge runs.
 
         A space-heating or a cooling step the controller commands runs the requested ratio; a step the heat pump keeps
-        running against its controller (its minimum running time) runs the whole step, 1; a step in any other mode
-        runs 0. For example, a heat pump in space heating whose controller sends 0.4 runs 0.4 of the step, and one
-        cooling a buffer whose controller sends 0.6 cools for 0.6 of it.
-
-        Args:
-            stsv: The step's values, to read the requested ratio from.
-            on_off: The mode the heat pump runs after its minimum times, 1 for space heating, -1 for cooling.
-            on_off_space_heating: The space-heating controller's signal, 1 for heating, -1 for cooling.
-
-        Returns:
-            The actual ratio, from 0 to 1.
-
-        Raises:
-            ValueError: If the controller sent a ratio outside [0, 1].
+        running against its controller (its minimum running time) runs the whole step, 1. Above the part-load threshold,
+        when a partial hot-water charge (``on_off == 2``, ``hot_water_ratio < 1``) leaves part of the step free and the
+        space-heating controller requests cooling (``on_off_space_heating == -1``), cooling runs up to the remaining
+        share ``1 - hot_water_ratio`` sequentially inside the same coarse step. Any other mode runs 0.
         """
         if on_off == 1:
-            if on_off_space_heating == 1:
-                return self.space_heating_part_load_command.requested_ratio(stsv)
-            return 1.0
+            return self.space_heating_part_load_command.requested_ratio(stsv) if on_off_space_heating == 1 else 1.0
         if on_off == -1:
-            if on_off_space_heating == -1:
-                return self.space_heating_part_load_command.requested_ratio(stsv)
-            return 1.0
+            return self.space_heating_part_load_command.requested_ratio(stsv) if on_off_space_heating == -1 else 1.0
+        if on_off == 2 and on_off_space_heating == -1 and self.my_simulation_parameters.runs_part_load():
+            remaining = max(0.0, 1.0 - hot_water_ratio)
+            return min(self.space_heating_part_load_command.requested_ratio(stsv), remaining) if remaining > 0.0 else 0.0
         return 0.0
 
     def hot_water_actual_ratio(self, stsv: SingleTimeStepValues, *, on_off: float, on_off_dhw: float) -> float:
@@ -2826,12 +2817,18 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
             )
         if on_off == 2:
-            return self.hot_water(
-                conditions,
-                timers,
-                part_load_ratio=hot_water_part_load_ratio,
+            dhw_op = self.hot_water(
+                conditions, timers, part_load_ratio=hot_water_part_load_ratio,
                 frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
             )
+            if self.my_simulation_parameters.runs_part_load() and space_heating_part_load_ratio > 0.0:
+                cool_op = (
+                    self.passive_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
+                    if self.passive_cooling_with_brine
+                    else self.active_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
+                )
+                return HeatPumpOperation.hot_water_and_cooling(hot_water=dhw_op, cooling=cool_op)
+            return dhw_op
         if on_off == -1:
             if space_heating_part_load_ratio == 0.0:
                 # a cooling charge that runs no share of the step is idle: no flow, its outlet its return
@@ -3229,49 +3226,19 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Returns:
             The step's energies and the totals after it.
         """
-        seconds_per_hour = hydronics.UnitConversion.JOULES_PER_WATT_HOUR
-        thermal_total_in_watt_hour = operation.total_thermal_power_in_watt * seconds_per_timestep / seconds_per_hour
-        thermal_space_heating_in_watt_hour = (
-            operation.thermal_power_space_heating_in_watt * seconds_per_timestep / seconds_per_hour
-        )
-        thermal_hot_water_in_watt_hour = (
-            operation.thermal_power_hot_water_in_watt * seconds_per_timestep / seconds_per_hour
-        )
-        electrical_total_in_watt_hour = (
-            operation.total_electrical_power_in_watt * seconds_per_timestep + start_up_loss.total_in_joule
-        ) / seconds_per_hour
-        electrical_space_heating_in_watt_hour = (
-            operation.electrical_power_space_heating_in_watt * seconds_per_timestep + start_up_loss.space_heating_in_joule
-        ) / seconds_per_hour
-        electrical_hot_water_in_watt_hour = (
-            operation.electrical_power_hot_water_in_watt * seconds_per_timestep + start_up_loss.hot_water_in_joule
-        ) / seconds_per_hour
-        thermal_sign = -1.0 if operation.cools else 1.0
-        return HeatPumpEnergyTotals(
-            thermal_total_in_watt_hour=thermal_total_in_watt_hour,
-            thermal_space_heating_in_watt_hour=thermal_space_heating_in_watt_hour,
-            thermal_hot_water_in_watt_hour=thermal_hot_water_in_watt_hour,
-            electrical_total_in_watt_hour=electrical_total_in_watt_hour,
-            electrical_space_heating_in_watt_hour=electrical_space_heating_in_watt_hour,
-            electrical_hot_water_in_watt_hour=electrical_hot_water_in_watt_hour,
-            cumulative_thermal_total_in_watt_hour=(
-                state.cumulative_thermal_energy_tot_in_watt_hour + thermal_sign * thermal_total_in_watt_hour
-            ),
-            cumulative_thermal_space_heating_in_watt_hour=(
-                state.cumulative_thermal_energy_space_heating_in_watt_hour + thermal_sign * thermal_space_heating_in_watt_hour
-            ),
-            cumulative_thermal_hot_water_in_watt_hour=(
-                state.cumulative_thermal_energy_dhw_in_watt_hour + thermal_sign * thermal_hot_water_in_watt_hour
-            ),
-            cumulative_electrical_total_in_watt_hour=(
-                state.cumulative_electrical_energy_tot_in_watt_hour + abs(electrical_total_in_watt_hour)
-            ),
-            cumulative_electrical_space_heating_in_watt_hour=(
-                state.cumulative_electrical_energy_space_heating_in_watt_hour + abs(electrical_space_heating_in_watt_hour)
-            ),
-            cumulative_electrical_hot_water_in_watt_hour=(
-                state.cumulative_electrical_energy_dhw_in_watt_hour + abs(electrical_hot_water_in_watt_hour)
-            ),
+        return HeatPumpEnergyTotals.after_step(
+            operation=operation,
+            seconds_per_timestep=seconds_per_timestep,
+            seconds_per_hour=hydronics.UnitConversion.JOULES_PER_WATT_HOUR,
+            start_up_loss_total_in_joule=start_up_loss.total_in_joule,
+            start_up_loss_space_heating_in_joule=start_up_loss.space_heating_in_joule,
+            start_up_loss_hot_water_in_joule=start_up_loss.hot_water_in_joule,
+            previous_cumulative_thermal_total_in_watt_hour=state.cumulative_thermal_energy_tot_in_watt_hour,
+            previous_cumulative_thermal_space_heating_in_watt_hour=state.cumulative_thermal_energy_space_heating_in_watt_hour,
+            previous_cumulative_thermal_hot_water_in_watt_hour=state.cumulative_thermal_energy_dhw_in_watt_hour,
+            previous_cumulative_electrical_total_in_watt_hour=state.cumulative_electrical_energy_tot_in_watt_hour,
+            previous_cumulative_electrical_space_heating_in_watt_hour=state.cumulative_electrical_energy_space_heating_in_watt_hour,
+            previous_cumulative_electrical_hot_water_in_watt_hour=state.cumulative_electrical_energy_dhw_in_watt_hour,
         )
 
     @staticmethod
@@ -3438,7 +3405,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             self.p_el_cooling, operation.electrical_power_cooling_in_watt + start_up_loss.cooling_in_joule / seconds_per_timestep
         )
         stsv.set_output_value(self.p_el_brine_pump, operation.electrical_power_brine_pump_in_watt)
-        stsv.set_output_value(self.p_el_brine_pump_for_cooling, operation.electrical_power_brine_pump_in_watt if operation.cools else 0.0)
+        stsv.set_output_value(self.p_el_brine_pump_for_cooling, operation.brine_pump_electrical_power_for_cooling_in_watt)
         stsv.set_output_value(self.p_el_heating_rod, operation.electrical_power_heating_rod_in_watt)
         start_up_loss_power_in_watt = start_up_loss.total_in_joule / seconds_per_timestep
         stsv.set_output_value(self.p_el_start_up_loss, start_up_loss_power_in_watt)
@@ -3578,6 +3545,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         on_off_state: pd.Series = pd.Series([], dtype=float)
         counter_on_off: pd.Series = pd.Series([], dtype=float)
         space_heating_thermal_power_in_watt: pd.Series = pd.Series([], dtype=float)
+        cooling_power_drawn_in_watt: pd.Series = pd.Series([], dtype=float)
         defrost_heat_in_watt: pd.Series = pd.Series([], dtype=float)
         defrost_events: pd.Series = pd.Series([], dtype=float)
         defrost_time_in_seconds: pd.Series = pd.Series([], dtype=float)
@@ -3598,6 +3566,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                     counter_on_off = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.ThermalOutputPowerSH and output.load_type == LoadTypes.HEATING:
                     space_heating_thermal_power_in_watt = postprocessing_results.iloc[:, index]
+                elif output.field_name == self.ThermalPowerDrawnForCooling:
+                    cooling_power_drawn_in_watt = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.ThermalOutputPowerDHW:
                     dhw_heat_pump_heating_power_output_in_watt_series = postprocessing_results.iloc[:, index]
                     dhw_heat_pump_heating_energy_output_in_kilowatt_hour = (
@@ -3658,6 +3628,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                     space_heating_thermal_power_in_watt=space_heating_thermal_power_in_watt.to_numpy(dtype=float),
                     on_off_state=on_off_state.to_numpy(dtype=float),
                     seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+                    cooling_power_drawn_in_watt=(
+                        cooling_power_drawn_in_watt.to_numpy(dtype=float) if not cooling_power_drawn_in_watt.empty else None
+                    ),
                 )
             )
         if not counter_on_off.empty:
@@ -4031,28 +4004,19 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
     @staticmethod
     def space_heating_and_cooling_energies_in_kilowatt_hour(
-        *, space_heating_thermal_power_in_watt: np.ndarray, on_off_state: np.ndarray, seconds_per_timestep: float
+        *,
+        space_heating_thermal_power_in_watt: np.ndarray,
+        on_off_state: np.ndarray,
+        seconds_per_timestep: float,
+        cooling_power_drawn_in_watt: Optional[np.ndarray] = None,
     ) -> Tuple[float, float]:
         """Return the space-heating circuit's net heating energy and its cooling energy over the run, in kWh.
 
-        The published mode decides, never the sign of the heat (owner decision D3 of 2026-12-14): every step that is
-        not a cooling step (``OnOffStateHeatpump`` -1) adds its signed heat to the heating energy, so the heat a
-        reverse-cycle defrost draws back out of the circuit is subtracted and the heating energy is net at every step
-        length; every cooling step adds the magnitude of its heat to the cooling energy. For example, at 900 s the
-        heats 4,000 W, -2,000 W (a whole step of defrost while heating) and -3,000 W in the modes 1, 1 and -1 give
-        0.5 kWh of heating and 0.75 kWh of cooling.
-
-        Args:
-            space_heating_thermal_power_in_watt: The published ``ThermalOutputPowerSH`` per step, in W.
-            on_off_state: The published ``OnOffStateHeatpump`` per step: 1 space heating, 2 hot water, -1 cooling, 0
-                off.
-            seconds_per_timestep: The step length, in s.
-
-        Returns:
-            The net heating energy and the cooling energy, in kWh, the second 0 or more.
-
-        Raises:
-            ValueError: If the two series differ in length.
+        The published mode (and, for coarse steps sharing hot water and cooling, ``ThermalPowerDrawnForCooling > 0``)
+        decides, never the sign of ``ThermalOutputPowerSH`` alone (owner decision D3 of 2026-12-14): every step that is
+        not cooling adds its signed heat to the heating energy, so the heat a reverse-cycle defrost draws back out of
+        the circuit is subtracted and the heating energy is net at every step length; every cooling step adds the
+        magnitude of its heat to the cooling energy.
         """
         if space_heating_thermal_power_in_watt.shape != on_off_state.shape:
             raise ValueError(
@@ -4060,6 +4024,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 f"{space_heating_thermal_power_in_watt.shape[0]} heat values for {on_off_state.shape[0]} modes."
             )
         cooling = on_off_state == -1
+        if cooling_power_drawn_in_watt is not None:
+            cooling = cooling | (cooling_power_drawn_in_watt > 0.0)
         watt_hours_per_kilowatt_hour = 1000.0 * hydronics.UnitConversion.JOULES_PER_WATT_HOUR
         heating_in_kilowatt_hour = float(space_heating_thermal_power_in_watt[~cooling].sum()) * seconds_per_timestep / watt_hours_per_kilowatt_hour
         cooling_in_kilowatt_hour = 0.0 - float(space_heating_thermal_power_in_watt[cooling].sum()) * seconds_per_timestep / watt_hours_per_kilowatt_hour

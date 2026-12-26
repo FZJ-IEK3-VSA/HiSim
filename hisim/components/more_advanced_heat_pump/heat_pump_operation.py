@@ -250,6 +250,35 @@ class HeatPumpOperation:
     #: Heat the reverse cycle rejects outdoors to melt the ice, in W; 0 without defrosting. Its own ambient-heat
     #: loss port books it, so the step's three ambient parts stay the non-defrost exchange.
     defrost_heat_to_ambient_in_watt: float
+    #: Optional brine-pump electricity attributed to cooling in a coarse step that runs both hot water and cooling,
+    #: in W; ``None`` for a single-mode step (where cooling owns the whole brine-pump draw while ``cools`` is True).
+    electrical_power_brine_pump_for_cooling_in_watt: Optional[float] = None
+
+    @property
+    def brine_pump_electrical_power_for_cooling_in_watt(self) -> float:
+        """Return the share of the brine pump's electricity attributable to cooling, in W, >= 0."""
+        if self.electrical_power_brine_pump_for_cooling_in_watt is not None:
+            return self.electrical_power_brine_pump_for_cooling_in_watt
+        return self.electrical_power_brine_pump_in_watt if self.cools else 0.0
+
+    @property
+    def is_combined_hot_water_and_cooling(self) -> bool:
+        """Return whether this coarse step ran both a hot-water charge and a cooling charge sequentially."""
+        return self.cools and self.thermal_power_hot_water_in_watt > 0.0
+
+    @property
+    def _hot_water_ambient_exchange_in_watt(self) -> float:
+        """Return the hot-water share's net ambient heat exchange in a combined hot-water and cooling step, in W."""
+        hot_water_brine_pump_in_watt = (
+            self.electrical_power_brine_pump_in_watt - self.brine_pump_electrical_power_for_cooling_in_watt
+        )
+        return (
+            self.thermal_power_hot_water_in_watt
+            - self.electrical_power_hot_water_in_watt
+            - self.electrical_power_heating_rod_in_watt
+            - hot_water_brine_pump_in_watt
+            + self.defrost_heat_to_ambient_in_watt
+        )
 
     @property
     def total_thermal_power_in_watt(self) -> float:
@@ -301,14 +330,17 @@ class HeatPumpOperation:
 
     @property
     def heat_from_ambient_in_watt(self) -> float:
-        """Return the heat the machine takes from its source in a step that does not cool, in W, >= 0.
+        """Return the heat the machine takes from its source in a step that heats, in W, >= 0.
 
         For example, 8,000 W of heat delivered for 2,000 W of electricity take 6,000 W from the outside air. Zero in a
-        cooling step, and in a step whose electricity exceeds its heat (:attr:`electricity_lost_in_watt`). In a step
-        with a reverse-cycle defrost the heat that cycle draws from the water and rejects outdoors is booked on
-        :attr:`defrost_heat_to_ambient_in_watt` and added back in :attr:`thermal_power_from_environment_in_watt`, so
-        this is the intake of the heating share alone.
+        pure cooling step, and in a step whose electricity exceeds its heat (:attr:`electricity_lost_in_watt`). In a
+        coarse step that charges hot water and cools sequentially (:meth:`hot_water_and_cooling`), returns the hot-water
+        share's intake from the source. In a step with a reverse-cycle defrost the heat that cycle draws from the water
+        and rejects outdoors is booked on :attr:`defrost_heat_to_ambient_in_watt` and added back in
+        :attr:`thermal_power_from_environment_in_watt`, so this is the intake of the heating share alone.
         """
+        if self.is_combined_hot_water_and_cooling:
+            return max(self._hot_water_ambient_exchange_in_watt, 0.0)
         if self.cools:
             return 0.0
         return max(self.thermal_power_from_environment_in_watt, 0.0)
@@ -319,20 +351,30 @@ class HeatPumpOperation:
 
         For example, drawing 6,000 W from the space-heating circuit with 2,000 W of compressor electricity rejects
         8,000 W; passive cooling rejects the drawn heat plus the brine pump's electricity. Zero in a step that does not
-        cool.
+        cool. In a combined hot-water and cooling coarse step (:meth:`hot_water_and_cooling`), returns the cooling
+        share's rejection to the sink.
         """
         if not self.cools:
             return 0.0
+        if self.is_combined_hot_water_and_cooling:
+            cooling_exchange_in_watt = (
+                self.thermal_power_space_heating_in_watt
+                - self.electrical_power_cooling_in_watt
+                - self.brine_pump_electrical_power_for_cooling_in_watt
+            )
+            return max(-cooling_exchange_in_watt, 0.0)
         return max(-self.thermal_power_from_environment_in_watt, 0.0)
 
     @property
     def electricity_lost_in_watt(self) -> float:
-        """Return the electricity beyond the heat delivered in a step that does not cool, in W, >= 0.
+        """Return the electricity beyond the heat delivered in a heating share, in W, >= 0.
 
         At a calibrated coefficient of performance below 1 the machine draws more electricity than it delivers as
         heat: 4,000 W for 3,520 W of heat at a COP of 0.88 lose 480 W. That is no heat taken from the source and no
-        heat rejected while cooling, so it is booked as a loss. Zero in a cooling step.
+        heat rejected while cooling, so it is booked as a loss. Zero in a pure cooling step.
         """
+        if self.is_combined_hot_water_and_cooling:
+            return max(-self._hot_water_ambient_exchange_in_watt, 0.0)
         if self.cools:
             return 0.0
         return max(-self.thermal_power_from_environment_in_watt, 0.0)
@@ -434,6 +476,37 @@ class HeatPumpOperation:
         )
 
     @staticmethod
+    def hot_water_and_cooling(
+        *, hot_water: "HeatPumpOperation", cooling: "HeatPumpOperation"
+    ) -> "HeatPumpOperation":
+        """Combine a hot-water charge and a cooling charge that ran sequentially in one coarse step.
+
+        Above the part-load threshold a partial hot-water charge leaves the remainder of the step (``1 - r_dhw``) free
+        for cooling; combining the two non-overlapping operations preserves exact energy balance on both loops and
+        separates ambient intake (hot water), ambient rejection (cooling) and the cooling brine-pump share.
+        """
+        return HeatPumpOperation(
+            thermal_power_space_heating_in_watt=cooling.thermal_power_space_heating_in_watt,
+            thermal_power_hot_water_in_watt=hot_water.thermal_power_hot_water_in_watt,
+            electrical_power_space_heating_in_watt=0.0,
+            electrical_power_hot_water_in_watt=hot_water.electrical_power_hot_water_in_watt,
+            electrical_power_cooling_in_watt=cooling.electrical_power_cooling_in_watt,
+            electrical_power_brine_pump_in_watt=(
+                hot_water.electrical_power_brine_pump_in_watt + cooling.electrical_power_brine_pump_in_watt
+            ),
+            electrical_power_heating_rod_in_watt=hot_water.electrical_power_heating_rod_in_watt,
+            cop=hot_water.cop,
+            eer=cooling.eer,
+            outlet_temperature_space_heating_in_celsius=cooling.outlet_temperature_space_heating_in_celsius,
+            outlet_temperature_hot_water_in_celsius=hot_water.outlet_temperature_hot_water_in_celsius,
+            mass_flow_space_heating_in_kg_per_second=cooling.mass_flow_space_heating_in_kg_per_second,
+            mass_flow_hot_water_in_kg_per_second=hot_water.mass_flow_hot_water_in_kg_per_second,
+            cools=True,
+            defrost_heat_to_ambient_in_watt=hot_water.defrost_heat_to_ambient_in_watt,
+            electrical_power_brine_pump_for_cooling_in_watt=cooling.electrical_power_brine_pump_in_watt,
+        )
+
+    @staticmethod
     def idle(conditions: HeatPumpStepConditions) -> "HeatPumpOperation":
         """Return a step with the machine off: no heat, no electricity, both circuits idle at their returns.
 
@@ -491,3 +564,43 @@ class HeatPumpEnergyTotals:
     cumulative_electrical_space_heating_in_watt_hour: float
     #: The running total of the hot-water electricity, in Wh.
     cumulative_electrical_hot_water_in_watt_hour: float
+
+    @classmethod
+    def after_step(
+        cls,
+        *,
+        operation: HeatPumpOperation,
+        seconds_per_timestep: int,
+        seconds_per_hour: float,
+        start_up_loss_total_in_joule: float,
+        start_up_loss_space_heating_in_joule: float,
+        start_up_loss_hot_water_in_joule: float,
+        previous_cumulative_thermal_total_in_watt_hour: float,
+        previous_cumulative_thermal_space_heating_in_watt_hour: float,
+        previous_cumulative_thermal_hot_water_in_watt_hour: float,
+        previous_cumulative_electrical_total_in_watt_hour: float,
+        previous_cumulative_electrical_space_heating_in_watt_hour: float,
+        previous_cumulative_electrical_hot_water_in_watt_hour: float,
+    ) -> "HeatPumpEnergyTotals":
+        """Compute step thermal/electrical energies and updated running totals in Wh."""
+        thermal_total = operation.total_thermal_power_in_watt * seconds_per_timestep / seconds_per_hour
+        thermal_sh = operation.thermal_power_space_heating_in_watt * seconds_per_timestep / seconds_per_hour
+        thermal_dhw = operation.thermal_power_hot_water_in_watt * seconds_per_timestep / seconds_per_hour
+        el_total = (operation.total_electrical_power_in_watt * seconds_per_timestep + start_up_loss_total_in_joule) / seconds_per_hour
+        el_sh = (operation.electrical_power_space_heating_in_watt * seconds_per_timestep + start_up_loss_space_heating_in_joule) / seconds_per_hour
+        el_dhw = (operation.electrical_power_hot_water_in_watt * seconds_per_timestep + start_up_loss_hot_water_in_joule) / seconds_per_hour
+        sh_sign = -1.0 if operation.cools else 1.0
+        return cls(
+            thermal_total_in_watt_hour=thermal_total,
+            thermal_space_heating_in_watt_hour=thermal_sh,
+            thermal_hot_water_in_watt_hour=thermal_dhw,
+            electrical_total_in_watt_hour=el_total,
+            electrical_space_heating_in_watt_hour=el_sh,
+            electrical_hot_water_in_watt_hour=el_dhw,
+            cumulative_thermal_total_in_watt_hour=previous_cumulative_thermal_total_in_watt_hour + thermal_dhw + sh_sign * thermal_sh,
+            cumulative_thermal_space_heating_in_watt_hour=previous_cumulative_thermal_space_heating_in_watt_hour + sh_sign * thermal_sh,
+            cumulative_thermal_hot_water_in_watt_hour=previous_cumulative_thermal_hot_water_in_watt_hour + thermal_dhw,
+            cumulative_electrical_total_in_watt_hour=previous_cumulative_electrical_total_in_watt_hour + abs(el_total),
+            cumulative_electrical_space_heating_in_watt_hour=previous_cumulative_electrical_space_heating_in_watt_hour + abs(el_sh),
+            cumulative_electrical_hot_water_in_watt_hour=previous_cumulative_electrical_hot_water_in_watt_hour + abs(el_dhw),
+        )

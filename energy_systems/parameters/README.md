@@ -69,4 +69,4 @@ The `post_processing_options` array accepts any combination of the following str
 | `2021_minutely_full.simulation.json`                    | 1 min      | All options enabled                        |
 | `2021_minutely_none.simulation.json`                    | 1 min      | None                                       |
 | `2021_15minutely_plots.simulation.json`                 | 15 min     | Line, carpet, single-day and monthly plots |
-| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs and CSV export only                   |
+| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs and scenario evaluation only          |

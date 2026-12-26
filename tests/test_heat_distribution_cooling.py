@@ -19,12 +19,7 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
-from hisim.components.heat_distribution_system import (
-    EmitterLaw,
-    HeatDistribution,
-    HeatDistributionController,
-    HeatDistributionControllerConfig,
-)
+from hisim.components.heat_distribution_system import EmitterLaw, HeatDistribution, HeatDistributionController, HeatDistributionControllerConfig
 from hisim.components.heating_curve import EmitterDesign
 from hisim.config import ComponentID
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system

@@ -559,7 +559,29 @@ def collector_operating_point(
     irradiance_in_watt_per_m2: float,
     area_m2: float,
 ) -> PumpOperatingPoint:
-    """Return the flow and supply of a collector field and its temperature-sensor pump at a given inlet."""
+    """Return the flow and the supply of a collector field and its temperature-sensor pump, at an inlet.
+
+    First the pump's target lift: the collector heat at a mean temperature half the target lift above the inlet,
+    and the pump's flow for that heat (:meth:`FixedLiftPump.operating_point`). Within the pump's bounds that is
+    the point, and the supply is the inlet plus the target lift. Outside them the pump runs the nearer bound, and
+    the collector's heat depends on its own outlet, so the collector evaluates its lift again at that flow
+    (:meth:`FlatPlateCollectorCurve.lift_at_mass_flow_in_kelvin`): below the target lift at the smallest flow,
+    above it at the largest. Without heat even at the bound the pump stands: no flow, the water at the inlet.
+    The heat is what the water carries, ``c m (T_sup - T_in)``. For example, 4 m² of the flat-plate preset at a
+    45 °C inlet in 20 °C air with a 20 K target lift and 5 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
+    800 W/m², and the smallest flow, 0.0056 kg/s, with an 8.5 K lift (198 W) at 200 W/m².
+
+    Args:
+        pump: The collector's pump, a temperature-sensor pump whose bounds are for the whole field.
+        curve: The collector's efficiency curve.
+        inlet_temperature_in_celsius: The collector's inlet temperature, in °C.
+        ambient_temperature_in_celsius: The outside air temperature, in °C.
+        irradiance_in_watt_per_m2: The irradiance on the collector plane, in W/m².
+        area_m2: The collector area, in m².
+
+    Returns:
+        The operating point.
+    """
     heat_in_watt = (
         curve.heat_in_watt_per_m2(
             inlet_temperature_in_celsius=inlet_temperature_in_celsius,

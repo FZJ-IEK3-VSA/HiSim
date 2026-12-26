@@ -7,11 +7,14 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 #: The workflows whose success shows that the CI ran on a pull request. Each reports one also when the pull request
-#: changes nothing it tests, so all three must have succeeded before a merge.
-CI_WORKFLOWS = ("tests", "quality", "golden-check")
+#: changes nothing it tests, so both must have succeeded before a merge. The workflow ``tests`` is not among them: it runs
+#: only for a pull request from a fork, but where it did run and failed, the pull request counts as failed all the same.
+CI_WORKFLOWS = ("quality", "golden-check")
+#: The workflow that runs the tests of a pull request.
+TESTS_WORKFLOW = "tests (pants)"
 #: The workflows that run the tests in Pants, with their files. They must have succeeded before a merge as well. Many stacked
 #: pull requests were tested before these existed, so they can also be started by themselves.
-PANTS_WORKFLOWS = {"tests (pants)": "tests-pants.yml", "golden-year-in-pants": "golden-year-in-pants.yml"}
+PANTS_WORKFLOWS = {TESTS_WORKFLOW: "tests-pants.yml"}
 #: The workflow that reports the nightly run on main: a fault of main, not of the pull request.
 NIGHTLY_WORKFLOW = "nightly-status"
 FAIL_CONCLUSIONS: frozenset[str] = frozenset(
@@ -52,7 +55,7 @@ class PullRequestSnapshot:
     is_from_fork: bool = False
     #: Whether its title or text holds a marker that keeps GitHub from starting a workflow.
     text_stops_ci: bool = False
-    #: Whether GitHub itself shows on the last commit that every required workflow succeeded, or the status that says so.
+    #: Whether the last commit carries the status that says that every required workflow succeeded.
     shows_ci_result: bool = False
 
     #: The reviewer sets one of these once every finding is settled, and takes it off when the content changes.
@@ -63,11 +66,11 @@ class PullRequestSnapshot:
     #: The commit status that shows the CI result on a commit for which GitHub does not list every run.
     CI_STATUS: ClassVar[str] = "CI of this content"
     #: GitHub starts no workflow for a push whose last commit says one of these. A squash merge takes title and text over.
-    CI_STOPPERS: ClassVar[Tuple[str, ...]] = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]")
+    CI_STOPPERS: ClassVar[Tuple[str, ...]] = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: true", "skip-checks:true")
 
     @property
     def has_own_branch(self) -> bool:
-        """Whether its branch belongs to it alone and to this repository, so that something may be pushed there.
+        """Whether its branch is one of this repository and not ``main``, so that something may be pushed there.
 
         A fork's branch lies elsewhere and may have the name of one of ours, even ``main``.
         """
@@ -148,8 +151,7 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
         mergeable=str(raw.get("mergeable") or "UNKNOWN"),
         is_from_fork=bool(raw.get("isCrossRepository", False)),
         text_stops_ci=any(stopper in text for stopper in PullRequestSnapshot.CI_STOPPERS),
-        shows_ci_result=any(check.name == PullRequestSnapshot.CI_STATUS for check in checks)
-        or all(state == SUCCESS for state in workflow_states(checks, (*CI_WORKFLOWS, *PANTS_WORKFLOWS)).values()),
+        shows_ci_result=any(check.name == PullRequestSnapshot.CI_STATUS for check in checks),
     )
 
 

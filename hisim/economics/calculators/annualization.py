@@ -13,9 +13,9 @@ from __future__ import annotations
 from typing import ClassVar, Optional
 
 from hisim import log
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
-from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 
 
 class AnnualizationConstants:

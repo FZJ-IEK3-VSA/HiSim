@@ -354,7 +354,7 @@ local agents. Nothing is blocked (D8).
 Measured 2026-11-25: the components of RenoVisor's `*_building_sizer*` energy systems are 30 classes. Of the 23
 golden setups, 15 use only those classes, with 5 periods each — 75 golden files, 30 of them full-year (60 s and
 900 s): `automatic_default_connections`, `basic_household_only_heating`, the eleven `household_*_building_sizer`
-setups, `household_gas_solar_thermal` and `simple_air_conditioner_household_building_sizer`. The other 8 run in
+setups, `household_gas_solar_thermal` and `air_conditioner_household_building_sizer`. The other 8 run in
 Python under `--engine rust` and do not count. The golden comparison is `math.isclose` at rel 1e-9, abs 1e-12
 (`hisim/postprocessing/kpi_computation/tolerances.py`) over about 1,000 KPI values per file.
 

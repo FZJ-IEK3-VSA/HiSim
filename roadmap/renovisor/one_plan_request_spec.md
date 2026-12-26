@@ -1,6 +1,6 @@
 # Spec: one request holds the whole renovation plan, and one result answers it
 
-Status: draft for the owner, 2026-12-24, revised 2026-12-25 (D5); nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
+Status: draft for the owner, 2026-12-24, revised 2026-12-26 (D6 to D9); nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
 Builds on: `roadmap/renovisor/challenges.md` Q29 and Q30, which D1 replaces in part, and
 `roadmap/renovisor/implementation/step10_staged_economics.md`, whose cost calculation stays.
 
@@ -58,11 +58,27 @@ frontend have to agree to.
 Consequence: no step has to prepare the houses before the simulations start. The backend sends the same plan several times and
 changes only the year.
 
+**D6 — The year of a planned measure is its option `installation_year`** (owner, 2026-12-26). The option exists for 29 of the 50
+measures of the catalogue and is added to the other 21, for example lighting and radiator reflectors. The contract already uses it
+for both what the house has and what the plan puts in, so no year can be stated twice. Consequence: the contract owner has to add it.
+
+**D7 — A device that is renewed at the end of its life within the plan gets a new size for the house of that year, unless the
+plan states one** (owner, 2026-12-26). Nobody replaces a heat pump that the insulation has made too large by one of the same size.
+Example: a heat pump of 16.8 kW from 2026 is renewed in 2046. The house was insulated in 2028, so the new one has 10.2 kW.
+Consequence: a renewal can change the house, and then its year is one more house of the plan (Q9).
+
+**D8 — When the run of one house fails, the user gets no result of the plan** (owner, 2026-12-26). Half a plan would look like an
+answer. Consequence: the error names the calculation year and the reason. Finished runs may be reused for the corrected plan, but
+are not shown.
+
+**D9 — A quote first asks for three shared parts** (owner, 2026-12-26): the scaffold, a new finish where no measure of the plan is
+one, and taking away the old part. Each further one is a question more for the user.
+
 ## 3. Terms
 
 - **plan**: the house as it is today, and the measures with their years.
 - **house state**: the house between two years in which something changes. A plan with measures in three different years has four
-  states: today's house and one after each of the three years. A request without years has a single state, the finished house;
+  states: today's house and one after each of the three years. A renewal with another size adds one (D7). A request without years has a single state, the finished house;
   today's house is not simulated for it.
 - **kept**: installed in an earlier state and not replaced by a measure of the present one.
 - **quote**: the total installed price a contractor offered the user, with VAT and before any grant (renovisorissues #53). A
@@ -107,7 +123,7 @@ One command, `python -m hisim.renovisor plan`, does all of it on one computer, f
 
 **Costs.** The existing calculation (`StagedEvaluator`) reads the plan and the results of the runs. It receives with every device and
 layer the year it was bought in and no longer has to find it by comparing states. It refuses results of different plans or
-HiSim versions, and names the year when the result of a house is missing.
+HiSim versions. When the result of a house is missing it calculates nothing and names the year (D8).
 
 **The result** holds, per state, what `result.json` holds today with the years it is valid for, and once for the plan what
 `economics_result.json` holds today. A kept device that has become too large is named with its rated output and the house's
@@ -198,12 +214,13 @@ share a finish costs beside insulation (`hisim/renovisor/covered_finish.py`) sta
 - In a plan with a heat pump first and insulation later, the heat pump and its tank have the same size in both states, and the
   costs contain one purchase.
 - The same measures in the reverse order give a smaller heat pump, sized for the insulated house.
+- A heat pump renewed after the insulation has the size of one bought for the insulated house, and the size the plan states where it states one.
 - Moving a year without changing the order starts no simulation.
 - A contradiction in the last step of a plan is reported by every run before it simulates.
 - The run for 2030 gives the heat pump of 2026 the size it has in the run for 2026.
 - Runs at the same time or one after the other give the same files.
 - A calculation year between two measures gives the house of the earlier one, and a year before the first measure the house as it is.
-- The cost calculation refuses results of two different plans.
+- The cost calculation refuses results of two different plans, and a plan with the result of one house missing.
 - Whatever a quote includes, the result books its amount to the cent, and the parts of a split add up to it.
 - A cladding quote with the scaffold and one without it differ in the plan's total by HiSim's price of the scaffold when the insulation is an
   estimate.
@@ -219,22 +236,11 @@ workstation with a warm cache, both at the same time.
 
 ## 9. Open questions
 
-- **Q1. Where does the year of a planned measure stand?** The option `installation_year` exists for 29 of the 50 measures of the
-  catalogue and is missing for 21, for example lighting and radiator reflectors. The contract already uses it for both: for what the
-  house has it is the year it was built in, and for planned insulation and windows the year the plan puts it in
-  (`hisim/renovisor/contract/measures.yaml`). There are two ways:
-  - The option is added to the 21 measures. The contract keeps its rule, and no year can be stated twice.
-  - The entry of the plan gets a `year` beside its `id`, one field for all measures. Then the contract has to take the year out of the
-    planned options. Otherwise a request can state two different years for one measure.
-
-  Recommendation: the first, because it adds nothing the contract does not already say. The contract owner has to agree.
+- **Q1. Where does the year of a planned measure stand?** Settled by D6: in the option `installation_year` of every measure.
 - **Q2. Who starts the simulations?** Settled by D5: the backend starts one run per house of the plan, with the same plan and
   another calculation year each, and then the run for the costs.
-- **Q3. What size does a device have that is renewed at the end of its life within the plan's period?** Either the same as before,
-  or a new one for the house of that year. Recommendation: the same. A new size would be a new state for every renewal, with a
-  simulation of its own.
-- **Q4. What happens when one state fails?** Recommendation: the plan has no cost result and names the state; the finished states
-  are kept and can be shown, so a corrected plan does not start from the beginning.
+- **Q3. What size does a renewed device have?** Settled by D7: a new one for the house of that year.
+- **Q4. What happens when one state fails?** Settled by D8: the plan has no result.
 - **Q5. How long are requests per step still accepted?** Recommendation: until the backend has switched. A request without a
   calculation year is read as today: all its measures are applied, so there is one path in the code.
 
@@ -243,8 +249,11 @@ workstation with a warm cache, both at the same time.
 - **Q7. Who lists the shared parts of each measure?** Either the contract's `measures.yaml` or HiSim's capability document.
   Recommendation: the contract, because the frontend reads the wording of every option there. HiSim's own build fails when the list names a
   part HiSim has no price for.
-- **Q8. Which shared parts are asked at first?** Recommendation: three, the scaffold, a new finish where no measure of the plan is one, and taking
-  away the old part. Each further one is a question more for the user.
+- **Q8. Which shared parts are asked at first?** Settled by D9.
+- **Q9. How does the backend learn the year of a renewal that changes a size?** It starts one run per house at the same time, and the
+  years of renewals follow from the lifetimes in HiSim's price data, not from the plan. Recommendation: a short command takes the plan and
+  returns the years of its houses within seconds, and the backend starts one run for each. The alternative prices the smaller device and
+  keeps the energy use of the larger one, which was 1.7 % too high in the example of §1.
 
 ## 10. Beads
 

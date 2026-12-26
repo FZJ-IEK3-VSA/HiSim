@@ -113,7 +113,7 @@ def test_the_key_is_given_only_to_the_steps_that_simulate() -> None:
 
 def test_every_step_that_simulates_names_the_service_and_has_the_key() -> None:
     """Catches a job, a new one for example, whose households would be computed on the runner."""
-    assert len(Workflows.simulating_jobs()) == 9, "a job that simulates was added or lost: check it by the rules of the action"
+    assert len(Workflows.simulating_jobs()) == 7, "a job that simulates was added or lost: check it by the rules of the action"
     for name, job_name in Workflows.simulating_jobs():
         for step in Workflows.all()[name]["jobs"][job_name]["steps"]:
             for needed in Workflows.simulates(step):
@@ -139,7 +139,7 @@ def test_what_the_key_check_says_reaches_every_pytest() -> None:
             for variable, value in step["env"].items():
                 command = command.replace(f"${variable}", str(value))
             assert f"${{{{ steps.{key_check.get('id')}.outputs.pytest-args }}}}" in command, f"{name}/{job_name}/{step['name']}"
-    assert pytest_steps == 7, "the tests, the same and the full years and weeks in Pants, the files Pants leaves out, and the two steps of the assemblies' nightly tier"
+    assert pytest_steps == 6, "the tests, the same tests and the full years in Pants, the files Pants leaves out, and the two steps of the assemblies' nightly tier"
 
 
 def test_every_job_that_simulates_checks_the_key_first_and_uploads_its_count_before_the_cache_is_cleared() -> None:
@@ -170,9 +170,9 @@ def test_every_workflow_that_simulates_or_calls_one_that_does_ends_with_the_cap(
         callers = [job_name for job_name, job in workflow["jobs"].items() if job.get("uses") in called]
         if not callers and name not in simulating:
             continue
-        cap = workflow["jobs"]["lpg-profile-cap"]
+        cap = workflow["jobs"]["closing-checks" if name == "tests-pants" else "lpg-profile-cap"]
         assert set(simulating.get(name, []) + callers) <= set(cap["needs"]), name
-        assert cap["if"].startswith("always()"), name
+        assert cap["if"].startswith("always()") and cap["steps"][-1].get("if", "always()") == "always()", name
         assert cap["steps"][-1]["with"] == {"mode": "cap", "cap": "10" if "nightly" in name else "5"}, name
         # A called workflow leaves the counting to its caller, whose name github.workflow is then.
         assert ("workflow_call" in workflow[True]) == (f"github.workflow == '{workflow['name']}'" in cap["if"]), name

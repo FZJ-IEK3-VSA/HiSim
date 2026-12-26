@@ -568,14 +568,14 @@ def tank_insulation(stated: StatedLookup, key: str, planned: bool) -> Provenance
 def battery_present(
     stated: StatedLookup, key: str, planned_options: Optional[Mapping[str, Any]], present: bool
 ) -> ProvenanceSpec:
-    """Build provenance for ``imports.battery``, with which the energy manager comes and goes."""
+    """Build provenance for the presence of the battery."""
     sources: Dict[str, Any] = {key: stated(key)}
     if planned_options is not None:
         sources[f"{_measure_path('battery_system')}.options"] = dict(planned_options)
     rule = (
-        "Kept the battery and control imports because the house has a battery."
+        "The energy system has a battery because the house has one already or the package installs one."
         if present
-        else "Dropped the battery and control imports because the house has no battery."
+        else "The battery is left out because the house has none and the package installs none."
     )
     return ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, sources, rule)
 

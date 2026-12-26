@@ -90,7 +90,7 @@ class TestTheSpecs:
         zero = {measure_id for measure_id, spec in EconomicsOnly.SPECS.items() if spec.energy_effect is EnergyEffect.NONE}
 
         assert zero == self.ZERO_ENERGY
-        assert len(EconomicsOnly.SPECS) == 25
+        assert len(EconomicsOnly.SPECS) == 24
 
     def test_the_electricity_only_measures_change_energy_use(self) -> None:
         """Each is an economics-only measure whose effect can be missing; a zero-energy one would be named to no purpose."""

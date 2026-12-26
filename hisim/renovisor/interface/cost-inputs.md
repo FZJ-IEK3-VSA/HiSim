@@ -603,7 +603,7 @@ input lists, carried in the same versions because neither is released yet.
 | Document | Where | What |
 |---|---|---|
 | `result.json` | `partial_reasons` of the energy demand, the emissions and the self-sufficiency | the reason `energy_effect_not_simulated`, so the leaf is `PARTIAL`; its `source` names the measures |
-| `result.json` | `partial_reasons` of the figures of the rooms and their heating: `summer_heat_protection`, `comfort`, `underheating`, `generator_reach` but the generator's maximal supply | the same, for the measures that act there: all but `vehicles`, `other_electricity_generation` and `optimize_behaviour_for_self_consumption_of_pv`, which change the electricity only |
+| `result.json` | `partial_reasons` of the figures of the rooms and their heating: `summer_heat_protection`, `comfort`, `underheating`, `generator_reach` but the generator's maximal supply | the same, for the measures that act there: all but `vehicles` and `other_electricity_generation`, which change the electricity only |
 | `economics_result.json` | every `by_subject` row | `energy_effect_not_simulated`: `true` on the rows of such a measure, `false` on every other row; on the reference only a measure of stage 0 can be `true` |
 | `economics_result.json` | top level, after `unpriced_investment` | `energy_effect_not_simulated`: `null` without such a measure, else the measures and the figures that leave their effect out (`$defs/energyEffectNotSimulated`) |
 
@@ -647,13 +647,13 @@ energy use, the running costs and the CO2 from the next year on, for every `from
 **Which measures are not simulated today.** Nine change no energy use: `facade_surface`,
 `roof_covering` (without reflective paint), `consumer_unit`, `hygrothermal_assessment`,
 `ventilation_concept`, `wooden_beam_end_survey`, `airtightness_test`,
-`overheating_risk_assessment`, `electrical_grid_capacity_check`. Fifteen change it without
+`overheating_risk_assessment`, `electrical_grid_capacity_check`. Fourteen change it without
 HiSim simulating it: `window_shading`, `window_thermal_covers`, `ventilation_system`,
 `shallow_air_tightness_measures`, `diy_sealing_of_air_leaks`, `chimney_removal`,
 `dehumidifier`, `hydraulic_balancing`, `radiator_reflector_panels`, `low_energy_lighting`,
 `white_appliances`, `temperature_control_system`,
-`optimize_behaviour_for_self_consumption_of_pv`, `other_electricity_generation`,
-`external_foundation_insulation`. For three the options decide: `roof_covering` changes it with
+`other_electricity_generation`, `external_foundation_insulation`.
+`optimize_behaviour_for_self_consumption_of_pv` is simulated in a house with a heat pump only. For three the options decide: `roof_covering` changes it with
 reflective paint, `air_conditioners` is not simulated as an evaporative cooler, and `vehicles` when a car is charged at home, fully or partly
 (`charging_location` `home` or `mixed`). A combustion car and a car charged at `work` change
 nothing at the home's meter; an electric car that states no location counts as charged at home.

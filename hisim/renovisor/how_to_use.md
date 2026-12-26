@@ -716,7 +716,8 @@ generator for `heating_system`); the measure's other subjects there (the buffer)
 and keep their lifetimes and their later replacements at database prices. Grants on eligible cost
 follow the quote, lump sums do not. A quote is booked exactly as stated in its stage's year, never
 escalated, whatever year the stage starts in. A stage the plan does not have, a measure the stage does not carry out,
-`temperature_setpoints` (it costs nothing) and a second quote for one measure of one stage are
+`temperature_setpoints` (it costs nothing), a measure that buys nothing in the house of that stage (the use of surplus
+solar power beside a battery, which brings the energy manager) and a second quote for one measure of one stage are
 refused by name (`parameters.investment_overrides.*`, exit 2). The result echoes the quotes and
 marks each `by_subject` row's `investment_origin` (`reader_quote`, `included_in_reader_quote`,
 `request`, `cost_database`) with its `investment_source`. Every `subsidies[]` row carries
@@ -1026,6 +1027,8 @@ someone writing the sentence users will read.
 Every household is simulated as the precomputed `CHR01 Couple both at Work` profile, because the
 image ships no LoadProfileGenerator (decision D-C). The composer
 (`hisim/renovisor/composer.py`) builds no night setback,
-no energy management system without a battery and no electric vehicle, so these are all `not_implemented_yet`. Every
+and no electric vehicle, and a heat pump is all its energy manager can shift, so
+`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. With a heat pump and
+no photovoltaics it changes nothing and says so, and in a house without a heat pump it is `not_implemented_yet`. Every
 one of those is an entry in the list with a note, and the capability document announces them
 before a request is ever submitted.

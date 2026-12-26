@@ -136,7 +136,9 @@ class TestRoleWriter:
         kept = writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE)
         assert editor.has_import("battery") and editor.has_import("control")
         dropped = writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE)
-        assert not editor.has_import("battery") and not editor.has_import("control")
+        assert not editor.has_import("battery") and editor.has_import("control")
         assert kept != dropped and [edit.value for edit in edits[-2:]] == [kept, dropped]
+        writer.set_present(WriteRole.ENERGY_MANAGER_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE)
+        assert not editor.has_import("control")
         assert writer.target_of(WriteRole.BATTERY_PRESENT) == "imports.battery"
         assert writer.target_of(WriteRole.PV_POWER) == "imports.pv.instances.pv_system.power_in_watt"

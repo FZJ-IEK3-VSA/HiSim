@@ -50,6 +50,7 @@ from hisim.renovisor.constants import (
 )
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics_only import EconomicsOnly
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.grant_thickness import GrantDoor, GrantThickness
 from hisim.renovisor.inventory import InventoryPaths
@@ -1307,11 +1308,6 @@ class MeasureRegistry:
         if not stated:
             context.declare_no_target()
 
-    @classmethod
-    def optimize_behaviour_for_self_consumption_of_pv(cls, context: MeasureContext) -> None:
-        """Shift the household's loads into the sunshine; the twins have no EMS without a battery."""
-        context.effects.set("occupancy.pv_self_consumption_optimised", True)
-
     #: The target an economics-only measure's line names, which the translator's economics-only leaves name too.
     ECONOMICS_TARGET: ClassVar[str] = EconomicsOnly.TARGET
 
@@ -1339,8 +1335,7 @@ MeasureRegistry.BY_ID = EconomicsOnly.bind({
     "solar_thermal_system": MeasureRegistry.solar_thermal_system,
     "air_conditioners": AirConditioning.apply,
     "temperature_setpoints": MeasureRegistry.temperature_setpoints,
-    "optimize_behaviour_for_self_consumption_of_pv":
-        MeasureRegistry.optimize_behaviour_for_self_consumption_of_pv,
+    EnergyManagement.MEASURE: EnergyManagement.apply,
 })
 
 

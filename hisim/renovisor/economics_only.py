@@ -130,7 +130,7 @@ class EconomicsOnly:
     #: The measures that change how much electricity the home buys, generates or uses itself, and nothing in the rooms or
     #: their heating: the comfort and heating figures of a result are complete without them.
     ELECTRICITY_ONLY: ClassVar[FrozenSet[str]] = frozenset({
-        "vehicles", "other_electricity_generation", "optimize_behaviour_for_self_consumption_of_pv",
+        "vehicles", "other_electricity_generation",
     })
 
     #: The note of an option in :attr:`EconomicsOnlySpec.priced_by`.
@@ -167,8 +167,6 @@ class EconomicsOnly:
         "low_energy_lighting": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
         "white_appliances": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
         "temperature_control_system": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system",), None),
-        # A behaviour change: costless, its energy effect missing.
-        "optimize_behaviour_for_self_consumption_of_pv": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
         "other_electricity_generation": EconomicsOnlySpec(
             EnergyEffect.NOT_SIMULATED, ("rated_power_wind_in_watt", "rated_power_hydro_in_watt"), None
         ),

@@ -64,6 +64,7 @@ from hisim.renovisor.economics import (
     TwinEquipment,
     UnknownAge,
 )
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
@@ -1518,9 +1519,8 @@ class TestTheEquipmentTheHouseAlreadyHas:
             assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
             if equipment.measure_id is not None:
                 assert MeasureRegistry.function_for(equipment.measure_id) is not None, equipment
-            if equipment.part_of is not None:
-                assert MeasureRegistry.function_for(equipment.part_of) is not None, equipment
-                assert equipment.part_of in TwinEquipment.PART_OF_NOTES, equipment
+        for owner in (EnergyManagement.BATTERY, EnergyManagement.CONTROLS):
+            assert MeasureRegistry.function_for(owner.measure_id) is not None, owner
 
 
 def _battery_house(existing: bool, measure: bool) -> Dict[str, Any]:
@@ -1551,7 +1551,7 @@ class TestTheControllerIsPartOfTheBattery:
         """Kept or installed, it is declared costless to the engine and to the mapping report."""
         translated = _translated(_battery_house(existing, measure))
         controller = _controller(translated)
-        note = TwinEquipment.PART_OF_NOTES["battery_system"]
+        note = EnergyManagement.BATTERY.note
         assert translated.economic_context.costless_subjects == {
             controller: CostlessPart(reason=note, lifetime_of_asset_class=ComponentType.BATTERY)
         }

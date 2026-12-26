@@ -277,7 +277,6 @@ class TestWhatEachMeasureBuys:
             {"type_of_system": "smart_heating_control_system"},
             [("temperature_control_system", ComponentType.SMART_HEATING_CONTROLS, 1.0, Units.ANY, 1, False)],
         ),
-        "optimize_behaviour_for_self_consumption_of_pv": ({}, []),
         "other_electricity_generation": (
             {"rated_power_wind_in_watt": 2500, "rated_power_hydro_in_watt": 4000},
             [("other_electricity_generation.wind", ComponentType.WINDTURBINE, 2.5, Units.KILOWATT, 1, False),

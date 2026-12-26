@@ -126,6 +126,7 @@ class WriteRole(str, Enum):
     PV_TILT = "pv.tilt"
 
     BATTERY_PRESENT = "battery.present"
+    ENERGY_MANAGER_PRESENT = "energy_manager.present"
     BATTERY_CAPACITY = "battery.capacity_in_kwh"
     BATTERY_POWER = "battery.power_in_watt"
 
@@ -313,7 +314,8 @@ class ComposedRoleTable:
     PRESENCE_IMPORTS: ClassVar[Mapping[WriteRole, Tuple[str, Tuple[str, ...], str, str]]] = MappingProxyType(
         {
             WriteRole.PV_PRESENT: ("pv", ("pv",), "present", "absent"),
-            WriteRole.BATTERY_PRESENT: ("battery", ("battery", "control"), "present", "absent"),
+            WriteRole.BATTERY_PRESENT: ("battery", ("battery",), "present", "absent"),
+            WriteRole.ENERGY_MANAGER_PRESENT: ("control", ("control",), "present", "absent"),
         }
     )
 

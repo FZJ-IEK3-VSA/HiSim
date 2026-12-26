@@ -11,11 +11,11 @@ of the imported assemblies and the config blocks of the site's components, remov
 does not have, dumps the file with the format's own canonical emitter and loads the dumped text back as a structural
 self-check.
 
-What the assemblies lack -- a night setback, an energy manager without a battery, a car -- is ``not_implemented_yet`` with a note.
+What the assemblies lack -- a night setback, a car -- is ``not_implemented_yet`` with a note.
 
 What may be written after that is deliberately narrow: a component's configuration values, the arguments of a named
 constructor, an assembly's declared parameters within their ranges, the other type of the same boiler, and leaving out
-the array or the battery with its energy manager. Authoring an ``inputs`` item, a ``sizing_sources`` block or a
+the array or the battery and the energy manager. Authoring an ``inputs`` item, a ``sizing_sources`` block or a
 component entry is forbidden, because those are the reviewed content of the templates and assemblies and a library that
 writes them has quietly become a second, untested system description. :class:`ImportRule` is that rule as a check rather
 than as a promise, and it runs on every translation.
@@ -37,6 +37,7 @@ from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, 
 from hisim.renovisor.apply_types import RatingLine, RoomSetPoint
 from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
 from hisim.renovisor.cooling import AirConditioning
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
@@ -1798,7 +1799,7 @@ def _comfort(state: _TranslationState) -> None:
 
 
 def _devices(state: _TranslationState) -> None:
-    """Write the devices -- the array, the battery, the collector, the air conditioner -- and report the travel routes.
+    """Write the array, the battery, the collector, the air conditioner and the energy manager, and report the travel routes.
 
     The household's cars are the stage-0 occurrence ``vehicles`` (contract ``7df3b02``), reported
     with every other listed occurrence; the travel routes that would drive them are listed here.
@@ -1807,6 +1808,7 @@ def _devices(state: _TranslationState) -> None:
     _battery(state)
     _solar_thermal(state)
     AirConditioning.translate(state)
+    EnergyManagement.translate(state)
     if state.present(InventoryPaths.TRAVEL_ROUTE_SET):
         state.listed(InventoryPaths.TRAVEL_ROUTE_SET, state.stated(InventoryPaths.TRAVEL_ROUTE_SET))
 
@@ -1906,8 +1908,8 @@ def _report_installed_arrays(state: _TranslationState, installation: PvInstallat
 def _absent_device(state: _TranslationState, key: str, value: Any, target: str, what: str) -> None:
     """Report a device the house does not have: ``used`` where the building states ``none``, ``defaulted`` where nobody has said.
 
-    ``none`` is a statement the translator acts on -- it leaves out the array, leaves out the battery with its energy
-    manager, composes the house without a collector -- so its line is ``used``; null and an absent key say
+    ``none`` is a statement the translator acts on -- it leaves out the array, leaves out the battery,
+    composes the house without a collector -- so its line is ``used``; null and an absent key say
     nothing, and the line is the default taken (§4).
     """
     if state.stated(key) == InventorySchema.NOT_PERFORMED:
@@ -1945,28 +1947,23 @@ def _report_roof_face(state: _TranslationState, record: Mapping[str, Any], note:
 
 
 def _battery(state: _TranslationState) -> None:
-    """Size the battery, or leave it out with its energy manager when the house has none.
-
-    Without them the meter sees the array and the household directly.
-    """
+    """Size the battery, or leave it out when the house has none."""
     battery = state.house.battery
     key = InventoryPaths.occurrence("battery_system")
     planned_bat = state.planned_options("battery_system")
     if battery is None:
         chosen = state.writer.set_present(
             WriteRole.BATTERY_PRESENT, False, source=key,
-            note="the house has no battery, so the meter sees the array and the household directly",
+            note="the house has no battery",
             provenance=write_provenance.battery_present(state.stated, key, planned_bat, present=False),
         )
         _absent_device(
             state, key, chosen, state.writer.target_of(WriteRole.BATTERY_PRESENT),
-            "no battery, so the electricity management is the plain meter rather than the base file's energy "
-            "management system with a battery",
+            "no battery, so the battery import is dropped from the energy system",
         )
         return
     state.writer.set_present(
-        WriteRole.BATTERY_PRESENT, True, source=key,
-        note="the house has a battery, so the energy management system runs with one",
+        WriteRole.BATTERY_PRESENT, True, source=key, note="the house has a battery",
         provenance=write_provenance.battery_present(state.stated, key, planned_bat, present=True),
     )
     replaced = _writes(state, HousePaths.BATTERY)

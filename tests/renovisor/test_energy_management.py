@@ -118,7 +118,8 @@ class TestWhichHousesHaveOne:
         assert Houses.MANAGER in report["costless_subjects"]
         assert not report["energy_effect_not_simulated"]
         if in_plan:
-            [line] = report["measures"]
+            assert len(report["measures"]) == 1
+            line = report["measures"][0]
             assert (line["status"], line["note"]) == (ReportStatus.APPROXIMATED.value, EnergyManagement.CONTROLS_NOTE)
             assert report["subjects"][Houses.MANAGER] == EnergyManagement.CONTROLS_MEASURE
         else:
@@ -227,7 +228,9 @@ class TestTheReport:
         assert "no surplus" not in entry["rule"]
 
     @pytest.mark.parametrize(
-        "battery, reason", [(None, "the house has a heat pump, photovoltaics and the measure"), (Houses.BATTERY, "the house has a battery")], ids=["no battery", "battery"]
+        "battery, reason",
+        [(None, "the house has a heat pump, photovoltaics and the measure"), (Houses.BATTERY, "the house has a battery")],
+        ids=["no battery", "battery"],
     )
     def test_a_present_energy_manager_is_explained_by_what_brings_it(self, battery: Optional[Mapping[str, Any]], reason: str) -> None:
         """The rule names the battery where the house has one, and else the measure."""

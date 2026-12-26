@@ -9,7 +9,7 @@ from hisim.simulationparameters import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
 
 
-class PostProcessingDataTransfer:  # noqa: too-few-public-methods
+class PostProcessingDataTransfer:
     """Bundles simulation results and metadata for post-processing routines.
 
     Holds references (not copies) to the simulation's result DataFrames,

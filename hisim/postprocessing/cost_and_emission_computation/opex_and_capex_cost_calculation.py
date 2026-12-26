@@ -177,10 +177,10 @@ def opex_calculation(
         # Summarize total values
         # Opex values are strictly float (None entries are filtered out above),
         # so no defensive isinstance checks are needed here.
-        for group in total_summary:  # pylint: disable=consider-using-dict-items
-            for key in total_summary[group]:
+        for group, group_totals in total_summary.items():
+            for key in group_totals:
                 value = round(totals_per_building[group][key], 2)
-                total_summary[group][key] += value
+                group_totals[key] += value
 
     # Final total rows
 
@@ -429,14 +429,14 @@ def capex_calculation(
             )
 
         # Summarize total values
-        for group in total_summary:  # pylint: disable=consider-using-dict-items
-            for key in total_summary[group]:
+        for group, group_totals in total_summary.items():
+            for key in group_totals:
                 value = totals_per_building[group][key]
                 if isinstance(value, float):
                     value = round(value, 2)
                 else:
                     continue
-                _accumulate_capex(total_summary[group], key, value)
+                _accumulate_capex(group_totals, key, value)
 
     # Final total rows
     only_heatpump_dict = _capex_only_heatpump(

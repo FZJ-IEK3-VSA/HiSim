@@ -613,7 +613,7 @@ def test_cluster_house_for_several_time_resolutions():
 
 def run_cluster_house(
     seconds_per_timestep: int, yearly_result_dict: Dict, opex_consumptions_dict: Dict, run_id: str
-) -> Tuple[Dict, Dict]:  # noqa: too-many-statements
+) -> Tuple[Dict, Dict]:
     """The test should check if a normal simulation works with the electricity grid implementation."""
 
     # =========================================================================================================================================================

@@ -38,7 +38,7 @@ class CarpetXAxis:
     title: str
 
 
-class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
+class Carpet(Chart, ChartFontsAndSize):
     """Class for carpet plots."""
 
     def __init__(
@@ -236,7 +236,7 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         return self.filepath2
 
 
-class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
+class Line(Chart, ChartFontsAndSize):
     """Makes a line chart."""
 
     # @utils.measure_memory_leak
@@ -321,7 +321,7 @@ class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         return self.filepath2
 
 
-class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
+class BarChart(Chart, ChartFontsAndSize):
     """Makes the monthly bar chart of one output: twelve bars, January to December.
 
     The y axis names the quantity and how a bar was formed from the month's time steps, by the

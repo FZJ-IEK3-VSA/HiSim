@@ -187,7 +187,7 @@ def _extract_building_results(my_building: building.Building) -> BuildingUValueR
 @utils.measure_execution_time
 def test_house_with_idealized_electric_heater_for_testing_u_values(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Test building U-values against TABULA reference values.
 
     This test runs the simulation twice:

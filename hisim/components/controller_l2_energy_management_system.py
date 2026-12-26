@@ -994,7 +994,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 f" Got {len(self.inputs_sorted)}, {len(self.component_types_sorted)}, and {len(self.outputs_sorted)}. "
                 "Make sure all inputs have the same source weight as the corresponding output! "
                 "Please check all your default and manual connections. \n"
-                f"Inputs: {[input.fullname for input in self.inputs_sorted]} \n"
+                f"Inputs: {[inp.fullname for inp in self.inputs_sorted]} \n"
                 f"Outputs: {[output.full_name for output in self.outputs_sorted]} \n"
             )
         self.battery_charging_limit_inputs = self.pair_battery_charging_limit_inputs(

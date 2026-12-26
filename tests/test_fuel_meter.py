@@ -45,7 +45,7 @@ PATH: str = "../system_setups/household_for_test_fuel_meter.py"
 @pytest.mark.extendedbase
 def test_house(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Integration test for FuelMeter with an oil boiler heating system.
 
     Builds a complete household simulation including weather, PV, building,

@@ -8,7 +8,7 @@ agents alike, and reviews check it. Code style, including the docstrings of test
 
 Before a change counts as done, on the files it touches:
 
-1. **The checks of `system_docs/coding_style.md` §8**: flake8, pylint with `pylintrc-critical-only`, the three
+1. **The checks of `system_docs/coding_style.md` §8**: ruff, prospector, pylint with `pylintrc-critical-only`, the three
    mypy runs and `semgrep --config .semgrep/ --error hisim/`.
 2. **The targeted tests**: the test files of the changed modules, plus every test file that imports them
    (`grep -rl <module> tests/`), with `pytest <files> -n 8 -q`. Once before pushing, the `base` set:

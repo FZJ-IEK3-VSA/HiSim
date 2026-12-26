@@ -4,7 +4,8 @@
 Pants runs a test in a sandbox that holds only its declared files, without the ``.git`` directory and without mypy. A test
 that scans the whole repository, such as the check of the file sizes, or needs one of the two cannot run there and
 carries the tag ``repo_lint`` in its BUILD file. So do the two tests of the LoadProfileGenerator, which need the program
-or the real service: Pants would answer from its cache, which proves nothing about either. The workflow ``tests (pants)`` runs these files in a job of their own, with the list this script prints::
+or the real service: Pants would answer from its cache, which proves nothing about either. The workflow ``tests
+(pants)`` runs these files in a job of their own, with the list this script prints::
 
     python scripts/ci_repository_tests.py
     pytest $(python scripts/ci_repository_tests.py)

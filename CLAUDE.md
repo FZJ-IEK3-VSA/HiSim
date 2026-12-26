@@ -70,11 +70,12 @@ the tests do. Simulation parameters are `*.simulation.yaml` in `simulation_param
 How code is designed, written and documented, and the form of commit messages and PR descriptions:
 `system_docs/coding_style.md`.
 ```bash
-flake8 hisim tests
+ruff check .                       # the rules are in pyproject.toml
+prospector hisim/ tests/           # what ruff cannot check (.prospector.yml)
 mypy hisim/                        # uses mypy.ini
 ```
 
-Line length: 170 characters (black in `pyproject.toml`, pylint in `.pylintrc`; system_docs/coding_style.md).
+Line length: 170 characters (black and ruff in `pyproject.toml`, pylint in `pylintrc-critical-only`; system_docs/coding_style.md).
 
 ### Optional environment variables
 Set in a `.env` file in the repo root or as system env vars:

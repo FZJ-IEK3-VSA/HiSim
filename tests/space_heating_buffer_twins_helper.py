@@ -135,7 +135,7 @@ class BufferTwins:
         """
         source = cls.ROOT / "energy_systems" / f"{name}.energy_system.yaml"
         model = yaml.safe_load(source.read_text(encoding="utf-8"))
-        if name.split(".")[0] not in cls.NEEDS_THE_LOAD_PROFILE_GENERATOR:
+        if name.split(".", maxsplit=1)[0] not in cls.NEEDS_THE_LOAD_PROFILE_GENERATOR:
             for entry in model["components"].values():
                 if str(entry.get("class", "")).endswith("LpgHousehold"):
                     entry.setdefault("config", {})["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"

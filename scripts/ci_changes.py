@@ -107,7 +107,7 @@ NON_GOLDEN_PATTERNS: Tuple[str, ...] = (
     ".semgrep/**",
     "pylintrc*",
     "mypy*.ini",
-    ".prospector.yaml",
+    ".prospector.yml",
     ".bandit.yml",
     ".readthedocs.yaml",
     "pytest.ini",
@@ -140,7 +140,7 @@ NON_RENOVISOR_PATTERNS: Tuple[str, ...] = (
     ".semgrep/**",
     "pylintrc*",
     "mypy*.ini",
-    ".prospector.yaml",
+    ".prospector.yml",
     ".bandit.yml",
     ".readthedocs.yaml",
     "pytest.ini",
@@ -183,7 +183,7 @@ NON_DOCS_PATTERNS: Tuple[str, ...] = (
     ".semgrep/**",
     "pylintrc*",
     "mypy*.ini",
-    ".prospector.yaml",
+    ".prospector.yml",
     ".bandit.yml",
     "pytest.ini",
     ".github/workflows/quality.yml",
@@ -212,7 +212,7 @@ WORKED_EXAMPLE_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/worked-examples.yml",
 )
 
-#: Paths that cannot affect Python static analysis (mypy, pylint, prospector, config-attrs, semgrep).
+#: Paths that cannot affect Python static analysis (mypy, pylint, ruff, prospector, config-attrs, semgrep).
 NON_QUALITY_PATTERNS: Tuple[str, ...] = (
     *METADATA_ONLY_PATTERNS,
     "roadmap/*",

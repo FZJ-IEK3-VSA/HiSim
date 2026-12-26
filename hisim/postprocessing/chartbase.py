@@ -208,7 +208,7 @@ class AxisUnit:
         return float(finite.max()) if finite.size else 0.0
 
 
-class Chart:  # noqa: too-few-public-methods
+class Chart:
     """Parent class for plots to be exported."""
 
     months_abbrev_uppercase = [

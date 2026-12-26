@@ -178,9 +178,11 @@ def parse_tree(path: Path) -> Optional[ast.Module]:
 
 
 def build_registry(trees: Dict[Path, ast.Module]) -> Dict[str, List[ClassInfo]]:
-    """Index every class in the tree by name. Names can collide across modules, so a name
-    maps to a list and lookups take the union of all definitions -- conservative, i.e. it
-    can only suppress findings, never invent them."""
+    """Index every class in the tree by name.
+
+    Names can collide across modules, so a name maps to a list and lookups take the union
+    of all definitions -- conservative, i.e. it can only suppress findings, never invent them.
+    """
     registry: Dict[str, List[ClassInfo]] = {}
     for tree in trees.values():
         for node in ast.walk(tree):

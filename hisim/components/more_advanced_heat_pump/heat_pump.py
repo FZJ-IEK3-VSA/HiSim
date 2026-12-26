@@ -3017,6 +3017,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             conditions: The step's temperatures, with the return and both the raised and the unraised set point.
             timers: How long the machine has been heating before this step.
             part_load_ratio: The fraction of the step the space-heating charge runs, from 0 to 1.
+            frost_capacity_and_cop_factor: Dimensionless frost derating factor applied to compressor capacity and COP.
 
         Returns:
             The step's powers, outlet and flow.
@@ -3083,6 +3084,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             conditions: The step's temperatures, with the hot-water return and set temperature.
             timers: How long the machine has been heating before this step.
             part_load_ratio: The fraction of the step the hot-water charge runs at full load, from 0 to 1.
+            frost_capacity_and_cop_factor: Dimensionless frost derating factor applied to compressor capacity and COP.
 
         Returns:
             The step's powers, outlet and flow.
@@ -3168,6 +3170,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             conditions: The step's temperatures, with the hot-water return and both supply set temperatures.
             timers: How long the machine has been heating before this step, for its start-up share.
             part_load_ratio: The fraction of the step the charge runs at full load, from 0 to 1.
+            frost_capacity_and_cop_factor: Dimensionless frost derating factor applied to compressor capacity and COP.
 
         Returns:
             The step's powers, outlet and flow.

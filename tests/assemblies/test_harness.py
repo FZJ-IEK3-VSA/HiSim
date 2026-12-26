@@ -1185,7 +1185,7 @@ def test_an_error_raised_while_handling_a_refusal_is_no_refusal() -> None:
         try:
             raise ConfigurationRefusedError("refused")
         except ConfigurationRefusedError:
-            raise RuntimeError("crashed while handling it")  # pylint: disable=raise-missing-from
+            raise RuntimeError("crashed while handling it")  # noqa: B904  # intentional implicit chaining for refusal_in test
     except RuntimeError as error:
         assert refusal_in(error) is None
     refusal = ConfigurationRefusedError("refused")

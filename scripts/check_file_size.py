@@ -72,7 +72,7 @@ def _byte_column(line: str, character_column: int) -> int:
 
 
 def _split_python_lines(source: str) -> List[str]:
-    """Split source on newline boundaries matching Python's ``tokenize``/``ast`` (not ``\\x0c``/Unicode breaks)."""
+    r"""Split source on newline boundaries matching Python's ``tokenize``/``ast`` (not ``\x0c``/Unicode breaks)."""
     return [line.rstrip("\r") for line in source.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
 
 

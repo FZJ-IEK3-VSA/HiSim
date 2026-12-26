@@ -1359,7 +1359,7 @@ class ProbeSet:
             if not isinstance(value, (Mapping, list)):
                 inventory.update(cls.VALUE_PRELUDE.get((own, value), {}))
         if path.startswith("package.measures[id="):
-            measure_id = path[len("package.measures[id="):].split("]")[0]
+            measure_id = path[len("package.measures[id="):].split("]", maxsplit=1)[0]
             name = path.rsplit(".", 1)[1]
             band = cls.COST_BANDS.get(name, cls.COST_BANDS[""])
             measures = [{**cls.package(measure_id), "cost": dict(band)}]
@@ -1411,7 +1411,7 @@ class ProbeSet:
         elif block == InventoryPaths.APPLICANT:
             applicant[rest] = value
         elif path.startswith("package.measures[id=") and measures is not None:
-            measure_id = path[len("package.measures[id="):].split("]")[0]
+            measure_id = path[len("package.measures[id="):].split("]", maxsplit=1)[0]
             _write(next(entry for entry in measures if entry["id"] == measure_id), path.split("].", 1)[1], value)
         else:
             raise ValueError(f"a field probe cannot write {path}")
@@ -1501,7 +1501,7 @@ class ProbeSet:
         (:meth:`Bounds.of_item`), a step inside an exclusive one.
         """
         item = f"{measure_id}.{name}"
-        option = CatalogueTable.option(measure_id, name.split(".")[0])
+        option = CatalogueTable.option(measure_id, name.split(".", maxsplit=1)[0])
         spec = option
         if option is not None and "." in name:
             spec = next((field_spec for field_spec in option.fields or () if field_spec.name == name.split(".")[1]), None)

@@ -445,7 +445,7 @@ class FakeJudgeServer:
                 self.end_headers()
                 self.wfile.write(encoded)
 
-            def log_message(self, format: str, *args: object) -> None:  # pylint: disable=redefined-builtin  # BaseHTTPRequestHandler names the argument format
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002  # BaseHTTPRequestHandler names the argument format
                 """Keep the test output free of HTTP access log lines."""
                 del format, args
 

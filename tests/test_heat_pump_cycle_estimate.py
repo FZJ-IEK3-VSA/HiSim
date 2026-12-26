@@ -394,7 +394,7 @@ class Sizing:
 
 
 def test_the_buffer_contributes_its_heat_capacity_and_the_controller_reads_it() -> None:
-    """The buffer of 389.04 l contributes 1.613 MJ/K; the controller resolves to it and to the heat pump's 600 s times.
+    """The buffer of 415.20 l (50 l/kW of the defrost-margined 8.30 kW machine) contributes 1.722 MJ/K; the controller reads it.
 
     Catches a fact that is not declared, computed from the wrong volume, or not bound to the controller's sized field.
     """
@@ -403,7 +403,7 @@ def test_the_buffer_contributes_its_heat_capacity_and_the_controller_reads_it() 
         seed=Sizing.SEED,
     )
     volume_in_liter = buffer.volume_heating_water_storage_in_liter
-    assert volume_in_liter == pytest.approx(389.04)
+    assert volume_in_liter == pytest.approx(415.20)
     assert SimpleHotWaterStorageConfig.sizing_facts(buffer, SizingContext()) == {
         "storage_heat_capacity_in_joule_per_kelvin": volume_in_liter * 0.992 * 4180.0
     }

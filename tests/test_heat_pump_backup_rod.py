@@ -26,7 +26,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatP
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
-from hisim.config import SizingContext
+from hisim.config import SizingContext, concrete
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 from hisim.simulationparameters import SimulationParameters
 from tests.test_heat_pump_dhw_controller import dhw_controller_with_fake_inputs
@@ -740,18 +740,19 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
 class TestTheRodsSize:
     """The sizing law of ``heating_rod_rated_electrical_power_in_watt``."""
 
-    #: The building's heating load in W and the rod's rated power the law gives, in W.
-    ROWS: ClassVar[List[Tuple[float, float]]] = [(16000.0, 9000.0), (9000.0, 9000.0), (6000.0, 6000.0)]
+    #: The building's heating load in W and whether the 9 kW element cap binds (True) or the machine's rated power does.
+    ROWS: ClassVar[List[Tuple[float, bool]]] = [(16000.0, True), (9000.0, True), (6000.0, False)]
 
-    @pytest.mark.parametrize(("heating_load_in_watt", "rated_electrical_power_in_watt"), ROWS)
+    @pytest.mark.parametrize(("heating_load_in_watt", "capped_at_nine_kilowatt"), ROWS)
     def test_nine_kilowatts_at_most_the_machines_thermal_power(
-        self, heating_load_in_watt: float, rated_electrical_power_in_watt: float
+        self, heating_load_in_watt: float, capped_at_nine_kilowatt: bool
     ) -> None:
         """Catches a rod larger than the machine it backs up, or a default other than the 9 kW element class."""
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
             SizingContext(heating_load_in_watt=heating_load_in_watt, heating_reference_temperature_in_celsius=-7.0)
         )
-        assert config.heating_rod_rated_electrical_power_in_watt == rated_electrical_power_in_watt
+        expected = 9000.0 if capped_at_nine_kilowatt else float(concrete(config.set_thermal_output_power_in_watt))
+        assert config.heating_rod_rated_electrical_power_in_watt == pytest.approx(expected, rel=1e-12)
 
     def test_a_stated_rod_is_kept(self) -> None:
         """A preset or request that states the rod keeps it: 3 kW stays 3 kW beside a 16 kW machine."""

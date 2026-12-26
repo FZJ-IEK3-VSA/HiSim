@@ -204,6 +204,11 @@ class SelectsNothing:
         "what this value states; the value selects nothing"
     )
 
+    #: The note on a planned ``solar_thermal_system`` measure entry in ``mapping_report.json`` (spec D12).
+    SOLAR_THERMAL_BIVALENT_CYLINDER_NOTE: ClassVar[str] = (
+        "includes the bivalent stratified hot-water cylinder (StratifiedDHWStorage), replacing the existing cylinder"
+    )
+
     @classmethod
     def hot_water_supply(cls, supply: Any) -> str:
         """Return the sentence of one hot-water supply the list does not carry."""

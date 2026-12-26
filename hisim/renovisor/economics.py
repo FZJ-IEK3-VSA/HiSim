@@ -40,7 +40,7 @@ a reviewed constant of :mod:`hisim.renovisor.constants`.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart, EconomicContext
@@ -161,25 +161,15 @@ class RealizedTwin:
             return None if facts is None or facts.is_not_installed() else facts
         return None
 
-    def cost_facts(self, component_class: str) -> Optional[Tuple[str, ComponentCostFacts]]:
-        """The component of one class and its cost facts, as the cost adapter extracts them.
-
-        Args:
-            component_class: A key of :attr:`~hisim.economics.adapter.FactsExtractors.BY_CLASS_NAME`.
-
-        Returns:
-            ``(component name, facts)`` for the first component of that class, or ``None`` when the
-            twin has none, when the adapter prices no variant of it
-            or when it is configured at zero size, i.e. not installed.
-        """
-        extractor = FactsExtractors.BY_CLASS_NAME[component_class]
-        for name, class_name, config in self.components:
-            if class_name != component_class:
-                continue
-            facts = extractor(config)
-            if facts is None or facts.is_not_installed():
-                return None
-            return name, facts
+    def cost_facts(self, component_class: Union[str, Sequence[str]]) -> Optional[Tuple[str, ComponentCostFacts]]:
+        """The component of one class (or first matching class) and its cost facts, as the cost adapter extracts them."""
+        for target_class in (component_class,) if isinstance(component_class, str) else component_class:
+            extractor = FactsExtractors.BY_CLASS_NAME[target_class]
+            for name, class_name, config in self.components:
+                if class_name == target_class:
+                    facts = extractor(config)
+                    if facts is not None and not facts.is_not_installed():
+                        return name, facts
         return None
 
 
@@ -1331,7 +1321,7 @@ class EconomicContextBuilder:
             return []
         assets = []
         for equipment in TwinEquipment.ALL:
-            found = self._baseline_twin.cost_facts(equipment.component_class)
+            found = self._baseline_twin.cost_facts(equipment.all_component_classes())
             if found is None:
                 continue
             component, facts = found
@@ -1339,10 +1329,10 @@ class EconomicContextBuilder:
             removed = ""
             # Part of a device's system (the battery's controller, #77): replaced when the device
             # is, dated as the device is, and costing nothing when it is written off.
-            replacing_measure = equipment.measure_id or equipment.part_of
-            if replacing_measure in self._measure_ids:
+            replacing_measure = equipment.replacing_measure(self._measure_ids)
+            if replacing_measure is not None:
                 plan_twin = self._plan_twin if self._plan_twin is not None else self._baseline_twin
-                successor = plan_twin.cost_facts(equipment.component_class)
+                successor = plan_twin.cost_facts(equipment.all_component_classes())
                 if successor is not None:
                     replaced = [successor[1].asset_class]
                 else:
@@ -1893,10 +1883,10 @@ class EconomicContextBuilder:
         if self._plan_twin is None:
             return
         for equipment in TwinEquipment.ALL:
-            measure_id = equipment.measure_id or equipment.part_of
-            installed = self._plan_twin.cost_facts(equipment.component_class) if measure_id in self._measure_ids else None
+            measure_id = equipment.replacing_measure(self._measure_ids)
+            installed = self._plan_twin.cost_facts(equipment.all_component_classes()) if measure_id is not None else None
             if installed is not None and measure_id is not None:
-                result.subjects[installed[0]] = measure_id
+                equipment.record_subject(installed, measure_id, self._measure_ids, result.subjects, result.costless_subjects, result.subject_notes)
 
     #: Percent in a whole, for turning a battery's state of health into a share.
     PERCENT: ClassVar[float] = 100.0
@@ -1952,7 +1942,7 @@ class EconomicContextBuilder:
         for equipment in TwinEquipment.ALL:
             if equipment.part_of is None:
                 continue
-            installed = self._plan_twin.cost_facts(equipment.component_class)
+            installed = self._plan_twin.cost_facts(equipment.all_component_classes())
             if installed is None:
                 continue
             subject = installed[0]

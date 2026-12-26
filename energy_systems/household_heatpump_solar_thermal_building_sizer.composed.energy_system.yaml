@@ -90,7 +90,7 @@ imports:
     assembly: heating/solar_thermal
   dhw:
     order: 15
-    assembly: dhw/indirect_cylinder
+    assembly: dhw/stratified_cylinder
     bind: {circuit: heating.dhw}
   pv:
     order: 5

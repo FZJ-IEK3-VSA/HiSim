@@ -1,7 +1,7 @@
 """Static asset-class lookup tables mapping RenoVisor vocabulary to HiSim cost-database classes."""
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Optional, Tuple
+from typing import AbstractSet, ClassVar, Dict, List, Optional, Tuple
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.loadtypes import ComponentType, GasSupply, Units
@@ -325,12 +325,69 @@ class TwinEquipment:
             part_of: The device measure whose system the equipment is part of, or ``None``: such
                 equipment costs nothing of its own and carries that measure's id where the
                 package carries the measure out.
+            additional_component_classes: Alternative HiSim component class names for the same
+                equipment role across twins (e.g. ``StratifiedDHWStorage`` beside
+                ``SimpleDHWStorage``).
+            additional_measure_ids: Further catalogue measures that replace this equipment, taking
+                precedence over ``measure_id`` when both appear in the same package (e.g.
+                ``solar_thermal_system`` installs the bivalent stratified cylinder over
+                ``hot_water_system``, spec D12).
         """
 
         component_class: str
         measure_id: Optional[str]
         dated_by: Optional[str]
         part_of: Optional[str] = None
+        additional_component_classes: Tuple[str, ...] = ()
+        additional_measure_ids: Tuple[str, ...] = ()
+
+        def all_component_classes(self) -> Tuple[str, ...]:
+            """Return every HiSim component class name standing for this equipment role."""
+            return (self.component_class, *self.additional_component_classes)
+
+        def all_measure_ids(self) -> Tuple[str, ...]:
+            """Return every replacing catalogue measure id in priority order."""
+            measures = list(self.additional_measure_ids)
+            if self.measure_id is not None:
+                measures.append(self.measure_id)
+            return tuple(measures)
+
+        def replacing_measure(self, active_measures: AbstractSet[str]) -> Optional[str]:
+            """Return the active measure that replaces this equipment, or ``None`` when kept."""
+            if self.part_of is not None:
+                return self.part_of if self.part_of in active_measures else None
+            for measure_id in self.all_measure_ids():
+                if measure_id in active_measures:
+                    return measure_id
+            return None
+
+        def superseded_measures(self, active_measures: AbstractSet[str]) -> Tuple[str, ...]:
+            """Return other active replacing measures superseded by :meth:`replacing_measure`."""
+            winner = self.replacing_measure(active_measures)
+            if winner is None:
+                return ()
+            return tuple(
+                measure_id
+                for measure_id in self.all_measure_ids()
+                if measure_id != winner and measure_id in active_measures
+            )
+
+        def record_subject(
+            self,
+            installed: Tuple[str, object],
+            winner: str,
+            active_measures: AbstractSet[str],
+            subjects: Dict[str, Optional[str]],
+            costless_subjects: List[str],
+            subject_notes: Dict[str, str],
+        ) -> None:
+            """Stamp the installed equipment with *winner* and mark superseded measures costless."""
+            subjects[installed[0]] = winner
+            for superseded in self.superseded_measures(active_measures):
+                subjects[superseded] = superseded
+                if superseded not in costless_subjects:
+                    costless_subjects.append(superseded)
+                subject_notes[superseded] = TwinEquipment.SUPERSEDED_MEASURE_NOTES[(superseded, winner)]
 
     #: The note a piece of equipment that is part of a device's system carries, by that device's
     #: measure (renovisorissues #77).
@@ -342,10 +399,25 @@ class TwinEquipment:
         ),
     }
 
+    #: Note for an active replacing measure superseded by another measure buying the same
+    #: equipment in the same package, keyed by ``(superseded_measure_id, winning_measure_id)``.
+    SUPERSEDED_MEASURE_NOTES: ClassVar[Dict[Tuple[str, str], str]] = {
+        ("hot_water_system", "solar_thermal_system"): (
+            "the package also carries solar_thermal_system, which installs the bivalent stratified "
+            "hot-water cylinder; hot_water_system buys no second cylinder"
+        ),
+    }
+
     #: Every row, in the order the register lists them.
     ALL: ClassVar[Tuple["TwinEquipment.Equipment", ...]] = (
         Equipment(component_class="SimpleHotWaterStorage", measure_id="heating_system", dated_by="heating"),
-        Equipment(component_class="SimpleDHWStorage", measure_id="hot_water_system", dated_by="heating"),
+        Equipment(
+            component_class="SimpleDHWStorage",
+            measure_id="hot_water_system",
+            dated_by="heating",
+            additional_component_classes=("StratifiedDHWStorage",),
+            additional_measure_ids=("solar_thermal_system",),
+        ),
         Equipment(component_class="HeatDistribution", measure_id="heat_distribution_system", dated_by="heating"),
         Equipment(component_class="ElectricityMeter", measure_id=None, dated_by=None),
         Equipment(component_class="GasMeter", measure_id=None, dated_by=None),

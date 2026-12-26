@@ -23,7 +23,9 @@ owner to its receiver, and each end's port lists the loop's three outputs; an in
 reads); every breach of the loop rules;
 every meter with what it publishes, the ports it reads and whether the two agree; every unmetered port; every
 unlinked port; every undeclared component; and every exempt component with its reason. Its ``statistics.loops``
-lists every resolved fluid loop's flow-weighted temperatures and the hours above the emitter's design supply. Beside it,
+lists every resolved fluid loop's flow-weighted temperatures and the hours above the emitter's design supply; its
+``statistics.states`` the runtime, yield, temperatures or cycles of every output a component tagged with a
+:class:`~hisim.energy_port.StatisticTag`, and its ``statistics.site`` the coldest day of the run. Beside it,
 ``energy_sankeys/`` holds ``energy_sankey.json`` (every view's nodes and links: ``overall``, the connected graph, and
 one filter per carrier, every edge of each, and, when the run has cooling, the explicit multi-carrier
 ``cooling_subsystem`` view of :meth:`~.sankey.SankeyDiagram.cooling_links`, which keeps the cooling electricity and
@@ -43,6 +45,7 @@ import json
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, TypedDict
 
+import numpy as np
 import pandas as pd
 
 from hisim import loadtypes as lt, log
@@ -230,65 +233,84 @@ class EnergyBalanceReport:
             },
         }
 
+    def tagged_series(self) -> List[Tuple[str, str, Any, np.ndarray]]:
+        """Return the component, the name, the :class:`~hisim.energy_port.StatisticTag` and the column of every tagged output.
+
+        A generator that publishes its heat per circuit tags each circuit's output with its whole rating. Those
+        outputs are added step by step to the generator's total: a boiler's two become one series named
+        "ThermalOutputPowerSh + ThermalOutputPowerDhw". A step in which it heats both circuits then counts once in
+        its runtime, and its peak is that of both together.
+
+        Raises:
+            ValueError: If a component's thermal outputs state different ratings, so that no total has one.
+        """
+        series: List[Tuple[str, str, Any, np.ndarray]] = []
+        circuits: Dict[str, List[Tuple[str, Any, np.ndarray]]] = {}
+        for column, output in enumerate(self._all_outputs):
+            tag = output.statistic
+            if tag is None:
+                continue
+            values = self._results.iloc[:, column].to_numpy(dtype=float)
+            if tag.role is lt.StatisticRole.THERMAL_OUTPUT_POWER:
+                circuits.setdefault(output.component_name, []).append((output.field_name, tag, values))
+            else:
+                series.append((output.component_name, output.field_name, tag, values))
+        for component, outputs in circuits.items():
+            names, tags, columns = zip(*outputs, strict=True)
+            if len(set(tags)) != 1:
+                raise ValueError(f"{component} tags its thermal outputs {', '.join(names)} with different ratings: {[tag.rated_in_watt for tag in tags]} W.")
+            series.append((component, " + ".join(names), tags[0], np.sum(columns, axis=0)))
+        return series
+
     def state_and_site_statistics(self) -> Dict[str, Any]:
-        """Compute ``statistics.states`` and ``statistics.site`` from every output carrying a :class:`StatisticTag`."""
-        tagged = [
-            (idx, output)
-            for idx, output in enumerate(self._all_outputs)
-            if getattr(output, "statistic", None) is not None and idx < self._results.shape[1]
-        ]
-        index = self._results.index
+        """Compute ``statistics.states`` and ``statistics.site`` from every output with a :class:`~hisim.energy_port.StatisticTag`.
+
+        The site's coldest day is that of the first tagged outdoor temperature, in the order the components were
+        added; every heat generator's peak on the coldest day refers to it.
+
+        Returns:
+            ``states``, one entry per component and tagged output, and ``site``, empty without an outdoor temperature.
+        """
+        tagged = self.tagged_series()
         coldest_day: Optional[str] = None
-        coldest_day_mean_c: Optional[float] = None
-        for idx, output in tagged:
-            tag = output.statistic
-            assert tag is not None
+        coldest_day_mean_in_celsius: Optional[float] = None
+        for _, _, tag, values in tagged:
             if tag.role is lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE:
-                coldest_day, coldest_day_mean_c = StateStatistics.coldest_day(self._results.iloc[:, idx].to_numpy(dtype=float), index)
+                coldest_day, coldest_day_mean_in_celsius = StateStatistics.coldest_day(values, self._results.index)
                 break
-
-        solar_by_component: Dict[str, float] = {}
-        for balance in self.balances:
-            solar_totals = balance.carriers.get(lt.EnergyBalanceCarrier.SOLAR.value)
-            if solar_totals is not None:
-                solar_by_component[balance.component] = float(solar_totals.consumption_in_kilowatt_hour)
-
+        solar_by_component_in_kilowatt_hour = {
+            balance.component: float(balance.carriers[lt.EnergyBalanceCarrier.SOLAR.value].consumption_in_kilowatt_hour)
+            for balance in self.balances
+            if lt.EnergyBalanceCarrier.SOLAR.value in balance.carriers
+        }
         states: Dict[str, Dict[str, Dict[str, Any]]] = {}
-        for idx, output in tagged:
-            tag = output.statistic
-            assert tag is not None
-            values = self._results.iloc[:, idx].to_numpy(dtype=float)
-            entry = self._compute_state_entry(
-                output.component_name, tag, values, index, coldest_day, coldest_day_mean_c, solar_by_component
+        for component, name, tag, values in tagged:
+            states.setdefault(component, {})[name] = self._state_entry(
+                tag, values, coldest_day, coldest_day_mean_in_celsius, solar_by_component_in_kilowatt_hour.get(component)
             )
-            states.setdefault(output.component_name, {})[output.field_name] = entry
-
         site: Dict[str, Any] = {}
         if coldest_day is not None:
-            site["coldest_day"] = coldest_day
-            site["coldest_day_mean_outdoor_in_celsius"] = coldest_day_mean_c
+            site = {"coldest_day": coldest_day, "coldest_day_mean_outdoor_in_celsius": coldest_day_mean_in_celsius}
         return {"states": states, "site": site}
 
-    def _compute_state_entry(
+    def _state_entry(
         self,
-        component_name: str,
         tag: Any,
-        values: Any,
-        index: Any,
+        values: np.ndarray,
         coldest_day: Optional[str],
-        coldest_day_mean_c: Optional[float],
-        solar_by_component: Dict[str, float],
+        coldest_day_mean_in_celsius: Optional[float],
+        solar_consumption_in_kilowatt_hour: Optional[float],
     ) -> Dict[str, Any]:
-        """Compute the state-statistics dictionary for one tagged output."""
+        """Return the entry of one tagged series, from the statistic function of its role."""
         role = tag.role
         if role is lt.StatisticRole.THERMAL_OUTPUT_POWER:
             return StateStatistics.thermal_output_power(
                 values,
                 rated_in_watt=tag.rated_in_watt,
                 seconds_per_timestep=self.seconds_per_timestep,
-                index=index,
+                index=self._results.index,
                 coldest_day=coldest_day,
-                coldest_day_mean_outdoor_in_celsius=coldest_day_mean_c,
+                coldest_day_mean_outdoor_in_celsius=coldest_day_mean_in_celsius,
             )
         if role is lt.StatisticRole.ELECTRIC_OUTPUT_POWER:
             return StateStatistics.electric_output_power(
@@ -296,12 +318,12 @@ class EnergyBalanceReport:
                 rated_in_watt=tag.rated_in_watt,
                 seconds_per_timestep=self.seconds_per_timestep,
                 module_area_in_square_metre=tag.module_area_in_square_metre,
-                solar_consumption_in_kilowatt_hour=solar_by_component.get(component_name),
+                solar_consumption_in_kilowatt_hour=solar_consumption_in_kilowatt_hour,
             )
-        return self._compute_state_entry_without_rating(tag, values, index)
+        return self._state_entry_without_rating(tag, values)
 
-    def _compute_state_entry_without_rating(self, tag: Any, values: Any, index: Any) -> Dict[str, Any]:
-        """Compute the state-statistics dictionary of a counter, a storage, a temperature or the occupants."""
+    def _state_entry_without_rating(self, tag: Any, values: np.ndarray) -> Dict[str, Any]:
+        """Return the entry of a counter, a storage, a temperature or the occupants."""
         role = tag.role
         if role is lt.StatisticRole.START_COUNTER:
             return StateStatistics.start_counter(values)
@@ -312,8 +334,10 @@ class EnergyBalanceReport:
         if role is lt.StatisticRole.INDOOR_AIR_TEMPERATURE:
             return StateStatistics.indoor_air_temperature(values)
         if role is lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE:
-            return StateStatistics.outdoor_air_temperature(values, index=index)
-        return StateStatistics.occupants(values)
+            return StateStatistics.outdoor_air_temperature(values, index=self._results.index)
+        if role is lt.StatisticRole.OCCUPANTS:
+            return StateStatistics.occupants(values)
+        raise ValueError(f"The balance report has no statistic for the role {role.value!r}.")
 
     def loop_statistics(self) -> Dict[str, LoopStatisticsEntryWithLimit]:
         """Return the flow-weighted statistics of every fluid loop the balance resolved, keyed by the loop's label.

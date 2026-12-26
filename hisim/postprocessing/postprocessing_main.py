@@ -61,7 +61,7 @@ import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -109,11 +109,6 @@ def region_of(ppdt: PostProcessingDataTransfer) -> str:
     return " / ".join(locations)
 
 
-def _load_attribute(module_name: str, attribute_name: str) -> Any:
-    """Import an optional postprocessing helper only when its feature is used."""
-    return getattr(importlib.import_module(module_name), attribute_name)
-
-
 def _propagating_cost_errors() -> Tuple[type, ...]:
     """Exception types a lifecycle-cost failure must propagate instead of logging and continuing.
 
@@ -123,16 +118,17 @@ def _propagating_cost_errors() -> Tuple[type, ...]:
     an undeclared or otherwise undescribable component, is one — while everything else coming out
     of the engine is an accident that must still not cost a user their simulation results.
 
-    Resolved through `_load_attribute` and behind a guard so that the *handler* can never fail:
-    if `hisim.economics` itself will not import, there is no typed error to recognize and the
-    caller's broad handler should log whatever went wrong rather than re-raise blindly.
+    Resolved behind a guard so that the *handler* can never fail: if `hisim.economics` itself will
+    not import, there is no typed error to recognize and the caller's broad handler should log
+    whatever went wrong rather than re-raise blindly.
 
     Returns:
         A tuple usable directly as the second argument of `isinstance`; empty when the cost
         package could not be imported, which makes every exception fall through to the log.
     """
     try:
-        return (_load_attribute("hisim.economics.catalog_entries", "CostDataError"),)
+        catalog_entries = importlib.import_module("hisim.economics.catalog_entries")
+        return (getattr(catalog_entries, "CostDataError"),)
     except Exception:  # pylint: disable=broad-except
         return ()
 
@@ -204,7 +200,8 @@ class PostProcessor:
         log.information("Computing lifecycle costs (parallel cost engine).")
         start = timer()
         try:
-            compute_lifecycle_costs = _load_attribute("hisim.economics.bridge", "compute_lifecycle_costs")
+            economics_bridge = importlib.import_module("hisim.economics.bridge")
+            compute_lifecycle_costs = getattr(economics_bridge, "compute_lifecycle_costs")
             compute_lifecycle_costs(
                 wrapped_components=ppdt.wrapped_components,
                 all_outputs=ppdt.all_outputs,
@@ -410,9 +407,10 @@ class PostProcessor:
 
     def make_network_charts(self, ppdt: PostProcessingDataTransfer) -> List[SystemChartEntry]:
         """Generates the network charts that show the connection of the elements."""
-        system_chart_class = _load_attribute("hisim.postprocessing.system_chart", "SystemChart")
-        systemchart = system_chart_class(ppdt)
-        return cast(List["SystemChartEntry"], systemchart.make_chart())
+        from hisim.postprocessing.system_chart import SystemChart  # pylint: disable=import-outside-toplevel
+
+        systemchart = SystemChart(ppdt)
+        return systemchart.make_chart()
 
     def make_special_one_day_debugging_plots(
         self,
@@ -431,9 +429,10 @@ class PostProcessor:
         # A special-case arm once compared full_name against a hard-coded "Dummy" component
         # that nothing in the repository constructs; the branch could never fire and was
         # removed rather than have its magic string maintained through every rename.
-        chart_single_day_class = _load_attribute("hisim.postprocessing.chart_singleday", "ChartSingleDay")
+        from hisim.postprocessing.chart_singleday import ChartSingleDay  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
-            my_days = chart_single_day_class(
+            my_days = ChartSingleDay(
                 output=output.full_name,
                 component_name=output.component_name,
                 units=output.unit,
@@ -442,7 +441,7 @@ class PostProcessor:
                 window_start=ppdt.simulation_parameters.start_date,
                 seconds_per_timestep=ppdt.simulation_parameters.seconds_per_timestep,
                 day_in_window=0,
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
             my_days.plot(close=True)
@@ -471,14 +470,15 @@ class PostProcessor:
             chart_selection: The outputs that get charts.
         """
         assert ppdt.results_monthly is not None
-        charts_module = importlib.import_module("hisim.postprocessing.charts")
+        from hisim.postprocessing import charts as charts_module  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
             my_bar = charts_module.BarChart(
                 output=output.full_name,
                 component_name=output.component_name,
                 units=output.unit,
                 directory_path=os.path.join(ppdt.simulation_parameters.result_directory),
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
                 aggregation=output.aggregation,
             )
@@ -498,9 +498,10 @@ class PostProcessor:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
         """
-        chart_single_day_class = _load_attribute("hisim.postprocessing.chart_singleday", "ChartSingleDay")
+        from hisim.postprocessing.chart_singleday import ChartSingleDay  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
-            my_days = chart_single_day_class(
+            my_days = ChartSingleDay(
                 output=output.full_name,
                 component_name=output.component_name,
                 units=output.unit,
@@ -509,7 +510,7 @@ class PostProcessor:
                 seconds_per_timestep=ppdt.simulation_parameters.seconds_per_timestep,
                 day_in_window=day_in_window,
                 data_with_units=ppdt.results.iloc[:, index],
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
             my_days.plot(close=True)
@@ -525,7 +526,8 @@ class PostProcessor:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
         """
-        charts_module = importlib.import_module("hisim.postprocessing.charts")
+        from hisim.postprocessing import charts as charts_module  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
             log.trace("Making carpet plots")
             my_carpet = charts_module.Carpet(
@@ -533,7 +535,7 @@ class PostProcessor:
                 component_name=output.component_name,
                 units=output.unit,
                 directory_path=ppdt.simulation_parameters.result_directory,
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
 
@@ -555,7 +557,8 @@ class PostProcessor:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
         """
-        charts_module = importlib.import_module("hisim.postprocessing.charts")
+        from hisim.postprocessing import charts as charts_module  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
             if output.output_description is None:
                 raise ValueError("Output description was missing for " + output.full_name)
@@ -564,7 +567,7 @@ class PostProcessor:
                 component_name=output.component_name,
                 units=output.unit,
                 directory_path=ppdt.simulation_parameters.result_directory,
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
             my_line.plot(data_in_self_units=ppdt.results.iloc[:, index])
@@ -683,15 +686,16 @@ class PostProcessor:
     ) -> PostProcessingDataTransfer:
         """Computes KPIs and stores them on the post-processing data transfer object."""
         # initialize kpi data class and compute all kpi values
-        kpi_generator_class = _load_attribute(
-            "hisim.postprocessing.kpi_computation.compute_kpis",
-            "KpiGenerator",
+        from hisim.postprocessing.kpi_computation.compute_kpis import (  # pylint: disable=import-outside-toplevel
+            KpiGenerator,
         )
-        kpi_data_class = kpi_generator_class(
+
+        kpi_data_class = KpiGenerator(
             post_processing_data_transfer=ppdt, building_objects_in_district_list=building_objects_in_district_list
         )
 
         # write kpi dict collection into ppdt
+        assert kpi_data_class.kpi_collection_dict_sorted is not None
         ppdt.kpi_collection_dict = kpi_data_class.kpi_collection_dict_sorted
         return ppdt
 

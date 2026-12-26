@@ -17,12 +17,22 @@ import json
 import os
 import typing
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, Union
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Type, Union
 
 import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt, log
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.energy_ports import (
+    ComponentKind,
+    FluidLoopPortSetRecord,
+    LoopChannelRef,
+)
+from hisim.contracts.run_record import (
+    ComponentInputRecord,
+    ComponentOutputRecord,
+    ComponentRunRecord,
+)
 from hisim.energy_port import (
     EnergyPort,
     FluidLoop,
@@ -163,6 +173,28 @@ class ComponentOutput:
         """Gets a pretty name for a component output."""
         return self.component_name + " - " + self.display_name + " [" + self.load_type + " - " + self.unit + "]"
 
+    def to_record(self) -> ComponentOutputRecord:
+        """Return a frozen plain-data snapshot of this output for post-processing."""
+        return ComponentOutputRecord(
+            component_name=self.component_name,
+            field_name=self.field_name,
+            full_name=self.full_name,
+            display_name=self.display_name,
+            load_type=self.load_type,
+            unit=self.unit,
+            component_id=self.component_id,
+            aggregation=self.aggregation,
+            output_description=self.output_description,
+            postprocessing_flag=tuple(self.postprocessing_flag) if self.postprocessing_flag is not None else None,
+            energy_port=self.energy_port,
+            fluid_loop=self.fluid_loop,
+            statistic=self.statistic,
+            may_be_non_finite=self.may_be_non_finite,
+            global_index=self.global_index,
+            source_component_class=self.source_component_class,
+            display_config=self.display_config,
+        )
+
 
 class ComponentInput:
     """Used in the component class for defining an input."""
@@ -235,6 +267,31 @@ class ComponentInput:
         #: What the energy arriving on this input is in the component's balance, or None.
         self.energy_port: Optional[EnergyPort] = energy_port
 
+    def to_record(
+        self, output_records: Optional[Mapping[int, ComponentOutputRecord]] = None
+    ) -> ComponentInputRecord:
+        """Return a frozen plain-data snapshot of this input and its resolved source wiring."""
+        source_record: Optional[ComponentOutputRecord] = None
+        if self.source_output is not None:
+            if output_records is not None and id(self.source_output) in output_records:
+                source_record = output_records[id(self.source_output)]
+            else:
+                source_record = self.source_output.to_record()
+        return ComponentInputRecord(
+            component_name=self.component_name,
+            field_name=self.field_name,
+            fullname=self.fullname,
+            load_type=self.loadtype,
+            unit=self.unit,
+            is_mandatory=self.is_mandatory,
+            allow_unconnected_mandatory=self.allow_unconnected_mandatory,
+            src_object_name=self.src_object_name,
+            src_field_name=self.src_field_name,
+            source_output=source_record,
+            energy_port=self.energy_port,
+            fluid_loop=self.fluid_loop,
+        )
+
 
 @dataclass(frozen=True)
 class FluidLoopPortSet:
@@ -271,6 +328,14 @@ class FluidLoopPortSet:
     def label(self) -> str:
         """The set as messages name it, ``component.loop``, for example ``"CondensingGasBoiler.space_heating"``."""
         return f"{self.component_name}.{self.loop.name}"
+
+    def to_record(self) -> FluidLoopPortSetRecord:
+        """Return a frozen plain-data snapshot of this fluid-loop port set."""
+        return FluidLoopPortSetRecord(
+            component_name=self.component_name,
+            loop=self.loop,
+            channels={quantity: LoopChannelRef(channel.field_name) for quantity, channel in self.channels.items()},
+        )
 
     @staticmethod
     def tagged_channels(
@@ -1035,6 +1100,55 @@ class Component:
         """
         return KpiSource.for_component(self.component_id, self.my_display_config)
 
+    def report_region_location(self) -> Optional[str]:
+        """Return this component's configured weather location for scenario-evaluation region metadata, or None."""
+        return None
+
+    def run_record(
+        self,
+        *,
+        all_outputs: Optional[Sequence[ComponentOutput]] = None,
+        postprocessing_results: Optional[pd.DataFrame] = None,
+        include_kpis: bool = False,
+        output_records: Optional[Mapping[int, ComponentOutputRecord]] = None,
+    ) -> ComponentRunRecord:
+        """Freeze this component's metadata, ports, wiring, and optional KPIs into a plain :class:`ComponentRunRecord`."""
+        frozen_outputs = tuple(
+            output_records[id(output)]
+            if output_records is not None and id(output) in output_records
+            else output.to_record()
+            for output in self.outputs
+        )
+        frozen_inputs = tuple(component_input.to_record(output_records) for component_input in self.inputs)
+        stated_exemption = getattr(type(self), "ENERGY_PORTS_EXEMPT_BECAUSE", None)
+        kpi_entries: Optional[Tuple[KpiEntry, ...]] = None
+        if include_kpis:
+            if all_outputs is None or postprocessing_results is None:
+                raise ValueError(
+                    f"Component.run_record(include_kpis=True) for '{self.component_name}' requires all_outputs and postprocessing_results."
+                )
+            kpi_entries = tuple(
+                self.component_kpi_entries(all_outputs=list(all_outputs), postprocessing_results=postprocessing_results)
+            )
+        return ComponentRunRecord(
+            component_name=self.component_name,
+            component_id=self.component_id,
+            class_name=self.get_classname(),
+            class_path=self.get_full_classname(),
+            component_kind=ComponentKinds.optional_kind_of(type(self)),
+            display_config=self.my_display_config,
+            cost_relevance=self.cost_relevance,
+            energy_ports_exempt_because=stated_exemption if isinstance(stated_exemption, str) else None,
+            weather_location=self.report_region_location(),
+            outputs=frozen_outputs,
+            inputs=frozen_inputs,
+            metered_exchanges=tuple(self.metered_exchanges()),
+            port_sets=tuple(port_set.to_record() for port_set in self.port_sets()),
+            balance_port_sets=tuple(port_set.to_record() for port_set in self.port_sets_in_the_energy_balance()),
+            kpi_entries=kpi_entries,
+            kpi_source=self.kpi_source(),
+        )
+
     def i_save_state(self) -> None:
         """Abstract. Gets called at the beginning of a timestep to save the state."""
         raise NotImplementedError()
@@ -1091,9 +1205,11 @@ class DataSourceComponent(Component):
     pass, so every other component reads this step's values
     (:attr:`hisim.simulator.Simulator.EVALUATION_ORDER_OF_KINDS`).
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.DATA_SOURCE
 
 
 class L2ControllerComponent(Component):
@@ -1105,9 +1221,11 @@ class L2ControllerComponent(Component):
     L2 controllers after the data sources and before the L1 controllers, so a signal reaches the L1 controllers in
     the same pass, and each L2 controller after the L2 controllers it reads (:class:`hisim.evaluation_order.L2Order`).
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.L2_CONTROLLER
 
 
 class L1ControllerComponent(Component):
@@ -1122,9 +1240,11 @@ class L1ControllerComponent(Component):
     charge controller, which is one such class. The simulator evaluates the L1 controllers after the L2 controllers
     and before the physics, so a command reaches its device in the same pass.
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.L1_CONTROLLER
 
 
 class PhysicsComponent(Component):
@@ -1136,9 +1256,11 @@ class PhysicsComponent(Component):
     physics after the controllers; within the physics, every device an L1 controller commands goes before the other
     physics that controller reads (:class:`hisim.evaluation_order.PhysicsOrder`).
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.PHYSICS
 
 
 class MeterComponent(Component):
@@ -1151,9 +1273,11 @@ class MeterComponent(Component):
     hisim-repo-cleanup-o6a.22, so no other component waits for it; such an exception reads the meter's value of the pass before,
     which costs passes but not the converged value.
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.METER
 
 
 class ComponentKindNotDeclaredError(TypeError):
@@ -1234,6 +1358,20 @@ class ComponentKinds:
         if problem is not None:
             raise ComponentKindNotDeclaredError(problem)
         return next(base for base in component_class.__mro__ if base in cls.BASES)
+
+    @classmethod
+    def kind_of(cls, component_class: Type[Component]) -> ComponentKind:
+        """Return the plain :class:`ComponentKind` enum value of ``component_class``."""
+        kind_base = cls.of(component_class)
+        return typing.cast(ComponentKind, getattr(kind_base, "COMPONENT_KIND"))
+
+    @classmethod
+    def optional_kind_of(cls, component_class: type) -> Optional[ComponentKind]:
+        """Return the :class:`ComponentKind` of ``component_class``, or ``None`` if it inherits 0 or >1 kinds."""
+        if cls.problem(component_class) is not None:
+            return None
+        kind_base = next(base for base in component_class.__mro__ if base in cls.BASES)
+        return typing.cast(ComponentKind, getattr(kind_base, "COMPONENT_KIND"))
 
 
 @dataclass

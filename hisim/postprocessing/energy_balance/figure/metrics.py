@@ -276,7 +276,7 @@ class Metrics:
     )
     #: Comfort KPIs read on a Building node (§7.1).
     MIN_INDOOR_TEMP_KPI: ClassVar[str] = "Minimum building indoor air temperature reached"
-    UNDERHEATING_DEGREE_HOURS_KPI: ClassVar[str] = "Degree-hours building indoor air temperature is more than 1.0 K below its heating set temperature"
+    UNDERHEATING_DEGREE_HOURS_KPI: ClassVar[str] = "Degree-hours of building indoor air temperature more than 1.0 K below its heating set temperature"
     #: Canonical unit of every §7.1 metric id that can carry a plausibility range (§7.3).
     METRIC_UNITS: ClassVar[Mapping[str, str]] = MappingProxyType(
         {

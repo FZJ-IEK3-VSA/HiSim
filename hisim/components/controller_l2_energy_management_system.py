@@ -603,6 +603,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         self.add_dynamic_default_connections(self.get_default_connections_from_electric_heater())
         self.add_dynamic_default_connections(self.get_default_connections_from_solar_thermal_system())
         self.add_dynamic_default_connections(self.get_default_connections_from_electric_car_charger())
+        self.add_dynamic_default_connections(self.get_default_connections_from_air_conditioner())
 
     def connect_with_dynamic_connections_list(self, dynamic_component_connections: List[dynamic_component.DynamicComponentConnection]) -> None:
         """Grow the ports of one participant, but none for the charger of a car that a setup connected itself.
@@ -630,6 +631,21 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             )
         ]
 
+    def get_default_connections_from_air_conditioner(self) -> List[dynamic_component.DynamicComponentConnection]:
+        """Get the default connection from an air conditioner, whose consumption the manager measures and never steers.
+
+        What it draws lowers the surplus the manager shares out, and a battery covers it at night.
+        """
+        return [
+            dynamic_component.DynamicComponentConnection(
+                source_class_name="AirConditioner",
+                source_component_field_name="ElectricalPowerConsumption",
+                source_load_type=lt.LoadTypes.ELECTRICITY, source_unit=lt.Units.WATT,
+                source_tags=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+                source_weight=DynamicConnectionChannel.MONITORED_ONLY_WEIGHT,
+            )
+        ]
+
     def get_default_connections_from_pv_system(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get pv system default connections."""
         return [
@@ -643,36 +659,25 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             )
         ]
 
-    def get_default_connections_from_lpg_household(
-        self,
-    ):
-        """Get the default connections from the LoadProfileGenerator occupancy."""
-
-        dynamic_connections = []
-        occupancy_class_name = "LpgHousehold"
-        dynamic_connections.append(
+    def get_default_connections_from_lpg_household(self) -> List[dynamic_component.DynamicComponentConnection]:
+        """Get the default connection from the LoadProfileGenerator occupancy."""
+        return [
             dynamic_component.DynamicComponentConnection(
-                source_class_name=occupancy_class_name,
+                source_class_name="LpgHousehold",
                 source_component_field_name="ElectricalPowerConsumption",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
                 source_weight=self.DEFAULT_WEIGHTS[lt.ComponentType.RESIDENTS],
                 target_output=dynamic_component.DynamicComponentTargetOutput(
-                    source_output_name=f"ElectricityToOrFromGridOf{occupancy_class_name}_",
-                    source_tags=[
-                        lt.ComponentType.RESIDENTS,
-                        lt.InandOutputType.ELECTRICITY_TARGET,
-                    ],
+                    source_output_name="ElectricityToOrFromGridOfLpgHousehold_",
+                    source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_TARGET],
                     output_description="Target electricity for Occupancy. ",
                 ),
             )
-        )
-        return dynamic_connections
+        ]
 
-    def get_default_connections_from_more_advanced_heat_pump(
-        self,
-    ):
+    def get_default_connections_from_more_advanced_heat_pump(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get advanced heat pump default connections."""
 
         dynamic_connections = []
@@ -785,9 +790,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             )
         ]
 
-    def get_default_connections_from_electric_heater(
-        self,
-    ):
+    def get_default_connections_from_electric_heater(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get electric heater default connections."""
 
         dynamic_connections = []
@@ -836,9 +839,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         )
         return dynamic_connections
 
-    def get_default_connections_from_advanced_battery(
-        self,
-    ):
+    def get_default_connections_from_advanced_battery(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get advanced battery default connections."""
 
         dynamic_connections = []

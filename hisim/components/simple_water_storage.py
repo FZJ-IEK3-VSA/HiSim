@@ -1,6 +1,5 @@
 """Simple Water Storage Module for dhw storage and hot water storage for heating."""
 
-# Owned
 import dataclasses
 import math
 from dataclasses import dataclass

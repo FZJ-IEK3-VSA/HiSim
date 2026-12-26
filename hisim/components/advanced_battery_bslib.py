@@ -1,6 +1,5 @@
 """ Battery implementation built upon the bslib library. It contains a Battery Class together with its Configuration and State. """
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -11,8 +10,6 @@ from dataclasses_json import dataclass_json
 
 from hisim import log
 from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, OpexCostDataClass, PhysicsComponent, SingleTimeStepValues
-
-# Import modules from HiSim
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field

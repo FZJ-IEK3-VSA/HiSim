@@ -690,7 +690,7 @@ class CHP(PhysicsComponent):
                 stsv.set_output_value(self.th_power_channel, 0)  # ThermalPowerOutput
                 stsv.set_output_value(self.mass_out_temp_channel, 0)  # mass output temp
                 stsv.set_output_value(self.mass_out_channel, 0)  # mass output flow
-                stsv.set_output_value(self.el_power_channel, 0)  # mass output flow
+                stsv.set_output_value(self.el_power_channel, 0)  # ElectricityOutput
                 self.number_of_cycles = self.state.cycle_number
                 el_power = 0
                 self.state = CHPState(

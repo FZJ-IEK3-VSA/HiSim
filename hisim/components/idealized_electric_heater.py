@@ -7,8 +7,6 @@ and the heater, a device without limits or losses, delivers what it is told.
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-# Owned
 from typing import ClassVar, List
 
 import pandas as pd

@@ -1,7 +1,7 @@
 """Round-trip proof that every enum in a component config serializes as a readable string.
 
-HiSim writes component configurations to JSON (scenario files, KPI results,
-result directories) through dataclasses_json, which encodes an enum by its
+HiSim writes component configurations to files (for example the record of a
+run's energy system) through dataclasses_json, which encodes an enum by its
 ``value`` and decodes a typed enum field by calling ``EnumClass(value)``. Giving
 each enum a string value therefore makes the on-disk representation
 self-describing without any custom encoder or decoder.
@@ -248,12 +248,10 @@ def test_config_round_trips_through_json_unchanged(case_name: str) -> None:
 def test_config_round_trips_through_to_dict_and_plain_json_dump(case_name: str) -> None:
     """A default config also survives HiSim's own ``to_dict`` plus ``json.dump`` path.
 
-    Several writers dump a configuration by calling ``to_dict`` and handing the result
-    straight to the JSON encoder, without going through ``to_json`` -- the building
-    sizer's household config (``modular_household_config.py``), the RenoVisor request's
-    ``moduleConfig`` and the KPI export among them. That only works when every
-    enum member is itself a string subclass, which is precisely what the ``str`` mixin on
-    the converted enums buys; this test guards that second, less obvious encode path.
+    ``to_dict`` leaves the enum members in the dictionary. Handing that dictionary straight
+    to the JSON encoder, without going through ``to_json``, works only when every enum
+    member is itself a string subclass, which is what the ``str`` mixin on the converted
+    enums provides. The test fails for a converted enum that lost the mixin.
     """
     config = ConfigEnumSerializationCases.CONFIG_FACTORIES[case_name]()
     encoded = json.loads(json.dumps(config.to_dict()))

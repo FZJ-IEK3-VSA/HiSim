@@ -932,7 +932,7 @@ def test_the_recorded_class_path_is_the_shortest_exporting_package(
 ) -> None:
     """Pins the rule for a class defined in a submodule of a component folder.
 
-    A record names a packaged class by its folder's public path rather than its defining
+    The schema names a packaged class by its folder's public path rather than its defining
     submodule, so moving the submodule inside the folder does not change the name; a class in
     a plain module directly under ``hisim.components`` keeps its module spelling.
     """
@@ -940,12 +940,11 @@ def test_the_recorded_class_path_is_the_shortest_exporting_package(
 
 
 @pytest.mark.base
-def test_a_file_with_the_defining_module_spelling_loads_and_records_the_package_path(tmp_path: Path) -> None:
-    """Catches the reader losing the old spelling or the record writing it back.
+def test_a_file_with_the_defining_module_spelling_loads_and_its_record_keeps_the_spelling(tmp_path: Path) -> None:
+    """Catches the reader losing the old spelling, or the record of the run naming the class otherwise than the file.
 
-    Files outside this repository may still name a packaged class by its defining module. The
-    reader resolves that spelling to the same class, and observing the built system records the
-    package path.
+    Files outside this repository may still name a packaged class by its defining module. The reader resolves that
+    spelling to the same class, and the record states it as the file does.
     """
     defining_path = "hisim.components.building.building.Building"
     package_path = "hisim.components.building.Building"
@@ -955,14 +954,13 @@ def test_a_file_with_the_defining_module_spelling_loads_and_records_the_package_
     old_spelling.write_text(source.replace(package_path, defining_path), encoding="utf-8")
 
     built = Fixtures.build(old_spelling, tmp_path / "results")
-    assert built.model.all_components()["building"].class_path == defining_path
-
     building_component = next(
         wrapper.my_component
         for wrapper in built.simulator.wrapped_components
         if wrapper.my_component.component_name == "building"
     )
-    assert recorded_class_path(type(building_component)) == package_path
+    assert isinstance(building_component, Building)
+    assert realize(built).all_components()["building"].class_path == defining_path
 
 
 @pytest.mark.base

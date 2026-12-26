@@ -11,14 +11,13 @@ each resolution, and:
 * the generators' hot-water heat, net of the heat the tank holds more or less at the end of the window, agrees
   within 1 % at 900 s and within 1.5 % at 3600 s.
 
-The 3600 s excess is the standby loss of a hotter tank: a controller decides on the tank's start temperature, which
-does not move while the step iterates, so an hour-long charge keeps the tank near its supply cap, the controller's set
-temperature, longer than a quarter-hour one. The windows start on 1 January, since a window starting later reads its
-weather from 1 January.
+Each twin runs in its own ``tests/test_dhw_chain_time_resolution_*.py`` module so Pants runs the six 4-week suites in
+parallel and caches each twin strictly against the YAML and components it uses. This module holds the shared runner,
+tolerances, and the fast coverage check that every twin in :attr:`ResolutionRuns.TWINS` has its own module.
 """
 
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import pytest
 import yaml
@@ -32,10 +31,10 @@ class ResolutionRuns:
     """Four weeks of a twin at one resolution, and the hot-water sums read from it."""
 
     #: The repository's root.
-    ROOT = Path(__file__).resolve().parents[1]
+    ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
     #: The twins compared: one per kind of hot-water generator with a fixed lift or a set supply temperature.
-    TWINS: Tuple[str, ...] = (
+    TWINS: ClassVar[Tuple[str, ...]] = (
         "household_gas_building_sizer",
         "household_district_heating_building_sizer",
         "household_electric_heating_building_sizer",
@@ -44,26 +43,24 @@ class ResolutionRuns:
         "household_heatpump_solar_thermal_building_sizer",
     )
 
-    #: The shard each twin runs in, by wall time (pytest.ini): with its 60 s reference a twin's runs take 11 to 33 s
-    #: on a local machine and 60 to 150 s in CI. The two heat-pump twins join the heat-pump booking runs in
-    #: ``extendedbase2``, which runs serially; the other four run in ``extendedbase``. Each twin is an
-    #: ``xdist_group`` of its own (:meth:`twin_parameters`), so the CI split (``tests/ci_split.py``) can put the
-    #: twins of one shard in different jobs and on different workers; the two resolutions of a twin stay together,
-    #: since they share its 60 s reference run (:attr:`computed`).
-    SHARDS: ClassVar[Dict[str, pytest.MarkDecorator]] = {
-        "household_gas_building_sizer": pytest.mark.extendedbase,
-        "household_district_heating_building_sizer": pytest.mark.extendedbase,
-        "household_electric_heating_building_sizer": pytest.mark.extendedbase,
-        "household_heatpump_building_sizer": pytest.mark.extendedbase2,
-        "household_gas_solar_thermal_building_sizer": pytest.mark.extendedbase,
-        "household_heatpump_solar_thermal_building_sizer": pytest.mark.extendedbase2,
+    #: The split test module that runs each twin.
+    TWIN_MODULES: ClassVar[Dict[str, str]] = {
+        "household_gas_building_sizer": "test_dhw_chain_time_resolution_gas.py",
+        "household_district_heating_building_sizer": "test_dhw_chain_time_resolution_district_heating.py",
+        "household_electric_heating_building_sizer": "test_dhw_chain_time_resolution_electric_heating.py",
+        "household_heatpump_building_sizer": "test_dhw_chain_time_resolution_heatpump.py",
+        "household_gas_solar_thermal_building_sizer": "test_dhw_chain_time_resolution_gas_solar_thermal.py",
+        "household_heatpump_solar_thermal_building_sizer": "test_dhw_chain_time_resolution_heatpump_solar_thermal.py",
     }
 
     #: The window: the first four weeks of 2021.
-    WINDOW: Tuple[str, str] = ("2021-01-01T00:00:00", "2021-01-29T00:00:00")
+    WINDOW: ClassVar[Tuple[str, str]] = ("2021-01-01T00:00:00", "2021-01-29T00:00:00")
 
     #: The reference resolution and the two compared with it, s.
-    REFERENCE_SECONDS: int = 60
+    REFERENCE_SECONDS: ClassVar[int] = 60
+
+    #: Compared coarse resolutions, s.
+    COMPARED_SECONDS: ClassVar[Tuple[int, ...]] = (900, 3600)
 
     #: Relative tolerance per compared resolution, for the generators' heat net of the stored heat. The 3600 s
     #: value is the registered exception in tests/time_resolution_tolerances.py.
@@ -73,31 +70,13 @@ class ResolutionRuns:
     }
 
     #: Relative tolerance of the heat drawn at the tap, at every compared resolution.
-    TAP_HEAT_RELATIVE_TOLERANCE: float = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+    TAP_HEAT_RELATIVE_TOLERANCE: ClassVar[float] = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
-    #: Strict expected failures, by twin and resolution, each with its reason. The heat pump twin's 3600 s tap heat
-    #: missed the 1 % with outlet control while the hot-water charge ran whole steps above 600 s (-1.08 %, measured
-    #: 2026-11-28); the part-load fraction of the charge (bead hisim-heat-pump-model-rework-fpqz.9) brings it within.
+    #: Strict expected failures, by twin and resolution, each with its reason.
     EXPECTED_FAILURES: ClassVar[Dict[Tuple[str, int], str]] = {}
 
     #: The sums already computed in this test process, by twin and resolution.
     computed: ClassVar[Dict[Tuple[str, int], Dict[str, float]]] = {}
-
-    @classmethod
-    def twin_parameters(cls) -> List[Any]:
-        """One parameter per twin of :attr:`TWINS`, marked with its shard from :attr:`SHARDS` and a group of its own.
-
-        The group, ``tests/test_dhw_chain_time_resolution.py::<twin>``, is the twin's unit in the CI split and its
-        scheduling unit under ``--dist loadgroup``: the two resolutions of a twin run in one process.
-        """
-        return [
-            pytest.param(
-                twin,
-                marks=[cls.SHARDS[twin], pytest.mark.xdist_group(f"tests/test_dhw_chain_time_resolution.py::{twin}")],
-                id=twin,
-            )
-            for twin in cls.TWINS
-        ]
 
     @classmethod
     def sums(
@@ -154,12 +133,13 @@ class ResolutionRuns:
         }
 
 
-@pytest.mark.parametrize("seconds_per_timestep", [900, 3600])
-@pytest.mark.parametrize("twin", ResolutionRuns.twin_parameters())
-def test_the_hot_water_heat_agrees_across_resolutions(
-    twin: str, seconds_per_timestep: int, tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest
+def check_hot_water_heat_agrees_across_resolutions(
+    twin: str,
+    seconds_per_timestep: int,
+    tmp_path_factory: pytest.TempPathFactory,
+    request: pytest.FixtureRequest,
 ) -> None:
-    """The tap's heat within 1 %, the generators' heat net of the stored heat within the resolution's tolerance."""
+    """Assert that tap heat and net generator heat at ``seconds_per_timestep`` match the 60 s reference."""
     reason = ResolutionRuns.EXPECTED_FAILURES.get((twin, seconds_per_timestep))
     if reason is not None:
         request.applymarker(pytest.mark.xfail(strict=True, reason=reason))
@@ -172,3 +152,10 @@ def test_the_hot_water_heat_agrees_across_resolutions(
         reference["generator_heat_in_kilowatt_hour"] - reference["stored_heat_in_kilowatt_hour"],
         rel=ResolutionRuns.GENERATOR_HEAT_RELATIVE_TOLERANCE[seconds_per_timestep],
     )
+
+
+@pytest.mark.base
+def test_every_dhw_time_resolution_twin_has_a_module() -> None:
+    """Every twin in :attr:`ResolutionRuns.TWINS` is mapped to its own split test file."""
+    assert set(ResolutionRuns.TWIN_MODULES) == set(ResolutionRuns.TWINS)
+    assert len(set(ResolutionRuns.TWIN_MODULES.values())) == len(ResolutionRuns.TWINS)

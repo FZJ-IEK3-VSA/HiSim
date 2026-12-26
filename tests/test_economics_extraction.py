@@ -1277,7 +1277,6 @@ _ENERGY_BALANCE_MODULES = {
     "Car": "generic_car",
     "ElectricHeating": "generic_electric_heating",
     "AirConditioner": "air_conditioner",
-    "SimpleAirConditioner": "simple_air_conditioner",
     "IdealizedElectricHeater": "idealized_electric_heater",
     "SolarThermalSystem": "solar_thermal_system",
     "Transformer": "transformer_rectifier",

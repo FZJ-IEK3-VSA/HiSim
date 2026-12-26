@@ -34,6 +34,7 @@ dynamic:
       - [ElectricHeating, ElectricOutputDhwPower, ELECTRICITY, WATT, [ELECTRIC_HEATING_DHW, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 3]
       - [SolarThermalSystem, ElectricityConsumptionOutput, ELECTRICITY, WATT, [SOLAR_THERMAL_SYSTEM, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 4]
       - [L1Controller, BatteryChargingPowerToEMS, ELECTRICITY, WATT, [CAR_BATTERY, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 5]
+      - [AirConditioner, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
 generated:
   Building:
     german_single_family_home:
@@ -65,18 +66,28 @@ generated:
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerBrinePump, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerHeatingRod, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerDHW, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
-      - [SimpleAirConditioner, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [SolarThermalSystem, ElectricityConsumptionOutput, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [Transformer, ElectricityDeliveredInWatt, ELECTRICITY, WATT, [ELECTRICITY_PRODUCTION], 999]
       - [Transformer, ElectricityReceivedInWatt, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
 static:
   AirConditioner:
+    cooling_only_split:
+      - [Weather, TemperatureOutside, TemperatureOutside]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
+      - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
     samsung_ac120:
       - [Weather, TemperatureOutside, TemperatureOutside]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
+      - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
   AirConditionerController:
     standard:
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [Building, TemperatureIndoorAirWithoutAirConditionerInCelsius, TemperatureIndoorAirWithoutAirConditionerInCelsius]
+      - [Building, IndoorAirResponseToHeatInKelvinPerWatt, IndoorAirResponseToHeatInKelvinPerWatt]
+      - [AirConditioner, GreatestCoolingPowerInWatt, GreatestCoolingPowerInWatt]
+      - [AirConditioner, GreatestHeatingPowerInWatt, GreatestHeatingPowerInWatt]
+      - [AirConditioner, MinimumPowerShare, MinimumPowerShare]
       - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
       - [RoomThermostat, EffectiveSetCoolingTemperatureInCelsius, EffectiveSetCoolingTemperatureInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
@@ -100,8 +111,8 @@ static:
       - [HeatDistribution, HeatDrawnForCoolingInWatt, HeatRemovedByCoolingInWatt]
       - [ElectricHeating, ThermalOutputShPower, ThermalPowerDelivered]
       - [ElectricHeating, ThermalOutputShPower, HeatReceivedInWatt]
-      - [SimpleAirConditioner, ThermalPowerDelivered, ThermalPowerDelivered]
-      - [SimpleAirConditioner, HeatDrawnForCoolingInWatt, HeatRemovedByCoolingInWatt]
+      - [AirConditioner, HeatDrawnForCoolingInWatt, HeatRemovedByAirConditionerInWatt]
+      - [AirConditioner, HeatDeliveredInWatt, HeatDeliveredByAirConditionerInWatt]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [RoomThermostat, SetHeatingTemperatureInCelsius, SetHeatingTemperatureInCelsius]
       - [RoomThermostat, SetCoolingTemperatureInCelsius, SetCoolingTemperatureInCelsius]
@@ -437,14 +448,6 @@ static:
     reference_band:
       - [L2GenericEnergyManagementSystem, BuildingTemperatureModifierInKelvin, EnergyManagerTemperatureModifierInKelvin]
       - [NightSetbackController, BuildingTemperatureModifierInKelvin, NightSetbackTemperatureModifierInKelvin]
-  SimpleAirConditioner:
-    standard:
-      - [Weather, TemperatureOutside, TemperatureOutside]
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
-      - [SimpleAirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
-  SimpleAirConditionerController:
-    standard:
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
   SimpleCHP:
     gas:
       - [L1CHPController, CHPControllerOnOffSignal, CHPControllerOnOffSignal]

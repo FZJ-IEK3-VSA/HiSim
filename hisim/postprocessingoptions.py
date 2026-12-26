@@ -5,24 +5,39 @@ for enabling or disabling specific post-processing features such as plotting, ex
 and KPI calculations.
 """
 from enum import IntEnum, unique
-from types import MappingProxyType
-from typing import Final, Iterable, Mapping, Optional
+from typing import ClassVar, Dict, Final, Iterable
 
-#: Option names that were retired and are refused by name when a parameter file still lists them.
-#: Their integer wire values are documented on :class:`PostProcessingOptions` and are never reused.
-RETIRED_POST_PROCESSING_OPTIONS: Final[Mapping[str, str]] = MappingProxyType({
-    "GENERATE_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
-    "WRITE_COMPONENTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
-    "WRITE_ALL_OUTPUTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
-    "WRITE_NETWORK_CHARTS_TO_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
-    "INCLUDE_CONFIGS_IN_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
-    "INCLUDE_IMAGES_IN_PDF_REPORT": "the PDF report was retired (hisim-retire-pdf-report-be23)",
-    "COMPUTE_OPEX": "the legacy OPEX/CAPEX cost path was retired in favor of hisim.economics (hisim-legacy-cost-cutover-7300)",
-    "COMPUTE_CAPEX": "the legacy OPEX/CAPEX cost path was retired in favor of hisim.economics (hisim-legacy-cost-cutover-7300)",
-    "WRITE_COMPONENT_CONFIGS_TO_JSON": "the v1 scenario.json writer was retired (F-9, #774)",
-    "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER": "the legacy building-sizer KPI JSON writer was retired with the legacy cost path (hisim-legacy-cost-cutover-7300)",
-    "WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON": "the v1 scenario.json writer was retired (F-9, #774)",
-})
+
+class RemovedPostProcessingOptions:
+    """Removed options and what to do instead, for the error a simulation-parameters file gets that still names one.
+
+    A removed option that is not listed here gets the error for an unknown option, which lists the options there are.
+    """
+
+    #: What to do instead of an option of the PDF report.
+    NO_PDF_REPORT: Final[str] = "HiSim writes no PDF report any more. Delete the option; charts, tables and KPIs have options of their own"
+
+    #: What to do instead of an option of the old cost calculation.
+    ONE_COST_ENGINE: Final[str] = "the lifecycle cost engine computes all costs. Delete the option, and use COMPUTE_LIFECYCLE_COSTS for the costs of the run"
+
+    #: The name of a removed option -> what to do instead.
+    ADVICE: ClassVar[Dict[str, str]] = {
+        "GENERATE_PDF_REPORT": NO_PDF_REPORT,
+        "WRITE_COMPONENTS_TO_REPORT": NO_PDF_REPORT,
+        "WRITE_ALL_OUTPUTS_TO_REPORT": NO_PDF_REPORT,
+        "WRITE_NETWORK_CHARTS_TO_REPORT": NO_PDF_REPORT,
+        "INCLUDE_CONFIGS_IN_PDF_REPORT": NO_PDF_REPORT,
+        "INCLUDE_IMAGES_IN_PDF_REPORT": NO_PDF_REPORT,
+        "COMPUTE_OPEX": ONE_COST_ENGINE,
+        "COMPUTE_CAPEX": ONE_COST_ENGINE,
+        "WRITE_COMPONENT_CONFIGS_TO_JSON": "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option",
+        "WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON": (
+            "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option"
+        ),
+        "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER": (
+            "the building-sizer program that read its file is gone. Delete the option, and use WRITE_KPIS_TO_JSON for the KPIs of the run"
+        ),
+    }
 
 
 @unique
@@ -31,23 +46,9 @@ class PostProcessingOptions(IntEnum):
     """Enum class for enabling / disabling parts of the post processing.
 
     The numbers are the wire form: a stored option set names them, so a number is never reused
-    for a different option. Several numbers are therefore gaps rather than free numbers:
-
-    - 9, 10, 11, 12, 14 and 15 were ``GENERATE_PDF_REPORT``, ``WRITE_COMPONENTS_TO_REPORT``,
-      ``WRITE_ALL_OUTPUTS_TO_REPORT``, ``WRITE_NETWORK_CHARTS_TO_REPORT``,
-      ``INCLUDE_CONFIGS_IN_PDF_REPORT`` and ``INCLUDE_IMAGES_IN_PDF_REPORT``, which built the
-      retired PDF report (``hisim-retire-pdf-report-be23``).
-    - 17 and 18 were ``COMPUTE_OPEX`` and ``COMPUTE_CAPEX``, which ran the retired legacy
-      cost calculation replaced by ``hisim.economics`` (``hisim-legacy-cost-cutover-7300``).
-    - 21 and 25 were ``WRITE_COMPONENT_CONFIGS_TO_JSON`` and
-      ``WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON``, which wrote the v1 ``scenario.json``
-      and retired with its writer on 2026-09-18 (F-9), the reader of that format having gone
-      in #708.
-    - 22 was ``WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER``, which wrote the legacy building-sizer
-      KPI JSON and retired with the legacy cost path (``hisim-legacy-cost-cutover-7300``).
-
-    A new option takes the next number after the highest, so an old option set can never come
-    back meaning something else.
+    for a different option. 9, 10, 11, 12, 14, 15, 17, 18, 21, 22 and 25 are therefore gaps rather than free numbers --
+    they were options of the PDF report, of the old cost calculation, or options whose files nobody reads any more (:class:`RemovedPostProcessingOptions`). A new
+    option takes the next number after the highest, so an old option set can never come back meaning something else.
     """
 
     PLOT_LINE = 1
@@ -81,11 +82,6 @@ class PostProcessingOptions(IntEnum):
     # beside cost_audit.csv; the only lifecycle cost file that needs matplotlib without the report.
     # Implies COMPUTE_LIFECYCLE_COSTS.
     LIFECYCLE_COST_AUDIT_HEATMAP = 31
-
-    @staticmethod
-    def retired_reason(name: str) -> Optional[str]:
-        """Return why ``name`` was retired, or ``None`` if it is not a retired option name."""
-        return RETIRED_POST_PROCESSING_OPTIONS.get(name)
 
     @staticmethod
     def requests_lifecycle_costs(options: Iterable[int]) -> bool:

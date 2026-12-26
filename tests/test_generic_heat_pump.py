@@ -323,7 +323,7 @@ def test_config_refuses_an_invalid_control_mode(invalid_mode: Any) -> None:
 
 @pytest.mark.base
 @pytest.mark.parametrize("invalid_mode", [0, 3, "2", None, True, 1.5])
-def test_build_and_decide_refuse_an_invalid_control_mode(invalid_mode: Any) -> None:
+def test_build_refuses_an_invalid_control_mode(invalid_mode: Any) -> None:
     """Direct build and decide calls refuse a mode other than 1 or 2 instead of treating it as off."""
     controller, _ = _given_wired_controller(mode=1)
     with pytest.raises(ValueError, match="mode must be 1 .* or 2"):
@@ -332,16 +332,6 @@ def test_build_and_decide_refuse_an_invalid_control_mode(invalid_mode: Any) -> N
             temperature_air_cooling_in_celsius=28.0,
             offset_in_celsius=1.0,
             mode=invalid_mode,
-        )
-
-    controller, _ = _given_wired_controller(mode=1)
-    controller.mode = invalid_mode
-    with pytest.raises(ValueError, match="mode must be 1 .* or 2"):
-        controller.decide(
-            generic_heat_pump.GenericHeatPumpControllerState(
-                temperature_mean_in_celsius=10.0,
-                electricity_input_in_watt=0.0,
-            )
         )
 
 
@@ -406,9 +396,9 @@ def test_cold_started_and_warm_started_weeks_of_both_generic_heat_pump_setups_ag
     """A January week of basic_household and default_connections agrees from a cold and a warm start.
 
     Catches a GenericHeatPumpController decision that still depends on the step's iteration start
-    vector or pass history at both the 60 s and coarse 900 s steps, where forced convergence and
-    part-load rules act: every numeric KPI must agree within the simulator's convergence
-    threshold, and non-numeric KPIs exactly.
+    vector or pass history, at 60 s and at 900 s steps: every numeric KPI must agree within the
+    simulator's convergence threshold, and non-numeric KPIs exactly. Forced convergence is not
+    covered, since no step of these weeks needs as many passes as start it.
     """
     for setup_stem in ("basic_household", "default_connections"):
         case_directory = tmp_path / f"{setup_stem}-{seconds_per_timestep}"

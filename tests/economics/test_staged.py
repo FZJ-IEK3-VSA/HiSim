@@ -787,8 +787,8 @@ class TestAReplacedBufferIsBoughtWhole:
             self._stage(self.NEW_SIZE, True, 0, "stage 1"),
             self._stage(self.NEW_SIZE, True, 4, "stage 2"),
         )
-        # pylint: disable=protected-access
-        assert not StagedEvaluator(database)._charged_subjects(stages, 2)
+        # pylint: disable=protected-access,use-implicit-booleaness-not-comparison
+        assert StagedEvaluator(database)._charged_subjects(stages, 2) == {}
 
     def test_the_plan_books_the_new_vessel_at_its_price_and_no_credit_for_the_old_one(self, database, parameters):
         """The whole new price in the stage's year, and no anyway credit (full-cost method, hisim-ryw1).

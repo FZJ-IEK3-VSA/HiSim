@@ -524,7 +524,7 @@ class TestPerUnitSizeUnit:
     )
     def test_a_measure_sized_in_another_unit_is_refused_by_name(self, kind, benefit):
         """An amount per m² is never multiplied by a heat pump's kilowatts."""
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme("PER_M2_SCHEME", ALWAYS_ELIGIBLE, kind, benefit)
         with pytest.raises(SubsidyDataError) as refusal:
@@ -534,7 +534,7 @@ class TestPerUnitSizeUnit:
 
     def test_validate_checks_the_unit_against_the_cost_database(self, tmp_path):
         """The shipped kW passes; an amount per m² on PV, which the database prices per kW, is an error."""
-        from hisim.economics.validation import validate_subsidy_catalog
+        from hisim.economics.validation import validate_subsidy_catalog  # one test needs it
 
         database = CostDatabase()
         assert validate_subsidy_catalog("IE", cost_database=database).errors == []
@@ -566,7 +566,7 @@ class TestOnePerUnitSolverPath:
     )
     def test_the_amounts_are_the_benefits_own_and_clamped_to_the_basis(self, kind, benefit, expected):
         """10 kW: 150 x 10 = 1,500; 2 x 700 + 2 x 200 + 6 x 50 = 2,100. A 1,000 EUR measure caps both."""
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme("PER_KW_SCHEME", ALWAYS_ELIGIBLE, kind, benefit)
         award = _combination_awards([scheme], make_measure(cost=30000.0), full_context(), None)[0]
@@ -585,7 +585,7 @@ class TestOnePerUnitSolverPath:
     )
     def test_a_scheme_with_no_eligible_cost_categories_is_not_clamped(self, kind, benefit):
         """The lump sum's rule: no categories means the amount is unconditional, and no basis is stated."""
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme(
             "UNCONDITIONAL", ALWAYS_ELIGIBLE, kind, benefit, eligible_cost=EligibleCostSpec(categories=[])

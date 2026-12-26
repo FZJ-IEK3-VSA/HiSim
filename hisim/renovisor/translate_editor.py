@@ -58,7 +58,7 @@ class Edit:
 
 
 class TranslateError(TranslatorError):
-    """A translation that produced a file the diff rule or the loader will not accept.
+    """A translation that produced a file :class:`ImportRule` or the loader will not accept.
 
     It is a bug in this package, not in the request: exit 3 like every other translator error.
     """
@@ -356,10 +356,11 @@ def _strip_optional_binds(entry: Any, dropped: AbstractSet[str]) -> Any:
 class ImportRule:
     """What a translated composed file may change of its base file.
 
-    Permitted are the configuration values and the three constructor swaps of the base file's own components, leaving out
-    the import ``pv`` or the imports ``battery`` and ``control`` with the ``optional-bind`` lines that name them, the
-    names and the number of the solar arrays, the other type of the same boiler, the installation year of ``heating``, and
-    other values for the parameters of the assemblies and their instances within the declared ranges.
+    Permitted are the file's name and description, the configuration values and the three constructor swaps of the base
+    file's own components, leaving out the imports ``pv`` and ``battery``, and ``control`` too where the battery is left
+    out, with the ``optional-bind`` lines that name them, the names and the number of the solar arrays with the
+    installation year of each, the other type of the same boiler, the installation year of ``heating``, and other values
+    for the parameters of the assemblies and their instances within the declared ranges.
     """
 
     #: The imports a house may be without.
@@ -403,8 +404,8 @@ class ImportRule:
         illegal_drops = sorted(dropped - cls.OPTIONAL_IMPORTS)
         if illegal_drops:
             raise TranslateError(f"imports: it removes non-optional import(s) {', '.join(illegal_drops)}")
-        if ("battery" in dropped) != ("control" in dropped):
-            raise TranslateError("imports: battery and control must be dropped or kept together")
+        if "control" in dropped and "battery" not in dropped:
+            raise TranslateError("imports: a battery needs the control import, so control may only be dropped with it")
 
         for key in base:
             if key in cls.MUTABLE_TOP_LEVEL_KEYS:

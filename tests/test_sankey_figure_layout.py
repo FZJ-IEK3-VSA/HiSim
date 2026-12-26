@@ -167,6 +167,14 @@ def test_rule_and_context_rules(house: DrawnGraph) -> None:
     assert Orientation.context_rule(Role.BUFFER, loss, 0) is None
 
 
+def test_a_generator_off_the_chain_sends_space_heating_from_its_head() -> None:
+    """A boiler beside the heat pump on the chain heats the same buffer from its head, not to the north as other heat."""
+    graph = GraphBuilder.build(SankeySystems.several_generators())
+    fuel, heat = (next(f for f in graph.node("Boiler").flows if f.label == label) for label in ("Boiler.in", "Buf.boiler"))
+    assert "Boiler" not in graph.chain
+    assert Orientation.sides(graph, graph.node("Boiler"), fuel.flow_id)[heat.flow_id] is Side.HEAD
+
+
 def test_meter_rule(house: DrawnGraph) -> None:
     """Grid export goes north from the chain root's meter; a household link has no special side (None)."""
     meter = house.node("Meter")
@@ -671,8 +679,7 @@ def test_waste_heat_to_the_rooms_takes_the_short_way() -> None:
 def test_two_batteries_lie_inside_each_other(chp_layout: Layout) -> None:
     """The battery charged more hangs nearest the trunk and shallower, and gives back nearest the trunk.
 
-    Catches the discharges ordered by their own size and the
-    nearer battery pushed below the farther one, whose bands then cross the line that feeds its neighbour.
+    Catches the nearer battery pushed below the farther one, whose bands then cross the line that feeds its neighbour.
     """
     graph, parameters = chp_layout.graph, chp_layout.parameters
     discharge = {name: next(f for f in graph.node("M").flows if f.label == f"{name}.discharge") for name in ("Bat1", "Bat2")}
@@ -687,6 +694,21 @@ def test_two_batteries_lie_inside_each_other(chp_layout: Layout) -> None:
     assert chp_layout.drawing is not None
     drawn = chp_layout.drawing.drawn
     assert drawn["Bat2"].centre[1] > drawn["Bat1"].centre[1] and drawn["Bat2"].centre[0] < drawn["Bat1"].centre[0]
+    assert drawn["M"].tip("M|Bat2.discharge")[0] > drawn["M"].tip("M|Bat1.discharge")[0]
+
+
+def test_the_inner_battery_gives_back_nearest_the_trunk_also_when_it_gives_more() -> None:
+    """The battery charged more keeps the discharge nearest the trunk when that discharge is the larger one.
+
+    Catches the discharges ordered by their own size: the larger one would then enter farther out and cross the other.
+    """
+    inputs = SankeySystems.two_chps_and_two_batteries()
+    changed = {"Bat2.discharge": 0.6, "Bat2.S": 2.9, "Bat1.discharge": 0.2, "Bat1.S": 4.2}
+    links = tuple(dataclasses.replace(link, value_kwh=changed.get(link.label, link.value_kwh)) for link in inputs.links)
+    layout = PlacementSearch.run(dataclasses.replace(inputs, links=links))
+    assert layout.drawing is not None and not layout.faults and not layout.overlaps
+    drawn = layout.drawing.drawn
+    assert drawn["Bat2"].centre[0] < drawn["Bat1"].centre[0]
     assert drawn["M"].tip("M|Bat2.discharge")[0] > drawn["M"].tip("M|Bat1.discharge")[0]
 
 

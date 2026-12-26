@@ -141,12 +141,12 @@ class SyntheticDayProfiles:
     BUILDING_TEMPERATURE_MODIFIER_LAST_TIMESTEP: int = 55
     #: The heating season the building reads (the heating curve's daily ``HeatingSeason``, 1 in the season, else 0):
     #: 1 up to and including this step, 0 after it. A real season changes only between days; the harness switches it
-    #: within the day so that one run shows both bands. In the season the building is heated and never cooled, and
-    #: its windows stay shut; outside it the building is cooled and never heated, and the scaled variant airs. The
+    #: within the day so that one run shows both bands. In the season the building is heated and never cooled, outside
+    #: it cooled and never heated, and the scaled variant airs in both. The
     #: switch lies inside the overheating block (from step 72), so each band is tested where it matters: in steps 81
     #: to 84 the default building's free air is above its 25 °C cooling set temperature and it asks for no cooling,
-    #: in steps 72 to 84 the scaled room is above its 20 °C cooling set temperature with the windows shut, and in
-    #: steps 85 to 88 the scaled building asks for no heating where its free air is below its heating set temperature.
+    #: in steps 73 to 84 the scaled room is aired to 21 °C, 1 K above its heating set temperature, from step 85 on to its
+    #: 19 °C closing temperature, and in steps 85 to 88 the scaled building asks for no heating where its free air is below its heating set temperature.
     HEATING_SEASON_LAST_TIMESTEP: int = 84
 
     @classmethod
@@ -447,8 +447,8 @@ class OneDaySnapshot:
         unreachable at the default setpoints on any synthetic winter day: the default building
         simply never gets to 25 degrees. Lowering the setpoints buys both branches without
         adding a third simulation run. Its heating set temperature stays at the default 20 °C, equal to the lowered cooling set
-        temperature, which the building allows: one day heats and the next cools, never both. Both branches lie outside
-        the heating season, which ends with :attr:`SyntheticDayProfiles.HEATING_SEASON_LAST_TIMESTEP`.
+        temperature, which the building allows: one day heats and the next cools, never both. The cooling side lies outside
+        the heating season, which ends with :attr:`SyntheticDayProfiles.HEATING_SEASON_LAST_TIMESTEP`; the airing on both sides of its end.
         """
         config: BuildingConfig = BuildingConfig.preset_german_single_family_home("Building")
         # The snapshot drives the building with synthetic inputs and no weather component, so the

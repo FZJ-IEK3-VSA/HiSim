@@ -104,6 +104,21 @@ def _hds_facts(config: Any) -> Optional[ComponentCostFacts]:
     )
 
 
+def _air_conditioner_facts(air_conditioner_type: lt.AirConditionerType, nominal_cooling_power_in_watt: float) -> ComponentCostFacts:
+    """Return the cost facts of an air conditioner, whose asset class is that of its kind, in kW of nominal cooling power."""
+    asset_class_by_type = {
+        lt.AirConditionerType.SPLIT: ComponentType.AIR_CONDITIONER_SPLIT,
+        lt.AirConditionerType.MULTI_SPLIT: ComponentType.AIR_CONDITIONER_MULTI_SPLIT,
+        lt.AirConditionerType.VRF: ComponentType.AIR_CONDITIONER_VRF,
+    }
+    return ComponentCostFacts(
+        asset_class=asset_class_by_type[air_conditioner_type],
+        size=nominal_cooling_power_in_watt / 1000.0,
+        size_unit=Units.KILOWATT,
+        kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
+    )
+
+
 class FactsExtractors:
     """Component class name -> function turning that component's config into `ComponentCostFacts`.
 
@@ -131,6 +146,7 @@ class FactsExtractors:
             size_unit=Units.KWH,
             kpi_tag=KpiTagEnumClass.BATTERY,
         ),
+        "AirConditioner": lambda config: _air_conditioner_facts(config.air_conditioner_type, config.nominal_cooling_power_in_watt),
         "PVSystem": lambda config: ComponentCostFacts(
             asset_class=ComponentType.PV,
             size=config.power_in_watt * 1e-3,
@@ -510,7 +526,6 @@ class DeviceEnergySpecs:
         # household base load nor a heat pump's electricity.
         "ElectricHeating": (),
         "AirConditioner": (),
-        "SimpleAirConditioner": (),
         # The idealized heater holds a building at its set points to measure its demand; its electricity
         # (equal to its heat, since the energy balance needs it as the heat's source) is no device's consumption.
         "IdealizedElectricHeater": (),
@@ -661,7 +676,7 @@ def _resolved_or_not_installed(component: Any, facts: ComponentCostFacts) -> Fac
 def get_cost_facts(component: Any) -> Optional[ComponentCostFacts]:
     """Return just the facts of `extract_cost_facts`, dropping any reason, for callers that only inspect.
 
-    For parity tooling and interactive inspection. `bridge.py` uses `extract_cost_facts`, because dropping the reason
+    For interactive inspection. `bridge.py` uses `extract_cost_facts`, because dropping the reason
     would let a component vanish from the cost results silently.
     """
     return extract_cost_facts(component).facts

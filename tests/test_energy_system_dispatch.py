@@ -121,7 +121,6 @@ components:
       tilt: 30
       share_of_maximum_pv_potential: 1.0
       load_module_data: false
-      source_weight: 0
       device_co2_footprint_in_kg: null
       investment_costs_in_euro: null
       lifetime_in_years: null

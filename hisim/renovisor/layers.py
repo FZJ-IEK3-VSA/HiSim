@@ -32,7 +32,7 @@ from enum import Enum
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
-from hisim.renovisor.apply import AddedLayer
+from hisim.renovisor.apply_types import AddedLayer
 from hisim.renovisor.cost_origins import RequestCostOrigins
 from hisim.renovisor.envelope import UValueComposer
 from hisim.renovisor.inventory import InventoryPaths

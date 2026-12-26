@@ -5,7 +5,6 @@ level-1 controller that toggles a gas heater on/off based on a storage
 fill-level threshold.
 """
 
-# Generic/Built-in
 
 from dataclasses import dataclass
 
@@ -13,8 +12,6 @@ from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
-
-# Owned
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters

@@ -123,7 +123,7 @@ def test_the_renovisor_mockup_and_its_staged_plan(tracker, tmp_path):
         request_path = tmp_path / f"{name}.json"
         request_path.write_text(json.dumps(document), encoding="utf-8")
         calculation = Calculation(
-            request_path=request_path, output_directory=tmp_path / name, period=Period.ONE_DAY_15MIN, base_files_directory=REPOSITORY / "energy_systems"
+            request_path=request_path, output_directory=tmp_path / name, period=Period.ONE_DAY_15MIN
         )
         assert calculation.run() == ExitCode.FINISHED
         jobs.append(tmp_path / name)

@@ -276,16 +276,19 @@ class SimulationParameters:
                 :class:`WeatherYearError`.
             part_load_above_seconds: The step length above which a device its controller has switched on runs
                 only the fraction of the step that brings its store to the controller's target (:mod:`hisim.part_load`).
-                At and below it every device runs whole steps, as before. Five circuit ends read it today: the
-                boiler's hot-water charge and its space-heating charge
+                At and below it every device runs whole steps, as before. Six circuit ends and the air conditioner's
+                controller read it today: the boiler's hot-water charge and its space-heating charge
                 (:class:`~hisim.components.generic_boiler.GenericBoilerController`), the heat pump's space-heating
-                charge (``MoreAdvancedHeatPumpHPLibControllerSpaceHeating`` in
-                :mod:`hisim.components.more_advanced_heat_pump.controller_space_heating`),
+                charge and its hot-water charge (``MoreAdvancedHeatPumpHPLibControllerSpaceHeating`` in
+                :mod:`hisim.components.more_advanced_heat_pump.controller_space_heating` and
+                ``MoreAdvancedHeatPumpHPLibControllerDHW`` in
+                :mod:`hisim.components.more_advanced_heat_pump.controller_dhw`),
                 the heat distribution system's circuit
-                (:class:`~hisim.components.heat_distribution_system.HeatDistributionController`) and the solar
-                collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`);
-                every other device, the heat pump's hot-water charge, district heating and the electric heaters among
-                them, runs whole steps at any step length. The space-heating buffer chooses its model by the same
+                (:class:`~hisim.components.heat_distribution_system.HeatDistributionController`), the solar
+                collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`) and the air
+                conditioner, whose store is the room (:class:`~hisim.components.air_conditioner.AirConditionerController`);
+                every other device, district heating and the electric heaters among them, runs whole steps at any step
+                length. The space-heating buffer chooses its model by the same
                 threshold: an iterated mixed node at and below it, a start-of-step node above it, which relies on the
                 fractions. It refuses a step above 600 s with a threshold at or above that step
                 (:meth:`~hisim.components.simple_water_storage.SimpleHotWaterStorage.check_mixed_node_step_is_safe`).

@@ -45,7 +45,7 @@ Execution flow
    computations run and write their exports and KPI collections.
 5. **Database and scenario evaluation** -- CSV generation for the housing database and
    pyam-style output preparation for scenario evaluation.
-6. **JSON outputs** -- KPIs (including the building-sizer format) are written to JSON files.
+6. **JSON output** -- the KPIs are written to ``all_kpis.json``.
 7. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged
@@ -54,8 +54,6 @@ Execution flow
 from __future__ import annotations
 import importlib
 import json
-import math
-import numbers
 
 import os
 import pickle
@@ -63,7 +61,7 @@ import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import Any, Optional, List, Dict, Tuple, TYPE_CHECKING, cast
+from typing import Any, ClassVar, FrozenSet, Optional, List, Dict, Tuple, TYPE_CHECKING, cast
 
 import pandas as pd
 
@@ -71,7 +69,7 @@ from hisim import log
 from hisim import utils
 from hisim.components.weather import Weather
 from hisim.postprocessing.chart_selection import ChartSelection
-from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
+from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.registry import SetupRuleRegistry
@@ -82,11 +80,6 @@ from hisim.setup_rules.subjects import RunResults
 if TYPE_CHECKING:
     from hisim.postprocessing.energy_balance import EnergyBalanceReport
     from hisim.postprocessing.system_chart import SystemChartEntry
-
-
-#: KPI that only a ``Building`` component produces. The building-sizer JSON normalizes almost
-#: every field by it, so a building object whose KPI collection lacks it has no Building at all.
-BUILDING_OWN_KPI_NAME: str = "Conditioned floor area"
 
 
 def region_of(ppdt: PostProcessingDataTransfer) -> str:
@@ -179,6 +172,15 @@ class PostProcessor:
     the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
     housing-database and scenario-evaluation CSVs, and KPI JSON files).
     """
+
+    #: The options that draw charts of single outputs.
+    OPTIONS_THAT_DRAW_OUTPUTS: ClassVar[FrozenSet[PostProcessingOptions]] = frozenset({
+        PostProcessingOptions.PLOT_LINE,
+        PostProcessingOptions.PLOT_CARPET,
+        PostProcessingOptions.PLOT_SINGLE_DAYS,
+        PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS,
+        PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY,
+    })
 
     @utils.measure_execution_time
     def __init__(self) -> None:
@@ -315,6 +317,8 @@ class PostProcessor:
         # Which outputs get charts: not the constant ones and not those declaring the aggregation
         # NONE. The exports below still write every output.
         chart_selection = ChartSelection.of_results(ppdt.all_outputs, ppdt.results)
+        if self.OPTIONS_THAT_DRAW_OUTPUTS.intersection(ppdt.post_processing_options) and chart_selection.outputs_without_charts:
+            log.information(chart_selection.note_on_the_rest())
 
         # Make plots
         if PostProcessingOptions.PLOT_LINE in ppdt.post_processing_options:
@@ -458,10 +462,6 @@ class PostProcessor:
         if PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER in ppdt.post_processing_options:
             log.information("Opening the explorer.")
             self.open_dir_in_file_explorer(ppdt)
-
-        if PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER in ppdt.post_processing_options:
-            log.information("Writing KPIs to JSON file for building sizer.")
-            self.write_kpis_to_json_for_building_sizer(ppdt, building_objects_in_district_list)
 
         if self.writes_all_kpis(ppdt):
             log.information("Write all KPIs to json file.")
@@ -1101,202 +1101,6 @@ class PostProcessor:
             pathname = os.path.join(ppdt.simulation_parameters.result_directory, ALL_KPIS_FILE_NAME)
             with open(pathname, "w", encoding="utf-8") as outfile:
                 json.dump(kpi_collection_dict, outfile, indent=5)
-
-        else:
-            raise ValueError(
-                "Some PostProcessingOptions are not set. Please check if "
-                f"{PostProcessingOptions.COMPUTE_KPIS} is set in your system setup."
-            )
-
-    def write_kpis_to_json_for_building_sizer(
-        self, ppdt: PostProcessingDataTransfer, building_objects_in_district_list: list
-    ) -> None:
-        """Write KPIs to json file for building sizer.
-
-        Every field of the sizer JSON that is normalized per square metre divides by the
-        "Conditioned floor area" KPI, which only a ``Building`` component produces. A building
-        object whose KPI collection carries no such entry, or carries it without a value, has no
-        computed Building in the run, and is skipped with one log line instead of writing a file
-        the sizer cannot use. What each value means is in ``system_docs/results_and_interfaces.md``, section 4.
-        """
-
-        finder = KpiFinder(ppdt.kpi_collection_dict)
-
-        def get_kpi_entries_for_building_sizer(building_object: str, kpi_name: str) -> Any:
-            """The value of the one KPI of the building with that name, whichever tag and source.
-
-            Looked up by the entry's own name (:class:`KpiFinder`), never by a key: a component
-            KPI's key carries its source. Several entries of one name in one building raise, naming
-            them, rather than letting whichever came last stand for all of them.
-            """
-            return finder.value(building=building_object, name=kpi_name)
-
-        def building_kpis_were_computed(building_object: str) -> bool:
-            """Say whether a Building component contributed its own KPIs to this collection.
-
-            True when the Building's own KPI exists and its value is not ``None``: a floor area
-            that was not computed cannot normalize anything either. A floor area that was computed
-            but is zero, negative or not finite raises, naming the building and the KPI, instead of
-            reaching the per-m² divisions. Several entries of that name in one building raise
-            (:meth:`KpiFinder.value`). This is the only lenient decision of the writer: every other
-            KPI it reads fails the run by name when it is missing or ambiguous.
-            """
-            if not finder.addresses(building=building_object, name=BUILDING_OWN_KPI_NAME):
-                return False
-            floor_area = finder.value(building=building_object, name=BUILDING_OWN_KPI_NAME)
-            if floor_area is None:
-                return False
-            if isinstance(floor_area, bool) or not isinstance(floor_area, numbers.Real):
-                raise ValueError(
-                    f"Building-sizer KPI JSON for {building_object}: the KPI '{BUILDING_OWN_KPI_NAME}' is "
-                    f"{floor_area!r}, not a number."
-                )
-            if not math.isfinite(floor_area) or floor_area <= 0:
-                raise ValueError(
-                    f"Building-sizer KPI JSON for {building_object}: the KPI '{BUILDING_OWN_KPI_NAME}' is "
-                    f"{floor_area!r} m², but every per-m² field divides by it; a computed floor area must be a "
-                    "positive finite number."
-                )
-            return True
-
-        kpi_dict = {}
-
-        # Check if important options were set
-        if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
-            for building_object in building_objects_in_district_list:
-                # Get KPIs from ppdt
-
-                if not building_kpis_were_computed(building_object):
-                    log.information(
-                        f"Skipping the building-sizer KPI JSON for {building_object}: the run has no "
-                        "Building component, so there is nothing for the building sizer to consume."
-                    )
-                    continue
-                # conditioned floor area
-                conditioned_floor_area_in_m2 = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name=BUILDING_OWN_KPI_NAME
-                )
-                # Total costs
-                annualized_total_costs_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Total costs for simulated period"
-                )
-                # Investment costs
-                annualized_investment_costs_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Investment costs for equipment per simulated period"
-                )
-                annualized_net_investment_costs_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object,
-                    kpi_name="Investment costs for equipment per simulated period minus subsidies",
-                )
-                # Total upfront net investment costs
-                total_upfront_net_investment_costs_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Investment costs upfront for equipment period minus subsidies"
-                )
-                # Energy costs
-                total_annualized_energy_costs_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Energy grid costs for simulated period"
-                )
-                annualzed_energy_costs_electricity_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Costs of grid electricity for simulated period"
-                )
-                annualized_energy_costs_gas_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Costs of grid gas for simulated period"
-                )
-                annualized_energy_costs_heating_fuels_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Costs of other heating fuels for simulated period"
-                )
-                # Maintenance costs
-                annualized_maintenance_costs_in_euro = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Maintenance costs for simulated period"
-                )
-                # CO2 emissions
-                annualized_total_co2_emissions_in_kg = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Total CO2 emissions for simulated period"
-                )
-                # CO2 emissions fromd evices
-                annualized_co2_emissions_from_devices_in_kg = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="CO2 footprint for equipment per simulated period"
-                )
-                # CO2 emissions from energy consumption
-                annualized_electricity_co2_emissions_in_kg = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="CO2 footprint of grid electricity for simulated period"
-                )
-                annualized_gas_co2_emissions_in_kg = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="CO2 footprint of grid gas for simulated period"
-                )
-                annualized_heating_fuels_co2_emissions_in_kg = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="CO2 footprint of other heating fuels for simulated period"
-                )
-                annualized_energy_co2_emissions_in_kg = (
-                    annualized_electricity_co2_emissions_in_kg
-                    + annualized_gas_co2_emissions_in_kg
-                    + annualized_heating_fuels_co2_emissions_in_kg
-                )
-
-                # Other
-                self_sufficiency_rate_electricity_in_percent = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Self-sufficiency rate according to solar htw berlin"
-                )
-                self_sufficiency_rate_all_energy_in_percent = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Total energy self-suffiency rate"
-                )
-                annualized_purchased_energy_consumption_in_kwh = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Purchased energy consumption for simulated period"
-                )
-                annualized_electricity_to_grid_in_kwh = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Total energy to grid"
-                )
-                annualized_electricity_from_grid_in_kwh = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Total energy from grid"
-                )
-                minimum_indoor_temperature_in_celsius = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Minimum building indoor air temperature reached"
-                )
-                maximum_indoor_temperature_in_celsius = get_kpi_entries_for_building_sizer(
-                    building_object=building_object, kpi_name="Maximum building indoor air temperature reached"
-                )
-                deviation_from_minimum_indoor_temperature_in_celsius_hour = get_kpi_entries_for_building_sizer(
-                    building_object=building_object,
-                    kpi_name="Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius",
-                )
-                deviation_from_maximum_indoor_temperature_in_celsius_hour = get_kpi_entries_for_building_sizer(
-                    building_object=building_object,
-                    kpi_name="Temperature deviation of building indoor air temperature being above set temperature 25.0 Celsius",
-                )
-
-                kpi_dict = {
-                    "self_sufficiency_rate_electricity_in_percent": self_sufficiency_rate_electricity_in_percent,
-                    "self_sufficiency_rate_all_energy_in_percent": self_sufficiency_rate_all_energy_in_percent,
-                    "total_upfront_net_investment_costs_in_euro": total_upfront_net_investment_costs_in_euro,
-                    "annualized_total_costs_in_euro_per_m2": annualized_total_costs_in_euro / conditioned_floor_area_in_m2,
-                    "annualized_energy_costs_in_euro_per_m2": total_annualized_energy_costs_in_euro / conditioned_floor_area_in_m2,
-                    "annualized_electricity_costs_in_euro_per_m2": annualzed_energy_costs_electricity_in_euro / conditioned_floor_area_in_m2,
-                    "annualized_gas_costs_in_euro_per_m2": annualized_energy_costs_gas_in_euro / conditioned_floor_area_in_m2,
-                    "annualized_heat_costs_in_euro_per_m2": annualized_energy_costs_heating_fuels_in_euro / conditioned_floor_area_in_m2,
-                    "annualized_maintenance_costs_in_euro_per_m2": annualized_maintenance_costs_in_euro / conditioned_floor_area_in_m2,
-                    "annualized_investment_costs_in_euro_per_m2": annualized_investment_costs_in_euro / conditioned_floor_area_in_m2,
-                    "annualized_net_investment_costs_in_euro_per_m2": annualized_net_investment_costs_in_euro / conditioned_floor_area_in_m2,
-                    "annualized_total_co2_emissions_in_kg_per_m2": annualized_total_co2_emissions_in_kg / conditioned_floor_area_in_m2,
-                    "annualized_co2_emissions_for_devices_in_kg_per_m2": annualized_co2_emissions_from_devices_in_kg / conditioned_floor_area_in_m2,
-                    "annualized_energy_co2_emissions_in_kg_per_m2": annualized_energy_co2_emissions_in_kg / conditioned_floor_area_in_m2,
-                    "annualized_electricity_co2_emissions_in_kg_per_m2": annualized_electricity_co2_emissions_in_kg / conditioned_floor_area_in_m2,
-                    "annualized_gas_co2_emissions_in_kg_per_m2": annualized_gas_co2_emissions_in_kg / conditioned_floor_area_in_m2,
-                    "annualized_heat_co2_emissions_in_kg_per_m2": annualized_heating_fuels_co2_emissions_in_kg / conditioned_floor_area_in_m2,
-                    "annualized_purchased_energy_consumption_in_kwh_per_m2": annualized_purchased_energy_consumption_in_kwh / conditioned_floor_area_in_m2,
-                    "annualized_electricity_to_grid_in_kwh_per_m2": annualized_electricity_to_grid_in_kwh / conditioned_floor_area_in_m2,
-                    "annualized_electricity_from_grid_in_kwh_per_m2": annualized_electricity_from_grid_in_kwh / conditioned_floor_area_in_m2,
-                    "minimum_indoor_temperature_in_celsius": minimum_indoor_temperature_in_celsius,
-                    "maximum_indoor_temperature_in_celsius": maximum_indoor_temperature_in_celsius,
-                    "deviation_from_min_indoor_temperature_in_celsius_hour": deviation_from_minimum_indoor_temperature_in_celsius_hour,
-                    "deviation_from_max_indoor_temperature_in_celsius_hour": deviation_from_maximum_indoor_temperature_in_celsius_hour,
-                }
-
-                pathname = os.path.join(
-                    ppdt.simulation_parameters.result_directory, f"{building_object}_kpi_config_for_building_sizer.json"
-                )
-                kpi_config_json = json.dumps(kpi_dict, ensure_ascii=False, indent=4)
-                with open(pathname, "w", encoding="utf-8") as outfile:
-                    outfile.write(kpi_config_json)
 
         else:
             raise ValueError(

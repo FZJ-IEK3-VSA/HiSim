@@ -27,11 +27,12 @@ often as today's result says, and the reader sees two different heat pumps in on
 
 **What belongs together is guessed.** The review of the open pull request #1654, which introduces several solar arrays, found
 that arrays are matched by a name that follows their number and size: a new array was taken for a removed one and 8,750 EUR
-were missing, and in a plan with steps the first array was bought twice. An insulation layer whose thickness
-only the first step states had to be carried over by a rule of its own.
+were missing, and in a plan with steps the first array was bought twice.
 
-**A contradiction is found late.** When two steps state another thickness for one layer, the cost calculation refuses the
-plan (`hisim/economics/staged_kept_layers.py`), after every house has been simulated.
+**A contradiction is found late.** When one layer has another thickness in a later step, the cost calculation refuses the
+plan and asks for the same thickness in every step (`hisim/economics/staged_kept_layers.py`), after every house has been
+simulated. This can also happen when the user states no thickness at all, because the minimum of a grant can differ between
+two steps.
 
 ## 2. Decisions
 
@@ -56,7 +57,8 @@ frontend have to agree to.
 
 - **plan**: the house as it is today, and the measures with their years.
 - **house state**: the house between two years in which something changes. A plan with measures in three different years has four
-  states: today's house and one after each of the three years.
+  states: today's house and one after each of the three years. A request without years has a single state, the finished house;
+  today's house is not simulated for it.
 - **kept**: installed in an earlier state and not replaced by a measure of the present one.
 - **quote**: the total installed price a contractor offered the user, with VAT and before any grant (renovisorissues #53). A
   price per square metre that the frontend copies from the contract's price table is no quote.
@@ -155,9 +157,10 @@ share a finish costs beside insulation (`hisim/renovisor/covered_finish.py`) sta
 
 ## 6. What changes and what does not
 
-- Results: a plan with all measures in one year gives the same numbers as today. In a plan with several years, the later
+- Results: a plan with all measures in one year gives the same numbers as today's two runs, the house as it is and the finished
+  one. In a plan with several years, the later
   states move where a kept device was sized anew, as in §1.
-- Number of simulations: the same as today, one per state. At the 35 seconds of §8, a plan of three steps with its
+- Number of simulations: the same as today, one per state. The house as it is counts today already, as the stage `baseline`. At the 35 seconds of §8, a plan of three steps with its
   four states takes a little over two minutes one after the other, and about 40 seconds if the states run at the same time.
 - Public interfaces: the request gets a new version, and the result of a plan is a new document. This needs the contract
   owner, the backend, which today sends one request per step, and the frontend.
@@ -170,7 +173,8 @@ share a finish costs beside insulation (`hisim/renovisor/covered_finish.py`) sta
 
 ## 7. Verification
 
-- A plan with one year gives the result of today's single request, number by number.
+- A request without years gives the result of today's single request, number by number. A plan with one year gives that result for
+  the finished house, and the costs of today's comparison of the two houses.
 - In a plan with a heat pump first and insulation later, the heat pump and its tank have the same size in both states, and the
   costs contain one purchase.
 - The same measures in the reverse order give a smaller heat pump, sized for the insulated house.
@@ -193,9 +197,14 @@ workstation with a warm cache, both at the same time.
 ## 9. Open questions
 
 - **Q1. Where does the year of a planned measure stand?** The option `installation_year` exists for 29 of the 50 measures of the
-  catalogue and is missing for 21, for example lighting and radiator reflectors. Either it is added to those, or the entry of
-  the plan gets a `year` beside its `id`. Recommendation: `year` beside `id`. It is one field for all measures, and the option
-  keeps one meaning, the age of what the house already has. The contract owner has to agree.
+  catalogue and is missing for 21, for example lighting and radiator reflectors. The contract already uses it for both: for what the
+  house has it is the year it was built in, and for planned insulation and windows the year the plan puts it in
+  (`hisim/renovisor/contract/measures.yaml`). There are two ways:
+  - The option is added to the 21 measures. The contract keeps its rule, and no year can be stated twice.
+  - The entry of the plan gets a `year` beside its `id`, one field for all measures. Then the contract has to take the year out of the
+    planned options. Otherwise a request can state two different years for one measure.
+
+  Recommendation: the first, because it adds nothing the contract does not already say. The contract owner has to agree.
 - **Q2. Who starts the simulations?** Either the backend sends one job and HiSim runs the states one after the other, or the
   backend unfolds the plan with HiSim, runs each state as a job, and has the costs calculated at the end. Recommendation: the
   second, because the backend already spreads jobs over its machines and stores finished ones. The single command remains for
@@ -206,7 +215,7 @@ workstation with a warm cache, both at the same time.
 - **Q4. What happens when one state fails?** Recommendation: the plan has no cost result and names the state; the finished states
   are kept, so a corrected plan does not start from the beginning.
 - **Q5. How long are requests per step still accepted?** Recommendation: until the backend has switched. A request without years is
-  read as a plan in which everything happens in the first year, so there is one path in the code.
+  read as a plan with one state, the finished house, so there is one path in the code.
 
 - **Q6. Do quotes wait for the plan request?** They need not: a quote changes prices only, and the staged command already reads
   `investment_overrides`. Recommendation: extend that block first. The same entry moves into the plan request later.

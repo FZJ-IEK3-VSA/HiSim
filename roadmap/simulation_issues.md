@@ -1,7 +1,7 @@
 # HiSim simulation — suggested fixes and improvements
 
 Open items are tracked in beads since 2026-09-20 (`br ready`); the ids below point at them. This file is no longer maintained as a list.
-The three items without a bead id are fixed (checked 2026-10-14): 1, the door (a TABULA row without a door area gets an estimated door, `hisim/components/building/information.py`); 3, the thermal bridging default (no longer written back into the TABULA data); 16, the module config (`read_in_configs` raises for a config that was given but cannot be read).
+The four items without a bead id are fixed (1, 3 and 16 checked 2026-10-14): 1, the door (a TABULA row without a door area gets an estimated door, `hisim/components/building/information.py`); 3, the thermal bridging default (no longer written back into the TABULA data); 10, solar thermal beside every heat generator; 16, the module config (`read_in_configs` raises for a config that was given but cannot be read).
 
 Collected 2026-07-05 while building the RenoVisor translator (`hisim/renovisor/`). Each item is
 self-contained so it can be reviewed, implemented and tested one by one. Items 1–3 are bugs
@@ -211,22 +211,10 @@ controller (also improves heat-pump COP realism, issue 5).
 
 **Testing:** setup test that a lower efficiency raises annual fuel energy proportionally.
 
-## 10. Solar thermal only exists paired with gas or heat pump, and is not sizeable → hisim-component-physics-4g9.7
+## 10. Solar thermal only exists paired with gas or heat pump, and is not sizeable — **fixed**
 
-**Where:** setup selection matrix (`household_gas_solar_thermal_building_sizer.py`,
-`household_heatpump_solar_thermal_building_sizer.py` are the only solar-thermal setups).
-
-**What happens:** an oil- or electric-heated house with (or adding) solar thermal cannot be
-simulated with solar thermal — the translator drops it with a report note. Collector area and
-storage volume are also fixed by the setup rather than configurable
-(`solarThermal.collectorAreaM2`, `storageLiters` are ignored).
-
-**Suggested fix:** either add solar-thermal variants for the remaining heating systems or —
-cleaner long-term — make solar thermal an optional flag in `EnergySystemConfig` handled inside
-each setup. Add optional collector area / storage volume fields.
-
-**Testing:** marker test per new combination; assert DHW energy from the boiler decreases when
-solar thermal is enabled.
+A collector is an assembly, `heating/solar_thermal`, that RenoVisor adds beside every heat generator. Its area and the
+volume of the hot water cylinder are parameters.
 
 ## 11. Electric vehicles / home charging are only available in one special setup → hisim-component-physics-4g9.8
 

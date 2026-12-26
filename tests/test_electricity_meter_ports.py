@@ -47,7 +47,7 @@ class MeteredHouse:
             with_domestic_hot_water_preparation: Whether the heat pump prepares hot water, and so publishes its DHW
                 electricity.
         """
-        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)
+        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
         parameters.result_directory = str(directory)
         self.simulator = sim.Simulator(
             module_directory=str(directory),
@@ -245,7 +245,7 @@ def test_the_car_battery_s_charging_is_read_and_its_discharge_into_the_car_is_no
     consumption of the car, which would change the meter's consumption and production by the driving energy.
     """
     house = MeteredHouse(tmp_path)
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     car_battery = advanced_ev_battery_bslib.CarBattery(
         my_simulation_parameters=parameters, config=advanced_ev_battery_bslib.CarBatteryConfig.preset_standard("CarBattery")
     )

@@ -1,7 +1,7 @@
 # Spec: An explicit building computes with the unchanged Building: BuildingModelParameters takes a BuildingDescription, and TABULA is one source of it
 
-Status: draft, design agreed (owner, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 built on
-`building/explicit-specification`, which goes to `main` after PR 1 (D9). Owner: Nicolai Gölz. Epic:
+Status: draft, design agreed (decided by the author of the spec, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 built on
+`building/explicit-specification`, which goes to `main` after PR 1 (D9). Author: Nicolai Gölz. Epic:
 hisim-building-description-eylt. Builds on: `roadmap/hisim_verification_agent_spec.md` (branch `verification_spec`,
 revision 6: FR2; D16 of revision 14 on branch `verification/step6-suite`), branch `verification/step2-building-overrides`
 (PR #1253, superseded by this spec).
@@ -30,63 +30,63 @@ later), partial overrides of the new quantities on a TABULA building (D3), any c
 
 ## 2. Decisions
 
-**D1 — The description is an inline block of the configuration** (owner, 2026-11-26). A file by path would let the
+**D1 — The description is an inline block of the configuration** (decided by the author of the spec, 2026-11-26). A file by path would let the
 realized record and the file drift apart; a sizable field would need the engine to carry a dataclass as a value type.
 Consequence: `BuildingConfig.description: Optional[BuildingDescription]`, written in full into every realized record.
 
-**D2 — An explicit building pins `technical_room_location`; the law refuses instead of falling back** (owner,
+**D2 — An explicit building pins `technical_room_location`; the law refuses instead of falling back** (decided by the author of the spec,
 2026-11-26). The law derives the room from the row's cellar code, and an explicit building has no row. Consequence:
 `for_description` takes the location without a default; a file that leaves it `AUTO` is refused naming the two values.
 
-**D3 — No partial overrides of the new quantities on a TABULA building in YAML** (owner, 2026-11-26). Every such override
+**D3 — No partial overrides of the new quantities on a TABULA building in YAML** (decided by the author of the spec, 2026-11-26). Every such override
 would be one more "configured or row" branch. Consequence: in Python,
 `dataclasses.replace(TabulaBuildingDerivation(config).description, ...)` is the way; a key of the description written flat
 beside `building_code` is an unknown key and refused (R4).
 
 **D4 — `building_heat_capacity_class` becomes `Optional`: mandatory and one of its five names with a code, refused with
-a description** (owner, 2026-11-26). The class only feeds the C_m and A_m of a TABULA building; a stated class beside
+a description** (decided by the author of the spec, 2026-11-26). The class only feeds the C_m and A_m of a TABULA building; a stated class beside
 explicit C_m and A_m would be ignored silently, and a misspelt class dies today with a bare `KeyError` in
 `get_constants`. Consequence: R2 and R3. `for_tabula_code` keeps its argument default `"medium"`, a documented archetype
 default. No committed file needs a change: the presets state the class, the building-sizer probes set the code on the
 sizer's `ArchetypeConfig` whose setups copy the class only when stated, and the three tests that build `BuildingConfig`
 directly state it.
 
-**D5 — `source` is a mandatory text of the description** (owner, 2026-11-26). Every parameter has a source
+**D5 — `source` is a mandatory text of the description** (decided by the author of the spec, 2026-11-26). Every parameter has a source
 (`system_docs/modelling_guide.md` §5); an explicit building names it once. Consequence: a non-empty string, refused when
 empty.
 
-*Amendment (owner, 2026-12-09):* the TABULA building derivation writes the `source` of a TABULA building itself, in one
+*Amendment (decided by the author of the spec, 2026-12-09):* the TABULA building derivation writes the `source` of a TABULA building itself, in one
 line: the code, the heat-capacity class and every flat override that acted, with its value, for example
 `TABULA DE.N.SFH.05.Gen.ReEx.001.002, heat capacity class medium, absolute_conditioned_floor_area_in_m2 = 150.0`. With
 it the realized record tells where its building came from (D15).
 
-**D6 — Exclusivity refuses, nothing is ignored** (owner, 2026-11-26). A field that has no effect beside the chosen
+**D6 — Exclusivity refuses, nothing is ignored** (decided by the author of the spec, 2026-11-26). A field that has no effect beside the chosen
 specification is a wrong configuration. Consequence: R1 and R2; "set" means "not `None`".
 
-**D7 — Computing the model parameters refuses a building unless 0 < H_tr,op < H_tr,ms, for both specifications** (owner,
+**D7 — Computing the model parameters refuses a building unless 0 < H_tr,op < H_tr,ms, for both specifications** (decided by the author of the spec,
 2026-11-26). Today `Building.get_thermal_conductance_of_opaque_surfaces_in_watt_per_kelvin` guards only against zero:
 H_tr,op > H_tr,ms yields a negative H_tr,em and the simulation runs on with a wrong network, and H_tr,op = 0 leaves the
 variable unassigned and crashes by accident. Consequence: R7; a TABULA code that violates the condition changes its
 golden entry from numbers to a refusal (D13).
 
-**D8 — The ranges of §4.3 are the validation; every violation names the field and the value** (owner, 2026-11-26).
+**D8 — The ranges of §4.3 are the validation; every violation names the field and the value** (decided by the author of the spec, 2026-11-26).
 Consequence: `__post_init__` of the three classes; one test per rule.
 
-**D9 — Two stacked pull requests, the first without new input and with the golden's numbers unchanged** (owner,
+**D9 — Two stacked pull requests, the first without new input and with the golden's numbers unchanged** (decided by the author of the spec,
 2026-11-26). The refactor's claim "no behaviour change" is verifiable on its own. Consequence: beads
 hisim-building-description-eylt.1 and .3; after the squash merge of PR 1 the second branch is rebased onto `main`
 before its PR is retargeted.
 
-*Amendment (owner, 2026-12-17):* this order holds; the decision of 2026-12-14 to merge PR 2 into PR 1's branch is
+*Amendment (decided by the author of the spec, 2026-12-17):* this order holds; the decision of 2026-12-14 to merge PR 2 into PR 1's branch is
 withdrawn.
 
 **D10 — Window and door carry no adjustment factor, and the window element's area is stated beside the solar windows**
-(owner, 2026-11-26). HiSim uses b = 1 for both (their descriptors carry no `b_Transmission_*` column), and a TABULA
+(decided by the author of the spec, 2026-11-26). HiSim uses b = 1 for both (their descriptors carry no `b_Transmission_*` column), and a TABULA
 building multiplies the window conductance by the scaled total area while its solar gains take the areas per direction;
 the two do not add up in the catalogue (D12), so summing the solar windows instead would change the window conductance.
 Consequence: `ElementDescription` for window and door, `OpaqueElementDescription` for floor, wall and roof.
 
-**D11 — The last bit of H_ve of a TABULA building may move** (owner, 2026-12-02). Today H_ve = 0.34 · n · h_room · A_f,
+**D11 — The last bit of H_ve of a TABULA building may move** (decided by the author of the spec, 2026-12-02). Today H_ve = 0.34 · n · h_room · A_f,
 left-associated; the model parameters use 0.34 · n · V with V = h_room · A_f from the TABULA building derivation, which
 can differ in the last bit and, through the maximum demand, move the sizing fact `heating_load_in_watt` and every power
 sized from it, where a catalogue lookup can flip discretely. Keeping the old association would hand h_room and A_f over
@@ -94,7 +94,7 @@ beside V, two formulas for one quantity. Consequence: PR 1 regenerates the golde
 lists the codes and the largest relative difference (§7) and runs the full test suite with the twins and the KPI
 goldens; a discrete flip is a visible failure to decide on.
 
-**D12 — The solar windows need not add up to the window element's area** (owner, 2026-12-02). In the catalogue the
+**D12 — The solar windows need not add up to the window element's area** (decided by the author of the spec, 2026-12-02). In the catalogue the
 per-direction window areas differ from the reference window area for 630 of the 2974 codes (§7), the default
 single-family house among them; a rule that demands the sum would refuse them as TABULA buildings. Whether the
 catalogue's two areas should agree is examined apart from this spec. Consequence: no rule in §4.3 ties the two;
@@ -104,24 +104,24 @@ specifications.
 *Amendment (Noah Pflugradt, 2026-12-26):* the two still need not add up, but an explicit description that clearly
 contradicts itself is refused at once (R9). The margins are wide enough for every TABULA row.
 
-**D13 — The new refusals apply to TABULA codes too** (owner, 2026-12-02). A TABULA code that R7 (D7) or the ranges of
+**D13 — The new refusals apply to TABULA codes too** (decided by the author of the spec, 2026-12-02). A TABULA code that R7 (D7) or the ranges of
 §4.2 refuse is refused like a written description, although it has numbers in the golden today. Such a code computed a
 silently wrong network or could not build a `Building` at all; an exemption for TABULA buildings would keep a known
 wrong result alive. Consequence: no exemption in the model parameters or in §4.3; the golden entry of such a code
 changes from numbers to a refusal, three codes in the pre-measurement (§7), and the sweep of PR 1 lists every one.
 
-**D14 — No named second reviewer for §4.5 before PR 2** (owner, 2026-12-02). The design, the configuration format
+**D14 — No named second reviewer for §4.5 before PR 2** (decided by the author of the spec, 2026-12-02). The design, the configuration format
 included, is presented and discussed in the HiSim Developer Dialogue. Consequence: PR 2 does not wait for a reviewer
 to be named.
 
-**D15 — One record per run** (owner, 2026-12-02). The realized record is the record of the building: an explicit
+**D15 — One record per run** (decided by the author of the spec, 2026-12-02). The realized record is the record of the building: an explicit
 building in full (D1), a TABULA building by its code, from which the TABULA building derivation takes its numbers. A
 file beside the record that states the description of every run would be a second record of one building. Consequence:
 this spec plans no such file and gives `building.expanded.yaml` (PR #954, open) no task. Its writer reads
 `building_code`, `scaled_window_areas_in_m2` and `WINDOWS_DIRECTIONS`, which an explicit building lacks, so PR #954
 cannot merge unchanged beside PR 2.
 
-*Amendment (owner, 2026-12-09):* the realized record states the description in full for every building, a TABULA
+*Amendment (decided by the author of the spec, 2026-12-09):* the realized record states the description in full for every building, a TABULA
 building included. In the record of a TABULA building `building_code`, `building_heat_capacity_class` and the flat
 overrides are `null`, and the `source` of the description names the code, the class and the overrides they stood for
 (D5). A record states facts and, run again, decides nothing; a code is a lookup that a later catalogue or a later
@@ -130,7 +130,7 @@ record sets the description alone. Consequences: §4.8. A record that is run aga
 `tabula_ref_*` KPI, which the first run still writes; RenoVisor's result payload reads the element areas from the
 record's description, in PR 2.
 
-**D16 — The TABULA building derivation gives a building at least one apartment** (owner, 2026-12-09). A TABULA
+**D16 — The TABULA building derivation gives a building at least one apartment** (decided by the author of the spec, 2026-12-09). A TABULA
 building with a scaled floor area and no stated apartment count gets A_f / 92.1 m², truncated by `int()`, which is 0
 below 92.1 m²: `DE.N.SFH.05.Gen.ReEx.001.002` at 60, 80 and 92 m² has no apartment (measured 2026-12-09). The range of
 §4.2 would refuse such a building although its configuration is valid, and today it sizes from zero apartments, for
@@ -139,7 +139,7 @@ building derivation returns at least one apartment, a result change for exactly 
 PR 1; the characterization golden holds no such entry, and the committed energy systems state 121.2 m² or one
 apartment.
 
-**D17 — `BuildingInformation` becomes `BuildingModelParameters`, in a pull request of its own after PR 1** (owner,
+**D17 — `BuildingInformation` becomes `BuildingModelParameters`, in a pull request of its own after PR 1** (decided by the author of the spec,
 2026-12-11). Beside `BuildingDescription` the name `BuildingInformation` does not tell which of the two is written and
 which is computed; the class computes the model parameters of §3 from a description, and its name says so. Model
 parameters belong to one model, and the description is the boundary that does not depend on it: a second model or a
@@ -149,11 +149,11 @@ with no alias, of the class, the module `information.py` → `model_parameters.p
 `building_model_parameters.json`, in a pull request between PR 1 and PR 2 with no result change (bead
 hisim-building-description-eylt.7).
 
-*Amendment (owner, 2026-12-11):* the rename is a commit of its own in PR 1, after R7, instead of a pull request of its
+*Amendment (decided by the author of the spec, 2026-12-11):* the rename is a commit of its own in PR 1, after R7, instead of a pull request of its
 own, so the building description keeps the two pull requests of D9. The commit changes no result and is read apart from
 the other commits.
 
-**D18 — The schema export stays as it is** (owner, 2026-12-14). The schema
+**D18 — The schema export stays as it is** (decided by the author of the spec, 2026-12-14). The schema
 pull request (bead hisim-declarative-systems-b3b.37) is closed: the run reads a `description` block and refuses a wrong
 one (R5) without it. Consequences: the schema does not describe the fields of `description`, so an editor offers no
 completion and no check inside the block; b3b.37 is no dependency of PR 2.
@@ -257,6 +257,7 @@ Module `hisim/components/building/description.py`, three frozen `dataclass_json`
 | `floor`, `wall`, `roof` | – | `OpaqueElementDescription` |
 | `window`, `door` | – | `ElementDescription`; `window.area_in_m2` is the area the window conductance multiplies |
 | `solar_windows` | – | tuple of `WindowDescription`, may be empty; the solar-gains producer's input; its areas need not add up to `window.area_in_m2` (D12) |
+| `sky_facing_surfaces` | – | tuple of `SkyFacingSurfaceDescription`, may be empty; the wall and roof planes that absorb solar radiation and radiate to the sky, with their fields and rules in D4 and §4.6 of `roadmap/opaque_solar_and_sky_radiation_spec.md` |
 | `use_air_change_rate_per_hour` | 1/h | ≥ 0 |
 | `infiltration_air_change_rate_per_hour` | 1/h | ≥ 0 |
 | `conditioned_air_volume_in_m3` | m³ | > 0 |
@@ -289,7 +290,7 @@ In `__post_init__` of each class, refusing with the field name and the value:
 - No rule of the class ties `solar_windows[*].area_in_m2` to `window.area_in_m2` (D12); the configuration of an explicit
   building refuses a clear contradiction (R9).
 - Every number is stored as a `float`, so that a record says 1.0 also where the code or a caller gave the integer 1.
-- `effective_mass_area_in_m2` must not exceed `total_internal_surface_area_in_m2` (owner, 2026-12-21). The model
+- `effective_mass_area_in_m2` must not exceed `total_internal_surface_area_in_m2` (decided by the author of the spec, 2026-12-21). The model
   sends the share A_m / A_tot of the internal and solar gains to the thermal mass and the share
   1 − A_m / A_tot − (share lost through the windows) to the internal surfaces; with A_m above A_tot the second
   is negative. A TABULA building always satisfies it: A_m is at most 3.5 · A_f and A_tot is 4.5 · A_f. The rule
@@ -374,6 +375,17 @@ building:
         - {area_in_m2: 6.0, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 180,
            frame_area_fraction_reduction_factor: 0.0, glass_solar_transmittance: 0.7,
            nonperpendicular_reduction_factor: 0.9, external_shading_vertical_reduction_factor: 1.0}
+      sky_facing_surfaces:
+        - {area_in_m2: 9.6, u_value_in_watt_per_m2_per_kelvin: 0.5, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 180,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
+        - {area_in_m2: 16.2, u_value_in_watt_per_m2_per_kelvin: 0.5, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 90,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
+        - {area_in_m2: 21.6, u_value_in_watt_per_m2_per_kelvin: 0.5, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 0,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
+        - {area_in_m2: 16.2, u_value_in_watt_per_m2_per_kelvin: 0.5, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 270,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
+        - {area_in_m2: 48.0, u_value_in_watt_per_m2_per_kelvin: 0.3, tilt_angle_in_degrees: 0, azimuth_angle_in_degrees: null,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
       use_air_change_rate_per_hour: 0.0
       infiltration_air_change_rate_per_hour: 0.5
       conditioned_air_volume_in_m3: 129.6
@@ -410,11 +422,14 @@ Every rule names the field and the offending value and, where a closed set exist
   names none (D15), so its reader takes the areas from the description (§4.8).
 - **R9** an explicit description that contradicts itself (`BuildingDescription.refuse_contradictions`, called in
   `__post_init__` of the configuration): the window element has an area and `solar_windows` is empty; the solar windows
-  add up to more than 2.5 times the window element, and so any solar window beside a window element of 0 m²; the air
-  volume over the floor area is below 1.8 m or above 6 m. The message names both values. All 2853 TABULA rows a building
+  add up to more than 2.5 times the window element, and so any solar window beside a window element of 0 m²; the wall has an
+  area and the adjustment factor 1, so all of it faces the outdoor air, and `sky_facing_surfaces` is empty; the areas or
+  the conductances U · A of the sky-facing surfaces add up to more than 1.1 times those of wall and roof together; the air
+  volume over the floor area is below 1.8 m or above 6 m. The message names both values. All 2832 TABULA rows a building
   can be derived from pass, since a record states them as descriptions: their solar windows reach 2.0 times the window
   element (108 Swedish rows), their rooms are 2.5 m high, and the 132 rows without an orientation of the windows state
-  five solar windows of 0 m². A `description` that is no `BuildingDescription` is refused by its type.
+  five solar windows of 0 m². Their sky-facing surfaces reach 1.0 times wall and roof, and the 12 rows without any (three
+  Austrian, nine English) have a wall against an unheated space, with a factor of 0 or 0.5. A `description` that is no `BuildingDescription` is refused by its type.
 
 ### 4.7 Consumers at the edges
 
@@ -535,9 +550,9 @@ Epic hisim-building-description-eylt.
 |---|---|---|
 | hisim-building-description-eylt.1 (P2) | PR 1: the TABULA building derivation, `description.py`, the model parameters, the window geometries, R7, the golden, the sweeps | – |
 | hisim-building-description-eylt.3 (P2) | PR 2: the configuration of §4.5, R1 to R6, `for_description`, the realized record of §4.8 with RenoVisor's reader, tests; closes PR #1253 as superseded | – |
-| hisim-building-description-eylt.4 (P2, the owner's question) | Q1, decided as D11 | – |
-| hisim-building-description-eylt.5 (P2, the owner's question) | Q2, decided as D13 | – |
-| hisim-building-description-eylt.6 (P2, the owner's question) | Q3, decided as D14 | – |
+| hisim-building-description-eylt.4 (P2, the author's question) | Q1, decided as D11 | – |
+| hisim-building-description-eylt.5 (P2, the author's question) | Q2, decided as D13 | – |
+| hisim-building-description-eylt.6 (P2, the author's question) | Q3, decided as D14 | – |
 | hisim-building-description-eylt.7 (P2) | the rename of D17, a commit of its own in PR 1 (amendment of D17) | – |
 | hisim-declarative-systems-b3b.36 (P3) | every nested config block refuses unknown keys (the general rule behind R5) | – |
 | hisim-declarative-systems-b3b.37 (P2) | the schema export renders nested dataclasses; no dependency of this spec (D18) | – |

@@ -3248,22 +3248,22 @@ class SemanticChecks:
 
     @classmethod
     def _tabula(cls, inventory: Mapping[str, Any]) -> List[Problem]:
-        """Refuse a dwelling the TABULA index cannot place: a typology the country has no rows of.
+        """Refuse a dwelling TABULA has no usable row for: a typology the country lacks, or a row whose roof is unclear.
 
         It runs only on a request with no other problem, since it reads the required leaves and the
         country as valid.
         """
-        from hisim.renovisor.tabula import BuildingCodeSelector, TabulaUnresolvable  # pylint: disable=import-outside-toplevel
+        from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCodeSelector, TabulaUnresolvable  # pylint: disable=import-outside-toplevel
 
         general = _read(inventory, "building_config.general") or {}
-        status = general.get("retrofit_status")
         try:
-            BuildingCodeSelector.select(
+            code = BuildingCodeSelector.select(
                 country=str(_read(inventory, "location.country_code")),
                 tabula_building_type=TabulaBuildingType(general["tabula_building_type"]),
                 construction_year=int(general["construction_year"]),
-                retrofit_status=None if status is None else RetrofitStatus(status),
+                retrofit_status=None if general.get("retrofit_status") is None else RetrofitStatus(general["retrofit_status"]),
             )
+            ArchetypeEnvelope.for_code(code, float(general["conditioned_floor_area_in_m2"]))
         except TabulaUnresolvable as error:
             return [Problem(path=InventoryPaths.TABULA_BUILDING_TYPE, code=ProblemCode.TABULA_UNRESOLVABLE, message=str(error))]
         return []

@@ -47,6 +47,8 @@ Note on the package layout:
     ``building.py`` holds ``Building`` together with its ``BuildingState``.
     ``description.py`` holds the building description and ``tabula_derivation.py`` the TABULA
     building derivation, which turns a TABULA code and its overrides into a description.
+    ``envelope.py`` computes the solar radiation the opaque envelope absorbs and the heat the
+    envelope radiates to the sky (ISO 13790 11.3) from the sky-facing surfaces, the solar windows and the door.
     ``solar_gains.py`` joined them later: the static producer of the gains-through-windows
     series, whose cache key carries a fingerprint of its own source and of the window optics
     (``roadmap/cache_service_spec.md`` §3). It is not re-exported here -- a producer is
@@ -69,9 +71,9 @@ from typing import TYPE_CHECKING, Any, Dict, List
 if TYPE_CHECKING:
     from hisim.components.building.building import Building, BuildingState
     from hisim.components.building.config import BuildingConfig
-    from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription
+    from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
     from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
-    from hisim.components.building.tabula_derivation import ZeroReferenceWindowAreaError
+    from hisim.components.building.tabula_derivation import UnclearRoofError, ZeroReferenceWindowAreaError
     from hisim.components.building.window import Window
 
 #: Public names re-exported from one of the package's submodules, and where each lives.
@@ -84,6 +86,8 @@ _MODULE_PER_NAME: Dict[str, str] = {
     "CellarCondition": "hisim.components.building.model_parameters",
     "ElementDescription": "hisim.components.building.description",
     "OpaqueElementDescription": "hisim.components.building.description",
+    "SkyFacingSurfaceDescription": "hisim.components.building.description",
+    "UnclearRoofError": "hisim.components.building.tabula_derivation",
     "Window": "hisim.components.building.window",
     "WindowDescription": "hisim.components.building.description",
     "ZeroReferenceWindowAreaError": "hisim.components.building.tabula_derivation",
@@ -135,8 +139,10 @@ __all__ = [
     "BuildingModelParameters",
     "ElementDescription",
     "OpaqueElementDescription",
+    "SkyFacingSurfaceDescription",
     "WindowDescription",
     "CellarCondition",
+    "UnclearRoofError",
     "ZeroReferenceWindowAreaError",
     "BuildingState",
     "Window",

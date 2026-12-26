@@ -15,8 +15,8 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
-from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
 from hisim.config import ComponentID, ConfigBase, describe_config
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system
@@ -72,6 +72,16 @@ def _hand_written() -> BuildingDescription:
                 external_shading_vertical_reduction_factor=1.0,
             ),
         ),
+        sky_facing_surfaces=(
+            SkyFacingSurfaceDescription(
+                area_in_m2=100.0,
+                u_value_in_watt_per_m2_per_kelvin=0.25,
+                tilt_angle_in_degrees=0.0,
+                azimuth_angle_in_degrees=None,
+                external_shading_reduction_factor=1.0,
+                solar_absorptance=None,
+            ),
+        ),
         use_air_change_rate_per_hour=0.4,
         infiltration_air_change_rate_per_hour=0.1,
         conditioned_air_volume_in_m3=300.0,
@@ -81,6 +91,11 @@ def _hand_written() -> BuildingDescription:
         number_of_apartments=1,
         thermal_bridging_surcharge_in_watt_per_m2_per_kelvin=0.05,
     )
+
+
+def _flat_roof(**changes: float) -> SkyFacingSurfaceDescription:
+    """Return the one sky-facing surface of the hand-written house, 100 m² with U = 0.25 W/(m²K), with values changed."""
+    return replace(_hand_written().sky_facing_surfaces[0], **changes)
 
 
 def _mockup_with_building(tmp_path: Path, building_entry: Dict[str, Any]) -> Path:
@@ -131,7 +146,11 @@ class TestAHandWrittenDescription:
     """A hand-written description reaches the conductances, the capacities, the windows and the maximum demand."""
 
     def test_the_model_parameters_are_the_hand_computed_ones(self) -> None:
-        """Conductances U · A · b, bridging 0.05 · 372 m², H_ve 0.34 · 0.5 · 300, demand (H_tr + H_ve) · 29 K."""
+        """Conductances U · A · b, bridging 0.05 · 372 m², H_ve 0.34 · 0.5 · 300, demand (H_tr + H_ve) · 29 K.
+
+        Sky term R_se · h_r · Δθ_er · Σ F_r · U · A = 0.04 · 4.5 · 11 · (1 · 25 + 0.5 · 10 + 0.5 · 3) W: the flat roof,
+        the south window with the window element's U-value and the door.
+        """
         parameters = BuildingModelParameters(_explicit(_hand_written()))
 
         assert parameters.heat_conductance_floor_in_watt_per_kelvin == pytest.approx(15.0)
@@ -149,15 +168,17 @@ class TestAHandWrittenDescription:
         assert parameters.number_of_apartments == 1
         (window,) = parameters.window_geometries()
         assert (window.area_in_m2, window.azimuth_angle_in_degrees, window.glass_solar_transmittance) == (10.0, 180.0, 0.6)
+        assert parameters.sky_radiation_loss_in_watt == pytest.approx(1.98 * 31.5)
 
     def test_every_value_names_the_description_as_its_origin(self) -> None:
-        """Origin ``description``, the description's b, not from a row; the door's report lines say the same."""
+        """Origin ``description``, the description's b, not from a row; the door's and the surfaces' report lines say the same."""
         parameters = BuildingModelParameters(_explicit(_hand_written()))
         floor = parameters.element_values()["floor"]
 
         assert (floor.u_value_origin, floor.adjustment_factor, floor.adjustment_factor_from_tabula_row) == ("description", 0.5, False)
         assert parameters.element_values()["door"].adjustment_factor == 1
         assert all(line.endswith("(description)") for line in parameters.door_report_lines)
+        assert parameters.sky_radiation_report_lines[0] == "Sky-Facing Surfaces: 1 (description)"
         assert not hasattr(parameters, "buildingdata_ref")
 
 
@@ -171,7 +192,7 @@ def test_a_tabula_building_stated_as_its_description_has_the_same_model_paramete
     """The description of the TABULA building derivation, stated explicitly, gives every model parameter unchanged."""
     tabula = BuildingModelParameters(_tabula(**overrides))
     explicit = BuildingModelParameters(_explicit(tabula.description))
-    only_one_side = {"buildingconfig", "building_heat_capacity_class", "_element_origins", "_element_values"}
+    only_one_side = {"buildingconfig", "building_heat_capacity_class", "_element_origins", "_element_values", "_sky_facing_surfaces_origin"}
 
     for name, value in vars(explicit).items():
         if name not in only_one_side and not name.startswith("_door_"):
@@ -247,10 +268,22 @@ class TestADescriptionThatContradictsItself:
                 {"window": ElementDescription(area_in_m2=3.9, u_value_in_watt_per_m2_per_kelvin=1.0)},
                 r"add up to 10 m2, but window\.area_in_m2 is 3\.9\..* at most 2\.5 times",
             ),
+            ({"sky_facing_surfaces": ()}, r"wall\.area_in_m2 is 150 with the adjustment_factor 1, .* but sky_facing_surfaces is empty"),
+            (
+                {"sky_facing_surfaces": (_flat_roof(area_in_m2=276.0),)},
+                r"areas of sky_facing_surfaces add up to 276 m2, but those of wall and roof to 250 m2\..* at most 1\.1 times",
+            ),
+            (
+                {"sky_facing_surfaces": (_flat_roof(u_value_in_watt_per_m2_per_kelvin=2.5),)},
+                r"conductances \(area times U-value\) of sky_facing_surfaces add up to 250 W/K, but those of wall and roof to 55 W/K\.",
+            ),
             ({"conditioned_air_volume_in_m3": 179.0}, r"volume_in_m3 is 179 and conditioned_floor_area_in_m2 is 100, .* 1\.79 m high"),
             ({"conditioned_air_volume_in_m3": 3000.0}, r"volume_in_m3 is 3000 and conditioned_floor_area_in_m2 is 100, .* 30 m high"),
         ],
-        ids=["sun_without_windows", "windows_without_sun", "much_more_sun_than_windows", "low_rooms", "high_rooms"],
+        ids=[
+            "sun_without_windows", "windows_without_sun", "much_more_sun_than_windows", "outer_wall_without_sky",
+            "more_surface_than_envelope", "leakier_surface_than_envelope", "low_rooms", "high_rooms",
+        ],
     )
     def test_the_refusal_names_the_building_and_both_values(self, changes: Dict[str, Any], both_values: str) -> None:
         """The hand-written house with one value changed is refused when its configuration is built."""
@@ -263,10 +296,16 @@ class TestADescriptionThatContradictsItself:
             {"window": ElementDescription(area_in_m2=4.0, u_value_in_watt_per_m2_per_kelvin=1.0)},
             {"window": ElementDescription(area_in_m2=0.0, u_value_in_watt_per_m2_per_kelvin=1.0), "solar_windows": ()},
             {"solar_windows": (replace(_hand_written().solar_windows[0], area_in_m2=0.0),)},
+            {"sky_facing_surfaces": (_flat_roof(area_in_m2=275.0, u_value_in_watt_per_m2_per_kelvin=0.22),)},
+            {"sky_facing_surfaces": (_flat_roof(area_in_m2=0.0),)},
+            {"sky_facing_surfaces": (), "wall": replace(_hand_written().wall, adjustment_factor=0.5)},
             {"conditioned_air_volume_in_m3": 180.0},
             {"conditioned_air_volume_in_m3": 600.0},
         ],
-        ids=["at_the_window_margin", "no_window_at_all", "windows_stated_without_sun", "lowest_rooms", "highest_rooms"],
+        ids=[
+            "at_the_window_margin", "no_window_at_all", "windows_stated_without_sun", "at_the_surface_margin", "surfaces_stated_without_sky",
+            "wall_to_an_unheated_space", "lowest_rooms", "highest_rooms",
+        ],
     )
     def test_what_a_real_building_can_have_is_accepted(self, changes: Dict[str, Any]) -> None:
         """The ends of the margins pass, and so does a house whose windows get no sun because the file says so."""
@@ -282,18 +321,22 @@ class TestADescriptionThatContradictsItself:
     def test_no_tabula_row_contradicts_itself(self) -> None:
         """A record states every TABULA building as a description, so the margins must accept every row that derives.
 
-        The 121 district rows (``DE.DistrictM``) state no area at all, so no building can be derived from them.
+        The 121 district rows (``DE.DistrictM``) state no area at all, so no building can be derived from them, and 21 rows
+        do not say how their roof is inclined.
         """
         codes = [code for code in TabulaBuildingDerivation.read_housing_reference_dataframe()["Code_BuildingVariant"].unique() if isinstance(code, str)]
-        accepted = 0
+        accepted = refused_roofs = 0
         for code in codes:
             try:
                 description = TabulaBuildingDerivation(BuildingConfig.for_tabula_code(name="House", building_code=code)).description
             except ZeroDivisionError:
                 continue
+            except UnclearRoofError:
+                refused_roofs += 1
+                continue
             description.refuse_contradictions(building=code)
             accepted += 1
-        assert accepted == 2853
+        assert (accepted, refused_roofs) == (2832, 21)
 
 
 @pytest.mark.base

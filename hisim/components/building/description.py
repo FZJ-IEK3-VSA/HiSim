@@ -1,11 +1,11 @@
 """The building description: every quantity the 5R1C building's model parameters need, stated in final form.
 
 A building description lists the envelope elements with their areas, U-values and adjustment factors, the windows
-that receive solar gains, the air change rates and the air volume, the ISO 13790 thermal mass and surface quantities,
-the apartment count and the thermal-bridging surcharge. ``BuildingModelParameters`` computes the conductances and
-capacities from it alone, and the maximum heating demand from it and the design outside temperature, unless the
-configuration states that demand. A TABULA building gets its description
-from the TABULA building derivation (``TabulaBuildingDerivation(config).description`` in ``tabula_derivation.py``).
+that receive solar gains, the wall and roof planes that face the sky, the air change rates and the air volume, the
+ISO 13790 thermal mass and surface quantities, the apartment count and the thermal-bridging surcharge.
+``BuildingModelParameters`` computes the conductances and capacities from it alone, and the maximum heating demand
+from it and the design outside temperature, unless the configuration states that demand. A TABULA building gets its description from the TABULA building derivation
+(``TabulaBuildingDerivation(config).description`` in ``tabula_derivation.py``).
 This module imports no other module of HiSim, so every other module of the building package can import it.
 
 Every class checks its own fields when it is built and refuses a wrong value by field name and value: a number must be
@@ -17,7 +17,7 @@ declares. Reading a description from a dictionary (``from_dict``) checks the wri
 import math
 from dataclasses import dataclass, fields, is_dataclass
 from types import MappingProxyType
-from typing import Callable, ClassVar, Mapping, Optional, Tuple, Type, TypeVar, get_args, get_origin, get_type_hints
+from typing import Callable, ClassVar, Mapping, Optional, Tuple, Type, TypeVar, Union, get_args, get_origin, get_type_hints
 
 from dataclasses_json import Undefined, dataclass_json
 
@@ -61,11 +61,11 @@ class Ranges:
     NOT_NEGATIVE: ClassVar[Range] = Range(0.0)
     #: More than zero: the floor area, the air volume and the three ISO 13790 mass and surface quantities.
     POSITIVE: ClassVar[Range] = Range(0.0, includes_minimum=False)
-    #: From zero to one, both included: adjustment factors and the window reduction factors.
+    #: From zero to one, both included: adjustment factors, reduction factors and solar absorptances.
     UNIT_INTERVAL: ClassVar[Range] = Range(0.0, 1.0)
-    #: A window's tilt against the horizontal in degrees: 0 horizontal, 90 vertical.
+    #: The tilt of a window or a sky-facing surface against the horizontal in degrees: 0 horizontal, 90 vertical.
     TILT_IN_DEGREES: ClassVar[Range] = Range(0.0, 90.0)
-    #: A window's azimuth in degrees, 180 being south; 360 is north again and is stated as 0.
+    #: The azimuth of a window or a sky-facing surface in degrees, 180 being south; 360 is north again and is stated as 0.
     AZIMUTH_IN_DEGREES: ClassVar[Range] = Range(0.0, 360.0, includes_maximum=False)
 
 
@@ -115,6 +115,30 @@ def check_and_store_as_float(description: object, field_name: str, allowed: Rang
     value = getattr(description, field_name)
     require_a_number_in_range(type(description).__name__, field_name, value, allowed)
     object.__setattr__(description, field_name, float(value))
+
+
+def check_and_store_azimuth(description: Union["WindowDescription", "SkyFacingSurfaceDescription"], plane: str) -> None:
+    """Refuse an azimuth on a horizontal plane and none on a tilted one, and store a stated azimuth as a ``float``.
+
+    For example, a ``WindowDescription`` with the tilt 0 and the azimuth 180 raises a ``ValueError`` that names
+    ``WindowDescription.azimuth_angle_in_degrees`` and "a horizontal window (tilt 0)".
+
+    Args:
+        description: The frozen window or surface whose ``__post_init__`` calls this after it checked the tilt.
+        plane: What the plane is, for the message: "window" or "surface".
+
+    Raises:
+        TypeError: If a tilted plane's azimuth is not an ``int`` or a ``float``, ``None`` among them.
+        ValueError: If a horizontal plane states an azimuth, or a tilted plane's azimuth is not finite or outside
+            ``Ranges.AZIMUTH_IN_DEGREES``.
+    """
+    if description.tilt_angle_in_degrees != 0:
+        check_and_store_as_float(description, "azimuth_angle_in_degrees", Ranges.AZIMUTH_IN_DEGREES)
+    elif description.azimuth_angle_in_degrees is not None:
+        raise ValueError(
+            f"{type(description).__name__}.azimuth_angle_in_degrees must be None for a horizontal {plane} (tilt 0), "
+            f"not {description.azimuth_angle_in_degrees!r}"
+        )
 
 
 def require_a_number(owner: str, field_name: str, value: object) -> None:
@@ -356,17 +380,63 @@ class WindowDescription:
             TypeError: If a number is not an ``int`` or a ``float``, among them a tilted window's azimuth of ``None``.
             ValueError: If a number is not finite or outside its range, or a horizontal window states an azimuth.
         """
-        owner = type(self).__name__
         for field_name, allowed in self.RANGES.items():
             check_and_store_as_float(self, field_name, allowed)
-        if self.tilt_angle_in_degrees == 0:
-            if self.azimuth_angle_in_degrees is not None:
-                raise ValueError(
-                    f"{owner}.azimuth_angle_in_degrees must be None for a horizontal window (tilt 0), "
-                    f"not {self.azimuth_angle_in_degrees!r}"
-                )
-            return
-        check_and_store_as_float(self, "azimuth_angle_in_degrees", Ranges.AZIMUTH_IN_DEGREES)
+        check_and_store_azimuth(self, "window")
+
+
+@checking_written_values
+@dataclass_json(undefined=Undefined.RAISE)
+@dataclass(frozen=True)
+class SkyFacingSurfaceDescription:
+    """One opaque plane of the envelope that absorbs solar radiation and radiates heat to the sky (ISO 13790 11.3).
+
+    A wall or roof plane with its area, U-value, orientation and shading factor, and its solar absorptance where its
+    source states one; ``None`` takes the building's absorptance. The windows and the door are no such surface: their
+    sky term follows from :attr:`BuildingDescription.solar_windows`, the window element and the door, and they absorb
+    nothing. A horizontal surface (tilt 0) has no azimuth and states ``None``; a tilted one states its azimuth.
+
+    Example: a south quarter of the walls of the default German single-family home is ``area_in_m2=35.3,
+    u_value_in_watt_per_m2_per_kelvin=0.234, tilt_angle_in_degrees=90, azimuth_angle_in_degrees=180,
+    external_shading_reduction_factor=0.6, solar_absorptance=None``.
+    """
+
+    #: The surface's area, in m².
+    area_in_m2: float
+    #: The surface's U-value U_c of ISO 13790 Eq. 46 and 47, in W/(m²K), without the thermal-bridging surcharge.
+    u_value_in_watt_per_m2_per_kelvin: float
+    #: The tilt against the horizontal, in degrees: 0 horizontal, 90 vertical.
+    tilt_angle_in_degrees: float
+    #: The azimuth in degrees, 180 being south; ``None`` exactly when the tilt is 0.
+    azimuth_angle_in_degrees: Optional[float]
+    #: The shading reduction factor for external obstacles F_sh,ob of ISO 13790 11.4.4, dimensionless; 1 means none.
+    external_shading_reduction_factor: float
+    #: The solar absorptance α of the outer surface, dimensionless; ``None`` for the building's.
+    solar_absorptance: Optional[float]
+
+    #: The interval of every numeric field but the azimuth, which depends on the tilt, and the absorptance, which may
+    #: be ``None``.
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "area_in_m2": Ranges.NOT_NEGATIVE,
+            "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+            "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
+            "external_shading_reduction_factor": Ranges.UNIT_INTERVAL,
+        }
+    )
+
+    def __post_init__(self) -> None:
+        """Refuse a field outside its range, an azimuth on a horizontal surface or none on a tilted one.
+
+        Raises:
+            TypeError: If a number is not an ``int`` or a ``float``, among them a tilted surface's azimuth of ``None``.
+            ValueError: If a number is not finite or outside its range, or a horizontal surface states an azimuth.
+        """
+        for field_name, allowed in self.RANGES.items():
+            check_and_store_as_float(self, field_name, allowed)
+        check_and_store_azimuth(self, "surface")
+        if self.solar_absorptance is not None:
+            check_and_store_as_float(self, "solar_absorptance", Ranges.UNIT_INTERVAL)
 
 
 @dataclass(frozen=True)
@@ -401,8 +471,8 @@ class BuildingDescription:
     and A_tot are the thermal capacity, the effective mass area and the total internal surface area of ISO 13790.
 
     Example: the TABULA row ``DE.N.SFH.05.Gen.ReEx.001.002`` at 121.2 m² gives a description with five solar windows
-    (south, east, north, west, horizontal) and the source ``TABULA DE.N.SFH.05.Gen.ReEx.001.002, heat capacity class
-    medium, absolute_conditioned_floor_area_in_m2 = 121.2``.
+    (south, east, north, west, horizontal), eight sky-facing surfaces (four wall and four roof quarters) and the source
+    ``TABULA DE.N.SFH.05.Gen.ReEx.001.002, heat capacity class medium, absolute_conditioned_floor_area_in_m2 = 121.2``.
     """
 
     #: Where the numbers come from, one statement for the whole description; not empty.
@@ -422,6 +492,9 @@ class BuildingDescription:
     door: ElementDescription
     #: The windows that receive solar gains, possibly none. Their areas need not add up to the window element's area.
     solar_windows: Tuple[WindowDescription, ...]
+    #: The wall and roof planes that absorb solar radiation and radiate heat to the sky, possibly none; the windows
+    #: and the door are none of them.
+    sky_facing_surfaces: Tuple[SkyFacingSurfaceDescription, ...]
     #: The air change rate of use, in 1/h.
     use_air_change_rate_per_hour: float
     #: The air change rate of infiltration, in 1/h.
@@ -457,6 +530,10 @@ class BuildingDescription:
     #: columns of a TABULA row and differ there by a factor of 2 at most (the Swedish rows), so only more than that is
     #: a mistake.
     MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA: ClassVar[float] = 2.5
+    #: How many times the area and the conductance U · A of the wall and the roof together the sky-facing surfaces may have.
+    #: They are parts of the wall and the roof, so in every TABULA row the factor is 1 at most; a tenth more leaves room for
+    #: rounded values.
+    MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF: ClassVar[float] = 1.1
     #: The room heights an air volume per floor area can mean, in m: lower than 1.8 m nobody can stand in, and above 6 m
     #: is no home. Every TABULA row has 2.5 m.
     ROOM_HEIGHTS_IN_M: ClassVar[Range] = Range(1.8, 6.0)
@@ -473,12 +550,13 @@ class BuildingDescription:
     )
 
     def __post_init__(self) -> None:
-        """Refuse an empty source, a wrong element, a solar window that is not one, a number out of its range and A_m above A_tot.
+        """Refuse an empty source, a wrong element, window or surface, a number out of its range and A_m above A_tot.
 
         Raises:
             TypeError: If a field holds a value of the wrong type: the source not a string, an element not of its
-                class, the solar windows not a tuple of :class:`WindowDescription`, a number not an ``int`` or a
-                ``float``, the apartment count not an ``int``.
+                class, the solar windows not a tuple of :class:`WindowDescription`, the sky-facing surfaces not a tuple
+                of :class:`SkyFacingSurfaceDescription`, a number not an ``int`` or a ``float``, the apartment count not
+                an ``int``.
             ValueError: If the source is empty, a number is not finite or outside its range, or the effective mass
                 area exceeds the total internal surface area.
         """
@@ -492,6 +570,9 @@ class BuildingDescription:
                 raise TypeError(f"{owner}.{field_name} must be a {element_class.__name__}, not {element!r}")
         if not isinstance(self.solar_windows, tuple) or not all(isinstance(window, WindowDescription) for window in self.solar_windows):
             raise TypeError(f"{owner}.solar_windows must be a tuple of WindowDescription, not {self.solar_windows!r}")
+        surfaces = self.sky_facing_surfaces
+        if not isinstance(surfaces, tuple) or not all(isinstance(surface, SkyFacingSurfaceDescription) for surface in surfaces):
+            raise TypeError(f"{owner}.sky_facing_surfaces must be a tuple of SkyFacingSurfaceDescription, not {surfaces!r}")
         for field_name, allowed in self.RANGES.items():
             check_and_store_as_float(self, field_name, allowed)
         require_an_integer(owner, "number_of_apartments", self.number_of_apartments)
@@ -519,13 +600,20 @@ class BuildingDescription:
         a word. A house that really gets none states its windows with 0 m², as the Norwegian rows of TABULA do, which name no
         orientation.
 
+        The sky-facing surfaces are the parts of the wall and the roof that see sun and sky. They may be less, because a roof
+        element can be the ceiling under an attic, but not more. An empty list beside a wall that faces the outdoor air
+        as a whole (adjustment factor 1) is refused like an empty list of windows; surfaces of 0 m² state that neither sun
+        nor sky counts.
+
         Args:
             building: The name of the building, for the message.
 
         Raises:
             ValueError: If solar windows have an area and the window element has none, the window element has an area
                 and no solar window is stated, the solar windows are much larger than the window element
-                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), or the air volume over the floor area is no room
+                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), no sky-facing surface is stated beside a wall that faces
+                the outdoor air, the surfaces have more area or conductance than the wall and the roof
+                (:attr:`MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF`), or the air volume over the floor area is no room
                 height (:attr:`ROOM_HEIGHTS_IN_M`). The message names both values.
         """
         start = f"The description of the building {building!r} contradicts itself:"
@@ -542,6 +630,28 @@ class BuildingDescription:
                 f"{window_area_in_m2:g}. Both state the windows of the same house, so the sum may be at most "
                 f"{self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA:g} times as large."
             )
+        if self.wall.area_in_m2 > 0 and self.wall.adjustment_factor == 1 and not self.sky_facing_surfaces:
+            raise ValueError(
+                f"{start} wall.area_in_m2 is {self.wall.area_in_m2:g} with the adjustment_factor 1, so the wall faces the outdoor "
+                "air, but sky_facing_surfaces is empty. State the walls and the roof by orientation; surfaces that get neither "
+                "sun nor sky have 0 m2 there."
+            )
+        elements, surfaces = (self.wall, self.roof), self.sky_facing_surfaces
+        for quantity, unit, of_elements, of_surfaces in (
+            ("areas", "m2", sum(element.area_in_m2 for element in elements), sum(surface.area_in_m2 for surface in surfaces)),
+            (
+                "conductances (area times U-value)",
+                "W/K",
+                sum(element.area_in_m2 * element.u_value_in_watt_per_m2_per_kelvin for element in elements),
+                sum(surface.area_in_m2 * surface.u_value_in_watt_per_m2_per_kelvin for surface in surfaces),
+            ),
+        ):
+            if of_surfaces > self.MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF * of_elements:
+                raise ValueError(
+                    f"{start} the {quantity} of sky_facing_surfaces add up to {of_surfaces:g} {unit}, but those of wall and roof "
+                    f"to {of_elements:g} {unit}. The surfaces are parts of the wall and the roof, so the sum may be at most "
+                    f"{self.MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF:g} times as large."
+                )
         room_height_in_m = self.conditioned_air_volume_in_m3 / self.conditioned_floor_area_in_m2
         lowest_in_m, highest_in_m = self.ROOM_HEIGHTS_IN_M.minimum, self.ROOM_HEIGHTS_IN_M.maximum
         if not self.ROOM_HEIGHTS_IN_M.contains(room_height_in_m):

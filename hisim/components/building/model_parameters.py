@@ -18,6 +18,7 @@ import pandas as pd
 
 from hisim import loadtypes as lt
 from hisim.components.building.description import BuildingDescription, ElementOrigin
+from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
@@ -197,6 +198,7 @@ class BuildingModelParameters:
 
         Raises:
             ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
+            UnclearRoofError: if the TABULA row does not say how its roof lies.
             ValueError: if the description is refused by its ranges.
         """
         description = config.description if config.description is not None else TabulaBuildingDerivation(config).description
@@ -258,6 +260,31 @@ class BuildingModelParameters:
             f"Door Area [m2]: {self.door_area_in_m2:.2f} ({self._door_area_origin})",
             f"Door U-Value [W/m2K]: {self.door_u_value_in_watt_per_m2_per_kelvin:.2f} ({self._door_u_value_origin})",
         ]
+
+    @property
+    def sky_radiation_report_lines(self) -> List[str]:
+        """The sky-facing surfaces and the sky term of ISO 13790 11.3, one line each, for the Building's report.
+
+        The heading names where the surfaces come from: the description, or for a TABULA building the rule that puts
+        the walls in four equal quarters, also for a terraced house whose two free facades TABULA does not orient.
+        The sky term is computed with the defaults and does not yet enter the simulation.
+        """
+        lines = [
+            f"Sky-Facing Surfaces: {len(self.description.sky_facing_surfaces)} ({self._sky_facing_surfaces_origin})"
+        ]
+        for surface in self.description.sky_facing_surfaces:
+            azimuth = "none" if surface.azimuth_angle_in_degrees is None else f"{surface.azimuth_angle_in_degrees:g}"
+            absorptance = "the building's" if surface.solar_absorptance is None else f"{surface.solar_absorptance:.2f}"
+            lines.append(
+                f"  {surface.area_in_m2:.2f} m2, U {surface.u_value_in_watt_per_m2_per_kelvin:.3f} W/m2K, "
+                f"tilt {surface.tilt_angle_in_degrees:g} deg, azimuth {azimuth} deg, "
+                f"F_sh {surface.external_shading_reduction_factor:.2f}, solar absorptance {absorptance}"
+            )
+        lines.append(
+            f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f} "
+            "(computed, not yet part of the simulation)"
+        )
+        return lines
 
     @property
     def tabula_report_lines(self) -> List[str]:
@@ -344,8 +371,8 @@ class BuildingModelParameters:
 
         These are the row and the code, the reference floor area and the scaling factors, the per-direction window
         areas, the lookup tables of the heat capacity class, the row's window optics and where the door's and every
-        element's values came from. None of them enters the simulation, which reads the description alone; the row also gives
-        the ``tabula_ref_*`` indicators the report compares with.
+        element's values and the sky-facing surfaces came from. None of them enters the simulation, which reads
+        the description alone; the row also gives the ``tabula_ref_*`` indicators the report compares with.
         """
         self.buildingdata_ref: pd.DataFrame = derivation.buildingdata_ref
         self.buildingcode = derivation.buildingcode
@@ -371,19 +398,21 @@ class BuildingModelParameters:
         )
         self._door_area_origin = derivation.door_area_origin
         self._door_u_value_origin = derivation.door_u_value_origin
+        self._sky_facing_surfaces_origin = derivation.SKY_FACING_SURFACES_ORIGIN
         self._element_origins: Mapping[str, ElementOrigin] = derivation.element_origins
 
-    #: Where every value of an explicit building comes from, in :meth:`element_values` and the door's report lines.
+    #: Where every value of an explicit building comes from, in :meth:`element_values` and the door's and the sky-facing
+    #: surfaces' report lines.
     EXPLICIT_ORIGIN: ClassVar[str] = "description"
 
     def _name_the_description_as_the_origin(self) -> None:
-        """Name the description as the origin of every element's values and of the door's, for an explicit building.
+        """Name the description as the origin of an explicit building's element values, door and sky-facing surfaces.
 
         An explicit building has no row: each element's U-value comes from the description, and its adjustment factor
         is the description's b, for window and door 1.
         """
         description = self.description
-        self._door_area_origin = self._door_u_value_origin = self.EXPLICIT_ORIGIN
+        self._door_area_origin = self._door_u_value_origin = self._sky_facing_surfaces_origin = self.EXPLICIT_ORIGIN
         self._element_origins = {
             element_name: ElementOrigin(
                 u_value_origin=self.EXPLICIT_ORIGIN,
@@ -484,10 +513,11 @@ class BuildingModelParameters:
         }
 
     def set_constants(self) -> None:
-        """Set the ISO 13790 network constants, the thermal mass, the window geometries and the apartment count.
+        """Set the ISO 13790 network constants, the thermal mass, the window geometries, the apartment count and the sky term.
 
         The fixed coefficients h_ms and h_is are exposed as instance attributes (other components read them off
-        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's. The opaque
+        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's, and the sky term of
+        ISO 13790 11.3, which no result uses yet, follows from its surfaces, windows and door. The opaque
         conductance is then checked against the conductance between thermal mass and internal surface. Requires
         :py:meth:`set_envelope_conductances` to have run.
 
@@ -516,6 +546,9 @@ class BuildingModelParameters:
         self.total_internal_surface_area_in_m2 = description.total_internal_surface_area_in_m2
         self.number_of_apartments = description.number_of_apartments
         self._window_geometries: Tuple[WindowGeometry, ...] = self.window_geometries_of_description(description)
+        self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
+            description.sky_facing_surfaces, description.solar_windows, description.window, description.door, EnvelopeRadiationParameters()
+        )
         self.refuse_an_opaque_conductance_outside_the_network(
             opaque_conductance_in_watt_per_kelvin=(
                 self.heat_conductance_facade_in_watt_per_kelvin

@@ -21,12 +21,20 @@ import enum
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
 from hisim import log, utils
-from hisim.components.building.description import BuildingDescription, ElementDescription, ElementOrigin, OpaqueElementDescription, WindowDescription
+from hisim.components.building.description import (
+    BuildingDescription,
+    ElementDescription,
+    ElementOrigin,
+    OpaqueElementDescription,
+    SkyFacingSurfaceDescription,
+    WindowDescription,
+)
+from hisim.components.building.summation import left_associated_float_sum
 from hisim.components.building.tabula_corrections import TabulaCorrections
 
 if TYPE_CHECKING:
@@ -53,6 +61,18 @@ class ZeroReferenceWindowAreaError(ValueError):
 
     A row with no window data anywhere keeps a window area and scaling factor of 0. A caller
     who wants windows has to name a row whose reference window areas carry them.
+    """
+
+
+class UnclearRoofError(ValueError):
+
+    """Raised for a TABULA row whose roof faces the sky but which does not say how the roof lies.
+
+    A row says so in two places: ``Code_RoofType`` names a pitched or a flat roof, and the two estimates of its roof and
+    its upper-ceiling area give the share of the element that is a roof. Without them the sun on the roof and its heat
+    loss to the sky cannot be computed, and a guess would look like data. The published table has 21 such rows, all with the
+    roof type of an upper ceiling beside an estimated roof area: ``FR.N.SFH.10``, ``FR.N.TH.06`` to ``.08``,
+    ``HU.N.SFH.03`` and ``.04`` and ``RS.N.AB.07``, each in its three variants.
     """
 
 
@@ -279,9 +299,23 @@ class TabulaBuildingDerivation:
     )
     #: The name of the horizontal direction in :attr:`WINDOWS_DIRECTIONS`.
     HORIZONTAL_WINDOW_DIRECTION: ClassVar[str] = "Horizontal"
-    #: The tilt against the horizontal, in degrees, of a window in a facade and of a roof light.
-    FACADE_WINDOW_TILT_IN_DEGREES: ClassVar[float] = 90.0
-    HORIZONTAL_WINDOW_TILT_IN_DEGREES: ClassVar[float] = 0.0
+    #: The tilt against the horizontal, in degrees, of a facade with its windows and walls, and of a roof light and a
+    #: flat roof.
+    FACADE_TILT_IN_DEGREES: ClassVar[float] = 90.0
+    HORIZONTAL_TILT_IN_DEGREES: ClassVar[float] = 0.0
+    #: The tilt of a pitched roof, in degrees. TABULA states no pitch. 45° fits its areas: the default German house has
+    #: 168.9 m² of roof over 115.8 m² of floor, close to the factor 1.41 of a 45° roof.
+    PITCHED_ROOF_TILT_IN_DEGREES: ClassVar[float] = 45.0
+    #: The values of the row's ``Code_RoofType`` whose tilt is known: a pitched and a flat roof.
+    PITCHED_ROOF_TYPE: ClassVar[str] = "TR"
+    FLAT_ROOF_TYPE: ClassVar[str] = "FR"
+    #: The TABULA columns of the estimated roof area and the estimated upper-ceiling area, which give the share of the
+    #: roof element that faces the sky.
+    ESTIMATED_ROOF_AREA_COLUMN: ClassVar[str] = "A_Estim_Roof"
+    ESTIMATED_UPPER_CEILING_AREA_COLUMN: ClassVar[str] = "A_Estim_UpperCeiling"
+    #: Where the sky-facing surfaces of a TABULA building come from, for the building's report: the walls in four equal
+    #: quarters also for a terraced house, whose two free facades TABULA does not orient.
+    SKY_FACING_SURFACES_ORIGIN: ClassVar[str] = "TABULA, walls in four equal quarters south, east, north and west, also for a terraced house"
 
     #: TABULA column holding the typology's own estimate of the door area [m2]. It is
     #: filled in on every row whose ``A_Door_1`` is 0, and it stands in for the reference
@@ -344,8 +378,9 @@ class TabulaBuildingDerivation:
 
         Raises:
             ZeroReferenceWindowAreaError: If the row's windows cannot be distributed over the directions.
-            ValueError: If the configuration names no TABULA code or one the table does not have, or the derived description is refused by its
-                ranges; the message names the code.
+            UnclearRoofError: If the row's roof faces the sky and the row does not say how it lies.
+            ValueError: If the configuration names no TABULA code or one the table does not have, or the derived
+                description is refused by its ranges; the message names the code.
         """
         if config.building_code is None or config.building_heat_capacity_class is None:
             raise ValueError(
@@ -424,7 +459,7 @@ class TabulaBuildingDerivation:
                         float(door_u_value)
                     )
             national_mean_door_u_values = {
-                key: cls._left_associated_float_sum(door_u_values) / len(door_u_values)
+                key: left_associated_float_sum(door_u_values) / len(door_u_values)
                 for key, door_u_values in door_u_values_by_key.items()
             }
             cls._national_mean_door_u_values = national_mean_door_u_values
@@ -455,7 +490,8 @@ class TabulaBuildingDerivation:
         The capacity C_m and the effective mass area A_m come from the heat capacity class's
         lookup tables, the total internal surface area A_tot from the fixed ratio to the
         floor area, all three multiplied with the scaled conditioned floor area; the four
-        optical reduction factors of every window are the row's. Requires
+        optical reduction factors of every window are the row's, and so is the shading factor
+        of horizontal planes, which the roof's sky-facing surfaces take. Requires
         :py:meth:`get_building_area_parameters` to have run.
 
         Raises:
@@ -480,6 +516,7 @@ class TabulaBuildingDerivation:
         self.reduction_factor_for_non_perpedicular_radiation = float(self.buildingdata_ref["F_w"].values[0])
         self.reduction_factor_for_frame_area_fraction_of_window = float(self.buildingdata_ref["F_f"].values[0])
         self.reduction_factor_for_external_vertical_shading = float(self.buildingdata_ref["F_sh_vert"].values[0])
+        self.reduction_factor_for_external_horizontal_shading = float(self.buildingdata_ref["F_sh_hor"].values[0])
         self.total_solar_energy_transmittance_for_perpedicular_radiation = float(self.buildingdata_ref["g_gl_n"].values[0])
 
         # Get number of apartments; below one average apartment the truncation gives 0, and a house has at least one
@@ -578,18 +615,153 @@ class TabulaBuildingDerivation:
         self._record_element_origin(self.DOOR_ELEMENT, self.door_u_value_origin)
         self.door_u_value_in_watt_per_m2_per_kelvin = u_value
 
+    def get_sky_facing_surfaces(self) -> Tuple[SkyFacingSurfaceDescription, ...]:
+        """Return the wall and roof planes of the building that absorb solar radiation and radiate heat to the sky.
+
+        Each exposed part of the walls becomes four equal quarters, vertical, facing south, east, north and west, the
+        planes of the row's windows, shaded by ``F_sh_vert``. Each exposed part of the roof, times the share of the roof
+        that faces the sky, becomes four equal quarters at 45° for a pitched roof or one horizontal plane for a flat
+        roof, shaded by ``F_sh_hor``. No surface states a solar absorptance, so each takes the building's. The windows
+        and the door radiate to the sky without being surfaces, and the floor never faces the sky.
+
+        Raises:
+            UnclearRoofError: If the roof faces the sky but the row states neither area estimate, or a ``Code_RoofType`` other
+                than TR and FR; the message names the code.
+        """
+        vertical_azimuths = tuple(
+            self.WINDOW_DIRECTION_AZIMUTHS_IN_DEGREES[direction]
+            for direction in self.WINDOWS_DIRECTIONS
+            if direction != self.HORIZONTAL_WINDOW_DIRECTION
+        )
+        surfaces: List[SkyFacingSurfaceDescription] = []
+        for area_in_m2, u_value in self._exposed_parts(self.WALL_ELEMENT, self.facade_area_in_m2, self.facade_u_value_in_watt_per_m2_per_kelvin):
+            surfaces.extend(
+                self._equal_planes(area_in_m2, u_value, self.FACADE_TILT_IN_DEGREES, vertical_azimuths, self.reduction_factor_for_external_vertical_shading)
+            )
+        roof_parts = self._exposed_parts(self.ROOF_ELEMENT, self.roof_area_in_m2, self.roof_u_value_in_watt_per_m2_per_kelvin)
+        if not roof_parts:
+            return tuple(surfaces)
+        share = self._roof_share_facing_the_sky()
+        if share == 0:
+            return tuple(surfaces)
+        roof_type = str(self.buildingdata_ref["Code_RoofType"].values[0])
+        if roof_type == self.PITCHED_ROOF_TYPE:
+            roof_tilt, roof_azimuths = self.PITCHED_ROOF_TILT_IN_DEGREES, vertical_azimuths
+        elif roof_type == self.FLAT_ROOF_TYPE:
+            roof_tilt, roof_azimuths = self.HORIZONTAL_TILT_IN_DEGREES, (None,)
+        else:
+            raise UnclearRoofError(
+                f"TABULA building {self.buildingcode}: the tilt of its roof is unknown. The row says that {100 * share:.0f} % of the "
+                f"roof faces the sky, but its Code_RoofType is {roof_type!r}, neither {self.PITCHED_ROOF_TYPE} (pitched) nor "
+                f"{self.FLAT_ROOF_TYPE} (flat)"
+            )
+        for area_in_m2, u_value in roof_parts:
+            surfaces.extend(
+                self._equal_planes(area_in_m2 * share, u_value, roof_tilt, roof_azimuths, self.reduction_factor_for_external_horizontal_shading)
+            )
+        return tuple(surfaces)
+
+    def _exposed_parts(self, element: EnvelopeElement, area_in_m2: float, u_value_in_watt_per_m2_per_kelvin: float) -> List[Tuple[float, float]]:
+        """Return the area [m2] and U-value [W/(m2 K)] of each part of a wall or roof element that faces the outdoor air.
+
+        The parts describe the same wall or roof as the transmission does. A TABULA row splits an element into
+        sub-areas, each with a U-value and an adjustment factor b; a sub-area faces the outdoor air when its b is 1,
+        and lies against an unheated space or the ground when it is less.
+
+        * Nothing configured: each sub-area with b = 1 is a part, scaled with the floor area.
+        * A configured area replaces the row's total and keeps its split, as the transmission keeps the row's mean
+          U-value and factor. For example, a row with 141.2 m² of outer wall and 8.7 m² against an unheated space has
+          94.2 % outer wall, so a configured wall of 200 m² has 188.4 m² of it.
+        * A configured U-value describes one uniform element with b = 1, as the transmission takes it. So the whole
+          area is one part.
+
+        A part without area is left out.
+
+        Args:
+            element: The wall or roof descriptor.
+            area_in_m2: The element's area as the transmission uses it.
+            u_value_in_watt_per_m2_per_kelvin: The element's U-value as the transmission uses it.
+
+        Returns:
+            The exposed parts in the order of the descriptor's sub-areas; empty if none.
+        """
+        if getattr(self.buildingconfig, element.configured_u_value_field) is not None:
+            parts = [(area_in_m2, u_value_in_watt_per_m2_per_kelvin)]
+        else:
+            # A row without any area of the element never gets here: its mean U-value is 0 / 0, which the transmission refuses.
+            area_is_configured = getattr(self.buildingconfig, element.configured_area_field) is not None
+            scaling_factor = (
+                area_in_m2 / self._tabula_reference_area_in_m2(element)
+                if area_is_configured
+                else self.scaling_factor_according_to_conditioned_living_area
+            )
+            parts = [
+                (float(self.buildingdata_ref[area_column].values[0]) * scaling_factor, float(self.buildingdata_ref[u_value_column].values[0]))
+                for area_column, u_value_column, adjustment_column in zip(
+                    element.area_columns, element.u_value_columns, element.transmission_adjustment_columns, strict=True
+                )
+                if float(self.buildingdata_ref[adjustment_column].values[0]) >= 1
+            ]
+        return [(part_area_in_m2, part_u_value) for part_area_in_m2, part_u_value in parts if part_area_in_m2 > 0]
+
+    def _roof_share_facing_the_sky(self) -> float:
+        """Return the share of the roof element that is the roof itself rather than an upper ceiling under an attic.
+
+        The share is ``A_Estim_Roof / (A_Estim_Roof + A_Estim_UpperCeiling)``: 1 where the attic is heated or absent,
+        0 where the roof element is the ceiling under an unheated attic, in between for a row that has both.
+
+        Raises:
+            UnclearRoofError: If the row states neither estimate, so the share is 0 / 0; the message names the code.
+        """
+        roof_estimate_in_m2 = float(self.buildingdata_ref[self.ESTIMATED_ROOF_AREA_COLUMN].values[0])
+        upper_ceiling_estimate_in_m2 = float(self.buildingdata_ref[self.ESTIMATED_UPPER_CEILING_AREA_COLUMN].values[0])
+        if roof_estimate_in_m2 + upper_ceiling_estimate_in_m2 == 0:
+            raise UnclearRoofError(
+                f"TABULA building {self.buildingcode}: the share of its roof that faces the sky is unknown. The roof has an "
+                f"area, but the row states neither {self.ESTIMATED_ROOF_AREA_COLUMN} nor {self.ESTIMATED_UPPER_CEILING_AREA_COLUMN}"
+            )
+        return roof_estimate_in_m2 / (roof_estimate_in_m2 + upper_ceiling_estimate_in_m2)
+
+    @staticmethod
+    def _equal_planes(
+        area_in_m2: float,
+        u_value_in_watt_per_m2_per_kelvin: float,
+        tilt_angle_in_degrees: float,
+        azimuths_in_degrees: Tuple[Optional[float], ...],
+        external_shading_reduction_factor: float,
+    ) -> List[SkyFacingSurfaceDescription]:
+        """Return one sky-facing surface per azimuth, each with an equal share of the area and the given U-value, tilt and shading.
+
+        For example, 141.2 m² at the four azimuths 180, 90, 0 and 270 gives four surfaces of 35.3 m²; an area at the one
+        azimuth ``None`` gives one horizontal surface of the whole area.
+        """
+        return [
+            SkyFacingSurfaceDescription(
+                area_in_m2=area_in_m2 / len(azimuths_in_degrees),
+                u_value_in_watt_per_m2_per_kelvin=u_value_in_watt_per_m2_per_kelvin,
+                tilt_angle_in_degrees=tilt_angle_in_degrees,
+                azimuth_angle_in_degrees=azimuth_in_degrees,
+                external_shading_reduction_factor=external_shading_reduction_factor,
+                solar_absorptance=None,
+            )
+            for azimuth_in_degrees in azimuths_in_degrees
+        ]
+
     def building_description(self) -> BuildingDescription:
         """Return the building description of the derived TABULA building, its ranges checked.
 
         The five elements carry the derived areas, U-values and the floor's, wall's and roof's
         adjustment factors; one solar window per TABULA direction carries the rescaled
         per-direction area, the direction's tilt and azimuth and the row's four optics
-        factors, a direction without area being a window of 0 m². The air volume is the
-        row's room height times the scaled floor area.
+        factors, a direction without area being a window of 0 m². The sky-facing surfaces are
+        those of :py:meth:`get_sky_facing_surfaces`. The air volume is the row's room height
+        times the scaled floor area.
 
         Raises:
-            ValueError: If a derived value lies outside its range; the message names the code.
+            UnclearRoofError: If the row's roof faces the sky without a known tilt.
+            ValueError: If a derived value lies outside its range. Both messages name the code.
         """
+        sky_facing_surfaces = self.get_sky_facing_surfaces()  # its refusals name the code already
         try:
             return BuildingDescription(
                 source=self.source(),
@@ -618,6 +790,7 @@ class TabulaBuildingDerivation:
                     u_value_in_watt_per_m2_per_kelvin=self.door_u_value_in_watt_per_m2_per_kelvin,
                 ),
                 solar_windows=self._solar_windows(),
+                sky_facing_surfaces=sky_facing_surfaces,
                 use_air_change_rate_per_hour=float(self.buildingdata_ref["n_air_use"].values[0]),
                 infiltration_air_change_rate_per_hour=float(self.buildingdata_ref["n_air_infiltration"].values[0]),
                 conditioned_air_volume_in_m3=float(self.buildingdata_ref["h_room"].values[0]) * self.scaled_conditioned_floor_area_in_m2,
@@ -654,9 +827,9 @@ class TabulaBuildingDerivation:
         windows = []
         for index, windows_direction in enumerate(self.windows_directions):
             if windows_direction == self.HORIZONTAL_WINDOW_DIRECTION:
-                window_tilt_angle = self.HORIZONTAL_WINDOW_TILT_IN_DEGREES
+                window_tilt_angle = self.HORIZONTAL_TILT_IN_DEGREES
             else:
-                window_tilt_angle = self.FACADE_WINDOW_TILT_IN_DEGREES
+                window_tilt_angle = self.FACADE_TILT_IN_DEGREES
             windows.append(
                 WindowDescription(
                     area_in_m2=float(self.scaled_window_areas_in_m2[index]),
@@ -752,22 +925,6 @@ class TabulaBuildingDerivation:
 
         return scaling_factor_according_to_conditioned_living_area, scaled_conditioned_floor_area_in_m2
 
-    @staticmethod
-    def _left_associated_float_sum(values: Iterable[float]) -> float:
-        """Add floats strictly left to right, like a chain of ``+`` operators does.
-
-        The built-in ``sum`` is NOT behavior-identical to chained ``+`` on floats: since
-        Python 3.12 it uses Neumaier compensated summation (CPython gh-100425), which can
-        differ from plain left-associated addition in the last mantissa bit — e.g. TABULA's
-        wall areas 255.95 + 38.48 + 52.92 give 347.35 chained but 347.34999999999997 via
-        ``sum``. The former per-element methods wrote the additions out as ``+`` chains and
-        the golden pins those exact bit patterns, so the shared helpers must sum this way.
-        """
-        total = 0.0
-        for value in values:
-            total = total + value
-        return total
-
     def _scaled_element_area_in_m2(self, element: EnvelopeElement) -> float:
         """Return the area [m2] of one envelope element, from the config or from TABULA.
 
@@ -785,7 +942,7 @@ class TabulaBuildingDerivation:
 
     def _tabula_reference_area_in_m2(self, element: EnvelopeElement) -> float:
         """Return the unscaled TABULA reference area [m2] of one element: its sub-areas summed left to right."""
-        return self._left_associated_float_sum(
+        return left_associated_float_sum(
             float(self.buildingdata_ref[area_column].values[0]) for area_column in element.area_columns
         )
 
@@ -804,7 +961,7 @@ class TabulaBuildingDerivation:
                 non-zero configured window area.
         """
         building_code = self.buildingconfig.building_code
-        per_direction_window_area_in_m2 = self._left_associated_float_sum(
+        per_direction_window_area_in_m2 = left_associated_float_sum(
             float(self.buildingdata_ref["A_Window_" + windows_direction].iloc[0])
             for windows_direction in self.WINDOWS_DIRECTIONS
         )
@@ -976,13 +1133,13 @@ class TabulaBuildingDerivation:
         reference_areas_in_m2 = [
             float(self.buildingdata_ref[area_column].values[0]) for area_column in element.area_columns
         ]
-        total_reference_area_in_m2 = self._left_associated_float_sum(reference_areas_in_m2)
+        total_reference_area_in_m2 = left_associated_float_sum(reference_areas_in_m2)
 
         if element.keep_u_value_when_reference_area_is_zero and total_reference_area_in_m2 == 0:
             u_value = u_values[0]
         else:
             u_value = (
-                self._left_associated_float_sum(
+                left_associated_float_sum(
                     sub_u_value * sub_area_in_m2
                     for sub_u_value, sub_area_in_m2 in zip(u_values, reference_areas_in_m2, strict=True)
                 )
@@ -1009,7 +1166,7 @@ class TabulaBuildingDerivation:
         ):
             return u_value, positive_area_sub_elements[0][2]
 
-        total_weight_in_watt_per_kelvin = self._left_associated_float_sum(
+        total_weight_in_watt_per_kelvin = left_associated_float_sum(
             sub_u_value * sub_area_in_m2
             for sub_u_value, sub_area_in_m2, _ in positive_area_sub_elements
         )
@@ -1020,7 +1177,7 @@ class TabulaBuildingDerivation:
                 f"columns {element.u_value_columns + element.area_columns + element.transmission_adjustment_columns} "
                 f"have U-values {u_values}, areas {reference_areas_in_m2} and adjustment factors {adjustment_factors}"
             )
-        weighted_adjustment_sum = self._left_associated_float_sum(
+        weighted_adjustment_sum = left_associated_float_sum(
             sub_u_value * sub_area_in_m2 * sub_adjustment_factor
             for sub_u_value, sub_area_in_m2, sub_adjustment_factor in positive_area_sub_elements
         )

@@ -177,13 +177,15 @@ jobs:
           RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
           LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
         run: |
-          mkdir -p dist/test-reports
-          # The full-year golden runs have a workflow of their own.
-          pytest --collect-only -q --disable-warnings -m "$MARKER_EXPR and not golden_year" > dist/test-reports/collected-tests.txt
+          mkdir -p dist/test-reports results
+          # The full-year golden runs have a workflow of their own. Also emit --ci-split-plan so
+          # tests/test_ci_split.py reuses this collection instead of paying 50 s for a second one.
+          pytest --collect-only -q --disable-warnings -m "$MARKER_EXPR and not golden_year" --ci-split-plan results/ci-split-plan.json > dist/test-reports/collected-tests.txt
           tail -n 1 dist/test-reports/collected-tests.txt
           # An assignment of its own, so that a failing script ends the step instead of leaving pytest without file names.
           files="$(python scripts/ci_repository_tests.py)"
           echo "$files"
+          export HISIM_CI_SPLIT_PLAN="$GITHUB_WORKSPACE/results/ci-split-plan.json"
           pytest -m "$MARKER_EXPR" -n 4 --dist loadfile --durations=10 --junitxml=dist/test-reports/repository-tests.xml \
             $LPG_PYTEST_ARGS --lpg-counts-out results/lpg_newly_computed $files
       - name: Upload the list and the report

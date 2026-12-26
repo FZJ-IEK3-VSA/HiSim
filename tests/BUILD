@@ -82,6 +82,7 @@ python_tests(
         "test_ci_lpg_households.py": {"dependencies": [".github/actions:files", ".github/workflows:files", ".github:files", "//:repo_metadata", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_ci_lpg_profile_cap.py": {"dependencies": ["scripts/ci_lpg_profile_cap.py", "scripts/golden_config.json:data", "scripts/runner.py"]},
         "test_ci_repository_tests.py": {"tags": ["repo_lint"]},
+        "test_ci_split.py": {"tags": ["repo_lint"]},
         "test_ci_test_image.py": {"dependencies": [".github/workflows:files", ".github:files", "//:repo_metadata", "system_docs:files"]},
         "test_ci_usage.py": {"dependencies": [".github/workflows:files", ".github:files", "//:repo_metadata", "scripts:data", "scripts:script_files", "scripts:scripts", "system_docs:files"]},
         "test_cli.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files"]},

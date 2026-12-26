@@ -83,7 +83,7 @@ jobs:
         # collects the same tests and keeps its k-th group, cut by the committed weights of
         # tests/ci_durations.json, a module (or a declared xdist_group) never cut. Each such job also
         # records its seconds per unit and uploads them (ci-durations-<name>), which is how the weights
-        # are refreshed.
+        # are refreshed; tests/test_ci_split.py fails when a group of a split marker has no job here.
         include:
           - name: base
             marker: "base"

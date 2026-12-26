@@ -155,6 +155,16 @@ change each, §7.2): the backup coil heating the upper 40 % instead of 50 % give
 cylinder +3.1 %. Consequence: the preset's docstring and the field comments say the heights and the conductivity are
 estimates; bead hisim-stratified-cylinder-defaults-1eff sources them (manufacturer data sheets, VDI 6002, EN 12977 or
 similar).
+*Amendment (2026-12-26, bead `hisim-stratified-cylinder-defaults-1eff`):* The provisional estimates are replaced by
+sourced defaults from European 280–300 l bivalent solar cylinder datasheets (Viessmann Vitocell 100-B Typ CVBC 300 l
+*Datenblatt 5811513*, Buderus Logalux SM300/5 *Planungsunterlagen*, Reflex Storatherm Solar SB 300/2, TWL SO 300, Wolf
+SEM-2-300; VDI 6002 Blatt 1) and VDI Heat Atlas + TRNSYS Type 60 / Type 340 (Drück 2006, ITW Stuttgart) / EN 12977-3 /
+IEA SHC Task 32: primary (backup) coil `0.82–0.60` (upper 40 % ready volume), secondary (solar) coil `0.32–0.10`
+(effective helical-coil heat-release midpoint and lower return), upper sensor pocket `0.70`, lower sensor pocket
+`0.14`, and `λ_eff = 1.5 W/(m K)` (§4.7). Remeasured full-year 900 s layer convergence with fractional heights and the
+sourced defaults (§7.4): `N = 10` tightens to `−3.49 %` (hp4) and `−3.40 %` (Aachen twin) on collector heat against
+`N = 40` while `N = 5` remains `−8.13 %` / `−7.28 %` (> 2× farther), confirming `number_of_layers = 10` as the right
+default.
 
 **D9 — The return outputs keep their names** (owner, 2026-11-25: renamed in their own PR with a heads-up, the old
 Q6; revised 2026-11-28: the rename is dropped). The decision of 2026-11-25 renamed
@@ -370,10 +380,11 @@ preset tank has `R = 0.271 m`, `H = 1.084 m`, `A = 0.231 m²`, a surface of 2.30
 Layer k has the height `H/N`, the mass `M/N` (24.8 kg at N = 10), the side area `2π R H / N`, and the top and bottom
 layers add one cap each. Its loss coefficient `UA_k = U · (its surface)`, with `U =
 heat_transfer_coefficient_in_watt_per_m2_per_kelvin` (0.36 W/(m² K)); `Σ UA_k` is the mixed cylinder's `UA`
-(0.831 W/K for the preset tank), so the standby loss of a uniform tank is the same in both classes (T6). The
-conduction between layers k and k+1 is `UA_cond = λ_eff A / (H/N)`, with `λ_eff` the effective vertical
-conductivity of water plus wall (§4.7, a configured field with a default of 1.0 W/(m K)): 1.06 W/K for N = 5,
-2.13 W/K for N = 10 and 4.26 W/K for N = 20 on the preset tank.
+(0.831 W/K for the preset tank), so the standby loss of a uniform tank is the same in both classes (T6). The conduction between layers k and k+1 is `UA_cond = λ_eff A / (H/N)`, with `λ_eff` the effective vertical
+conductivity of water plus wall (§4.7, sourced default `1.5 W/(m K)` per bead `hisim-stratified-cylinder-defaults-1eff`;
+was provisional `1.0 W/(m K)`): 1.60 W/K for N = 5, 3.20 W/K for N = 10 and 6.39 W/K for N = 20 on the preset tank
+(conduction stability number `2 UA_cond dt / C_k` at 3600 s is `0.22` at N = 10, `0.89` at N = 20, and `3.55 > 1`
+refused at N = 40; at 900 s N = 40 is `0.89 <= 1.0`).
 
 **A port height is one layer.** A coil's inlet or outlet or a sensor pocket at the height `h` (§3) acts on the
 layer `k = min(N, max(1, ceil(h N)))` (`StratifiedLayers.layer_of_height`, §4.8): a height inside a layer is that
@@ -668,21 +679,20 @@ the surrounding system decides:
 
 | Field | Default | Meaning and source |
 |---|---|---|
-| `number_of_layers` | 10 | N, at least 2. The owner's choice of 2026-11-28 (D8): collector heat 3 to 4 % below N = 40 at about a tenth more loop time than N = 5, where N = 20 is within 1 % at a third to half more (§7.4, §7.5). |
-| `primary_coil_inlet_height_as_fraction_of_height` | 1.0 | the backup coil's top |
-| `primary_coil_outlet_height_as_fraction_of_height` | 0.5 | the backup coil's bottom: the backup heats the upper half, the ready volume of a bivalent cylinder (0.7, the upper 40 %, gave +4.6 % collector heat on hp4: measured, not decided, D8) |
-| `secondary_coil_inlet_height_as_fraction_of_height` | 0.25 | the solar coil's top |
-| `secondary_coil_outlet_height_as_fraction_of_height` | 0.0 | the solar coil's bottom |
-| `upper_sensor_height_as_fraction_of_height` | 0.7 | the backup's pocket, in the ready volume above the backup coil's middle |
-| `lower_sensor_height_as_fraction_of_height` | 0.1 | the solar pocket, at the solar coil |
-| `effective_vertical_conductivity_in_watt_per_meter_kelvin` | 1.0 | water's 0.6 W/(m K) (VDI Heat Atlas) plus the steel wall's share; store tests after EN 12977-3 give 0.6 to 2 W/(m K) for cylinders with internal coils |
+| `number_of_layers` | 10 | N, at least 2. The owner's choice of 2026-11-28 (D8), re-verified against the sourced heights (§7.4): collector heat −3.4 to −3.5 % below N = 40 (against −7.3 to −8.1 % at N = 5 and −1.3 % at N = 20). |
+| `primary_coil_inlet_height_as_fraction_of_height` | 0.82 | Backup coil top normalized to active water span `(z - z_KW)/(z_WW - z_KW)`. Mean of three 300 l bivalent solar cylinder datasheets: Viessmann Vitocell 100-B CVBC 300 l (*Datenblatt 5811513*: `HV = 1362 mm`, `KW = 83 mm`, `WW = 1607 mm` → `0.839`), Buderus Logalux SM300/5 (*Planungsunterlagen*: `VS2 = 1118 mm`, `EK = 80 mm`, `AW = 1355 mm` → `0.814`), Reflex Storatherm Solar SB 300/2 (`h2/HV = 1424 mm`, `h7/KW = 90 mm`, `h1/WW = 1725 mm` → `0.816`); mean `0.823` → `0.82`. |
+| `primary_coil_outlet_height_as_fraction_of_height` | 0.60 | Backup coil bottom (upper 40 % backup ready volume, VDI 6002 Blatt 1). From Viessmann CVBC 300 l (`HR = 1002 mm` → `0.603`), Buderus SM300/5 (`RS2 = 813 mm` → `0.575`), Reflex SB 300/2 (`h4/HR = 1064 mm` → `0.596`), TWL SO 300 (*Datenblatt SO 300*: `RL2 = 895 mm`, `KW = 205 mm`, `WW = 1180 mm` → `0.708`); 3-OEM mean `0.591`, 4-OEM median `0.600` → `0.60`. |
+| `secondary_coil_inlet_height_as_fraction_of_height` | 0.32 | Effective heat-release midpoint `0.5 * (h_SR + h_SV)` of the lower helical solar coil in the 1D direct-stream coil model (injecting at the top stub `~0.52` dumps hot summer supply above the lower half before the lower pocket sees 80 °C, tripping 90 °C at `N >= 20`, and mixes cool winter supply into the backup zone). Midpoints of Viessmann CVBC 300 l (`267..882 mm` → `0.121..0.524`, mid `0.322`), Buderus SM300/5 (`318..722 mm` → `0.187..0.504`, mid `0.345`), Reflex SB 300/2 (`254..964 mm` → `0.100..0.535`, mid `0.318`), TWL SO 300 (`205..795 mm` → `0.000..0.605`, mid `0.303`); 4-OEM mean `0.322` → `0.32`. |
+| `secondary_coil_outlet_height_as_fraction_of_height` | 0.10 | Solar coil bottom from Viessmann CVBC 300 l (`HRs = 267 mm` → `0.121`), Buderus SM300/5 (`RS1 = 318 mm` → `0.187`), Reflex SB 300/2 (`h6/SR = 254 mm` → `0.100`), TWL SO 300 (`RL1 = 205 mm` → `0.000`); 4-OEM mean `0.102` → `0.10`. |
+| `upper_sensor_height_as_fraction_of_height` | 0.70 | Upper (backup) sensor pocket (`M1`/`SPR1`) at backup-coil mid-height: Wolf SEM-2-300 (*Planungsunterlagen*, `Speicherfühler Heizung = 1154 mm`, exact midpoint of backup coil `974–1334 mm`), matching backup-coil midpoints of Viessmann CVBC 300 l (`1182 mm` → `0.721`; circulation/sensor port `Z = 1122 mm` → `0.682`), Buderus SM300/5 (`966 mm` → `0.695`), Reflex SB 300/2 (`1244 mm` → `0.706`); mean `0.707` → `0.70`. |
+| `lower_sensor_height_as_fraction_of_height` | 0.14 | Lower (solar) sensor pocket (`SPR`/`F1`/`M2`) just above the solar coil return (VDI 6002 Blatt 1): Viessmann CVBC 300 l (*Datenblatt 5811513*, lower `SPR` pocket `340 mm` above `HRs = 267 mm` → `0.169`) and TWL SO 300 (`F1 = 315 mm` above `RL1 = 205 mm` → `0.113`); mean `0.141` → `0.14`. |
+| `effective_vertical_conductivity_in_watt_per_meter_kelvin` | 1.5 | Liquid water at 50 °C (`0.64 W/(m K)`, VDI Heat Atlas) plus axial conduction of a 2.5 mm enamelled carbon-steel shell (`λ_steel = 50 W/(m K)`, `A_wall / A_water = 2 s / R = 0.0185` on a 250 l `H = 4 R` tank → `+0.92 W/(m K)`, TRNSYS Type 60 / Type 340 wall-conduction law → `1.56 W/(m K)`), inside the EN 12977-3 / TRNSYS Type 340 (Drück 2006, ITW Stuttgart) & IEA SHC Task 32 empirical range of `1.0–2.5 W/(m K)` for commercial solar DHW cylinders with internal coils; rounded to `1.5`. |
 
 There is no field for the sub-stepping: the combined rule and its 60 s floor are the model (§4.4), and a file cannot
-switch them off or change the length. The heights and the conductivity are estimates from the layout of bivalent
-solar cylinders (the backup coil in the upper half, the solar coil in the lower third) and from the literature named;
-the preset's docstring and the field comments say so (modelling guide §5), and bead
-hisim-stratified-cylinder-defaults-1eff replaces them by sourced values (D8). The tap's draw at the top and refill at
-the bottom are not configurable: every cylinder does that.
+switch them off or change the length. Every height and the conductivity are sourced in the field comments and in
+`StratifiedDHWStorageConfig.preset_standard`'s docstring (modelling guide §5, bead
+`hisim-stratified-cylinder-defaults-1eff`). The tap's draw at the top and refill at the bottom are not configurable:
+every cylinder does that.
 
 Presets: `preset_standard(name)` on the stratified class is the bivalent cylinder above, with the volume and the
 location left `AUTO` as the mixed class's `preset_standard` leaves them, so a file switches classes and keeps
@@ -1141,6 +1151,34 @@ pre-9b4e distance of `N = 40`**: at `N = 5`, placing the solar coil inlet (`h = 
 heat-weighted collector inlet (`40.36` vs `39.39 °C` on `hp4`; `42.81` vs `42.18 °C` on the twin) and leaving `N = 5`
 at `−9.55 %` / `−8.19 %` on collector heat — more than twice `N = 10`'s distance. Vertical thermal resolution in the
 lower tank, not port snapping, dominates the `N`-dependence; the default stays `number_of_layers = 10` (D8).
+
+**Remeasured layer convergence with sourced defaults + fractional heights (combined rule, 900 s, full year; 2026-12-26, bead `hisim-stratified-cylinder-defaults-1eff`; % against N = 40):**
+
+Measured with the sourced defaults of §4.7 (`primary = 0.82–0.60`, `secondary = 0.32–0.10`, `upper = 0.70`,
+`lower = 0.14`, `λ_eff = 1.5 W/(m K)`), fractional heights (`9b4e`), smooth charge-control signal (`5e39`), combined
+sub-stepping rule, and predefined occupancy (`N = 40` at 900 s has conduction stability number `0.89 <= 1.0`, so all
+four layer counts run stably, stay below `90 °C`, and close every step to `<= 1.98e-11 Wh/step`):
+
+| Case | N | Collector (vs N = 40) | Backup heat (vs N = 40) | Backup final (vs N = 40) | Standby | Share | Collector inlet, °C | Max top T, °C | Residual, Wh/step | Forced steps |
+|---|---|---|---|---|---|---|---|---|---|---|
+| hp4 (Dublin 2019) | 5 | 1771.1 (−8.13 %) | 1271.6 (+16.31 %) | 415.8 (+19.52 %) | 192.3 | 58.2 % | 39.66 | 84.26 | 1.37e-11 | 477 |
+| hp4 | 10 | 1860.7 (−3.49 %) | 1168.9 (+6.91 %) | 380.2 (+9.28 %) | 180.6 | 61.4 % | 36.90 | 83.19 | 1.66e-11 | 460 |
+| hp4 | 20 | 1902.2 (−1.33 %) | 1121.9 (+2.62 %) | 360.5 (+3.62 %) | 175.6 | 62.9 % | 35.68 | 85.28 | 1.98e-11 | 476 |
+| hp4 | 40 | 1927.9 | 1093.3 | 347.9 | 173.1 | 63.8 % | 34.88 | 87.60 | 1.57e-11 | 493 |
+| heat-pump twin (Aachen 2021) | 5 | 1808.2 (−7.28 %) | 1275.8 (+14.18 %) | 427.3 (+16.62 %) | 237.0 | 58.6 % | 42.42 | 85.68 | 1.58e-11 | 711 |
+| heat-pump twin | 10 | 1883.8 (−3.40 %) | 1190.7 (+6.56 %) | 399.7 (+9.09 %) | 227.0 | 61.3 % | 39.75 | 84.47 | 1.61e-11 | 717 |
+| heat-pump twin | 20 | 1925.1 (−1.28 %) | 1143.8 (+2.36 %) | 380.5 (+3.85 %) | 222.4 | 62.7 % | 38.53 | 87.01 | 1.65e-11 | 740 |
+| heat-pump twin | 40 | 1950.1 | 1117.4 | 366.4 | 220.2 | 63.6 % | 37.80 | 89.21 | 1.85e-11 | 787 |
+
+**Finding on default `N = 10` with sourced defaults:** Moving to the sourced heights and `λ_eff = 1.5 W/(m K)` tightens
+`N = 10` vs `N = 40` further (`−4.05 % → −3.49 %` on `hp4` and `−3.84 % → −3.40 %` on the Aachen heat-pump twin for
+collector heat; `+7.68 % → +6.91 %` and `+7.39 % → +6.56 %` for backup heat; `N = 20` tightens to `−1.33 % / −1.28 %`).
+`N = 5` remains more than twice as far from `N = 40` (`−8.13 % / −7.28 %` collector, `+19.52 % / +16.62 %` backup
+final), so **`number_of_layers = 10` remains the right default (D8)**. Compared against pre-`1eff` fractional defaults at
+`N = 10` (900 s, Aachen TRY 2021), full-year solar-twin shifts are small: heat-pump twin collector `+0.14 %`
+(`1881.2 → 1883.8 kWh/a`), backup heat `−1.21 %` (`1205.3 → 1190.7 kWh/a`), backup final `+0.73 %` (`396.8 → 399.7 kWh/a`),
+standby `−5.30 %` (`239.7 → 227.0 kWh/a`); gas twin collector `−0.41 %` (`1829.9 → 1822.4 kWh/a`), backup heat `−0.30 %`
+(`1279.0 → 1275.1 kWh/a`), backup final `+0.59 %` (`1377.3 → 1385.4 kWh/a`), standby `−4.56 %` (`258.7 → 246.9 kWh/a`).
 
 ### 7.5 Cost (full years, wall seconds of the simulation loop; the cylinder's `i_simulate` including the layer step; E3)
 

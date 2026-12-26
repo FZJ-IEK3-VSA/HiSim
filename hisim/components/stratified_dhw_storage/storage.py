@@ -40,10 +40,16 @@ class StratifiedDHWStorageConfig(ConfigBase):
     stratification geometry (layer count, coil inlet/outlet heights, upper/lower sensor pocket heights and effective
     vertical conductivity).
 
-    Note on defaults (D8, bead ``hisim-stratified-cylinder-defaults-1eff``): ``number_of_layers = 10`` is the owner's
-    choice of 2026-11-28; the coil heights, sensor pocket heights and effective vertical conductivity are **estimates**
-    reflecting a bivalent solar cylinder layout (backup coil in the upper half, solar coil in the lower quarter,
-    water + steel-wall effective conductivity) pending sourced manufacturer/standard values.
+    Parameter sources (D8, bead ``hisim-stratified-cylinder-defaults-1eff``): ``number_of_layers = 10`` is the owner's
+    choice of 2026-11-28 from full-year layer-convergence measurements (``roadmap/stratified_water_storage_spec.md``
+    §7.4). Coil and sensor-pocket heights are normalized to the active water span ``(z - z_KW) / (z_WW - z_KW)`` from
+    European 280–300 l bivalent solar cylinder technical datasheets: Viessmann Vitocell 100-B Typ CVBC 300 l
+    (*Datenblatt 5811513*, ``KW = 83 mm``, ``WW = 1607 mm``), Buderus Logalux SM300/5 (*Planungsunterlagen*,
+    ``EK = 80 mm``, ``AW = 1355 mm``), Reflex Storatherm Solar SB 300/2 (*Datasheet SB 300/2*, ``KW = 90 mm``,
+    ``WW = 1725 mm``), TWL SO 300 (*Datenblatt SO 300*, ``KW = 205 mm``, ``WW = 1180 mm``), and Wolf SEM-2-300
+    (*Planungsunterlagen*). Effective vertical conductivity ``1.5 W/(m K)`` combines liquid water at 50 °C (VDI Heat
+    Atlas) with axial carbon-steel shell conduction (TRNSYS Type 60 / Type 340, Drück 2006) inside the EN 12977-3 /
+    IEA SHC Task 32 empirical range.
     """
 
     MAIN_CLASS = "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage"
@@ -66,22 +72,50 @@ class StratifiedDHWStorageConfig(ConfigBase):
     installation_location: Sizable[lt.InstallationLocation] = sized_field(
         rule=Size.TECHNICAL_ROOM_LOCATION, value_type=lt.InstallationLocation
     )
-    #: Number of equal-volume horizontal water layers ``N >= 2`` (owner choice of 2026-11-28, D8).
+    #: Number of equal-volume horizontal water layers ``N >= 2`` (owner choice of 2026-11-28, D8; re-verified against
+    #: sourced port heights in ``roadmap/stratified_water_storage_spec.md`` §7.4).
     number_of_layers: int = 10
-    #: Primary (backup) coil inlet height as a fraction of tank height from the bottom (estimate, D8 / 1eff).
-    primary_coil_inlet_height_as_fraction_of_height: float = 1.0
-    #: Primary (backup) coil outlet height as a fraction of tank height from the bottom (estimate, D8 / 1eff).
-    primary_coil_outlet_height_as_fraction_of_height: float = 0.5
-    #: Secondary (solar) coil inlet height as a fraction of tank height from the bottom (estimate, D8 / 1eff).
-    secondary_coil_inlet_height_as_fraction_of_height: float = 0.25
-    #: Secondary (solar) coil outlet height as a fraction of tank height from the bottom (estimate, D8 / 1eff).
-    secondary_coil_outlet_height_as_fraction_of_height: float = 0.0
-    #: Upper sensor pocket height (backup controllers) as a fraction of tank height from the bottom (estimate, D8 / 1eff).
-    upper_sensor_height_as_fraction_of_height: float = 0.7
-    #: Lower sensor pocket height (solar controller & collector inlet) as a fraction of tank height (estimate, D8 / 1eff).
-    lower_sensor_height_as_fraction_of_height: float = 0.1
-    #: Effective vertical conductivity (water + steel wall) in W/(m K) (estimate, D8 / 1eff; EN 12977-3 range 0.6–2.0).
-    effective_vertical_conductivity_in_watt_per_meter_kelvin: float = 1.0
+    #: Primary (backup) coil inlet height as a fraction of active tank water height from the bottom. Mean of three
+    #: 300 l bivalent solar cylinder datasheets: Viessmann Vitocell 100-B CVBC 300 l (Datenblatt 5811513,
+    #: HV 1362 mm / span 83–1607 mm = 0.839), Buderus Logalux SM300/5 (VS2 1118 mm / span 80–1355 mm = 0.814),
+    #: Reflex Storatherm Solar SB 300/2 (HV 1424 mm / span 90–1725 mm = 0.816); mean 0.823, rounded to 0.82.
+    primary_coil_inlet_height_as_fraction_of_height: float = 0.82
+    #: Primary (backup) coil outlet height as a fraction of active tank water height from the bottom (upper 40 %
+    #: backup ready volume, VDI 6002 Blatt 1). From Viessmann Vitocell 100-B CVBC 300 l (HR 1002 mm -> 0.603),
+    #: Buderus Logalux SM300/5 (RS2 813 mm -> 0.575), Reflex Storatherm Solar SB 300/2 (HR 1064 mm -> 0.596), and
+    #: TWL SO 300 (RL2 895 mm / span 205–1180 mm -> 0.708); 3-OEM mean 0.591, 4-OEM median 0.600, rounded to 0.60.
+    primary_coil_outlet_height_as_fraction_of_height: float = 0.60
+    #: Secondary (solar) coil inlet height as a fraction of active tank water height from the bottom. In this 1D
+    #: direct-stream coil model, a helical solar coil is represented by its effective heat-release midpoint
+    #: ``0.5 * (h_SR + h_SV)`` (entering at the physical top stub ``~0.52`` would dump hot summer supply above the
+    #: lower half without heating the lower coil zone). Midpoints of four European 280–300 l bivalent solar cylinders:
+    #: Viessmann Vitocell 100-B CVBC 300 l (HRs 267 mm..HVs 882 mm -> 0.121..0.524, mid 0.322), Buderus Logalux
+    #: SM300/5 (RS1 318 mm..VS1 722 mm -> 0.187..0.504, mid 0.345), Reflex Storatherm Solar SB 300/2
+    #: (SR 254 mm..SV 964 mm -> 0.100..0.535, mid 0.318), TWL SO 300 (RL1 205 mm..VL1 795 mm -> 0.000..0.605,
+    #: mid 0.303); 4-OEM mean 0.322, rounded to 0.32.
+    secondary_coil_inlet_height_as_fraction_of_height: float = 0.32
+    #: Secondary (solar) coil outlet height as a fraction of active tank water height from the bottom. From
+    #: Viessmann Vitocell 100-B CVBC 300 l (HRs 267 mm -> 0.121), Buderus Logalux SM300/5 (RS1 318 mm -> 0.187),
+    #: Reflex Storatherm Solar SB 300/2 (SR 254 mm -> 0.100), and TWL SO 300 (RL1 205 mm -> 0.000); 4-OEM mean
+    #: 0.102, rounded to 0.10.
+    secondary_coil_outlet_height_as_fraction_of_height: float = 0.10
+    #: Upper sensor pocket height (backup controllers, M1/SPR1) as a fraction of active tank water height from the
+    #: bottom, at the mid-height of the upper backup coil (Wolf SEM-2-300 Planungsunterlagen: backup sensor 1154 mm
+    #: at exact midpoint of backup coil 974–1334 mm). Midpoints of backup coils: Viessmann CVBC 300 l (1182 mm ->
+    #: 0.721; circulation/sensor port Z 1122 mm -> 0.682), Buderus SM300/5 (966 mm -> 0.695), Reflex SB 300/2
+    #: (1244 mm -> 0.706); mean 0.707, rounded to 0.70.
+    upper_sensor_height_as_fraction_of_height: float = 0.70
+    #: Lower sensor pocket height (solar controller & collector inlet, SPR/F1/M2) as a fraction of active tank water
+    #: height from the bottom, just above the solar coil return (VDI 6002 Blatt 1). From Viessmann Vitocell 100-B
+    #: CVBC 300 l (Datenblatt 5811513, lower SPR pocket 340 mm above HRs 267 mm -> 0.169) and TWL SO 300 (Datenblatt
+    #: SO 300, F1 solar sensor 315 mm above RL1 205 mm -> 0.113); mean 0.141, rounded to 0.14.
+    lower_sensor_height_as_fraction_of_height: float = 0.14
+    #: Effective vertical thermal conductivity (water + enamelled carbon-steel shell + internal fixtures) in W/(m K).
+    #: Liquid water at 50 °C (0.64 W/(m K), VDI Heat Atlas) plus axial conduction of a 2.5 mm carbon-steel shell
+    #: (lambda_steel = 50 W/(m K), A_wall / A_water = 2 s / R = 0.0185 on a 250 l H = 4 R tank -> +0.92 W/(m K),
+    #: TRNSYS Type 60 / Type 340 wall-conduction law -> 1.56 W/(m K)), within the EN 12977-3 / TRNSYS Type 340
+    #: (Drück 2006, ITW Stuttgart) & IEA SHC Task 32 range of 1.0–2.5 W/(m K) for solar DHW stores; rounded to 1.5.
+    effective_vertical_conductivity_in_watt_per_meter_kelvin: float = 1.5
 
     @preset
     @classmethod
@@ -90,9 +124,13 @@ class StratifiedDHWStorageConfig(ConfigBase):
 
         Uses ``N = 10`` layers (D8) with volume and installation location left ``AUTO`` so a file switches between
         :class:`~hisim.components.simple_water_storage.SimpleDHWStorage` and :class:`StratifiedDHWStorage` by
-        changing only the class path. The coil heights (primary 1.0–0.5, secondary 0.25–0.0), sensor pocket heights
-        (upper 0.7, lower 0.1) and effective vertical conductivity (1.0 W/(m K)) are estimates marked for sourcing in
-        bead ``hisim-stratified-cylinder-defaults-1eff``.
+        changing only the class path. Port and sensor-pocket heights are sourced from European 280–300 l bivalent
+        solar cylinder datasheets (Viessmann Vitocell 100-B Typ CVBC 300 l *Datenblatt 5811513*, Buderus Logalux
+        SM300/5 *Planungsunterlagen*, Reflex Storatherm Solar SB 300/2, TWL SO 300, Wolf SEM-2-300; primary coil
+        0.82–0.60, secondary solar coil 0.32–0.10 using the helical coil's effective heat-release midpoint, upper
+        sensor pocket 0.70, lower sensor pocket 0.14), and effective vertical thermal conductivity (1.5 W/(m K)) is
+        sourced from VDI Heat Atlas water conductivity plus steel-wall axial conduction within the EN 12977-3 /
+        TRNSYS Type 340 (Drück 2006, ITW Stuttgart) & IEA SHC Task 32 range.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.

@@ -385,6 +385,18 @@ and at N = 20 (layers 20, 10, 5, 1, 14, 2). The product `h N` is taken as a whol
 one, so that a floating-point product just above a boundary (`0.07 · 100 = 7.000000000000001`) does not move the port
 up a layer (T14).
 
+*Amendment (2026-12-26, bead `hisim-stratified-fractional-heights-9b4e`):* Coil ports and sensor pockets are placed
+at fractional positions by linear interpolation between adjacent layer centres `c_k = (k - 0.5) / N`
+(`StratifiedLayers.height_weights`, clamped to `((1, 1.0),)` for `h <= 0.5 / N` and `((N, 1.0),)` for
+`h >= 1 - 0.5 / N`). Sensor pockets publish `read_height(T, h) = Σ w_i T_{k_i}`; coil inflows split as `m_c w_i` at
+`T_sup`, coil outflows draw `m_c w_j` at start-of-sub-step `T_{k_j}` with returned temperature `Σ w_j T_{k_j}`, and
+inter-layer through-flows carry the exact cumulative net mass balance `F_k = Σ_{j<=k} (I_j - O_j)`, preserving exact
+sub-step energy closure (`< 1e-10 Wh`) and Courant stability. The smooth backup charge-control signal (§4.5, D13)
+blends the primary coil outlet temperature and the continuous height average over `[h_primary_out, h_upper]`
+(`StratifiedLayers.interval_weights`), keeping `T(h_primary_out) <= T_cc <= T(h_upper)` on every monotone profile and
+removing layer-boundary jumps across `N`. `layer_of_height` remains available as a pure helper (T14); the default
+`number_of_layers = 10` is unchanged (D8).
+
 ### 4.3 The sub-step: upwind transport, conduction, loss, then buoyancy; the step: n sub-steps
 
 Every quantity of a sub-step is computed from the temperatures at its start, `T_1 … T_N` (the `T0_k` for the first
@@ -1094,6 +1106,42 @@ heights snapping to layer boundaries (D8, bead hisim-stratified-fractional-heigh
 prototype's port mapping, a boundary height to the layer above (§4.6), under which the backup coil's outlet, the
 upper pocket and the lower pocket lie one layer higher at N = 10 and N = 20 than under the mapping of §4.2.
 
+**Remeasured layer convergence with fractional heights (combined rule, 900 s, full year; 2026-12-26, bead `hisim-stratified-fractional-heights-9b4e`; % against N = 40):**
+
+Measured apples-to-apples on the current codebase (combined rule, smooth charge-control signal of D13, predefined
+occupancy, `hp4` on Dublin Open-Meteo 2019 and `household_heatpump_solar_thermal_building_sizer` on Aachen TRY 2021;
+`N = 40` at 900 s has conduction stability number `0.59 <= 1.0`, so all four layer counts run stably and close to
+`<= 2.64e-11 Wh/step`).
+
+| Case | Mode | N | Collector (vs N = 40) | Backup heat (vs N = 40) | Backup final (vs N = 40) | Standby | Share | Collector inlet, °C | Residual, Wh/step | Forced steps |
+|---|---|---|---|---|---|---|---|---|---|---|
+| hp4 (Dublin 2019) | snapped (before 9b4e) | 5 | 1789.1 (−7.60 %) | 1255.3 (+13.94 %) | 407.2 (+16.26 %) | 194.1 | 58.8 % | 39.39 | 1.63e-11 | 614 |
+| hp4 | snapped | 10 | 1848.5 (−4.53 %) | 1199.9 (+8.92 %) | 388.7 (+10.96 %) | 198.5 | 60.6 % | 37.46 | 1.74e-11 | 623 |
+| hp4 | snapped | 20 | 1895.9 (−2.08 %) | 1147.0 (+4.12 %) | 366.3 (+4.59 %) | 193.1 | 62.3 % | 35.12 | 1.65e-11 | 611 |
+| hp4 | snapped | 40 | 1936.2 | 1101.7 | 350.3 | 188.2 | 63.7 % | 33.34 | 2.17e-11 | 606 |
+| hp4 (Dublin 2019) | **fractional (9b4e)** | 5 | 1742.3 (−9.55 %) | 1298.0 (+16.90 %) | 413.4 (+20.25 %) | 190.0 | 57.3 % | 40.36 | 2.09e-11 | 628 |
+| hp4 | **fractional** | 10 | 1848.1 (−4.05 %) | 1195.7 (+7.68 %) | 380.2 (+10.60 %) | 193.2 | 60.7 % | 37.03 | 1.57e-11 | 611 |
+| hp4 | **fractional** | 20 | 1897.3 (−1.50 %) | 1140.6 (+2.72 %) | 358.4 (+4.24 %) | 188.6 | 62.5 % | 34.70 | 1.58e-11 | 606 |
+| hp4 | **fractional** | 40 | 1926.1 | 1110.3 | 343.8 | 187.6 | 63.4 % | 33.29 | 1.79e-11 | 589 |
+| heat-pump twin (Aachen 2021) | snapped (before 9b4e) | 5 | 1826.7 (−6.77 %) | 1257.7 (+12.13 %) | 417.9 (+11.96 %) | 239.1 | 59.2 % | 42.18 | 1.46e-11 | 721 |
+| heat-pump twin | snapped | 10 | 1880.4 (−4.03 %) | 1211.1 (+7.97 %) | 405.2 (+8.56 %) | 244.6 | 60.8 % | 40.16 | 1.54e-11 | 743 |
+| heat-pump twin | snapped | 20 | 1925.2 (−1.74 %) | 1159.6 (+3.38 %) | 386.8 (+3.63 %) | 238.0 | 62.4 % | 37.44 | 1.74e-11 | 749 |
+| heat-pump twin | snapped | 40 | 1959.4 | 1121.7 | 373.2 | 234.5 | 63.6 % | 35.61 | 2.13e-11 | 750 |
+| heat-pump twin (Aachen 2021) | **fractional (9b4e)** | 5 | 1796.2 (−8.19 %) | 1280.6 (+14.10 %) | 419.7 (+15.78 %) | 232.1 | 58.4 % | 42.81 | 2.64e-11 | 722 |
+| heat-pump twin | **fractional** | 10 | 1881.2 (−3.84 %) | 1205.3 (+7.39 %) | 396.8 (+9.49 %) | 239.7 | 60.9 % | 39.57 | 1.35e-11 | 715 |
+| heat-pump twin | **fractional** | 20 | 1926.2 (−1.54 %) | 1152.9 (+2.72 %) | 376.0 (+3.75 %) | 233.9 | 62.6 % | 37.06 | 1.65e-11 | 707 |
+| heat-pump twin | **fractional** | 40 | 1956.4 | 1122.4 | 362.5 | 232.5 | 63.5 % | 35.49 | 2.01e-11 | 706 |
+
+**Finding on default `N = 10`:** Removing port-boundary snapping brings `N = 10` and `N = 20` closer to `N = 40` on
+both cases (collector heat `−4.53 % → −4.05 %` and `−2.08 % → −1.50 %` on `hp4`; `−4.03 % → −3.84 %` and
+`−1.74 % → −1.54 %` on the heat-pump twin; backup heat `+8.92 % → +7.68 %` and `+7.97 % → +7.39 %` at `N = 10`;
+forced steps also drop slightly across `N = 10..40`). However, **no smaller `N` than 10 lies within `N = 10`'s
+pre-9b4e distance of `N = 40`**: at `N = 5`, placing the solar coil inlet (`h = 0.25`) between centres `0.10` and
+`0.30` injects 25 % of solar supply directly into the 50 l bottom layer where the solar outlet sits, raising the
+heat-weighted collector inlet (`40.36` vs `39.39 °C` on `hp4`; `42.81` vs `42.18 °C` on the twin) and leaving `N = 5`
+at `−9.55 %` / `−8.19 %` on collector heat — more than twice `N = 10`'s distance. Vertical thermal resolution in the
+lower tank, not port snapping, dominates the `N`-dependence; the default stays `number_of_layers = 10` (D8).
+
 ### 7.5 Cost (full years, wall seconds of the simulation loop; the cylinder's `i_simulate` including the layer step; E3)
 
 | Case | Step | Mixed, loop s | Fixed 60 s, N = 20, loop s (cylinder) | Combined, N = 20, loop s (cylinder) | Combined over mixed | Combined saves of fixed's extra |
@@ -1303,7 +1351,7 @@ Epic hisim-hydronics-fxix.
 | hisim-hydronics-fxix.1 (P3) | this spec: the buffer's path deleted, the sub-stepped layer step, `StratifiedDHWStorage` with the interface test and the default connections, the controllers' pocket wiring, the solar houses' switch with the cylinder under the solar measure, and the measurements of §6; closes with PR 5 | PR 1 to 5 |
 | hisim-dhw-return-outputs-rename-653d (closed 2026-11-28, D9) | the rename of the two return outputs: dropped, the names are true for both classes; the descriptions of §4.5 are PR 3's | – |
 | hisim-stratified-cylinder-defaults-1eff (P3, D8) | sources the coil and pocket heights and `λ_eff` from manufacturer data sheets, VDI 6002, EN 12977 or similar, and re-checks N = 10 against the sourced heights; names RenoVisor's equipment register | – |
-| hisim-stratified-fractional-heights-9b4e (P3, new, D8) | coil inlets and outlets and sensor pockets at fractional positions within a layer, so that the ports stop snapping to layer boundaries that move with N; then remeasure the layer convergence of §7.4 | – |
+| hisim-stratified-fractional-heights-9b4e (closed 2026-12-26, D8) | coil inlets and outlets and sensor pockets at fractional positions within a layer (linear interpolation between layer centres), exact sub-step energy closure, and remeasured layer convergence in §7.4 (default remains N = 10) | – |
 | hisim-solar-price-includes-cylinder-7a3c (P2, new, D12, `external`, under hisim-cost-data-l07) | asks the cost-data owner on renovisorissues whether the `SOLAR_THERMAL_SYSTEM` price per m² includes a bivalent cylinder, so the solar measure does not price the cylinder twice | – |
 | hisim-stratified-storage-coarse-0392 (closed 2026-11-28) | the coarse model: superseded by D1's combined rule, with the evidence of §7 | – |
 | hisim-stratified-charge-end-signal-5e39 (P2, D13; on PR #1299's branch) | the heat pump's hot-water part-load rule on a signal that does not jump when the charge front passes the upper pocket | – |

@@ -44,14 +44,23 @@ class ConductionStabilityError(StratifiedTankConfigError):
     """Explicit inter-layer conduction violates ``2 UA_cond dt / C_k <= 1`` at the full step length."""
 
 
+#: Weighted 1-based layer entries ``((layer, weight), ...)`` with positive weights summing to 1.0.
+LayerWeights = Tuple[Tuple[int, float], ...]
+
+
 @dataclass(frozen=True)
 class CoilPorts:
-    """Inlet and outlet layer numbers (1-based, 1 = bottom, N = top) of one charging coil."""
+    """Fractional inlet and outlet layer weights (1-based, 1 = bottom, N = top) of one charging coil."""
 
-    #: Layer where the coil's supply water enters (1-based, 1..N).
-    inlet_layer: int
-    #: Layer where the coil's return water leaves (1-based, 1..N, at or below ``inlet_layer``).
-    outlet_layer: int
+    #: Weighted layer(s) ``((layer, weight), ...)`` where supply water enters (weights > 0, summing to 1).
+    inlet_weights: LayerWeights
+    #: Weighted layer(s) ``((layer, weight), ...)`` where return water leaves (weights > 0, summing to 1).
+    outlet_weights: LayerWeights
+
+    @classmethod
+    def from_layers(cls, inlet_layer: int, outlet_layer: int) -> "CoilPorts":
+        """Build single-layer (weight 1.0) coil ports."""
+        return cls(inlet_weights=((inlet_layer, 1.0),), outlet_weights=((outlet_layer, 1.0),))
 
 
 @dataclass(frozen=True)
@@ -116,7 +125,7 @@ class StratifiedLayers:
     layer_loss_coefficients_w_per_k: Tuple[float, ...]
     #: Vertical thermal conductance between neighbouring layers ``UA_cond = lambda_eff * A / (H / N)``, in W/K.
     interlayer_conductance_w_per_k: float
-    #: Inlet and outlet layer numbers (1-based) of each charging coil.
+    #: Fractional inlet and outlet layer weights (1-based) of each charging coil.
     coil_ports: Tuple[CoilPorts, ...]
     #: Warm water temperature delivered at the tap, in °C.
     tap_temperature_c: float
@@ -124,9 +133,28 @@ class StratifiedLayers:
     mains_water_temperature_c: float
     #: Full simulation step duration ``dt``, in s.
     dt_s: float
-    #: Whether circuits with ``outlet_layer > inlet_layer`` (upward through-flow, e.g. a space-heating distribution
+    #: Whether circuits whose outlet lies above their inlet (upward through-flow, e.g. a space-heating distribution
     #: draw returning at the bottom and drawing from the top) are allowed; False by default for downward DHW coils.
     allow_upward_circuits: bool = False
+
+    def _validate_layer_weights(self, weights: LayerWeights, label: str) -> None:
+        """Validate that ``weights`` is a non-empty tuple of unique valid 1-based layers with positive weights summing to 1."""
+        if not weights:
+            raise StratifiedTankConfigError(f"{label} must contain at least one (layer, weight) pair.")
+        seen_layers = set()
+        for layer, weight in weights:
+            if not (_is_plain_int(layer) and 1 <= layer <= self.number_of_layers):
+                raise PortHeightOutOfRangeError(
+                    f"{label} layer must be an integer in 1..{self.number_of_layers}, got {layer!r}."
+                )
+            if layer in seen_layers:
+                raise StratifiedTankConfigError(f"{label} contains duplicate layer {layer}.")
+            seen_layers.add(layer)
+            if not (math.isfinite(weight) and weight > 0.0):
+                raise PortHeightOutOfRangeError(f"{label} weight must be finite and > 0, got {weight!r}.")
+        weight_sum = math.fsum(weight for _, weight in weights)
+        if abs(weight_sum - 1.0) > self.BOUNDARY_TOLERANCE:
+            raise StratifiedTankConfigError(f"{label} weights must sum to 1.0, got {weight_sum!r}.")
 
     def __post_init__(self) -> None:
         """Validate all build-time invariants (§4.7, D6)."""
@@ -170,20 +198,15 @@ class StratifiedLayers:
                 f"mains_water_temperature_c={self.mains_water_temperature_c!r}."
             )
         for index, ports in enumerate(self.coil_ports):
-            if not (_is_plain_int(ports.inlet_layer) and 1 <= ports.inlet_layer <= self.number_of_layers):
-                raise PortHeightOutOfRangeError(
-                    f"Coil {index} inlet_layer must be an integer in 1..{self.number_of_layers}, "
-                    f"got {ports.inlet_layer!r}."
-                )
-            if not (_is_plain_int(ports.outlet_layer) and 1 <= ports.outlet_layer <= self.number_of_layers):
-                raise PortHeightOutOfRangeError(
-                    f"Coil {index} outlet_layer must be an integer in 1..{self.number_of_layers}, "
-                    f"got {ports.outlet_layer!r}."
-                )
-            if not self.allow_upward_circuits and ports.outlet_layer > ports.inlet_layer:
-                raise InvertedCoilPortsError(
-                    f"Coil {index} outlet_layer ({ports.outlet_layer}) lies above inlet_layer ({ports.inlet_layer})."
-                )
+            self._validate_layer_weights(ports.inlet_weights, f"Coil {index} inlet_weights")
+            self._validate_layer_weights(ports.outlet_weights, f"Coil {index} outlet_weights")
+            if not self.allow_upward_circuits:
+                inlet_center = math.fsum(layer * weight for layer, weight in ports.inlet_weights)
+                outlet_center = math.fsum(layer * weight for layer, weight in ports.outlet_weights)
+                if outlet_center > inlet_center + self.BOUNDARY_TOLERANCE:
+                    raise InvertedCoilPortsError(
+                        f"Coil {index} outlet ({ports.outlet_weights!r}) lies above inlet ({ports.inlet_weights!r})."
+                    )
         conduction_number = 2.0 * self.interlayer_conductance_w_per_k * self.dt_s / self.layer_heat_capacity_j_per_k
         if conduction_number > 1.0:
             raise ConductionStabilityError(
@@ -258,13 +281,13 @@ class StratifiedLayers:
 
         coil_ports: List[CoilPorts] = []
         for index, (inlet_height, outlet_height) in enumerate(coil_height_fractions):
-            inlet_layer = cls.layer_of_height(inlet_height, number_of_layers)
-            outlet_layer = cls.layer_of_height(outlet_height, number_of_layers)
+            inlet_weights = cls.height_weights(inlet_height, number_of_layers)
+            outlet_weights = cls.height_weights(outlet_height, number_of_layers)
             if not allow_upward_circuits and outlet_height > inlet_height:
                 raise InvertedCoilPortsError(
                     f"Coil {index} outlet height ({outlet_height!r}) lies above inlet height ({inlet_height!r})."
                 )
-            coil_ports.append(CoilPorts(inlet_layer=inlet_layer, outlet_layer=outlet_layer))
+            coil_ports.append(CoilPorts(inlet_weights=inlet_weights, outlet_weights=outlet_weights))
 
         volume_m3 = volume_in_liter / hydronics.UnitConversion.LITERS_PER_CUBIC_METER
         radius_m = (volume_m3 / (4.0 * math.pi)) ** (1.0 / 3.0)
@@ -295,6 +318,76 @@ class StratifiedLayers:
             dt_s=dt_s,
             allow_upward_circuits=allow_upward_circuits,
         )
+
+    @classmethod
+    def height_weights(cls, height_fraction: float, number_of_layers: int) -> LayerWeights:
+        """Map a fractional tank height ``h in [0, 1]`` to linear interpolation weights between layer centres (§4.2).
+
+        Layer ``k`` (1-based, ``1..N``) has its centre at ``c_k = (k - 0.5) / N``. For ``h <= 0.5 / N`` the weight
+        clamps to ``((1, 1.0),)``; for ``h >= 1 - 0.5 / N`` it clamps to ``((N, 1.0),)``; in between, ``h`` is
+        interpolated linearly between the two adjacent layer centres ``c_{k_low}`` and ``c_{k_high}`` with positive
+        weights summing to ``1.0`` (collapsing to a single entry when ``h`` lies within :attr:`BOUNDARY_TOLERANCE` of
+        a layer centre).
+        """
+        if not _is_plain_int(number_of_layers) or number_of_layers < 1:
+            raise InvalidNumberOfLayersError(f"number_of_layers must be an integer >= 1, got {number_of_layers!r}.")
+        if not (math.isfinite(height_fraction) and 0.0 <= height_fraction <= 1.0):
+            raise PortHeightOutOfRangeError(
+                f"Port height fraction must be finite and in [0, 1], got {height_fraction!r}."
+            )
+        if number_of_layers == 1:
+            return ((1, 1.0),)
+        scaled = height_fraction * number_of_layers - 0.5
+        if scaled <= cls.BOUNDARY_TOLERANCE:
+            return ((1, 1.0),)
+        if scaled >= (number_of_layers - 1) - cls.BOUNDARY_TOLERANCE:
+            return ((number_of_layers, 1.0),)
+        nearest = round(scaled)
+        if abs(scaled - nearest) <= cls.BOUNDARY_TOLERANCE:
+            return ((nearest + 1, 1.0),)
+        low_idx = math.floor(scaled)
+        high_weight = scaled - low_idx
+        low_weight = 1.0 - high_weight
+        return ((low_idx + 1, low_weight), (low_idx + 2, high_weight))
+
+    @staticmethod
+    def weighted_temperature(temperatures_c: Sequence[float], weights: LayerWeights) -> float:
+        """Return ``sum(w_i * T_{k_i})`` for 1-based layer ``weights`` on ``temperatures_c``."""
+        if len(weights) == 1 and weights[0][1] == 1.0:
+            return temperatures_c[weights[0][0] - 1]
+        return math.fsum(weight * temperatures_c[layer - 1] for layer, weight in weights)
+
+    @classmethod
+    def read_height(cls, temperatures_c: Sequence[float], height_fraction: float) -> float:
+        """Return the linearly interpolated tank temperature at fractional height ``height_fraction in [0, 1]``."""
+        weights = cls.height_weights(height_fraction, len(temperatures_c))
+        return cls.weighted_temperature(temperatures_c, weights)
+
+    @classmethod
+    def interval_weights(
+        cls, low_height_fraction: float, high_height_fraction: float, number_of_layers: int
+    ) -> LayerWeights:
+        """Return exact layer weights for the continuous mean of :meth:`read_height` over ``[low, high]``."""
+        low_w = cls.height_weights(low_height_fraction, number_of_layers)
+        cls.height_weights(high_height_fraction, number_of_layers)
+        if high_height_fraction < low_height_fraction:
+            low_height_fraction, high_height_fraction = high_height_fraction, low_height_fraction
+            low_w = cls.height_weights(low_height_fraction, number_of_layers)
+        span = high_height_fraction - low_height_fraction
+        if span <= cls.BOUNDARY_TOLERANCE:
+            return low_w
+        breaks = [low_height_fraction]
+        for layer in range(1, number_of_layers + 1):
+            center = (layer - 0.5) / number_of_layers
+            if low_height_fraction + cls.BOUNDARY_TOLERANCE < center < high_height_fraction - cls.BOUNDARY_TOLERANCE:
+                breaks.append(center)
+        breaks.append(high_height_fraction)
+        accum = [0.0] * number_of_layers
+        for left, right in zip(breaks[:-1], breaks[1:], strict=True):
+            seg_frac = (right - left) / span
+            for layer, weight in cls.height_weights(0.5 * (left + right), number_of_layers):
+                accum[layer - 1] += seg_frac * weight
+        return tuple((idx + 1, weight) for idx, weight in enumerate(accum) if weight > 0.0)
 
     @classmethod
     def layer_of_height(cls, height_fraction: float, number_of_layers: int) -> int:
@@ -366,14 +459,27 @@ class StratifiedLayers:
 
         flows = [tap_draw_kg_per_s] * (number_of_layers - 1)
         for ports, flow in zip(coil_ports, coil_flows_kg_per_s, strict=True):
-            if flow == 0.0 or ports.inlet_layer == ports.outlet_layer:
+            if flow == 0.0 or ports.inlet_weights == ports.outlet_weights:
                 continue
-            if ports.inlet_layer > ports.outlet_layer:
-                for boundary_idx in range(ports.outlet_layer - 1, ports.inlet_layer - 1):
-                    flows[boundary_idx] -= flow
-            else:
-                for boundary_idx in range(ports.inlet_layer - 1, ports.outlet_layer - 1):
-                    flows[boundary_idx] += flow
+            net_layer_source = [0.0] * number_of_layers
+            min_layer = number_of_layers
+            max_layer = 1
+            for layer, weight in ports.inlet_weights:
+                net_layer_source[layer - 1] += flow * weight
+                if layer < min_layer:
+                    min_layer = layer
+                if layer > max_layer:
+                    max_layer = layer
+            for layer, weight in ports.outlet_weights:
+                net_layer_source[layer - 1] -= flow * weight
+                if layer < min_layer:
+                    min_layer = layer
+                if layer > max_layer:
+                    max_layer = layer
+            running = 0.0
+            for boundary_idx in range(min_layer - 1, max_layer - 1):
+                running += net_layer_source[boundary_idx]
+                flows[boundary_idx] += running
         return tuple(flows)
 
     @classmethod
@@ -394,7 +500,10 @@ class StratifiedLayers:
         )
         outflows = [0.0] * number_of_layers
         for ports, flow in zip(coil_ports, coil_flows_kg_per_s, strict=True):
-            outflows[ports.outlet_layer - 1] += flow
+            if flow == 0.0:
+                continue
+            for layer, weight in ports.outlet_weights:
+                outflows[layer - 1] += flow * weight
         outflows[-1] += tap_draw_kg_per_s
         for boundary_idx, net_flow in enumerate(net_flows):
             if net_flow > 0.0:
@@ -434,15 +543,18 @@ class StratifiedLayers:
             t_k = temperatures_c[idx]
             energy_terms: List[float] = []
             for ports, stream in zip(coil_ports, coil_streams, strict=True):
-                if ports.inlet_layer == layer_num and stream.mass_flow_kg_per_s > 0.0:
-                    energy_terms.append(
-                        hydronics.circuit_power_w(
-                            mass_flow_kg_per_s=stream.mass_flow_kg_per_s,
-                            t_supply_c=stream.temperature_c,
-                            t_return_c=t_k,
+                if stream.mass_flow_kg_per_s <= 0.0:
+                    continue
+                for inlet_layer, weight in ports.inlet_weights:
+                    if inlet_layer == layer_num:
+                        energy_terms.append(
+                            hydronics.circuit_power_w(
+                                mass_flow_kg_per_s=stream.mass_flow_kg_per_s * weight,
+                                t_supply_c=stream.temperature_c,
+                                t_return_c=t_k,
+                            )
+                            * substep_dt_s
                         )
-                        * substep_dt_s
-                    )
             if idx == 0 and tap_draw_kg_per_s > 0.0:
                 energy_terms.append(
                     hydronics.circuit_power_w(
@@ -620,7 +732,7 @@ class StratifiedLayers:
         substep_dt_s = self.dt_s / n_substeps
 
         current = t0_tuple
-        outlet_indices = tuple(ports.outlet_layer - 1 for ports in self.coil_ports)
+        outlet_weights_per_coil = tuple(ports.outlet_weights for ports in self.coil_ports)
         outlet_temp_samples: Tuple[List[float], ...] = tuple([] for _ in self.coil_ports)
         tap_draw_samples: List[float] = []
         tap_heat_samples: List[float] = []
@@ -640,8 +752,8 @@ class StratifiedLayers:
         )
 
         for _ in range(n_substeps):
-            for coil_idx, outlet_idx in enumerate(outlet_indices):
-                outlet_temp_samples[coil_idx].append(current[outlet_idx])
+            for coil_idx, outlet_weights in enumerate(outlet_weights_per_coil):
+                outlet_temp_samples[coil_idx].append(self.weighted_temperature(current, outlet_weights))
 
             if demand_kg_per_s > 0.0:
                 valve = hydronics.mixing_valve_draw(

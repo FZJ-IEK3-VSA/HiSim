@@ -267,14 +267,15 @@ def test_t2_worked_steps_from_spec_section_4_3() -> None:
 
 def test_t2_same_layer_coil_moves_no_through_flow_and_matches_mixed_node_as_a_to_zero() -> None:
     """T2: a coil with inlet == outlet generates zero through-flow and matches MixedNode for small a."""
+    # At N = 5, layer 3's centre is h = 0.5 -> single-layer weight ((3, 1.0),).
     tank = make_preset_tank(
         number_of_layers=5,
         dt_s=60.0,
         u_w_per_m2_k=0.0,
         lambda_w_per_m_k=0.0,
-        coil_height_fractions=((0.55, 0.55),),
+        coil_height_fractions=((0.5, 0.5),),
     )
-    assert tank.coil_ports == (CoilPorts(inlet_layer=3, outlet_layer=3),)
+    assert tank.coil_ports == (CoilPorts.from_layers(3, 3),)
     assert StratifiedLayers.through_flows(
         number_of_layers=5,
         coil_ports=tank.coil_ports,
@@ -298,6 +299,27 @@ def test_t2_same_layer_coil_moves_no_through_flow_and_matches_mixed_node_as_a_to
     assert res.t_end_c_per_layer[3] == 60.0
     assert res.t_end_c_per_layer[4] == 70.0
     assert res.t_end_c_per_layer[2] == pytest.approx(mixed.t_end_c, abs=1e-6)
+
+    # Fractional same-height coil (h = 0.55 at N = 5 -> ((3, 0.75), (4, 0.25))): zero through-flow & exact closure.
+    tank_frac = make_preset_tank(
+        number_of_layers=5,
+        dt_s=60.0,
+        u_w_per_m2_k=0.0,
+        lambda_w_per_m_k=0.0,
+        coil_height_fractions=((0.55, 0.55),),
+    )
+    assert StratifiedLayers.through_flows(
+        number_of_layers=5,
+        coil_ports=tank_frac.coil_ports,
+        coil_flows_kg_per_s=(0.05,),
+        tap_draw_kg_per_s=0.0,
+    ) == (0.0, 0.0, 0.0, 0.0)
+    res_frac = tank_frac.step(t0_c_per_layer=t0, coil_streams=(Inflow(0.05, 55.0),), demand_kg_per_s=0.0, t_amb_c=20.0)
+    assert res_frac.t_end_c_per_layer[0] == 20.0
+    assert res_frac.t_end_c_per_layer[1] == 30.0
+    assert res_frac.t_end_c_per_layer[4] == 70.0
+    assert res_frac.coil_return_c_per_coil[0] == pytest.approx(0.75 * 40.0 + 0.25 * 60.0, abs=1e-12)
+    assert_energy_closes(tank_frac, t0, res_frac)
 
 
 # --- T3: Pure conduction -------------------------------------------------------------------------------------
@@ -791,3 +813,159 @@ def test_t14_layer_of_height_boundaries_defaults_and_float_guard() -> None:
     for bad in (-1e-6, 1.0 + 1e-6, math.nan, math.inf):
         with pytest.raises(PortHeightOutOfRangeError):
             StratifiedLayers.layer_of_height(bad, 10)
+
+
+# --- Fractional port & sensor heights (hisim-stratified-fractional-heights-9b4e) -----------------------------
+
+
+def test_fractional_height_weights_endpoints_linear_exactness_and_continuity() -> None:
+    """``height_weights`` and ``read_height`` clamp at endpoints, interpolate linearly between centres, and are continuous."""
+    for n_layers in (2, 5, 10, 20):
+        # Endpoint clamping: h = 0.0 and h <= 0.5/N map to layer 1; h = 1.0 and h >= 1 - 0.5/N map to layer N.
+        assert StratifiedLayers.height_weights(0.0, n_layers) == ((1, 1.0),)
+        assert StratifiedLayers.height_weights(0.5 / n_layers, n_layers) == ((1, 1.0),)
+        assert StratifiedLayers.height_weights(1.0, n_layers) == ((n_layers, 1.0),)
+        assert StratifiedLayers.height_weights(1.0 - 0.5 / n_layers, n_layers) == ((n_layers, 1.0),)
+
+        # Exact layer centres collapse to a single weight 1.0.
+        for layer in range(1, n_layers + 1):
+            center = (layer - 0.5) / n_layers
+            assert StratifiedLayers.height_weights(center, n_layers) == ((layer, 1.0),)
+
+        # Linear temperature profile T(h) = 15 + 50 * h is reproduced identically across [0.5/N, 1 - 0.5/N].
+        linear_temps = tuple(15.0 + 50.0 * (layer - 0.5) / n_layers for layer in range(1, n_layers + 1))
+        assert StratifiedLayers.read_height(linear_temps, 0.0) == linear_temps[0]
+        assert StratifiedLayers.read_height(linear_temps, 1.0) == linear_temps[-1]
+        for step_idx in range(101):
+            h = step_idx / 100.0
+            weights = StratifiedLayers.height_weights(h, n_layers)
+            assert math.fsum(w for _, w in weights) == pytest.approx(1.0, abs=1e-14)
+            assert all(w > 0.0 for _, w in weights)
+            if 0.5 / n_layers <= h <= 1.0 - 0.5 / n_layers:
+                assert StratifiedLayers.read_height(linear_temps, h) == pytest.approx(15.0 + 50.0 * h, abs=1e-12)
+
+    # Continuity sweep across layer boundaries at N = 5 on a sharp step profile (no jumps as h crosses 0.2, 0.4, ...).
+    sharp_profile = (15.0, 20.0, 45.0, 58.0, 62.0)
+    dh = 0.005
+    prev = StratifiedLayers.read_height(sharp_profile, 0.0)
+    max_slope = max(abs(b - a) for a, b in zip(sharp_profile, sharp_profile[1:], strict=False)) * len(sharp_profile)
+    for idx in range(1, int(round(1.0 / dh)) + 1):
+        curr = StratifiedLayers.read_height(sharp_profile, idx * dh)
+        assert abs(curr - prev) <= max_slope * dh + 1e-11
+        prev = curr
+
+    # Out-of-range heights and invalid N refused.
+    for bad_h in (-1e-6, 1.0 + 1e-6, math.nan, math.inf):
+        with pytest.raises(PortHeightOutOfRangeError):
+            StratifiedLayers.height_weights(bad_h, 10)
+    with pytest.raises(InvalidNumberOfLayersError):
+        StratifiedLayers.height_weights(0.5, 0)
+
+
+def test_fractional_coil_ports_continuous_sweep_and_exact_closure_across_layer_counts() -> None:
+    """Sweeping fractional coil port heights gives continuous return/heat and exact closure across N in {2, 5, 10, 20}."""
+    # Sweep primary outlet height smoothly across layer boundaries at N = 5 (0.20, 0.40, 0.60).
+    t0 = (15.0, 22.0, 38.0, 54.0, 60.0)
+    prev_ret = None
+    prev_heat = None
+    for idx in range(21):
+        h_out = 0.30 + 0.01 * idx  # 0.30 .. 0.50, crossing the 0.40 layer boundary
+        tank = make_preset_tank(number_of_layers=5, dt_s=900.0, coil_height_fractions=((0.92, h_out),))
+        res = tank.step(t0_c_per_layer=t0, coil_streams=(Inflow(0.25, 65.0),), demand_kg_per_s=0.03, t_amb_c=18.0)
+        assert_energy_closes(tank, t0, res)
+        expected_heat = (
+            hydronics.circuit_power_w(
+                mass_flow_kg_per_s=0.25, t_supply_c=65.0, t_return_c=res.coil_return_c_per_coil[0]
+            )
+            * 900.0
+        )
+        assert res.coil_heat_j_per_coil[0] == expected_heat
+        if prev_ret is not None and prev_heat is not None:
+            # Smooth, monotone response: moving outlet up by 0.01 raises return and lowers heat with no jump at 0.40.
+            assert 0.0 < res.coil_return_c_per_coil[0] - prev_ret < 1.5
+            assert 0.0 < prev_heat - res.coil_heat_j_per_coil[0] < 1.5e6
+        prev_ret = res.coil_return_c_per_coil[0]
+        prev_heat = res.coil_heat_j_per_coil[0]
+
+    # Exact energy closure and per-layer mass conservation for random fractional heights across N in {2, 5, 10, 20}.
+    rng = random.Random(9843)
+    for n_layers in (2, 5, 10, 20):
+        for allow_upward in (False, True):
+            for _ in range(15):
+                h_a = rng.uniform(0.0, 1.0)
+                h_b = rng.uniform(0.0, 1.0)
+                if not allow_upward and h_b > h_a:
+                    h_a, h_b = h_b, h_a
+                h_c = rng.uniform(0.0, 1.0)
+                h_d = rng.uniform(0.0, 1.0)
+                if not allow_upward and h_d > h_c:
+                    h_c, h_d = h_d, h_c
+                tank = StratifiedLayers.from_tank_geometry(
+                    volume_in_liter=DEFAULT_VOLUME_L,
+                    number_of_layers=n_layers,
+                    heat_transfer_coefficient_w_per_m2_k=DEFAULT_U_W_PER_M2_K,
+                    effective_vertical_conductivity_w_per_m_k=DEFAULT_LAMBDA_W_PER_M_K,
+                    coil_height_fractions=((h_a, h_b), (h_c, h_d)),
+                    tap_temperature_c=DEFAULT_TAP_C,
+                    mains_water_temperature_c=DEFAULT_MAINS_C,
+                    dt_s=900.0,
+                    allow_upward_circuits=allow_upward,
+                )
+                profile = tuple(rng.uniform(12.0, 75.0) for _ in range(n_layers))
+                streams = (Inflow(rng.uniform(0.0, 0.4), rng.uniform(25.0, 75.0)), Inflow(rng.uniform(0.0, 0.15), rng.uniform(20.0, 80.0)))
+                demand = rng.uniform(0.0, 0.12)
+                res = tank.step(t0_c_per_layer=profile, coil_streams=streams, demand_kg_per_s=demand, t_amb_c=18.0)
+                assert_energy_closes(tank, profile, res)
+                for stream, t_ret, q_j in zip(streams, res.coil_return_c_per_coil, res.coil_heat_j_per_coil, strict=True):
+                    assert (
+                        q_j
+                        == hydronics.circuit_power_w(
+                            mass_flow_kg_per_s=stream.mass_flow_kg_per_s,
+                            t_supply_c=stream.temperature_c,
+                            t_return_c=t_ret,
+                        )
+                        * 900.0
+                    )
+
+                # Per-layer mass balance: total inflow == total outflow for every layer.
+                flows = StratifiedLayers.through_flows(
+                    number_of_layers=n_layers,
+                    coil_ports=tank.coil_ports,
+                    coil_flows_kg_per_s=tuple(s.mass_flow_kg_per_s for s in streams),
+                    tap_draw_kg_per_s=demand,
+                )
+                outflows = StratifiedLayers.layer_outflows_kg_per_s(
+                    number_of_layers=n_layers,
+                    coil_ports=tank.coil_ports,
+                    coil_flows_kg_per_s=tuple(s.mass_flow_kg_per_s for s in streams),
+                    tap_draw_kg_per_s=demand,
+                )
+                inflows = [0.0] * n_layers
+                inflows[0] += demand
+                for ports, stream in zip(tank.coil_ports, streams, strict=True):
+                    for layer, w in ports.inlet_weights:
+                        inflows[layer - 1] += stream.mass_flow_kg_per_s * w
+                for b_idx, f_val in enumerate(flows):
+                    if f_val > 0.0:
+                        inflows[b_idx + 1] += f_val
+                    elif f_val < 0.0:
+                        inflows[b_idx] += -f_val
+                assert inflows == pytest.approx(list(outflows), abs=1e-13)
+
+
+def test_interval_weights_uniform_full_tank_exact_linear_mean_and_monotonicity() -> None:
+    """``interval_weights`` integrates ``read_height`` exactly and stays bounded by its endpoints on monotone profiles."""
+    for n_layers in (2, 5, 10, 20):
+        full_w = StratifiedLayers.interval_weights(0.0, 1.0, n_layers)
+        assert len(full_w) == n_layers
+        for layer, weight in full_w:
+            assert weight == pytest.approx(1.0 / n_layers, abs=1e-13)
+
+        # On a linear profile T(h) = 15 + 40 * h, the [0.5, 0.7] mean is exact midpoint 15 + 40 * 0.60 for N >= 5.
+        linear = tuple(15.0 + 40.0 * (layer - 0.5) / n_layers for layer in range(1, n_layers + 1))
+        cc_w = StratifiedLayers.interval_weights(0.5, 0.7, n_layers)
+        assert math.fsum(w for _, w in cc_w) == pytest.approx(1.0, abs=1e-14)
+        cc_val = StratifiedLayers.weighted_temperature(linear, cc_w)
+        if n_layers >= 5:
+            assert cc_val == pytest.approx(15.0 + 40.0 * 0.60, abs=1e-12)
+        assert StratifiedLayers.read_height(linear, 0.5) <= cc_val <= StratifiedLayers.read_height(linear, 0.7)

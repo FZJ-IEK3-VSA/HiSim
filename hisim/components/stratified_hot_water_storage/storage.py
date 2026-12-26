@@ -30,6 +30,7 @@ from hisim.components.simple_water_storage import (
 from hisim.components.stratified_dhw_storage.layers import (
     InvertedCoilPortsError,
     LayerStep,
+    LayerWeights,
     StratifiedLayers,
 )
 from hisim.config import (
@@ -628,13 +629,13 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             dt_s=float(self.seconds_per_timestep),
             allow_upward_circuits=True,
         )
-        self.upper_sensor_layer: int = StratifiedLayers.layer_of_height(
+        self.upper_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.upper_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
-        self.mid_sensor_layer: int = StratifiedLayers.layer_of_height(
+        self.mid_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.mid_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
-        self.lower_sensor_layer: int = StratifiedLayers.layer_of_height(
+        self.lower_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.lower_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
         self.water_mass_in_storage_in_kg: float = self.layers.layer_mass_kg * self.layers.number_of_layers
@@ -805,9 +806,18 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         stsv.set_output_value(self.thermal_power_from_heat_generator_channel, heat_primary_j / dt_s)
         stsv.set_output_value(self.thermal_power_from_secondary_heat_generator_channel, heat_secondary_j / dt_s)
 
-        stsv.set_output_value(self.upper_sensor_channel, start_temperatures[self.upper_sensor_layer - 1])
-        stsv.set_output_value(self.mid_sensor_channel, start_temperatures[self.mid_sensor_layer - 1])
-        stsv.set_output_value(self.lower_sensor_channel, start_temperatures[self.lower_sensor_layer - 1])
+        stsv.set_output_value(
+            self.upper_sensor_channel,
+            StratifiedLayers.weighted_temperature(start_temperatures, self.upper_sensor_weights),
+        )
+        stsv.set_output_value(
+            self.mid_sensor_channel,
+            StratifiedLayers.weighted_temperature(start_temperatures, self.mid_sensor_weights),
+        )
+        stsv.set_output_value(
+            self.lower_sensor_channel,
+            StratifiedLayers.weighted_temperature(start_temperatures, self.lower_sensor_weights),
+        )
         for channel, temp_c in zip(self.layer_temperature_channels, start_temperatures, strict=True):
             stsv.set_output_value(channel, temp_c)
         stsv.set_output_value(self.number_of_substeps_channel, float(layer_step.number_of_substeps))

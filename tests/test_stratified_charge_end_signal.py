@@ -26,7 +26,12 @@ from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import ComponentOutput, SingleTimeStepValues
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig, SimpleWaterStorage
-from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig, StratifiedTankState
+from hisim.components.stratified_dhw_storage import (
+    StratifiedDHWStorage,
+    StratifiedDHWStorageConfig,
+    StratifiedLayers,
+    StratifiedTankState,
+)
 from hisim.config import ComponentID
 from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor, SimulationParametersReader
 from hisim.energy_system.loader import load_energy_system
@@ -153,18 +158,22 @@ def test_charge_control_signal_rises_smoothly_and_stays_below_upper_pocket() -> 
     assert max_cc_jump < max_pocket_jump
 
 
-@pytest.mark.parametrize("number_of_layers, expected_range", [(2, (1, 2)), (5, (3, 4)), (10, (5, 7)), (20, (10, 14))])
-def test_charge_control_layer_range_scales_with_layer_count(
-    number_of_layers: int, expected_range: Tuple[int, int]
-) -> None:
-    """The backup charge-control zone spans ``(primary_coil_outlet, upper_sensor)`` consistently across ``N``."""
+@pytest.mark.parametrize("number_of_layers", [2, 5, 10, 20, 40])
+def test_charge_control_weights_scale_smoothly_with_layer_count(number_of_layers: int) -> None:
+    """The fractional backup charge-control weights stay normalized and satisfy ``T(0.5) <= T_cc <= T(0.7)`` across ``N``."""
     storage = _build_stratified(seconds_per_timestep=900, number_of_layers=number_of_layers)
-    assert storage.charge_control_layer_range == expected_range
-    monotone_profile = tuple(15.0 + 40.0 * k / (number_of_layers - 1) for k in range(number_of_layers))
+    weights = storage.charge_control_weights
+    assert sum(w for _, w in weights) == pytest.approx(1.0, abs=1e-13)
+    assert all(w > 0.0 for _, w in weights)
+    # Linear profile T(h) = 15 + 40 * h evaluated at layer centres c_k = (k - 0.5) / N.
+    monotone_profile = tuple(15.0 + 40.0 * (k - 0.5) / number_of_layers for k in range(1, number_of_layers + 1))
     cc = storage.charge_control_temperature_in_celsius(monotone_profile)
-    low, high = expected_range
-    assert cc == pytest.approx(sum(monotone_profile[low - 1 : high]) / (high - low + 1), abs=1e-12)
-    assert monotone_profile[low - 1] <= cc <= monotone_profile[high - 1]
+    t_out = StratifiedLayers.read_height(monotone_profile, 0.5)
+    t_up = StratifiedLayers.read_height(monotone_profile, 0.7)
+    assert t_out <= cc <= t_up + 1e-12
+    # For N >= 5 both 0.5 and 0.7 lie inside [0.5/N, 1 - 0.5/N], so the blend has exact mean height 0.55.
+    if number_of_layers >= 5:
+        assert cc == pytest.approx(15.0 + 40.0 * 0.55, abs=1e-12)
 
 
 def test_mixed_dhw_storage_charge_control_outputs_are_bit_identical_to_node_temperatures() -> None:

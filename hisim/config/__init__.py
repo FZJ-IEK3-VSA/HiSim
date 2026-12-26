@@ -35,8 +35,8 @@ the other way round:
       and the record of one feed resolved onto them: the second kind of class-level declaration
       a component makes, and the only module here that reads ``hisim.loadtypes``.
 
-The submodules are listed in dependency order, which is also the order this ``__init__``
-imports them: ``names``, ``presets``, ``laws`` and ``report`` are leaves, ``context`` builds its
+The submodules are listed in dependency order; the imports below are sorted by name, which
+changes nothing, since each module imports what it needs itself: ``names``, ``presets``, ``laws`` and ``report`` are leaves, ``context`` builds its
 ``Size`` terms from ``laws``, ``sizing`` uses ``laws`` and ``presets`` (to normalize field
 rules and carry the preset stamp onto a resolved copy), ``base`` uses ``context``,
 ``sizing`` and ``presets`` (whose builder-name check it runs from

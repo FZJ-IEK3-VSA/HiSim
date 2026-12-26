@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 import pandas as pd
 import pytest
@@ -22,15 +22,27 @@ class OneDay:
     #: Watt per kilowatt times time steps per hour: divides a sum over the steps into kilowatt hours.
     WATT_STEPS_PER_KILOWATT_HOUR: ClassVar[float] = 1000.0 * 3600 / SECONDS_PER_TIMESTEP
 
-    def __init__(self, composed_file: str, day: str, directory: Path) -> None:
-        """Run the house from midnight to midnight; `day` is written as "2021-05-01"."""
+    def __init__(self, composed_file: str, day: str, directory: Path, parameters_by_import: Optional[Mapping[str, Mapping[str, Any]]] = None) -> None:
+        """Run the house from midnight to midnight.
+
+        Args:
+            composed_file: The house's file in ``energy_systems/``.
+            day: The day, written as "2021-05-01".
+            directory: Where the run writes.
+            parameters_by_import: The assembly parameters that differ from the file, by the name of the import.
+        """
+        document: Dict[str, Any] = yaml.safe_load((Real.ENERGY_SYSTEMS / composed_file).read_text(encoding="utf-8"))
+        for name, assembly_parameters in (parameters_by_import or {}).items():
+            document["imports"][name]["parameters"] = {**document["imports"][name].get("parameters", {}), **assembly_parameters}
+        house = directory / composed_file
+        house.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
         parameters: Dict[str, Any] = {
             "start_date": f"{day}T00:00:00", "end_date": f"{pd.Timestamp(day) + pd.Timedelta(days=1):%Y-%m-%dT%H:%M:%S}",
             "seconds_per_timestep": self.SECONDS_PER_TIMESTEP, "country": "DE", "logging_level": 3, "post_processing_options": [],
         }
         path = directory / "one_day.simulation.yaml"
         path.write_text(yaml.safe_dump(parameters), encoding="utf-8")
-        built = run_energy_system(Real.ENERGY_SYSTEMS / composed_file, path, result_directory=str(directory / "results"))
+        built = run_energy_system(house, path, result_directory=str(directory / "results"))
         self.results: pd.DataFrame = built.simulator.results_data_frame
 
     def series(self, component: str, output: str) -> "pd.Series[float]":
@@ -56,10 +68,32 @@ def test_the_electric_car_charges_on_the_surplus_of_a_day_in_may(tmp_path: Path)
 
 
 def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Path) -> None:
-    """The unit draws 22 kWh of heat from the house and holds the room near 24 °C; without it the room gets warmer than 28 °C."""
-    day = OneDay("simple_air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
+    """The unit draws 15 kWh of heat from the house and holds the room near 25 °C; without it the room gets warmer than 28 °C."""
+    day = OneDay("air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
 
-    unit = "cooling-SimpleAirConditioner"
-    assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == pytest.approx(22.5, abs=2.0)
-    assert day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") == pytest.approx(5.2, abs=0.5)
-    assert day.series("Building", "TemperatureIndoorAir").max() < 26.0
+    unit = "cooling-AirConditioner"
+    assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == pytest.approx(15.5, abs=2.0)
+    assert day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") == pytest.approx(3.4, abs=0.5)
+    assert day.series("Building", "TemperatureIndoorAir").max() < 26.5
+
+
+def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_in_july(tmp_path: Path) -> None:
+    """Twice the rated efficiency halves the electricity for the same cooling.
+
+    The contract of the assembly cannot test this: the unit is off on its January day.
+    """
+    unit = "cooling-AirConditioner"
+    drawn, electricity = [], []
+    for efficiency in (3.75, 7.5):
+        directory = tmp_path / str(efficiency)
+        directory.mkdir()
+        day = OneDay(
+            "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
+            {"cooling": {"cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": efficiency}]}},
+        )
+        drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
+        electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))
+
+    assert drawn[0] > 10.0, "the unit has to run for the comparison to say anything"
+    assert drawn[1] == pytest.approx(drawn[0], rel=1e-6)
+    assert electricity[1] == pytest.approx(electricity[0] / 2, rel=1e-6)

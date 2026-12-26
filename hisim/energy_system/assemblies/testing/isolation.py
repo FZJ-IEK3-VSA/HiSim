@@ -17,8 +17,8 @@ engine's bare-fact rule, as it does in the system that imports the assembly (§6
 registered provider of that fact as well (:func:`add_fact_providers`, which recomputes what is
 still needed after each provider joins), unless a partner already in the
 system contributes it by its class, as the consumer of a fuel contributes the carrier its meter
-copies: the engine binds the fact there, and sizing refuses a second provider of the fact, of any
-value, since the meter's law then has no one provider to read. Optional
+copies: the engine binds the fact there, so another provider is not needed, and sizing would refuse it
+for every fact but those of a fuel meter, which reads its own consumer. Optional
 ports are bound like required ones, so the run exercises the whole interface the parameters offer;
 the verb is written out (``bind:`` for a required port, ``optional-bind:`` for an optional one)
 wherever the format has one. A port no partner serves refuses the build by name.

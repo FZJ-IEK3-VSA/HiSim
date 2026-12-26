@@ -89,6 +89,10 @@ class EnvelopePrice:
     THICKNESS_PRICE_PATH: ClassVar[str] = "house.building.insulation.{measure_id}_price_in_euro_per_m2"
     #: Where the amount per centimetre comes from, in words, by `PriceGrowth.from_a_price_series`.
     AMOUNT_ORIGINS: ClassVar[Mapping[bool, str]] = {True: "from Dutch prices at several thicknesses", False: "one AI agent's estimate"}
+    #: What a price of HiSim's own row grows by with each centimetre, in words.
+    ROW_GROWS_BY: ClassVar[str] = "by HiSim's amount per centimetre"
+    #: What the request's price grows by, in words: the same share of the job as in HiSim's own price, not the amount in euro.
+    REQUEST_GROWS_BY: ClassVar[str] = "by the share of the job that HiSim's amount per centimetre makes up"
     #: Why the request's price holds for its reference thickness.
     USUAL_THICKNESS_ASSUMED: ClassVar[str] = "assumed, because the price names no thickness: the measure's usual one"
 
@@ -117,17 +121,18 @@ class EnvelopePrice:
             return {}
         return {measure_id: self.thickness_note if note is None else f"{note}; {self.thickness_note}"}
 
-    def at_thickness(self, growth: PriceGrowth, thickness_in_mm: float, holds_because: str) -> "EnvelopePrice":
+    def at_thickness(self, growth: PriceGrowth, thickness_in_mm: float, holds_because: str, grows_by: str) -> "EnvelopePrice":
         """Return the price at the installed thickness, with the sentence that says how it got there.
 
-        Example: 60 EUR/m2 that hold for 100 mm become 61.4 EUR/m2 at 120 mm, "the price holds for 100 mm (the thickness
-        it was estimated for), at 120 mm it is 61.4 instead of 60.0 EUR/m2, by HiSim's amount per centimetre (from Dutch
-        prices at several thicknesses)".
+        Example: the request's 60 EUR/m2 are taken for 100 mm and become 61.4 EUR/m2 at 120 mm, "the price holds for 100 mm
+        (assumed, because the price names no thickness: the measure's usual one), at 120 mm it is 61.4 instead of 60.0
+        EUR/m2, by the share of the job that HiSim's amount per centimetre makes up (from Dutch prices at several thicknesses)".
 
         Args:
             growth: How the price grows (`insulation_price.py`).
             thickness_in_mm: The installed thickness.
             holds_because: Why the price holds for its reference thickness, in words.
+            grows_by: What the price grows by, in words: `ROW_GROWS_BY` or `REQUEST_GROWS_BY`.
 
         Returns:
             The price; this one, unchanged, when the layer has the reference thickness.
@@ -138,7 +143,7 @@ class EnvelopePrice:
         band = growth.price_at(self.band_in_euro_per_m2, thickness_in_mm)
         note = (
             f"the price holds for {reference:g} mm ({holds_because}), at {thickness_in_mm:g} mm it is {band.best_estimate:.1f} instead of "
-            f"{self.band_in_euro_per_m2.best_estimate:.1f} EUR/m2, by HiSim's amount per centimetre ({self.AMOUNT_ORIGINS[growth.from_a_price_series]})"
+            f"{self.band_in_euro_per_m2.best_estimate:.1f} EUR/m2, {grows_by} ({self.AMOUNT_ORIGINS[growth.from_a_price_series]})"
         )
         return replace(self, band_in_euro_per_m2=band, thickness_note=note)
 
@@ -174,7 +179,7 @@ class EnvelopePrice:
             if layer is None or stated == 0.0:  # work the request states as free is free at every thickness
                 return price
             growth = InsulationPriceGrowth.shipped().of_stated_price(measure_id, layer.material_id, stated, LayerDefaults.thickness_of(measure_id))
-            return price.at_thickness(growth, layer.thickness_in_mm, cls.USUAL_THICKNESS_ASSUMED)
+            return price.at_thickness(growth, layer.thickness_in_mm, cls.USUAL_THICKNESS_ASSUMED, cls.REQUEST_GROWS_BY)
         if row is not None:
             band_of_row = row.price_in_euro_per_m2
             price = cls(
@@ -187,7 +192,7 @@ class EnvelopePrice:
             )
             if layer is None:
                 return price
-            return price.at_thickness(row.growth(layer.material_id), layer.thickness_in_mm, "the thickness it was estimated for")
+            return price.at_thickness(row.growth(layer.material_id), layer.thickness_in_mm, "the thickness it was estimated for", cls.ROW_GROWS_BY)
         return None
 
 

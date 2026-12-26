@@ -3,9 +3,9 @@ Inputs Module
 
 The ``hisim.inputs`` package is the central data repository for HiSim
 simulations. It provides the static reference datasets — weather records,
-building-stock characteristics, household load profiles, component
-configurations, and cost/emission factors — that the simulator reads at
-runtime.
+building-stock characteristics, household load profiles and component
+configurations — that the simulator reads at runtime. Prices and emission
+factors are in ``hisim/cost_database``.
 
 Working Principle
 -----------------

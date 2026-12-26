@@ -28,7 +28,7 @@ paired with the hash that identifies what it points at. Cost, CO2, display and i
 a physics result.
 
 **The layering rule.** This module may import numpy, pandas, pvlib and plain values; it may not import
-the component base class, the simulator or a repository (:class:`hisim.caching.keys.ProducerLayering`
+the component base class or the simulator (:class:`hisim.caching.keys.ProducerLayering`
 checks it, and ``tests/test_weather_producer.py`` runs the check). Two reasons: the producer stays
 callable without a running HiSim, so the prewarm CLI of the spec can fill the cache without simulating;
 and every module in the closure is hashed into the key, so importing a frequently edited registry like
@@ -1500,16 +1500,11 @@ def calculate_direct_normal_irradiance_in_watt_per_square_meter(
         strictly between 0 and 90.
 
     Returns:
-    -------
-    dni_in_watt_per_square_meter: pd.Series
         Direct normal irradiance in W/m²
 
     Raises:
-    ------
-    ValueError
-        If ``zenith_tol_in_degrees`` is not strictly between 0 and 90, or if the result contains NaN, which
-        means the horizontal irradiance or the solar position was NaN at some timestep.
-
+        ValueError: If ``zenith_tol_in_degrees`` is not strictly between 0 and 90, or if the result contains NaN, which
+            means the horizontal irradiance or the solar position was NaN at some timestep.
     """
     if not 0 < zenith_tol_in_degrees < 90:
         raise ValueError(

@@ -95,7 +95,7 @@ class ClassLookup:
 
 
 class EnergySystemCommands:
-    """The six verbs of the ``energy-system`` noun, one method each.
+    """The five verbs of the ``energy-system`` noun, one method each.
 
     Each method takes the parsed arguments and the two streams, does one thing and returns an
     exit code. Keeping them free of argument parsing is what lets a test drive them the way a

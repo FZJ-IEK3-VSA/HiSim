@@ -9,9 +9,11 @@ from it and the design outside temperature, unless the configuration states that
 This module imports no other module of HiSim, so every other module of the building package can import it.
 
 Every class checks its own fields when it is built and refuses a wrong value by field name and value: a number must be
-an ``int`` or a ``float`` and finite (a ``bool`` is refused, nothing is coerced), and it must lie in the range its class
-declares. Reading a description from a dictionary (``from_dict``) checks the written values first, so a text, a
-``bool``, ``None`` or 1.5 apartments is refused there too and not converted to the field's type.
+an ``int`` or a ``float`` and finite (a ``bool`` and a text are refused, not converted), and it must lie in the range its
+class declares. An ``int`` is stored as a ``float``, except the number of apartments, which must be an ``int``.
+
+Reading a description from a dictionary (``from_dict``) checks the written values first, so a text, a ``bool``, ``None``
+or 1.5 apartments is refused there too and not converted to the field's type.
 """
 
 import math
@@ -535,7 +537,7 @@ class BuildingDescription:
     #: rounded values.
     MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF: ClassVar[float] = 1.1
     #: The room heights an air volume per floor area can mean, in m: lower than 1.8 m nobody can stand in, and above 6 m
-    #: is no home. Every TABULA row has 2.5 m.
+    #: is no home. Every TABULA row that states a room height states 2.5 m.
     ROOM_HEIGHTS_IN_M: ClassVar[Range] = Range(1.8, 6.0)
     #: The class each element field must hold: an opaque element carries an adjustment factor, a window or a door
     #: none.
@@ -596,7 +598,7 @@ class BuildingDescription:
         it refuses only what no house explains. For example, 303 m³ of air over 121.2 m² of floor are rooms of 2.5 m and
         pass, while 3030 m³ would be rooms of 25 m and are refused.
 
-        A window element without any entry in ``solar_windows`` is refused, because the house would get no sun without
+        A window element with an area but without any entry in ``solar_windows`` is refused, because the house would get no sun without
         a word. A house that really gets none states its windows with 0 m², as the Norwegian rows of TABULA do, which name no
         orientation.
 

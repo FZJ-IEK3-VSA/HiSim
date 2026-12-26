@@ -72,6 +72,8 @@ class HeatPumpStepConditions:
     #: The buffer temperature passive cooling aims at, in °C: the space-heating controller's cooling target, or None
     #: when the cooling-target channel is disconnected (passive cooling then falls back to the space-heating set point).
     cooling_target_temperature_in_celsius: Optional[float] = None
+    #: Whether the space-heating L1 controller released the backup heating rod to cover a sustained capacity shortfall.
+    backup_rod_released: bool = False
 
     def validate_air_source_temperatures(self, is_air_source: bool) -> "HeatPumpStepConditions":
         """Ensure an air-source machine's source, ambient and defrost temperatures all read the same hourly air.

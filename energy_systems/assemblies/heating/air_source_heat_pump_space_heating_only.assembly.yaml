@@ -152,6 +152,8 @@ tests:
       # the heating curve's condensation floor (19 °C), which the controller forwards to guard the cooling outlet
     - {output: ControllerSH.CoolingTargetTemperatureInCelsius, unit: CELSIUS, min: 19, max: 100}
       # the buffer temperature at which cooling ends: max(supply set - lower offset, condensation floor)
+    - {output: ControllerSH.BackupRodReleased, unit: BINARY, min: 0, max: 1}
+      # binary L1 release signal for the heat pump's backup heating rod on a sustained capacity shortfall
     - {output: ControllerSH.TargetTemperatureWithoutRaiseInCelsius, unit: CELSIUS, min: 0, max: 100}
       # the same target without the energy manager's raise; equal to it with no raise
     - {output: ControllerSH.OwnNeedElectricalPowerInWatt, unit: WATT, min: 0, max: 40000}

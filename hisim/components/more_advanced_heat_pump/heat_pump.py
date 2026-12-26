@@ -659,6 +659,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
     #: The buffer temperature passive cooling aims at, in °C: its L1 controller's cooling target.
     CoolingTargetTemperatureInCelsius = "CoolingTargetTemperatureInCelsius"
+    #: Binary L1 signal (0 or 1) releasing the backup rod on a sustained capacity shortfall below unraised switch-on.
+    BackupRodReleased = "BackupRodReleased"
     #: The space-heating set point the same controller would hold without the energy manager's raise, in °C.
     SetHeatingTemperatureWithoutRaiseInCelsius = "SetHeatingTemperatureWithoutRaiseInCelsius"
     #: The requested part-load ratio: the fraction of the step the space-heating controller commands a space-heating
@@ -1160,35 +1162,26 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         # The outlet its space-heating controller tells the machine to hold, in every arrangement; passive cooling
         # cools towards it.
         self.set_temperature_hp_space_heating: ComponentInput = self.add_input(
-            self.component_name,
-            self.SetHeatingTemperatureSH,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.SetHeatingTemperatureSH, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
         # The dew-point floor is an L1 signal: the heating curve owns the condensation limit, the space-heating
         # controller forwards it, and physics only clamps its cooling outlet at the value it is sent. Mandatory, so a
         # heat pump without it is refused instead of cooling below the floor.
         self.cooling_supply_temperature_floor_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.CoolingSupplyTemperatureFloorInCelsius,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.CoolingSupplyTemperatureFloorInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
         # Optional L1 cooling target for passive brine cooling; disconnected, passive cooling falls back to SetHeatingTemperatureSH.
         self.cooling_target_temperature_channel: ComponentInput = self.add_input(
             self.component_name, self.CoolingTargetTemperatureInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, False
         )
-
+        # Optional L1 signal releasing the backup rod on a sustained shortfall below unraised switch-on; 0 when unwired.
+        self.backup_rod_released_channel: ComponentInput = self.add_input(
+            self.component_name, self.BackupRodReleased, LoadTypes.ANY, Units.BINARY, False
+        )
         # The same controller's set point without the energy manager's raise, which bounds the backup rod. Mandatory,
         # like the raised set point: unwired, it would read 0 °C and silently switch the rod off.
         self.set_temperature_without_raise_hp_space_heating: ComponentInput = self.add_input(
-            self.component_name,
-            self.SetHeatingTemperatureWithoutRaiseInCelsius,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.SetHeatingTemperatureWithoutRaiseInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
 
         # Define component outputs
@@ -1724,6 +1717,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ComponentConnection(MoreAdvancedHeatPumpHPLib.CompressorStartsInStep, hpc, "CompressorStartsInStep"),
             ComponentConnection(MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius, hpc, "CoolingSupplyTemperatureFloorInCelsius"),
             ComponentConnection(MoreAdvancedHeatPumpHPLib.CoolingTargetTemperatureInCelsius, hpc, "CoolingTargetTemperatureInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.BackupRodReleased, hpc, "BackupRodReleased"),
         ]
 
     def get_default_connections_from_heat_pump_controller_dhw(self):
@@ -1934,6 +1928,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         compressor_maximal_outlet_temperature_in_celsius: float,
         frost_capacity_and_cop_factor: float = 1.0,
         compressor_minimum_thermal_power_in_watt: Optional[float] = None,
+        capacity_shortfall_released: bool = False,
     ) -> "RodAssistedHeating":
         """Return a heating circuit's step shared between the compressor and the backup heating rod.
 
@@ -1944,7 +1939,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         :meth:`BackupHeatingRod.heating` shares the request between the two and keeps the rod's shortfall to the
         circuit's unraised outlet. For example, with a 60 °C space-heating limit, a return of 58 °C asking for 65 °C
         gets 2 K from the compressor and 5 K from the rod; a raised 70 °C outlet with the same unraised 65 °C outlet
-        gets the same rod heat.
+        gets the same rod heat. When ``capacity_shortfall_released`` is true, the rod also covers any capacity
+        shortfall below the unraised request up to its rated power.
 
         Args:
             conditions: The step's temperatures, with the source temperature used for the compressor's COP.
@@ -1957,6 +1953,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 dimensionless, from 0 to 1; 1 for a clean coil, a brine or water source, or a test without one.
             compressor_minimum_thermal_power_in_watt: The lowest thermal power the compressor holds before cycling, in
                 W; ``None`` for a non-modulating full-output step such as hot water.
+            capacity_shortfall_released: Whether the L1 space-heating controller released the backup rod on a sustained
+                shortfall below the unraised switch-on point.
 
         Returns:
             The step's heat, electricity, shares, flow and outlet.
@@ -1973,6 +1971,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             compressor_maximal_outlet_temperature_in_celsius=compressor_maximal_outlet_temperature_in_celsius,
             compressor_cop=compressor_cop,
             compressor_minimum_thermal_power_in_watt=compressor_minimum_thermal_power_in_watt,
+            capacity_shortfall_released=capacity_shortfall_released,
         )
 
     def maximal_outlet_temperature_for_dhw_in_celsius(self, conditions: "HeatPumpStepConditions") -> float:
@@ -2777,8 +2776,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ),
             cooling_target_temperature_in_celsius=(
                 stsv.get_input_value(self.cooling_target_temperature_channel)
-                if self.cooling_target_temperature_channel.source_output is not None
-                else None
+                if self.cooling_target_temperature_channel.source_output is not None else None
+            ),
+            backup_rod_released=(
+                stsv.get_input_value(self.backup_rod_released_channel) > 0.5
+                if self.backup_rod_released_channel.source_output is not None else False
             ),
             temperature_outside_in_celsius=stsv.get_input_value(self.temperature_outside_channel),
             relative_humidity_in_percent=stsv.get_input_value(self.relative_humidity_outside_channel),
@@ -2917,6 +2919,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
             compressor_minimum_thermal_power_in_watt=self.minimum_thermal_output_power_in_watt,
+            capacity_shortfall_released=conditions.backup_rod_released,
         )
         return HeatPumpOperation.space_heating(
             conditions,

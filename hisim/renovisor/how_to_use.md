@@ -51,7 +51,8 @@ states one value, so neither a field's bound nor a refused pair can say "below t
 relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. Nor can a term state an
 absence: the emitter measure alone in a house that already heats directly with electricity is refused
 (`heat_distribution.no_water_circuit`) and not announced, because a condition on the building's generator alone
-would also refuse the heat pump that brings the house its first water circuit. A value refused only beside
+would also refuse the heat pump that brings the house its first water circuit. The same holds for a planned measure that
+states only its condition (`measure.option.missing`, "The measure catalogue" below). A value refused only beside
 another leaf's value -- `MFH` on an Irish house, a house without emitters unless direct electric heating needs none --
 is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
 value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
@@ -283,11 +284,6 @@ naming no face, HiSim refuses a record without it (`measure.option.missing` at t
 states `faces` (`measure.option.missing` without). A record's `used_area_in_percent` has no target (deliberately: the
 power is stated), nor has a face's `shading_losses_in_percent` (bead hisim-8ik8). `photovoltaic_system: {}` on the
 building is one array sized by HiSim's roof-area law, `approximated`.
-
-**A condition alone is no measure.** A planned measure that states only its `condition`, with or without an
-`installation_year`, is refused (`measure.option.missing` at `package.measures[i].options`): it can mean servicing the
-device or buying a new one, and HiSim does not calculate servicing. State what is installed, such as a type or a size,
-or leave the measure out. `facade_surface` is a repair itself and may state its condition alone.
 
 **The face checks.** A record names a face by `azimuth_in_degree` and `tilt_in_degree` together; HiSim refuses what
 makes that lookup fail, loses an array or leaves a collector's area unknowable (`request.FaceRecords`), on the building's
@@ -537,6 +533,12 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   2026-12-14): a measure is `used` when its `basic` options are mapped, `advanced` and `expert` options never
   change it, and a single value of one, such as
   `warm_air_heating`, carries its own status and leaves the measure's as it is.
+- **A condition alone is no measure.** A planned measure that states only its `condition`, with or without an
+  `installation_year` or a battery's `state_of_health_in_percent`, is refused (`measure.option.missing` at
+  `package.measures[i].options`): it can mean servicing the device or buying a new one, and HiSim does not calculate
+  servicing. So is a planned `solar_thermal_system` whose `faces` records state nothing else. State what is
+  installed, such as a type or a size, or leave the measure out. `facade_surface` is a repair itself and may state its
+  condition alone.
 - **The house model's vocabulary.** `apply.py` writes a hot-water `type_of_system` as the house model's
   supply (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, and a plan's
   `warm_air_heating` as new emitters of the type the house has; each says so in the report. `micro_chp`

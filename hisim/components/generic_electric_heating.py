@@ -278,8 +278,7 @@ class ElectricHeating(PhysicsComponent):
             )
 
         # Outputs Space Heating
-        eh_rated_w = float(concrete(self.config.maximum_electric_power_w))
-        eh_stat = StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=eh_rated_w) if math.isfinite(eh_rated_w) and eh_rated_w > 0.0 else None
+        heater_statistic = StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=float(concrete(self.config.maximum_electric_power_w)))
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.ThermalOutputShPower,
@@ -287,7 +286,7 @@ class ElectricHeating(PhysicsComponent):
             unit=Units.WATT,
             output_description="Thermal power output for space heating",
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT),
-            statistic=eh_stat,
+            statistic=heater_statistic,
         )
         self.thermal_output_energy_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -336,7 +335,7 @@ class ElectricHeating(PhysicsComponent):
             load_type=LoadTypes.WARM_WATER,
             unit=Units.WATT,
             output_description="Thermal power output for domestic hot water.",
-            statistic=eh_stat,
+            statistic=heater_statistic,
         )
         self.thermal_output_energy_dhw_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,

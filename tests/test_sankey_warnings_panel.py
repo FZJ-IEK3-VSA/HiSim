@@ -13,6 +13,7 @@ import yaml
 from hisim.energy_system.executor import run_energy_system
 from hisim.postprocessing.energy_balance.figure import FigureFiles, SankeyInputs, draw_overall
 from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder
+from hisim.postprocessing.energy_balance.figure.metrics import Metrics
 from hisim.postprocessing.energy_balance.figure.parameters import LayoutConstants
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
 from hisim.postprocessing.energy_balance.figure.warnings import DataPanelBuilder, LoopLabels, WarningsCollector, WarningSeverity
@@ -28,19 +29,19 @@ def _rich_inputs() -> SankeyInputs:
         SankeySystems.kpi_document(
             [
                 ("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "Building", 150.0, "m2"),
-                ("BUI1", KpiTagEnumClass.BUILDING, "Reference space heating demand", "Building", 120.0, "kWh/(m2*a)"),
+                ("BUI1", KpiTagEnumClass.BUILDING, "Tabula reference energy need for heating", "Building", 120.0, "kWh/m2"),
                 ("BUI1", KpiTagEnumClass.BUILDING, "Minimum building indoor air temperature reached", "Building", 18.2, "°C"),
-                ("BUI1", KpiTagEnumClass.BUILDING, "Degree-hours building indoor air temperature is above 26.0 °C", "Building", 14.5, "K*h"),
+                ("BUI1", KpiTagEnumClass.BUILDING, "Degree-hours of building indoor air temperature above 26.0 Celsius", "Building", 14.5, "°C*h"),
                 (
                     "BUI1",
                     KpiTagEnumClass.BUILDING,
-                    "Degree-hours building indoor air temperature is more than 1.0 K below its heating set temperature",
+                    "Degree-hours of building indoor air temperature more than 1.0 K below its heating set temperature",
                     "Building",
                     2.5,
                     "K*h",
                 ),
-                ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Max power from grid", None, 4800.0, "W"),
-                ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Max power to grid", None, 7200.0, "W"),
+                ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Max power from grid", None, 4.8, "kW"),
+                ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Max power to grid", None, 7.2, "kW"),
                 ("BUI1", KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM, "Unmet DHW heat demand", "DHWStorage", 18.4, "kWh"),
             ]
         )
@@ -147,6 +148,21 @@ def test_loop_labels_format_temperatures_and_red_limit_line() -> None:
 
 
 @pytest.mark.base
+def test_the_loop_temperatures_stand_on_the_link_with_the_loop_s_own_carrier() -> None:
+    """The heating loop labels its heating link and not the heat a defrosting heat pump takes back, booked as cooling."""
+    inputs = _rich_inputs()
+    assert LoopLabels.match(inputs, "HeatPump", "Buffer", "space_heating_heat") is not None
+    assert LoopLabels.match(inputs, "HeatPump", "Buffer", None) is not None
+    assert LoopLabels.match(inputs, "Buffer", "HeatPump", "cooling") is None
+    assert LoopLabels.match(inputs, "Buffer", "HeatPump", "space_heating_heat") is None
+
+    loop = {"supplier": "Chiller", "receiver": "Ceiling", "carrier": "cooling"}
+    cold = replace(inputs, statistics={"loops": {"cold": loop}})
+    assert LoopLabels.match(cold, "Ceiling", "Chiller", "cooling") == ("cold", loop)
+    assert LoopLabels.match(cold, "Chiller", "Ceiling", "cooling") is None
+
+
+@pytest.mark.base
 def test_data_panel_builder_includes_all_five_sections() -> None:
     """DataPanelBuilder produces generator, grid/battery, storages/loops, building/comfort and run sections."""
     inputs = _rich_inputs()
@@ -164,6 +180,9 @@ def test_data_panel_builder_includes_all_five_sections() -> None:
     assert "6.80 / 8.00 kW" in gen_rows["Peak / rated"]
     assert "2021-02-10" in gen_rows["Peak on coldest day"]
     # Building section includes TABULA, floor area, indoor air min/max and metadata.
+    grid_rows = dict(next(s for s in sections if s.title == "Grid and battery").rows)
+    assert (grid_rows["Peak grid import"], grid_rows["Peak grid export"]) == ("4.80 kW", "7.20 kW")
+
     bui_rows = dict(next(s for s in sections if s.title == "Building and comfort").rows)
     assert bui_rows["Conditioned floor area"] == "150.0 m²"
     assert bui_rows["TABULA reference need"] == "120.0 kWh/(m²·a)"
@@ -241,6 +260,19 @@ def test_draw_overall_from_real_heat_pump_week_run(tmp_path: Path) -> None:
     out_dir = tmp_path / "hp_week"
     run_energy_system(es, sp, result_directory=str(out_dir))
     inputs = SankeyInputs.from_result_directory(out_dir)
+    assert inputs.kpis is not None
+    for name in (
+        DataPanelBuilder.MAX_GRID_IMPORT_KPI,
+        DataPanelBuilder.MAX_GRID_EXPORT_KPI,
+        DataPanelBuilder.OVERHEATING_KPI,
+        DataPanelBuilder.TABULA_KPI,
+        WarningsCollector.UNMET_DHW_KPI,
+        Metrics.FLOOR_AREA_KPI,
+        Metrics.MIN_INDOOR_TEMP_KPI,
+        Metrics.UNDERHEATING_DEGREE_HOURS_KPI,
+        *(name for name, _ in (*Metrics.GRID_KPIS, *Metrics.RATE_KPIS)),
+    ):
+        assert inputs.kpis.addresses(name=name), f"no component reports a KPI named {name!r}"
     layout, written = FigureFiles.draw_overall(inputs, out_dir / "sankey_out")
     assert not layout.faults, f"Unexpected layout faults on real heat-pump week: {layout.faults}"
     assert not layout.overlaps, f"Unexpected layout overlaps on real heat-pump week: {layout.overlaps}"

@@ -27,7 +27,6 @@ class PostProcessingDataTransfer:  # noqa: too-few-public-methods
         mode: int,
         setup_function: str,
         module_filename: str,
-        module_config: Optional[str],
         execution_time_in_s: float,
         results_monthly: Optional[pd.DataFrame],
         results_hourly: Optional[pd.DataFrame],
@@ -48,7 +47,6 @@ class PostProcessingDataTransfer:  # noqa: too-few-public-methods
             mode: Integer identifier for the simulation mode.
             setup_function: Name of the setup function used to configure the simulation.
             module_filename: Filename of the Python module containing the setup function.
-            module_config: Optional string with module-specific configuration.
             execution_time_in_s: Total wall-clock time of the simulation run in seconds.
             results_monthly: Optional monthly-aggregated results DataFrame.
             results_hourly: Optional hourly-aggregated results DataFrame.
@@ -74,7 +72,6 @@ class PostProcessingDataTransfer:  # noqa: too-few-public-methods
         self.mode: int = mode
         self.setup_function: str = setup_function
         self.module_filename: str = module_filename
-        self.module_config: Optional[str] = module_config
         self.execution_time_in_s: float = execution_time_in_s
         self.results_monthly: Optional[pd.DataFrame] = results_monthly
         self.results_hourly: Optional[pd.DataFrame] = results_hourly

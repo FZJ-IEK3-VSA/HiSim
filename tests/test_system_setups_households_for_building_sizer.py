@@ -12,8 +12,8 @@ setup produces, so the tests verify real post-processing output rather than only
 that the run did not crash.
 
 Base-marked tests in this file run no simulation timesteps: every building-sizer
-composed file sizes its battery from the local-LPG household fact, a Python setup
-refuses a module-config path it cannot read, no source tree names a cluster cache
+composed file sizes its battery from the local-LPG household fact, no
+source tree names a cluster cache
 path or private cache variable, and ``SimulationParameters.cache_locations()``
 routes occupancy entries into the run's declared cache directory.
 """
@@ -317,25 +317,6 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
     assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 25.5
     assert battery.custom_pv_inverter_power_generic_in_watt == 12_750.0
     assert [(calcspec.household.name, calcspec.first_day) for calcspec in seen] == [("CHR01 Couple both at Work", "2021-01-01")]
-
-
-@pytest.mark.base
-def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(
-    tmp_path: Path,
-) -> None:
-    """Test that ``read_in_configs`` refuses a module-config path that does not exist."""
-    from hisim.building_sizer_utils.interface_configs.modular_household_config import (  # pylint: disable=import-outside-toplevel
-        read_in_configs,
-    )
-
-    missing_config_path = tmp_path / "typo_in_the_path.json"
-    assert not missing_config_path.exists()
-
-    with pytest.raises(ValueError) as refusal:
-        read_in_configs(str(missing_config_path))
-    message = str(refusal.value)
-    assert str(missing_config_path) in message
-    assert "Could not open" in message
 
 
 @pytest.mark.base

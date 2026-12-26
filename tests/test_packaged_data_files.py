@@ -21,8 +21,6 @@ class PackagedData:
     SUFFIXES = (".csv", ".jpg", ".json", ".png", ".vendored", ".yaml")
     #: `MANIFEST.in` packages these files whole (``recursive-include hisim/inputs *``).
     PACKAGED_BY_MANIFEST = "inputs"
-    #: Settings of a tool that runs from a checkout only, never read by an installed HiSim.
-    CHECKOUT_ONLY = ("building_sizer_utils/interface_configs/example_modular_household_config.json",)
 
     @classmethod
     def patterns(cls) -> List[str]:
@@ -37,7 +35,7 @@ class PackagedData:
         """Return every data file below `hisim`, as a path relative to it."""
         package = cls.REPOSITORY / "hisim"
         found = [PurePosixPath(path.relative_to(package).as_posix()) for path in package.rglob("*") if path.is_file() and path.suffix in cls.SUFFIXES]
-        return sorted(path for path in found if path.parts[0] != cls.PACKAGED_BY_MANIFEST and str(path) not in cls.CHECKOUT_ONLY)
+        return sorted(path for path in found if path.parts[0] != cls.PACKAGED_BY_MANIFEST)
 
     @classmethod
     def missing(cls, files: List[PurePosixPath], patterns: List[str]) -> List[str]:

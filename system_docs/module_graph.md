@@ -31,7 +31,6 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | simulator | simulator, component_wrapper, evaluation_order, component_trace (the call recorder) | the foundation, component_model, postprocessing, economics, preparation |
 | setup_rules | `hisim.setup_rules` | the foundation but infrastructure, component_model, postprocessing |
 | energy_system | `hisim.energy_system` | the foundation, component_model, simulator, setup_rules, preparation |
-| building_sizer_utils | building_sizer_utils, system_setup_configuration | leaves, config, parameters, components |
 | cli | cli, cli_*, hisim_main, hisim_with_profiler, project_code_overview_generator | the foundation, component_model, simulator, energy_system, setup_rules, postprocessing, economics |
 | renovisor | `hisim.renovisor` | the foundation, component_model, components, energy_system, economics, postprocessing, preparation |
 

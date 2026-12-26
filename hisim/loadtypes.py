@@ -701,23 +701,6 @@ class ComponentType(str, enum.Enum):
 
 
 @enum.unique
-class HeatingSystems(str, enum.Enum):
-
-    """To parse heating systems in simulation inputs."""
-
-    HEAT_PUMP = "HeatPump"
-    ELECTRIC_HEATING = "ElectricHeating"
-    OIL_HEATING = "OilHeating"
-    GAS_HEATING = "GasHeating"
-    PELLET_HEATING = "PelletHeating"
-    WOOD_CHIP_HEATING = "WoodChipHeating"
-    DISTRICT_HEATING = "DistrictHeating"
-    HYDROGEN_HEATING = "HydrogenHeating"
-    GAS_SOLAR_THERMAL = "GasSolarThermal"
-    HEAT_PUMP_SOLAR_THERMAL = "HeatPumpSolarThermal"
-
-
-@enum.unique
 class InandOutputType(str, enum.Enum):
 
     """For dynamic controllers."""

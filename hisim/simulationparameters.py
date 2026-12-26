@@ -276,16 +276,19 @@ class SimulationParameters:
                 :class:`WeatherYearError`.
             part_load_above_seconds: The step length above which a device its controller has switched on runs
                 only the fraction of the step that brings its store to the controller's target (:mod:`hisim.part_load`).
-                At and below it every device runs whole steps, as before. Five circuit ends read it today: the
-                boiler's hot-water charge and its space-heating charge
+                At and below it every device runs whole steps, as before. Six circuit ends and the air conditioner's
+                controller read it today: the boiler's hot-water charge and its space-heating charge
                 (:class:`~hisim.components.generic_boiler.GenericBoilerController`), the heat pump's space-heating
-                charge (``MoreAdvancedHeatPumpHPLibControllerSpaceHeating`` in
-                :mod:`hisim.components.more_advanced_heat_pump.controller_space_heating`),
+                charge and its hot-water charge (``MoreAdvancedHeatPumpHPLibControllerSpaceHeating`` in
+                :mod:`hisim.components.more_advanced_heat_pump.controller_space_heating` and
+                ``MoreAdvancedHeatPumpHPLibControllerDHW`` in
+                :mod:`hisim.components.more_advanced_heat_pump.controller_dhw`),
                 the heat distribution system's circuit
-                (:class:`~hisim.components.heat_distribution_system.HeatDistributionController`) and the solar
-                collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`);
-                every other device, the heat pump's hot-water charge, district heating and the electric heaters among
-                them, runs whole steps at any step length. The space-heating buffer chooses its model by the same
+                (:class:`~hisim.components.heat_distribution_system.HeatDistributionController`), the solar
+                collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`) and the air
+                conditioner, whose store is the room (:class:`~hisim.components.air_conditioner.AirConditionerController`);
+                every other device, district heating and the electric heaters among them, runs whole steps at any step
+                length. The space-heating buffer chooses its model by the same
                 threshold: an iterated mixed node at and below it, a start-of-step node above it, which relies on the
                 fractions. It refuses a step above 600 s with a threshold at or above that step
                 (:meth:`~hisim.components.simple_water_storage.SimpleHotWaterStorage.check_mixed_node_step_is_safe`).
@@ -670,7 +673,7 @@ class SimulationParameters:
         """Makes a failure of the lifecycle cost engine fail the run instead of being logged.
 
         A plain HiSim simulation treats the cost engine as an addition: when it fails, the error
-        is logged and the legacy outputs are written as always. A caller whose answer *is* the
+        is logged and every other result is written. A caller whose answer *is* the
         money -- a RenoVisor calculation, whose frontend cannot show a result without it -- calls
         this before the run, and postprocessing then re-raises the engine's error as a
         `LifecycleCostEngineError` naming it (owner decision 2026-09-27, renovisorissues #66).
@@ -931,21 +934,6 @@ class SimulationParameters:
             )
         ) + ("" if self.weather_year is None else f"###weather={self.weather_year}") + (
             "" if self.part_load_threshold_is_default() else f"###part_load_above={self.part_load_above_seconds:g}"
-        )
-
-    def get_unique_key_as_list(self) -> List[str]:
-        """Gets unique key from a simulation parameter class as list."""
-        return [
-            f"Start date: {self.start_date}",
-            f"End date: {self.end_date}",
-            f"Simulation year: {self.year}",
-            f"Seconds per timestep: {self.seconds_per_timestep}",
-            f"Total number of timesteps: {self.timesteps}",
-            f"Country: {self.country}",
-        ] + ([] if self.weather_year is None else [f"Weather year: {self.weather_year}"]) + (
-            []
-            if self.part_load_threshold_is_default()
-            else [f"Part load above: {self.part_load_above_seconds:g} s per timestep"]
         )
 
     def cache_locations(self) -> "CacheLocations":

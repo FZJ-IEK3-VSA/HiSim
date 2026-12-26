@@ -470,7 +470,7 @@ the workflow `assemblies-nightly.yml`, daily at 02:00 UTC (`--samples`, default 
 default 20261003). `--assembly-library DIR` tests another library: its assemblies and the
 `test_partners.yaml` beside them, which names the site entry standing in for each partner class,
 circuit end, carrier provider or consumer, fact provider, observed component and controller
-(`hisim/energy_system/assemblies/testing/partners.py` documents the format;
+(`tests/assemblies/partners.py` documents the format;
 `energy_systems/assemblies/test_partners.yaml` is the complete example). A port no partner serves fails its sample's tests, naming the class it needs.
 
 **Not in v1** (owner, 2026-10-06, D26): nesting (inner `imports`, `from:` re-exports, `internal:`

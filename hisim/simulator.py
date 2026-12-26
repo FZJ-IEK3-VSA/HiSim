@@ -3,11 +3,9 @@
 It iterates over all components in each timestep until convergence and loops over all time steps.
 """
 import datetime
-import enum
 import math
 import os
 import time
-from dataclasses import dataclass
 from typing import AbstractSet, Any, Callable, ClassVar, Dict, FrozenSet, List, Optional, Sequence, Tuple, Type, Union
 
 import numpy as np
@@ -16,6 +14,7 @@ import pandas as pd
 import hisim.component as cp
 import hisim.dynamic_component as dcp
 from hisim import log, postprocessingoptions, utils
+from hisim.calculation_progress import ProgressEvent, SimulationProgress
 from hisim.component_wrapper import ComponentWrapper
 from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
 from hisim.loadtypes import OutputAggregation
@@ -29,56 +28,6 @@ from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
-
-
-class ProgressEvent(enum.Enum):
-    """When in the time loop a progress callback is called.
-
-    ``LOOP_START`` once, after every component is prepared and connected and before the first
-    timestep. ``PERIODIC`` whenever :meth:`Simulator.show_progress` logs its progress message, which
-    is at most once every five seconds. ``LOOP_END`` once, after the last timestep and before the
-    postprocessing that :meth:`Simulator.run_all_timesteps` runs next.
-    """
-
-    LOOP_START = "loop_start"
-    PERIODIC = "periodic"
-    LOOP_END = "loop_end"
-
-
-@dataclass(frozen=True)
-class SimulationProgress:
-    """How far the time loop has come, as plain values handed to every progress callback.
-
-    Args:
-        event: Which of the three moments this is.
-        timesteps_done: How many timesteps have finished; 0 at the start, ``timesteps`` at the end.
-        timesteps: How many timesteps the loop runs.
-        seconds_per_timestep: The length of one timestep.
-        eta_seconds: The loop's own estimate of its remaining wall-clock time, the one its progress
-            message logs; ``None`` at the start, when there is nothing to estimate from, and 0 at
-            the end.
-    """
-
-    event: ProgressEvent
-    timesteps_done: int
-    timesteps: int
-    seconds_per_timestep: int
-    eta_seconds: Optional[float]
-
-    @property
-    def fraction(self) -> float:
-        """Return the finished share of the timesteps, between 0 and 1."""
-        return self.timesteps_done / self.timesteps if self.timesteps else 1.0
-
-    @property
-    def simulated_days(self) -> float:
-        """Return the simulated time the finished timesteps cover, in days."""
-        return self.timesteps_done * self.seconds_per_timestep / 86400
-
-    @property
-    def total_days(self) -> float:
-        """Return the simulated time the whole loop covers, in days."""
-        return self.timesteps * self.seconds_per_timestep / 86400
 
 
 #: What :meth:`Simulator.add_progress_callback` accepts: anything that takes one progress report.

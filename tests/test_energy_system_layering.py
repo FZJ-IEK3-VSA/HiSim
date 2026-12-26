@@ -121,3 +121,76 @@ def test_a_channel_that_cannot_mean_anything_is_refused_at_declaration() -> None
             dispatch=DispatchRule.FORBIDDEN,
             dispatch_tags=frozenset({lt.InandOutputType.ELECTRICITY_TARGET}),
         )
+
+
+@pytest.mark.base
+def test_component_output_and_energy_port_satisfy_config_channel_protocols() -> None:
+    """Catches ``Component``, ``ComponentOutput`` or ``EnergyPort`` drifting from the config channel protocols."""
+    from dataclasses import dataclass
+
+    from hisim import loadtypes as lt
+    from hisim.component import Component, ComponentOutput
+    from hisim.config import ComponentID, DisplayConfig
+    from hisim.config.channels import ChannelEnergyPort, DispatchRule, DynamicConnectionChannel, FeedSourceComponent, FeedSourcePort
+    from hisim.dynamic_component import DynamicComponent
+    from hisim.energy_port import EnergyPort
+    from hisim.simulationparameters import SimulationParameters
+    from tests import functions_for_testing as fft
+
+    @dataclass(frozen=True)
+    class FakeEnergyPort:
+        """Structural stand-in that is not a concrete EnergyPort."""
+
+        role: lt.EnergyRole
+        carrier: lt.EnergyBalanceCarrier
+
+    port = EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT)
+    output = ComponentOutput(
+        object_name="Boiler",
+        field_name="ThermalOutput",
+        load_type=lt.LoadTypes.HEATING,
+        unit=lt.Units.WATT,
+        component_id=ComponentID("Boiler"),
+    )
+    config = fft.sized_example_component_config()
+    component = Component(
+        name=config.component_id.key,
+        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600),
+        my_config=config,
+        my_display_config=DisplayConfig(),
+    )
+
+    typed_port: ChannelEnergyPort = port
+    typed_output: FeedSourcePort = output
+    typed_component: FeedSourceComponent = component
+    assert isinstance(typed_port, ChannelEnergyPort)
+    assert isinstance(typed_output, FeedSourcePort)
+    assert isinstance(typed_component, FeedSourceComponent)
+
+    channel_with_port = DynamicConnectionChannel(
+        key="heat",
+        tags=frozenset({lt.InandOutputType.HEATING}),
+        load_type=lt.LoadTypes.HEATING,
+        unit=lt.Units.WATT,
+        dispatch=DispatchRule.FORBIDDEN,
+        energy_port=port,
+    )
+    channel_without_port = DynamicConnectionChannel(
+        key="plain",
+        tags=frozenset({lt.InandOutputType.HEATING}),
+        load_type=lt.LoadTypes.HEATING,
+        unit=lt.Units.WATT,
+        dispatch=DispatchRule.FORBIDDEN,
+    )
+    channel_with_bad_port = DynamicConnectionChannel(
+        key="bad",
+        tags=frozenset({lt.InandOutputType.HEATING}),
+        load_type=lt.LoadTypes.HEATING,
+        unit=lt.Units.WATT,
+        dispatch=DispatchRule.FORBIDDEN,
+        energy_port=FakeEnergyPort(role=lt.EnergyRole.CONSUMPTION, carrier=lt.EnergyBalanceCarrier.ROOM_HEAT),
+    )
+    assert DynamicComponent.channel_energy_port(channel_with_port) is port
+    assert DynamicComponent.channel_energy_port(channel_without_port) is None
+    with pytest.raises(TypeError, match="expected an EnergyPort"):
+        DynamicComponent.channel_energy_port(channel_with_bad_port)

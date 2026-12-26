@@ -9,12 +9,12 @@ import pytest
 import yaml
 
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.assemblies.testing.isolation import isolation_document
-from hisim.energy_system.assemblies.testing.partners import TestPartnerRegistry
-from hisim.energy_system.assemblies.testing.samples import ParameterSpace
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.model import AggregatorFeed
 from tests.assemblies.helpers import Real, build_text, site
+from tests.assemblies.isolation import isolation_document
+from tests.assemblies.partners import TestPartnerRegistry
+from tests.assemblies.samples import ParameterSpace
 
 
 def selected_heat_sources(

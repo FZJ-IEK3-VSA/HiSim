@@ -57,8 +57,8 @@ from hisim.component import Component, ComponentInput
 from hisim.components.building.building import Building
 from hisim.energy_system.assemblies.describe import band
 from hisim.energy_system.assemblies.model import BoundsDeclaration, ExpectDeclaration, MonotoneDeclaration, MonotoneDirection, TestContract
-from hisim.energy_system.assemblies.testing.isolation import SUBJECT, IsolationRun, IsolationRunError
-from hisim.energy_system.assemblies.testing.samples import ParameterSpace, Sample, SamplerError, sweep
+from tests.assemblies.isolation import SUBJECT, IsolationRun, IsolationRunError
+from tests.assemblies.samples import ParameterSpace, Sample, SamplerError, sweep
 from hisim.postprocessing.kpi_computation.tolerances import REL_TOL
 from hisim.setup_rules.results import EnergyBalanceError
 

@@ -18,12 +18,12 @@ from hisim import loadtypes as lt
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.controller_l1_battery import BatteryController
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
-from hisim.energy_system.assemblies.testing.isolation import SIMULATION_PARAMETERS
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, metered_directly_shape
 from hisim.energy_system.executor import BuiltEnergySystem, SimulationParametersReader, build_energy_system
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.schema_classes import recorded_class_path
+from tests.assemblies.isolation import SIMULATION_PARAMETERS
 
 
 class HouseWithoutManager:

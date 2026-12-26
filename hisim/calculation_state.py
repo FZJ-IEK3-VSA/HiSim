@@ -86,9 +86,8 @@ class SurveyEntry:
                 raise ValueError(f"{self.name!r}: LEAK row must carry a tracking bead id")
             if self.reset_name is not None:
                 raise ValueError(f"{self.name!r}: LEAK row must not set reset_name")
-        else:
-            if self.reset_name is not None or self.tracked is not None:
-                raise ValueError(f"{self.name!r}: PURE row must leave reset_name and tracked unset")
+        elif self.reset_name is not None or self.tracked is not None:
+            raise ValueError(f"{self.name!r}: PURE row must leave reset_name and tracked unset")
 
 
 #: Every process-wide piece of mutable state under ``hisim/``, with its class. Adding or removing a

@@ -523,11 +523,11 @@ class OverviewGenerator:
             None
         """
         count = 0
-        with open(filename, "r", encoding="utf8") as sourcefile:
+        with open(filename, encoding="utf8") as sourcefile:
             # The loop body is empty on purpose: only the index of the last
             # line is wanted, and iterating the file object counts the lines
             # without reading the whole file into memory.
-            for count, _line in enumerate(sourcefile):
+            for count, _line in enumerate(sourcefile):  # noqa: B007  # loop index read after loop
                 pass
         myfi.lines = count
 

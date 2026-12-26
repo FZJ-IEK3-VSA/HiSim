@@ -281,7 +281,7 @@ class ContractRefresher:
             if filename in entries:
                 entries[filename]["note"] = note
         pin = {
-            "refreshed_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
+            "refreshed_at": datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat(),
             "files": entries,
         }
         header = (

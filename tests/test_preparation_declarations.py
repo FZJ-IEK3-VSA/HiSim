@@ -69,7 +69,7 @@ class Declarations:
                 try:
                     requests = step.requests_of(UnsizedConfigView(config, step.kind), cls.PARAMETERS, upstream)
                     for request in requests:
-                        if not dataclasses.is_dataclass(request) or not getattr(type(request), "__dataclass_params__").frozen:
+                        if not dataclasses.is_dataclass(request) or not getattr(type(request), "__dataclass_params__").frozen:  # noqa: B009  # internal dataclass metadata
                             problems.append(f"{where} makes a request that is not a frozen dataclass: {request!r}")
                         else:
                             step.key_of(request)

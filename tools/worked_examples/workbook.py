@@ -240,7 +240,7 @@ def _parse_metadata(rows: Sequence[Tuple[int, List[object]]]) -> Dict[str, str]:
         ValidationError: On an unknown or repeated key, a missing mandatory field, a partially
             filled review triple, or a fingerprint not of the form XXXX-XXXX-XXXX.
     """
-    metadata: Dict[str, str] = {key: "" for key in MetadataKeys.ALL}
+    metadata: Dict[str, str] = dict.fromkeys(MetadataKeys.ALL, "")
     seen: Dict[str, int] = {}
     for row_index, cells in rows:
         key = _cell_text(cells[0])

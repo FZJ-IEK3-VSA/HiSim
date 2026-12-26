@@ -8,7 +8,7 @@ enum and ``LOGGING_DEFAULT_LEVEL`` constants, and :func:`hisim.log.console`
 """
 
 import io
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -175,18 +175,18 @@ def test_every_message_carries_the_time_it_was_logged(tmp_path: Path, capsys: py
     class Clock(datetime):
         """A clock the test sets."""
 
-        current = datetime(2026, 12, 22, 16, 8, 31, tzinfo=timezone.utc)
+        current = datetime(2026, 12, 22, 16, 8, 31, tzinfo=UTC)
 
         @classmethod
         def now(cls, tz: Any = None) -> Any:
             """Return the set time; the logger must ask for UTC."""
-            assert tz is timezone.utc
+            assert tz is UTC
             return cls.current
 
     monkeypatch.setattr(log, "datetime", Clock)
     logger = log.Logger()
     logger.log(LogPrio.INFORMATION, "buffered")
-    Clock.current = datetime(2026, 12, 22, 16, 9, 0, tzinfo=timezone.utc)
+    Clock.current = datetime(2026, 12, 22, 16, 9, 0, tzinfo=UTC)
     logger.setup(str(tmp_path))
     logger.log(LogPrio.WARNING, "written")
 

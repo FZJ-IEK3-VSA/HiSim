@@ -18,7 +18,7 @@ import json
 import os
 import sys
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from typing import Any, Callable, ClassVar, Mapping, Optional
 
 
@@ -135,7 +135,7 @@ def read_from_github(path: str) -> dict[str, Any]:
 
 def main() -> int:
     """Print the state of the scheduled workflows; return 1 when one of them has a problem."""
-    lines = NightlyStatus.report(read_from_github, datetime.now(timezone.utc))
+    lines = NightlyStatus.report(read_from_github, datetime.now(UTC))
     if not lines:
         print("The last scheduled runs on main succeeded.")
         return 0

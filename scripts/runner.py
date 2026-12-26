@@ -1036,7 +1036,7 @@ def environment_metadata(config_path: Path) -> dict[str, str]:
         "python_version": platform.python_version(),
         "platform": platform.platform(),
         "config_sha256": config_hash(config_path),
-        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "generated_at": datetime.datetime.now(datetime.UTC).isoformat(),
     }
 
 

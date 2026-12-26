@@ -1736,7 +1736,7 @@ class TestTheReportAccountsForTheRequest:
 
         paths = {line.path for line in system.report.lines()}
         for leaf in MappingReport.request_leaves(document):
-            covering = [path for path in paths if leaf == path or leaf.startswith(f"{path}.") or leaf.startswith(f"{path}[")]
+            covering = [path for path in paths if leaf == path or leaf.startswith((f"{path}.", f"{path}["))]
             assert len(covering) == 1, (leaf, covering)
 
     def test_the_mockups_leaves_are_spelled_as_the_request_spells_them(self) -> None:

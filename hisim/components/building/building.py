@@ -1501,7 +1501,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         self,
     ):
         """Return lines from report as string format."""
-        entire = str()
+        entire = ""
         lines = self.write_to_report()
         for (
             index,

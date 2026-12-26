@@ -124,7 +124,7 @@ class SimulatedPurchases:
             controls: The options of the house's ``temperature_control_system``, or None without one.
         """
         marks: Dict[str, str] = {device.component: device.measure_id for device in DeviceAssets.ALL}
-        marks.update({array: SolarArrayCosts.MEASURE_ID for array in arrays})
+        marks.update(dict.fromkeys(arrays, SolarArrayCosts.MEASURE_ID))
         if generator:
             marks[generator] = cls.GENERATOR_MEASURE
         parts: Dict[str, str] = {}

@@ -1030,9 +1030,8 @@ def _declutter_labels(
     """
     ordered = sorted(labels, key=lambda item: item[1])
     placed: List[Tuple[float, float, str]] = []
-    for x, y, label in ordered:
-        if placed and y - placed[-1][1] < minimum_spacing:
-            y = placed[-1][1] + minimum_spacing
+    for x, raw_y, label in ordered:
+        y = placed[-1][1] + minimum_spacing if placed and raw_y - placed[-1][1] < minimum_spacing else raw_y
         placed.append((x, y, label))
     return placed
 

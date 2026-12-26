@@ -101,7 +101,7 @@ class TestTheCatalogueIsTheVocabulary:
         """
         catalogue = catalogue_values("ventilation_system", "type_of_system")
         unstated = {"intermittent_extract_ventilation", "passive_stack_ventilation"}
-        assert set(member.value for member in VentilationType) == set(catalogue) - unstated | {"natural"}
+        assert {member.value for member in VentilationType} == set(catalogue) - unstated | {"natural"}
 
     def test_every_hot_water_type_with_a_supply_names_a_catalogue_value_and_a_supply(self) -> None:
         """The bridge from route E's hot-water types to the house block's supply names only real words."""

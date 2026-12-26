@@ -73,7 +73,7 @@ class Sweep:
     base: Sample
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def library_context(directory: str) -> Tuple[AssemblyResolver, TestPartnerRegistry]:
     """The resolver and test-partner registry for one library directory, loaded once per worker."""
     resolver = AssemblyResolver([Path(directory)])
@@ -168,7 +168,7 @@ class ContractLibrary:
         return params
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def cached_contract_library(
     directory: str,
     assembly_paths: Optional[Tuple[str, ...]],

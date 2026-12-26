@@ -216,7 +216,7 @@ def seasonal_share(verbose: bool = False) -> float:
         The defrost heat over the delivered heat, in %.
     """
     model = AirSourceDefrost.for_rated_thermal_power(Fit.RATED_THERMAL_POWER_IN_WATT)
-    raw = pd.read_csv(Fit.TRY_FILE, sep=r"\s+", skiprows=list(range(0, 31)))
+    raw = pd.read_csv(Fit.TRY_FILE, sep=r"\s+", skiprows=list(range(31)))
     temperature_in_celsius = raw["t"].to_numpy(dtype=float)
     humidity_in_percent = raw["RF"].to_numpy(dtype=float)
     pressure_in_pascal = raw["p"].to_numpy(dtype=float) * 100.0

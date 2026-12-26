@@ -11,7 +11,7 @@ uses) until bead hisim-building-band-exception-b896 closes it.
 from __future__ import annotations
 
 import importlib
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Tuple, Type
 
@@ -59,7 +59,7 @@ class Fleet:
     MANAGER_CLASS: ClassVar[str] = "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem"
 
 
-@lru_cache(maxsize=None)
+@cache
 def class_of(class_path: str) -> Type[Any]:
     """Return the component class a dotted path names, as a file may spell it through a package that re-exports it."""
     module_name, _, class_name = class_path.rpartition(".")
@@ -67,7 +67,7 @@ def class_of(class_path: str) -> Type[Any]:
     return component_class
 
 
-@lru_cache(maxsize=None)
+@cache
 def kind_of(class_path: str) -> Type[Any]:
     """Return the one kind base class of a component class named by its dotted path."""
     return ComponentKinds.of(class_of(class_path))

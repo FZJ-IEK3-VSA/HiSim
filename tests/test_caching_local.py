@@ -85,7 +85,7 @@ class CacheRaceHarness:
         while True:
             already_finished = self.writers_finished.is_set()
             try:
-                with open(self.target_path, "r", encoding="utf-8") as handle:
+                with open(self.target_path, encoding="utf-8") as handle:
                     self.observed_contents.append(handle.read())
             except FileNotFoundError:
                 # An absent entry is a legitimate observation: the reader simply missed the cache.

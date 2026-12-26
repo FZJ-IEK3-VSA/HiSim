@@ -516,7 +516,7 @@ class TestAPlanOfSeveralStages:
 class TestAReadersQuote:
     """A quote is for the whole measure, however many arrays it buys."""
 
-    SUBJECTS: ClassVar[Dict[str, Optional[ComponentType]]] = {name: ComponentType.PV for name in ("pv-a-PVSystem", "pv-b-PVSystem", "pv-c-PVSystem")}
+    SUBJECTS: ClassVar[Dict[str, Optional[ComponentType]]] = dict.fromkeys(("pv-a-PVSystem", "pv-b-PVSystem", "pv-c-PVSystem"), ComponentType.PV)
 
     def test_the_first_array_the_stage_buys_carries_the_quote(self) -> None:
         """An array of an earlier stage is passed over; the others of the stage cost nothing beside it."""

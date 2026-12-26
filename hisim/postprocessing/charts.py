@@ -123,7 +123,7 @@ class Carpet(Chart, ChartFontsAndSize):
         step_in_days = max(1, math.ceil(number_of_days / cls.MAXIMUM_DAY_TICKS))
         columns = range(0, number_of_days, step_in_days)
         return CarpetXAxis(
-            boundaries=[float(column) for column in range(0, number_of_days + 1)],
+            boundaries=[float(column) for column in range(number_of_days + 1)],
             label_positions=[column + 0.5 for column in columns],
             labels=[cls.date_of_day(window_start, column).strftime("%d %b") for column in columns],
             title="Day",
@@ -153,7 +153,7 @@ class Carpet(Chart, ChartFontsAndSize):
         Returns:
             The tick positions, bottom to top, and their labels.
         """
-        eighths = range(0, 9)
+        eighths = range(9)
         return (
             [timesteps_per_day * eighth / 8 for eighth in eighths],
             [f"{24 - 3 * eighth:02d}:00" for eighth in eighths],

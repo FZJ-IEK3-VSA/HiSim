@@ -325,9 +325,8 @@ class RecordedSystems:
     def expected(cls) -> Dict[str, Tuple[str, ...]]:
         """Every recorded file's stem with its loop ids; a file without a fluid loop has none."""
         heat_pump = ("MoreAdvancedHeatPumpHPLib.space_heating", "MoreAdvancedHeatPumpHPLib.dhw", "HeatDistributionSystem.distribution")
-        expected: Dict[str, Tuple[str, ...]] = {
-            stem: ()
-            for stem in (
+        expected: Dict[str, Tuple[str, ...]] = dict.fromkeys(
+            (
                 "air_conditioned_house",
                 "basic_household",
                 "default_connections",
@@ -337,8 +336,9 @@ class RecordedSystems:
                 "simple_system_setup_one",
                 "simple_system_setup_two",
                 "two_electric_cars",
-            )
-        }
+            ),
+            (),
+        )
         expected.update(
             {
                 "automatic_default_connections": heat_pump,

@@ -176,7 +176,7 @@ def conservation_parameters(rng: Optional[random.Random] = None) -> EconomicPara
             interest_rate=0.05,
             general_price_escalation_rate=0.0,
             investment_price_escalation_rate=0.0,
-            energy_price_escalation_rates={carrier: 0.0 for carrier in EnergyCarrier},
+            energy_price_escalation_rates=dict.fromkeys(EnergyCarrier, 0.0),
         )
     return EconomicParameters(
         price_basis_year=2024,

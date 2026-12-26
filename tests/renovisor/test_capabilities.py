@@ -1023,4 +1023,4 @@ class TestTheRatingPairs:
             {"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]},
         ]
         assert plan.measures is not None and dict(plan.measures[0]["options"]) == {"type_of_system": "pellet_heating", "scop_en14825_w55": 2.0}
-        assert not [name for name in pairs if name.startswith("pair:scop_en14825") or name.startswith("pair:power_w")], "prelude_pairs covers those fields"
+        assert not [name for name in pairs if name.startswith(("pair:scop_en14825", "pair:power_w"))], "prelude_pairs covers those fields"

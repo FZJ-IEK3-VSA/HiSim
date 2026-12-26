@@ -49,7 +49,8 @@ class CoolingUnit:
     #: The type of an occurrence that states none.
     DEFAULT_TYPE: ClassVar[AirConditionerType] = AirConditionerType.SPLIT
 
-    #: The efficiencies at 35 °C a request can state. Above the upper one the unit would beat the Carnot process.
+    #: The efficiencies at 35 °C a request can state: the lower limit holds for every cooling point, the upper one for the point that
+    #: gives the size. The upper one lies just below the 9.6 of a loss-free refrigerant cycle.
     MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 1.0
     MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 9.5
     #: The share by which :meth:`greatest_efficiency` stays below the limit of the component, which refuses a value above it by a rounding error.
@@ -202,12 +203,7 @@ class CoolingUnit:
             options: The occurrence's options.
         """
         points: List[Mapping[str, Any]] = options.get(cls.COOLING_POINTS) or []
-        rating_in_celsius = AirConditionerConfig.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
-        return min(
-            points,
-            key=lambda point: (abs(point[cls.OUTDOOR_TEMPERATURE] - rating_in_celsius), -point[cls.OUTDOOR_TEMPERATURE]),
-            default=None,
-        )
+        return points[AirConditionerConfig.place_of_the_size([point[cls.OUTDOOR_TEMPERATURE] for point in points])] if points else None
 
     @classmethod
     def rated_efficiency(cls, point: Mapping[str, Any]) -> float:

@@ -26,8 +26,8 @@ from hisim.config.presets import constructors_of, presets_of
 from hisim.config.sizing import AutoSize, sizable_fields
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.errors import CatalogueRefusal, EnergySystemClassBindingError, EnergySystemErrorId
-from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
 from hisim.energy_system.rules.subjects import BoundDocument, ConfiguredDocument
+from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap

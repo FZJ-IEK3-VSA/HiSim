@@ -33,12 +33,12 @@ from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.generic_pv_system import PVSystem
 from hisim.components.sumbuilder import SumBuilderForTwoInputs
 from hisim.components.tariff_provider import TariffProvider
-from hisim.contracts.port_energies import PortEnergies
-from hisim.economics.bridge import build_evaluation_inputs
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.setup_kind import SetupKind
+from hisim.economics.bridge import build_evaluation_inputs
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.components import CostRelevanceDeclared, PricedHasCostFacts, UndeclaredCostRelevanceError, UnpriceableComponentError
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -456,8 +456,8 @@ class TestPostprocessingLetsTheFailurePropagate:
         the same silent omission as an undeclared component, only fleet-wide. The raise happens
         before `economic_inputs.json` is written, so a misconfigured run leaves no half-extract.
         """
+        from hisim.contracts.cost_errors import CostDataError
         from hisim.economics.bridge import compute_lifecycle_costs
-        from hisim.economics.catalog_entries import CostDataError
         from hisim.economics.parameters import EconomicParameters
 
         simulation_parameters: Any = _SimulationParameters()

@@ -6,13 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar, NamedTuple, Optional
 
-from hisim.hydronics import (
-    MixedNode,
-    NegativeHeatLossCoefficientError,
-    NegativeMassFlowError,
-    Water,
-    circuit_power_w,
-)
+from hisim.hydronics import MixedNode, NegativeHeatLossCoefficientError, NegativeMassFlowError, Water, circuit_power_w
 from hisim.subcomponents.base import Subcomponent
 
 

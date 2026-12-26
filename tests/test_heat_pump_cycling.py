@@ -18,13 +18,7 @@ from typing import ClassVar, Dict, Tuple
 import pytest
 
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, HeatSourceType
-from hisim.components.more_advanced_heat_pump.cycling import (
-    CompressorControl,
-    En14825Cycling,
-    PartLoadRating,
-    StartUpLossEnergyByMode,
-    StartUpProfile,
-)
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating, StartUpLossEnergyByMode, StartUpProfile
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop

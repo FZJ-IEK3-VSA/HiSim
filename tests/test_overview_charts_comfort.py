@@ -9,11 +9,7 @@ import pandas as pd
 import pytest
 
 from hisim.postprocessing.overview_charts.common import OverviewChartContext
-from hisim.postprocessing.overview_charts.en16798_comfort import (
-    CHART_STEM,
-    compute_running_mean_outdoor_temp_in_celsius,
-    render_en16798_comfort,
-)
+from hisim.postprocessing.overview_charts.en16798_comfort import CHART_STEM, compute_running_mean_outdoor_temp_in_celsius, render_en16798_comfort
 
 pytestmark = pytest.mark.base
 

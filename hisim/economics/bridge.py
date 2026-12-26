@@ -3,7 +3,7 @@
 The only place where `hisim.economics` meets the rest of HiSim. Opt-in via
 `PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS`, it walks a finished simulation's components, outputs and results
 frame, builds `EvaluationInputs`, merges the setup's `EconomicContext`, evaluates every applicable perspective and
-writes the export set. It decides no economics and never calls the legacy cost methods. `economic_inputs.json` is
+writes the export set. It decides no economics. `economic_inputs.json` is
 written first, so it stays a faithful extract of the simulation.
 
 A run that asked for lifecycle costs fails rather than degrading: an unresolvable subject
@@ -21,13 +21,7 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional,
 import pandas as pd
 
 from hisim import log
-from hisim.contracts.cost_facts import (
-    ComponentCostFacts,
-    CostRelevance,
-    describe_undeclared_class,
-    describe_undeclared_class_name,
-    missing_meter_column_error,
-)
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, describe_undeclared_class, describe_undeclared_class_name, missing_meter_column_error
 from hisim.contracts.economics_input import ComponentEconomicsRecord, EconomicsInput
 from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
@@ -104,23 +98,33 @@ class CostlessPart:
 class SubjectCostOverride:
     """What a caller states about the purchase of one simulated component (`EconomicContext.subject_cost_overrides`).
 
-    Example: a plan's solar array of 2 kW at the 1,000 to 1,400 EUR per kW its request quotes.
+    Example: a plan's solar array of 2 kW at the 1,000 to 1,400 EUR per kW its request quotes. The component's own class and
+    size always stay, so what is priced is what is simulated.
 
     Attributes:
         installed_price_in_euro: The price of the component with its installation, or None to keep the database's.
         price_source: Where that price comes from, recorded as the override's source.
         price_origin: Its provenance.
         own_register_entry: `ComponentCostFacts.own_register_entry`: True for an addition to a unit the house keeps.
+        subject: The name of the cost subject the component is filed under, or None for the component's own name. Example:
+            the RenoVisor translator files an air conditioner a plan installs as "air_conditioners".
+        size_origin: Where the simulated size comes from, or None when nothing but the simulation states it.
     """
 
     installed_price_in_euro: Optional[UncertainValue] = None
     price_source: str = ""
     price_origin: Optional[StatedProvenance] = None
     own_register_entry: bool = False
+    subject: Optional[str] = None
+    size_origin: Optional[StatedProvenance] = None
 
     def applied_to(self, facts: ComponentCostFacts) -> ComponentCostFacts:
         """Return a copy of the facts with what is stated; the installation is in the stated price and costs nothing more."""
-        facts = replace(facts, own_register_entry=self.own_register_entry or facts.own_register_entry)
+        size_origins = {} if self.size_origin is None else {"size": self.size_origin}
+        facts = replace(
+            facts, own_register_entry=self.own_register_entry or facts.own_register_entry,
+            stated_provenance={**facts.stated_provenance, **size_origins},
+        )
         if self.installed_price_in_euro is None:
             return facts
         origins = {} if self.price_origin is None else {"investment_cost_override_in_euro": self.price_origin}
@@ -153,6 +157,9 @@ class EconomicContext:
     - `technical_attributes_by_subject`: per-subject values merged into the extracted facts for subsidy conditions
       (SCOP, refrigerant, achieved U-value).
     - `costless_subjects`: components that are part of another's purchase (`CostlessPart`).
+    - `subject_cost_overrides`: what the caller states about the purchase of a component, by component name
+      (`SubjectCostOverride`): a quoted price, or the subject it is filed under. The other maps name a component that is
+      filed under another subject by its component name too.
     - `purchased_sizes_by_subject`: the size a component is bought and priced at, where the simulation runs it at
       another, by subject name. Example: a battery with a state of health of 80 % is simulated with 8 of its rated
       10 kWh, but a replacement buys, and the database prices, 10 kWh; `{"Battery": 10.0}` replaces the extracted
@@ -189,7 +196,7 @@ class EconomicContext:
     # that comes with a battery): they stay cost subjects, priced at zero, and live that system's
     # life.
     costless_subjects: Dict[str, CostlessPart] = field(default_factory=dict)
-    # What the caller states about the purchase of a simulated component, by subject name (a quoted solar array):
+    # What the caller states about the purchase of a simulated component, by component name (a quoted solar array):
     subject_cost_overrides: Dict[str, SubjectCostOverride] = field(default_factory=dict)
     # The size each subject is bought at, by subject name, where it differs from the size the
     # simulation runs (a faded battery), in the size unit the adapter extracts:
@@ -410,9 +417,8 @@ def _device_energy_flows(
         # The same rule the annualization and the deserializer apply, stated once and checked here
         # first: a role is a direction, so a magnitude that comes out negative means the column
         # this row named runs the other way and the row is wrong about it.
-        class_name = component.class_name if isinstance(component, ComponentEconomicsRecord) else type(component).__name__
         validate_energy_attribution(
-            {component.component_name: flows}, f"Energy balance: {class_name}"
+            {component.component_name: flows}, f"Energy balance: {adapter.class_name_of(component)}"
         )
     except ValueError as err:
         raise CostDataError(str(err)) from err
@@ -442,9 +448,8 @@ def _require_no_unplaced_electricity(component: Any, all_outputs: Sequence[Any])
     ]
     if not columns:
         return
-    class_name = component.class_name if isinstance(component, ComponentEconomicsRecord) else type(component).__name__
     raise CostDataError(
-        f"Component class {class_name} publishes electricity "
+        f"Component class {adapter.class_name_of(component)} publishes electricity "
         f"({', '.join(sorted(columns))}) but has no row in adapter.DeviceEnergySpecs, so the "
         "household energy balance cannot say whether those kilowatt hours are a flow across a "
         "balance node or a control signal. Add a row: the roles it contributes, or an explicit "
@@ -545,14 +550,24 @@ def _peaks_from_power_series(
 
 
 def _capacity_billing_intervals(wrapped_components: Sequence[Any]) -> Dict[EnergyCarrier, int]:
-    """Return the metering interval of each carrier's capacity charge, read from frozen records or tariff providers."""
+    """Return the metering interval of each carrier's capacity charge, read from the run's tariff providers.
+
+    The interval belongs to the contract. A `TariffProvider` holds the `TariffContract` the billing engine bills
+    with, read duck-typed (`contract.capacity_charge.billing_interval_in_minutes`) so the bridge imports no component
+    class.
+
+    Args:
+        wrapped_components: The frozen records of the components, in registration order, or wrapped components.
+
+    Returns:
+        Carrier -> billing interval in minutes, for every carrier a provider declares a contract for. A missing carrier
+            uses the default interval; if two providers declare the same carrier, the first registered wins.
+    """
     intervals: Dict[EnergyCarrier, int] = {}
     for entry in wrapped_components:
         if isinstance(entry, ComponentEconomicsRecord):
             if entry.capacity_billing_interval is not None:
-                record_carrier, record_minutes = entry.capacity_billing_interval
-                if record_carrier not in intervals:
-                    intervals[record_carrier] = int(record_minutes)
+                intervals.setdefault(*entry.capacity_billing_interval)
             continue
         contract = getattr(entry.my_component, "contract", None)
         capacity_charge = getattr(contract, "capacity_charge", None)
@@ -682,7 +697,33 @@ def build_evaluation_inputs(
     *,
     port_energies: Optional[PortEnergies] = None,
 ) -> EvaluationInputs:
-    """Collect cost facts and billing determinants from a frozen :class:`EconomicsInput` (or legacy test stubs)."""
+    """Collect cost facts and billing determinants from a finished simulation into `EvaluationInputs`.
+
+    Each component is asked, in order: its energy-balance flows (`_device_energy_flows`, always, since the balance is
+    physics); its cost relevance (`effective_cost_relevance`); its `ComponentCostFacts`; and, for meters, what crossed
+    the boundary (`_billing_determinants`). A meter with capex answers several. No prices are decided here.
+
+    These become an `UnresolvedSubject`, which later aborts the evaluation: energy-balance flows that cannot be placed;
+    an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
+    is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with no
+    metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat
+    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; runs longer than a year are
+    clamped to one year with a warning. Finally the setup's `EconomicContext`, if any, is merged in.
+
+    Args:
+        wrapped_components: The run's frozen `EconomicsInput`, which holds everything the other arguments name, or a list of
+            wrapped components, in registration order.
+        all_outputs: The run's `ComponentOutput` declarations, in the order of the frame's columns.
+        postprocessing_results: The in-memory per-timestep results frame.
+        simulation_parameters: The run's `SimulationParameters`: year, timestep, simulated period and optional
+            `economic_context`.
+        port_energies: The energy balance's record of every declared port, loop tag and meter exchange. Required
+            so a caller with a run cannot forget it and silently lose the delivered-heat denominator; pass an
+            explicit `PortEnergies()` when there is no run, or None for inputs that state no useful heat.
+
+    Returns:
+        The `EvaluationInputs` that gets written to `economic_inputs.json`.
+    """
     if isinstance(wrapped_components, EconomicsInput):
         components: Sequence[Any] = wrapped_components.components
         outputs: Sequence[Any] = wrapped_components.outputs
@@ -891,12 +932,17 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         if part is not None:
             zeroed_subjects.add(subject_facts.subject)
             subject_facts.facts = part.applied_to(subject_facts.facts)
+    known_subjects = ", ".join(sorted(item.subject for item in inputs.cost_facts)) or "(none)"
+    unmatched_overrides = sorted(set(context.subject_cost_overrides) - {item.subject for item in inputs.cost_facts})
     for subject_facts in inputs.cost_facts:
         override = context.subject_cost_overrides.get(subject_facts.subject)
         if override is not None:
             subject_facts.facts = override.applied_to(subject_facts.facts)
-    known_subjects = ", ".join(sorted(item.subject for item in inputs.cost_facts)) or "(none)"
-    unmatched_overrides = sorted(set(context.subject_cost_overrides) - {item.subject for item in inputs.cost_facts})
+            subject_facts.subject = override.subject or subject_facts.subject
+    names = [item.subject for item in inputs.cost_facts]
+    taken = [name for name in (override.subject for override in context.subject_cost_overrides.values()) if name and names.count(name) > 1]
+    if taken:
+        raise ValueError(f"EconomicContext.subject_cost_overrides files a component under {taken[0]}, a name another cost subject has already.")
     if unmatched_overrides:
         raise ValueError(
             f"EconomicContext.subject_cost_overrides names {', '.join(unmatched_overrides)}, which no extracted cost subject "
@@ -996,12 +1042,18 @@ def _remove_partial_exports(written: List[str]) -> None:
 
 
 def _resolve_economic_parameters(simulation_parameters: Any) -> EconomicParameters:
-    """Return the run's `EconomicParameters`: what the setup attached, else the country's defaults."""
+    """Return the run's `EconomicParameters`: what the setup attached, else the country's defaults.
+
+    Shared by both entry points of this module so they read the same cost database and country.
+
+    Args:
+        simulation_parameters: The run's frozen `EconomicsInput`, or its parameters, optionally carrying `economic_parameters`.
+
+    Returns:
+        The attached parameters, or defaults for the simulation's country (`DE` when it has none).
+    """
     if isinstance(simulation_parameters, EconomicsInput):
-        attached: Optional[EconomicParameters] = simulation_parameters.economic_parameters
-        if attached is not None:
-            return attached
-        return EconomicParameters(country=simulation_parameters.run_parameters.country)
+        return simulation_parameters.economic_parameters or EconomicParameters(country=simulation_parameters.run_parameters.country)
     parameters: Optional[EconomicParameters] = getattr(simulation_parameters, "economic_parameters", None)
     if parameters is not None:
         return parameters
@@ -1018,7 +1070,37 @@ def compute_lifecycle_costs(
     generate_report: bool = False,
     audit_heatmap: bool = False,
 ) -> None:
-    """Run the lifecycle cost engine on a frozen :class:`EconomicsInput` (or legacy test arguments)."""
+    """Run the lifecycle cost engine from postprocessing (option COMPUTE_LIFECYCLE_COSTS).
+
+    Steps: resolve the economic parameters, load the cost database, extract `EvaluationInputs`, write
+    `economic_inputs.json`, load the subsidy catalog if configured, run the resolution check, select the applicable
+    perspectives, evaluate them into one `EvaluationMatrix` and write the exports.
+
+    Files: `economic_inputs.json` (before any pricing), `lifecycle_costs.json`, `component_costs.json`/`.csv`,
+    `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv` and `cost_audit.json`;
+    with `audit_heatmap` also `cost_audit_timeline_heatmap.png`; with a scenario set also `scenario_cube.csv`/`.json`;
+    with `generate_report` also `cost_summary.md`, `lifecycle_report.html`, the PNG set
+    (`lifecycle_<chart>_<perspective_id>.png` and `lifecycle_perspective_costs.png`); and, if a requested chart was not
+    drawn, `lifecycle_plots_not_drawn.txt`. No legacy file is touched. matplotlib is needed only with `audit_heatmap`
+    or `generate_report`, and is then checked before the first file is written; a heatmap that fails to render is
+    recorded as a skipped chart. On any failure the exports already written are removed, except `economic_inputs.json`.
+
+    Args:
+        wrapped_components: The run's frozen `EconomicsInput`, which holds everything the other arguments name, or a list of
+            wrapped components.
+        all_outputs: The run's output declarations (column order of the results frame).
+        postprocessing_results: The in-memory per-timestep results.
+        simulation_parameters: The run's parameters, optionally carrying `economic_parameters` and `economic_context`.
+        port_energies: The energy of every declared port, loop tag and meter exchange, as the run's energy balance
+            computed them; written into `economic_inputs.json` with the rest of the extract.
+        generate_report: Whether option LIFECYCLE_COST_REPORT is set too.
+        audit_heatmap: Whether option LIFECYCLE_COST_AUDIT_HEATMAP is set too, which draws the year x category ledger
+            heatmap beside `cost_audit.csv`. Off by default: nothing reads the PNG.
+
+    Raises:
+        CostDataError: If the cost database or a configured subsidy catalog cannot be loaded, a declared scenario cube
+            cannot be evaluated, or a cost subject is unresolvable.
+    """
     if isinstance(wrapped_components, EconomicsInput):
         economics_input: Optional[EconomicsInput] = wrapped_components
         generate_report = wrapped_components.generate_report

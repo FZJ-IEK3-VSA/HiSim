@@ -15,14 +15,7 @@ from typing import Any, Final, List, Mapping, Optional, Tuple
 import numpy as np
 from matplotlib.axes import Axes
 
-from hisim.postprocessing.overview_charts.common import (
-    OverviewChartContext,
-    OverviewChartResult,
-    create_figure,
-    humanize_component_name,
-    overview_style,
-    save_figure,
-)
+from hisim.postprocessing.overview_charts.common import OverviewChartContext, OverviewChartResult, create_figure, humanize_component_name, overview_style, save_figure
 
 CHART_ID: Final[str] = "econ_waterfall"
 CHART_STEM: Final[str] = "overview_09_economics_waterfall_bubbles"
@@ -77,12 +70,10 @@ def _place_bubble_labels(points: List[Tuple[float, float, str, float]], x_span: 
             min_dist = float("inf")
             for px, py in placed:
                 dist = float(np.hypot((tx - px) / max(x_span, 1e-6), (ty - py) / max(y_span, 1e-6)))
-                if dist < min_dist:
-                    min_dist = dist
+                min_dist = min(min_dist, dist)
             for ox, oy, _, _ in points:
                 dist = float(np.hypot((tx - ox) / max(x_span, 1e-6), (ty - oy) / max(y_span, 1e-6)))
-                if dist < min_dist:
-                    min_dist = dist
+                min_dist = min(min_dist, dist)
             if min_dist > best_score:
                 best_score = min_dist
                 best_pos = (tx, ty)
@@ -226,9 +217,9 @@ def render_econ_waterfall(context: OverviewChartContext) -> OverviewChartResult:
             cols_b = [_BUBBLE_PALETTE[i % len(_BUBBLE_PALETTE)] for i in range(len(comp_points))]
             ax2.scatter(xs_b, ys_b, s=sizes_b, c=cols_b, alpha=0.72, edgecolors="#263238", lw=1.0)
 
-            x_min_b = min(0.0, min(xs_b)) - max(1.0, (max(xs_b) - min(xs_b)) * 0.15)
+            x_min_b = min(0.0, *xs_b) - max(1.0, (max(xs_b) - min(xs_b)) * 0.15)
             x_max_b = max(xs_b) + max(2.5, (max(xs_b) - min(xs_b)) * 0.25)
-            y_min_b = min(0.0, min(ys_b)) - max(1.5, (max(ys_b) - min(ys_b)) * 0.20)
+            y_min_b = min(0.0, *ys_b) - max(1.5, (max(ys_b) - min(ys_b)) * 0.20)
             y_max_b = max(ys_b) + max(2.5, (max(ys_b) - min(ys_b)) * 0.25)
             label_positions = _place_bubble_labels(comp_points, x_max_b - x_min_b, y_max_b - y_min_b)
 

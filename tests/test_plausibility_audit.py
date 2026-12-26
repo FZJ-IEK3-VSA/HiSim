@@ -82,10 +82,42 @@ def _write_clean_fixture(base_dir: Path, *, csv_dir: Optional[Path] = None) -> P
         "undeclared": [],
         "meters": [{"meter": "grid-ElectricityMeter", "verdict": "agrees", "failing_steps": 0}],
         "components": [
-            {"component": "heating-HeatPump", "class": "MoreAdvancedHeatPumpHPLib", "verdict": "closes", "consumption_kwh": 3000.0, "production_kwh": 11400.0, "loss_kwh": 100.0, "residual_percent": 1e-7},
-            {"component": "heating-Buffer", "class": "SimpleHotWaterStorage", "verdict": "closes", "consumption_kwh": 11400.0, "production_kwh": 11050.0, "loss_kwh": 350.0, "residual_percent": 1e-8},
-            {"component": "HeatDistributionSystem", "class": "HeatDistribution", "verdict": "closes", "consumption_kwh": 11050.0, "production_kwh": 11050.0, "loss_kwh": 0.0, "residual_percent": 0.0},
-            {"component": "battery-battery-Battery", "class": "Battery", "verdict": "closes", "consumption_kwh": 2200.0, "production_kwh": 1950.0, "loss_kwh": 250.0, "residual_percent": 1e-8},
+            {
+                "component": "heating-HeatPump",
+                "class": "MoreAdvancedHeatPumpHPLib",
+                "verdict": "closes",
+                "consumption_kwh": 3000.0,
+                "production_kwh": 11400.0,
+                "loss_kwh": 100.0,
+                "residual_percent": 1e-7,
+            },
+            {
+                "component": "heating-Buffer",
+                "class": "SimpleHotWaterStorage",
+                "verdict": "closes",
+                "consumption_kwh": 11400.0,
+                "production_kwh": 11050.0,
+                "loss_kwh": 350.0,
+                "residual_percent": 1e-8,
+            },
+            {
+                "component": "HeatDistributionSystem",
+                "class": "HeatDistribution",
+                "verdict": "closes",
+                "consumption_kwh": 11050.0,
+                "production_kwh": 11050.0,
+                "loss_kwh": 0.0,
+                "residual_percent": 0.0,
+            },
+            {
+                "component": "battery-battery-Battery",
+                "class": "Battery",
+                "verdict": "closes",
+                "consumption_kwh": 2200.0,
+                "production_kwh": 1950.0,
+                "loss_kwh": 250.0,
+                "residual_percent": 1e-8,
+            },
         ],
     }
     (base_dir / "balance_report.json").write_text(json.dumps(balance, indent=2), encoding="utf-8")
@@ -96,19 +128,59 @@ def _write_clean_fixture(base_dir: Path, *, csv_dir: Optional[Path] = None) -> P
                 "Total energy from grid (grid-ElectricityMeter)": {"name": "Total energy from grid (grid-ElectricityMeter)", "value": 2000.0, "unit": "kWh"},
                 "Max power from grid (grid-ElectricityMeter)": {"name": "Max power from grid (grid-ElectricityMeter)", "value": 8.40, "unit": "kW"},
                 "Max power to grid (grid-ElectricityMeter)": {"name": "Max power to grid (grid-ElectricityMeter)", "value": 9.20, "unit": "kW"},
-                "Residents' electricity consumption from grid (Household)": {"name": "Residents' electricity consumption from grid (Household)", "value": 800.0, "unit": "kWh"},
-                "Space heating heat pump electricity from grid (heating-HeatPump)": {"name": "Space heating heat pump electricity from grid (heating-HeatPump)", "value": 900.0, "unit": "kWh"},
-                "Domestic hot water heat pump electricity from grid (heating-HeatPump)": {"name": "Domestic hot water heat pump electricity from grid (heating-HeatPump)", "value": 300.0, "unit": "kWh"},
-                "Standby heat loss of Hot water storage (heating-Buffer)": {"name": "Standby heat loss of Hot water storage (heating-Buffer)", "value": 351.0, "unit": "kWh"},
+                "Residents' electricity consumption from grid (Household)": {
+                    "name": "Residents' electricity consumption from grid (Household)",
+                    "value": 800.0,
+                    "unit": "kWh",
+                },
+                "Space heating heat pump electricity from grid (heating-HeatPump)": {
+                    "name": "Space heating heat pump electricity from grid (heating-HeatPump)",
+                    "value": 900.0,
+                    "unit": "kWh",
+                },
+                "Domestic hot water heat pump electricity from grid (heating-HeatPump)": {
+                    "name": "Domestic hot water heat pump electricity from grid (heating-HeatPump)",
+                    "value": 300.0,
+                    "unit": "kWh",
+                },
+                "Standby heat loss of Hot water storage (heating-Buffer)": {
+                    "name": "Standby heat loss of Hot water storage (heating-Buffer)",
+                    "value": 351.0,
+                    "unit": "kWh",
+                },
                 "Battery losses": {"name": "Battery losses", "value": 252.0, "unit": "kWh"},
                 "Battery discharging energy": {"name": "Battery discharging energy", "value": 1950.0, "unit": "kWh"},
                 "Residents' total electricity consumption (Household)": {"name": "Residents' total electricity consumption (Household)", "value": 3650.0, "unit": "kWh"},
-                "Heating output energy of SH heat pump (heating-HeatPump)": {"name": "Heating output energy of SH heat pump (heating-HeatPump)", "value": 11400.0, "unit": "kWh"},
-                "Electrical input energy for heating of SH heat pump (heating-HeatPump)": {"name": "Electrical input energy for heating of SH heat pump (heating-HeatPump)", "value": 3000.0, "unit": "kWh"},
-                "Seasonal performance factor of SH heat pump (heating-HeatPump)": {"name": "Seasonal performance factor of SH heat pump (heating-HeatPump)", "value": 3.80, "unit": "-"},
-                "Heating output energy of DHW heat pump (heating-HeatPump)": {"name": "Heating output energy of DHW heat pump (heating-HeatPump)", "value": 2400.0, "unit": "kWh"},
-                "DHW heat pump total electricity consumption (heating-HeatPump)": {"name": "DHW heat pump total electricity consumption (heating-HeatPump)", "value": 800.0, "unit": "kWh"},
-                "Residents' total warm water energy consumption (Household)": {"name": "Residents' total warm water energy consumption (Household)", "value": 2200.0, "unit": "kWh"},
+                "Heating output energy of SH heat pump (heating-HeatPump)": {
+                    "name": "Heating output energy of SH heat pump (heating-HeatPump)",
+                    "value": 11400.0,
+                    "unit": "kWh",
+                },
+                "Electrical input energy for heating of SH heat pump (heating-HeatPump)": {
+                    "name": "Electrical input energy for heating of SH heat pump (heating-HeatPump)",
+                    "value": 3000.0,
+                    "unit": "kWh",
+                },
+                "Seasonal performance factor of SH heat pump (heating-HeatPump)": {
+                    "name": "Seasonal performance factor of SH heat pump (heating-HeatPump)",
+                    "value": 3.80,
+                    "unit": "-",
+                },
+                "Heating output energy of DHW heat pump (heating-HeatPump)": {
+                    "name": "Heating output energy of DHW heat pump (heating-HeatPump)",
+                    "value": 2400.0,
+                    "unit": "kWh",
+                },
+                "DHW heat pump total electricity consumption (heating-HeatPump)": {
+                    "name": "DHW heat pump total electricity consumption (heating-HeatPump)",
+                    "value": 800.0,
+                    "unit": "kWh",
+                },
+                "Residents' total warm water energy consumption (Household)": {
+                    "name": "Residents' total warm water energy consumption (Household)",
+                    "value": 2200.0,
+                    "unit": "kWh",
+                },
                 "Unmet DHW heat demand (dhw-DHWStorage)": {"name": "Unmet DHW heat demand (dhw-DHWStorage)", "value": 5.0, "unit": "kWh"},
                 "Number of cycles of heat pump (heating-HeatPump)": {"name": "Number of cycles of heat pump (heating-HeatPump)", "value": 600.0, "unit": "-"},
                 "Total energy self-sufficiency rate": {"name": "Total energy self-sufficiency rate", "value": 65.0, "unit": "%"},
@@ -130,10 +202,22 @@ def _write_clean_fixture(base_dir: Path, *, csv_dir: Optional[Path] = None) -> P
             "Building": {"class": "hisim.components.building.Building", "config": {"roof_area_in_m2": 160.0}},
             "pv-pv_system-PVSystem": {"class": "hisim.components.generic_pv_system.PVSystem", "config": {"power_in_watt": 10000.0, "azimuth": 180.0, "tilt": 30.0}},
             "battery-battery-Battery": {"class": "hisim.components.advanced_battery_bslib.Battery", "config": {"custom_battery_capacity_generic_in_kilowatt_hour": 8.0}},
-            "heating-Buffer": {"class": "hisim.components.simple_water_storage.SimpleHotWaterStorage", "config": {"heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 0.6}},
-            "heating-HeatPump": {"class": "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib", "config": {"refrigerant": "R290", "maximal_dhw_supply_temperature_in_celsius": 75.0}},
-            "HeatDistributionController": {"class": "hisim.components.heat_distribution_system.HeatDistributionController", "config": {"heating_system": "FLOORHEATING", "cooling_enabled": False}},
-            "HeatingCurveController": {"class": "hisim.components.heating_curve.HeatingCurveController", "config": {"emitter_design_supply_temperature_in_celsius": 35.0}},
+            "heating-Buffer": {
+                "class": "hisim.components.simple_water_storage.SimpleHotWaterStorage",
+                "config": {"heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 0.6},
+            },
+            "heating-HeatPump": {
+                "class": "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib",
+                "config": {"refrigerant": "R290", "maximal_dhw_supply_temperature_in_celsius": 75.0},
+            },
+            "HeatDistributionController": {
+                "class": "hisim.components.heat_distribution_system.HeatDistributionController",
+                "config": {"heating_system": "FLOORHEATING", "cooling_enabled": False},
+            },
+            "HeatingCurveController": {
+                "class": "hisim.components.heating_curve.HeatingCurveController",
+                "config": {"emitter_design_supply_temperature_in_celsius": 35.0},
+            },
         }
     }
     (base_dir / "realized.energy_system.yaml").write_text(yaml.safe_dump(realized, sort_keys=False), encoding="utf-8")
@@ -275,7 +359,13 @@ def test_p1_sizing_comfort_and_economics_detectors(tmp_path: Path) -> None:
     bal = json.loads((res_dir / "balance_report.json").read_text(encoding="utf-8"))
     bal["components"][1]["loss_kwh"] = 900.0  # >5% of 11050 kWh SH
     bal["components"].append(
-        {"component": "GasBoiler", "class": "GenericBoiler", "verdict": "closes", "residual_percent": 0.0, "carriers": {"gas": {"consumption_kwh": 1000.0}, "space_heating_heat": {"production_kwh": 500.0}}}
+        {
+            "component": "GasBoiler",
+            "class": "GenericBoiler",
+            "verdict": "closes",
+            "residual_percent": 0.0,
+            "carriers": {"gas": {"consumption_kwh": 1000.0}, "space_heating_heat": {"production_kwh": 500.0}},
+        }
     )
     (res_dir / "balance_report.json").write_text(json.dumps(bal), encoding="utf-8")
 
@@ -495,4 +585,3 @@ def test_discover_shipped_and_lifecycle_eligibility(tmp_path: Path) -> None:
     md = render_markdown_report([res])
     assert "Lifecycle Cost Skips" in md
     assert toy_reason in md
-

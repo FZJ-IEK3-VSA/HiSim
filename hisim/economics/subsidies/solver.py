@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics.financing import loan_principal_in_euro
 from hisim.economics.subsidies.assessment import (
     EligibilityStatus,
@@ -38,7 +39,6 @@ from hisim.economics.subsidies.catalog import (
     TieredPerUnitBenefit,
 )
 from hisim.economics.subsidies.context import SubsidyDataError
-from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 #: The three per-slot cap ratios of :func:`_overall_cap_ratios`.
@@ -67,10 +67,10 @@ class StagePurchases:
         return price is not None and price.maximum <= 0.0
 
     def shared_amount_in_euro(self, benefit: Union[PerUnitBenefit, TieredPerUnitBenefit], facts: ComponentCostFacts) -> float:
-        """Return one unit's part of the grant for everything the stage buys of its class."""
+        """Return one unit's part of the grant for everything the stage buys of its class; nothing for one of size zero or without a price."""
         key = (facts.asset_class, facts.size_unit)
         size = facts.size * facts.count
-        if self.costs_nothing(facts):
+        if facts.is_not_installed() or self.costs_nothing(facts):
             return 0.0
         return benefit.amount_for(self.bought.get(key, size)) * size / self.paid.get(key, size)
 

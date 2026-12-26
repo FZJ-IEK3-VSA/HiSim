@@ -1,6 +1,6 @@
 """The zero-window-area guards of the TABULA building derivation (hisim-component-physics-4g9.1).
 
-A TABULA row whose reference window areas are both zero used to crash ``BuildingModelParameters``
+A TABULA row whose reference window areas are both zero used to crash the building
 twice over: the per-direction window scaling divided by the reference window area (findings log
 entry 1), and the window U-value's area-weighted average divided by the same zero sum
 (``roadmap/simulation_issues.md`` item 2). Neither division runs for such a row any more, and what

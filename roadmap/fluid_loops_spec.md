@@ -52,9 +52,10 @@ and heats that flow. The class of fault stays open, because nothing in HiSim kno
 - **The receiving end's book is invisible.** Every loop today publishes three quantities: the pump owner's flow and
   the two temperatures. Nothing comes back, so a device that silently uses a flow of its own (the HDS before #1117)
   cannot be told apart from one that passes the flow through.
-- **The one remaining gap in a recorded system is also invisible.** Without a buffer, the HDS publishes its return
-  temperature and its delivered heat one step late (`heat_distribution_system.py:530`). The district-heating twin's
-  substation bills `m c (T_sup − T_ret_published)` on this stale return: −17.6 kWh/yr (−0.16 %) at 900 s, −44.7 kWh
+- **The one remaining gap in a recorded system was also invisible** (closed since: the HDS books its pipe water and
+  publishes this step's values). Without a buffer, the HDS published its return
+  temperature and its delivered heat one step late. The district-heating twin's
+  substation billed `m c (T_sup − T_ret_published)` on this stale return: −17.6 kWh/yr (−0.16 %) at 900 s, −44.7 kWh
   (−0.41 %) at 3600 s (hisim-pnw7, closed hisim-energy-sankeys-9uoo.12). Only a check of each device's book against
   its own published quantities, in every step, would show it.
 
@@ -636,7 +637,8 @@ The CHP input is the plain case, `energy_port=EnergyPort(CONSUMPTION, SPACE_HEAT
 (`DISPLAY_IN_WEBTOOL`) and loses its port. None of the building's copy-outputs exists on main (they were added by the
 unmerged building branch), so no file, golden or KPI names them.
 
-**Port declarations conditional on a position enum** go with D3. The HDS declares its ports only behind a buffer
+**Port declarations conditional on a position enum** go with D3 (done for the HDS, which declares its ports in every
+position since its lag is gone; the rest of this paragraph is the state before). The HDS declares its ports only behind a buffer
 (`declares_energy_ports`, `heat_distribution_system.py:236` on the building branch: `position == PARALLEL`), because
 without a buffer its outputs lag one step and its balance would not close (hisim-pnw7; §5 measures it). That
 condition reads the enum D3 removes; it goes in stage 3, after pnw7, when the HDS tags its loop and its building ports
@@ -691,7 +693,7 @@ a stage of this spec, because none of its stages touches a KPI.
 | every recorded system builds and every loop gets its expected id | test, stage 1b | `tests/` | a forgotten tag in any shipped system; a loop whose both ends are untagged | D22 |
 | a loop that heats only never cools | after the run, every step | the post-run check (§3.5), from stage 2 | a supplier removing heat from the fluid on a loop whose members do not all say `may_cool` | D10, D11, D19, D24 |
 | flow out = flow in, at every member | after the run, every step | the post-run check | the member that changed the flow, by name; at the pump owner, D4's flow back = flow sent | D4, D11, D14, D17 |
-| booked heat = `m c (T_out − T_in)`, at every member | after the run, every step | the post-run check, switched on in stage 4 | a member booking with a flow or a temperature it did not publish; the HDS's one-step lag without a buffer | D11, D15, D17 |
+| booked heat = `m c (T_out − T_in)`, at every member | after the run, every step | the post-run check, switched on in stage 4 | a member booking with a flow or a temperature it did not publish | D11, D15, D17 |
 | `postprocessing_flag` and `energy_port` agree | test, stage 0 | `tests/` | an output flagged as consumption whose port says production, or the reverse | D21 |
 
 ## 4. Stages
@@ -723,7 +725,7 @@ The PR is #1109 itself, rebased onto stage 0. Its declaration layer goes and its
 | `refuse_a_broken_wiring` at `simulator.py:819`, `EnergyPortWiringError` | stay; `FluidLoopWiringError` is raised beside, for rule 4 and the agreement of carrier and fluid. |
 | `DeclaredPorts.add_circuits`: the heat per circuit from the result columns; an open end that pumps into an unconnected circuit is a fault | stays, per member and port set. Renamed on 2026-11-07 (owner): `DeclaredPorts.add_loops`, its faults `DeclaredPorts.loop_faults` (`loop_faults` in `balance_report.json`, schema `hisim.energy_balance/5`). |
 | the components' circuits: the buffer's three, the tank's two coils with their own returns (#1119), the HDS's one behind a buffer, the generators' | stay, as `FluidLoop`s and tags; the fourth channel comes in 1b. |
-| the HDS's exemption without a buffer (`declares_energy_ports`) | stays until stage 3. |
+| the HDS's exemption without a buffer (`declares_energy_ports`) | gone, with the lag that needed it. |
 | the tests `tests/test_energy_port_hydronic.py`, `test_energy_balance_storages.py`, `test_energy_balance_generators.py`, the golden matrix | stay; those that build a `HydronicPort` or call `add_hydronic_port` are rewritten against the tags, the balance assertions unchanged. |
 
 - **Implements:** `LoopFluid` in `hisim/hydronics.py`; `LoopQuantity`, `FluidLoop`, `FluidLoopChannel`,
@@ -804,14 +806,12 @@ Its own small PR right after 1a and before the building branch opens as a PR.
 ### Stage 3 — the enums go
 
 - **Implements:** `PositionHotWaterStorageInSystemSetup` removed from all three components, the HDS's and the heat
-  pump's flow source taken from their pumping flag, the HDS's `declares_energy_ports` removed (§3.7); the 6 recorded
+  pump's flow source taken from their pumping flag, the HDS's `declares_energy_ports` already gone (§3.7); the 6 recorded
   lines (`gas_boiler_household`, the three district-heating files, the mockup, `uc1.realized`), the two assembly
   lines (`energy_systems/assemblies/test_partners.yaml`,
   `roadmap/declarative_energy_systems/assemblies_mockup/heating/air_source_heat_pump_direct.assembly.yaml`), the
-  district-heating setup's line and the 13 code and test files that name an enum. The HDS's lag half of the enum
-  (today `PARALLEL` also decides whether the HDS publishes this step's or last step's values,
-  `heat_distribution_system.py:510-530`) is not a pumping fact and no port set states it; it goes with pnw7's
-  pipe-water node. The heat pump's fixed flow without a buffer stays its own configuration until it gets a
+  district-heating setup's line and the 13 code and test files that name an enum. The HDS's lag, which the enum also
+  decided, went with pnw7's pipe-water node. The heat pump's fixed flow without a buffer stays its own configuration until it gets a
   heater-on-flow mode.
 - **Results:** bit-identical. Re-recorded: the 6 files, the setup and the two assembly files.
 - **Tests:** every test that named an enum rewritten against the pumping flag; the 6 recorded lines gone.

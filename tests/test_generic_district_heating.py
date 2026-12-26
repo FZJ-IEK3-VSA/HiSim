@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Dict
+
 import pandas as pd
 import pytest
 
@@ -347,3 +349,64 @@ def test_get_component_kpi_entries_rounds_the_total_heat_once_not_each_part() ->
     assert entries["Energy consumption for space heating"] == pytest.approx(76.5)
     assert entries["Energy consumption for domestic hot water"] == pytest.approx(10.6)
     assert entries["Total energy consumption"] == pytest.approx(87.2)
+
+
+class SubstationRig:
+    """A 10 kW substation without hot water, one 900 s step on fake inputs."""
+
+    @staticmethod
+    def space_heating_step(flow_in_kg_per_second: float, return_in_celsius: float, set_in_celsius: float) -> Dict[str, float]:
+        """Return every output by name of a step in space-heating mode.
+
+        Args:
+            flow_in_kg_per_second: The flow the distribution system pumps, in kg/s.
+            return_in_celsius: The distribution system's return temperature, in °C.
+            set_in_celsius: The supply temperature the controller asks for, in °C.
+
+        Returns:
+            The substation's outputs by field name.
+        """
+        config = DistrictHeatingConfig.preset_standard("DistrictHeating")
+        config.with_domestic_hot_water_preparation = False
+        config.connected_load_in_w = 10_000.0
+        return AllInputsRig.step_once(
+            DistrictHeating(sim.SimulationParameters.one_day_only(2021, 900), config),
+            {
+                DistrictHeating.HeatingMode: HeatingMode.SPACE_HEATING.value,
+                DistrictHeating.WaterInputMassFlowRateFromHeatDistributionSystem: flow_in_kg_per_second,
+                DistrictHeating.WaterInputTemperatureSh: return_in_celsius,
+                DistrictHeating.SupplyTemperatureSetForSHInCelsius: set_in_celsius,
+            },
+        )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("flow_in_kg_per_second", "return_in_celsius", "set_in_celsius", "expected_heat_in_watt", "expected_supply_in_celsius"),
+    [
+        (0.2, 30.0, 35.0, 4180.0, 35.0),
+        (0.2, 30.0, 50.0, 10_000.0, 30.0 + 10_000.0 / 836.0),  # 16720 W asked for, the 10 kW connection carries 11.96 K
+        (0.2, 36.0, 35.0, 0.0, 36.0),  # the heating curve fell below the standing water
+        (0.0, 30.0, 35.0, 0.0, 30.0),
+    ],
+    ids=["to-the-set-temperature", "limited-by-the-connection", "return-above-the-set-temperature", "no-flow"],
+)
+def test_the_substation_heats_the_distribution_flow_to_the_set_temperature(
+    flow_in_kg_per_second: float,
+    return_in_celsius: float,
+    set_in_celsius: float,
+    expected_heat_in_watt: float,
+    expected_supply_in_celsius: float,
+) -> None:
+    """Catches a substation that heats past the set temperature, cools a warmer return, or heats water that stands."""
+    outputs = SubstationRig.space_heating_step(flow_in_kg_per_second, return_in_celsius, set_in_celsius)
+    assert outputs[DistrictHeating.ThermalOutputShPower] == pytest.approx(expected_heat_in_watt, rel=1e-12)
+    assert outputs[DistrictHeating.WaterOutputShTemperature] == pytest.approx(expected_supply_in_celsius, rel=1e-12)
+    assert outputs[DistrictHeating.WaterOutputShMassFlowRate] == flow_in_kg_per_second
+
+
+@pytest.mark.base
+def test_the_substation_refuses_a_distribution_flow_below_zero() -> None:
+    """Catches a wiring with a turned sign that is taken for a standing circuit."""
+    with pytest.raises(hydronics.NegativeMassFlowError):
+        SubstationRig.space_heating_step(-0.2, 30.0, 35.0)

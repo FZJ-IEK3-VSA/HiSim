@@ -442,10 +442,22 @@ def test_cornered_connectors_move_the_label(layout: Layout) -> None:
     discharge = next(c for c in layout.parameters.connectors if c.label == "Battery.DischargingPower")
     keep = list(layout.drawing.blind)
     layout.drawing.blind[:] = [discharge.link_id]
-    assert Repair.cornered(layout.parameters, layout.drawing, discharge.link_id)
+    assert Repair.cornered(layout.parameters, layout.drawing, discharge.link_id, Adjustments())
     layout.drawing.blind[:] = []
-    assert not Repair.cornered(layout.parameters, layout.drawing, discharge.link_id)
+    assert not Repair.cornered(layout.parameters, layout.drawing, discharge.link_id, Adjustments())
     layout.drawing.blind[:] = keep
+
+
+def test_a_connector_still_blind_after_its_tree_slid_is_cornered() -> None:
+    """The boiler's tree slides first; when that opens no way, the label at the connector's other end moves."""
+    layout = PlacementSearch.run(SankeySystems.several_generators())
+    assert layout.drawing is not None
+    (connector,) = layout.parameters.connectors
+    layout.drawing.blind[:] = [connector.link_id]
+    adjustments = Adjustments()
+    assert not Repair.cornered(layout.parameters, layout.drawing, connector.link_id, adjustments)
+    adjustments.shift(TreePlacement.members(layout.parameters)[1][0], 0.0, -CONSTANTS.route_slide)
+    assert Repair.cornered(layout.parameters, layout.drawing, connector.link_id, adjustments)
 
 
 def test_facing() -> None:

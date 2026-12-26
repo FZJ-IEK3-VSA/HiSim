@@ -7,14 +7,14 @@ are in ``preparation.py``.
 """
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
-from dataclasses_json import dataclass_json
+from dataclasses_json import config as json_config, dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.components.building import solar_gains
-from hisim.components.building.description import BuildingDescription, require_a_number_in_range
+from hisim.components.building.description import BuildingDescription, require_a_number_in_range, require_a_number_or_none
 from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainsStep
@@ -96,8 +96,9 @@ class BuildingConfig(ConfigBase):
     #: TABULA/EPISCOPE code selecting the archetype, e.g. "DE.N.SFH.05.Gen.ReEx.001.002"; ``None`` for an explicit
     #: building. Exactly one of ``building_code`` and ``description`` is set.
     building_code: Optional[str] = None
-    #: The building stated in full, an explicit building specification; ``None`` for a TABULA building.
-    description: Optional[BuildingDescription] = None
+    #: The building stated in full, an explicit building specification; ``None`` for a TABULA building. It is read by its
+    #: own ``from_dict``, which refuses a value of the wrong type instead of converting it.
+    description: Optional[BuildingDescription] = field(default=None, metadata=json_config(decoder=BuildingDescription.from_dict))  # type: ignore[attr-defined]  # dataclass_json adds it
     #: TABULA thermal-mass class, one of "very light" … "very heavy"; mandatory with a ``building_code`` and ``None``
     #: beside a ``description``, which states the thermal capacity and the effective mass area itself.
     building_heat_capacity_class: Optional[str] = None
@@ -210,7 +211,7 @@ class BuildingConfig(ConfigBase):
                     f"The building {name!r} has a description of type {type(self.description).__name__}, which must be a "
                     "BuildingDescription; BuildingDescription.from_dict builds one from a dictionary."
                 )
-            stated = [field for field in ("building_heat_capacity_class", *self.TABULA_OVERRIDE_FIELDS) if getattr(self, field) is not None]
+            stated = [name_of_field for name_of_field in ("building_heat_capacity_class", *self.TABULA_OVERRIDE_FIELDS) if getattr(self, name_of_field) is not None]
             if stated:
                 raise ValueError(
                     f"The building {name!r} states a description and also {', '.join(stated)}, which adjust a TABULA row: an "
@@ -225,7 +226,8 @@ class BuildingConfig(ConfigBase):
                     f"TABULA building needs one of {', '.join(repr(each) for each in classes)}."
                 )
             apartments = self.number_of_apartments
-            if apartments is not None and not float(apartments).is_integer():
+            require_a_number_or_none(type(self).__name__, "number_of_apartments", apartments)
+            if apartments is not None and apartments % 1 != 0:
                 raise ValueError(f"The building {name!r} has number_of_apartments {apartments!r}, which must be a whole number.")
         if self.technical_room_location is lt.InstallationLocation.OUTDOORS:
             raise ValueError(

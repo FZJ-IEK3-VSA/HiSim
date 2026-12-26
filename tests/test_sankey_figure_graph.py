@@ -79,10 +79,10 @@ def test_inputs_peak_powers_from_realized() -> None:
 TWO_BUILDINGS: List[Kpi] = [
     ("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "BUI1_Building", 100.0, "m2"),
     ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "BUI1_ElectricityMeter", 1.0, "kWh"),
-    ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 70.0, "%"),
+    ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate according to solar htw berlin", None, 70.0, "%"),
     ("BUI2", KpiTagEnumClass.BUILDING, "Conditioned floor area", "BUI2_Building", 400.0, "m2"),
     ("BUI2", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "BUI2_ElectricityMeter", 999.0, "kWh"),
-    ("BUI2", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 20.0, "%"),
+    ("BUI2", KpiTagEnumClass.GENERAL, "Self-sufficiency rate according to solar htw berlin", None, 20.0, "%"),
 ]
 
 
@@ -403,7 +403,7 @@ def test_results_line(house: DrawnGraph) -> None:
     """The caption's results name the KPIs the run has and the heat delivered to the rooms; missing KPIs are left out."""
     kpis: List[Kpi] = [
         ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "M", 50.0, "kWh"),
-        ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 70.0, "%"),
+        ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate according to solar htw berlin", None, 70.0, "%"),
     ]
     inputs = SankeySystems.inputs({}, [], kpis=kpis)
     assert Metrics.results_line(house, inputs) == "Run results: grid import 50 kWh · self-sufficiency 70.0 % · heat delivered to the rooms 150 kWh."

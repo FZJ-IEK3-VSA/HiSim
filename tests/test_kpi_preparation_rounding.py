@@ -125,53 +125,39 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
             )
 
     @pytest.mark.base
-    def test_a_self_consumption_beyond_the_consumption_is_refused(self) -> None:
-        """Catches the bound hiding a self-consumption that exceeds the consumption by even 0.01 kWh."""
+    def test_a_grid_import_beyond_the_consumption_is_refused(self) -> None:
+        """Catches the bound hiding a grid import that exceeds the consumption by even 0.01 kWh."""
         preparation = _bare_preparation("BUI1")
-        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        frame = pd.DataFrame(
-            {
-                "total_production": [10000.0],
-                "total_consumption": [10000.0],
-                "battery_charge": [0.0],
-                "battery_discharge": [0.0],
-            }
-        )
 
         with pytest.raises(ValueError, match="should not be over 100 %"):
-            preparation.compute_self_consumption_injection_self_sufficiency(
-                result_dataframe=frame,
-                electricity_production_in_kilowatt_hour=10.0,
-                electricity_consumption_in_kilowatt_hour=9.99,
+            preparation.compute_relative_electricity_demand(
+                total_electricity_consumption_in_kilowatt_hour=9.99,
+                electricity_from_grid_in_kilowatt_hour=10.0,
                 building_objects_in_district="BUI1",
                 kpi_tag=KpiTagEnumClass.GENERAL,
             )
 
     @pytest.mark.base
-    def test_a_self_sufficiency_rate_within_float_noise_of_100_percent_is_100_percent(self) -> None:
-        """Catches a fully self-sufficient run failing on a few ULPs of summation noise above 100 %."""
+    def test_a_grid_import_within_float_noise_of_consumption_gives_zero_htw_self_sufficiency(self) -> None:
+        """Catches a grid-only run failing on a few ULPs of summation noise above 100 % relative demand."""
         preparation = _bare_preparation("BUI1")
-        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        frame = pd.DataFrame(
-            {
-                "total_production": [10000.0],
-                "total_consumption": [10000.0],
-                "battery_charge": [0.0],
-                "battery_discharge": [0.0],
-            }
-        )
 
-        preparation.compute_self_consumption_injection_self_sufficiency(
-            result_dataframe=frame,
-            electricity_production_in_kilowatt_hour=10.0,
-            electricity_consumption_in_kilowatt_hour=10.0 * (1 - 1e-15),
+        relative = preparation.compute_relative_electricity_demand(
+            total_electricity_consumption_in_kilowatt_hour=10.0 * (1 - 1e-15),
+            electricity_from_grid_in_kilowatt_hour=10.0,
+            building_objects_in_district="BUI1",
+            kpi_tag=KpiTagEnumClass.GENERAL,
+        )
+        preparation.compute_self_sufficiency_according_to_solar_htw_berlin(
+            relative_electricity_demand_in_percent=relative,
             building_objects_in_district="BUI1",
             kpi_tag=KpiTagEnumClass.GENERAL,
         )
 
-        assert preparation.kpi_collection_dict_unsorted["BUI1"]["Self-sufficiency rate of electricity"][
-            "value"
-        ] == 100.0
+        assert relative == 100.0
+        assert preparation.kpi_collection_dict_unsorted["BUI1"][
+            "Self-sufficiency rate according to solar htw berlin"
+        ]["value"] == 0.0
 
     @pytest.mark.base
     def test_a_sub_tenth_kwh_balance_is_not_treated_as_zero(self) -> None:
@@ -283,10 +269,20 @@ class TestANegativeProductionIsConsumption:
             building_objects_in_district=building,
             kpi_tag=KpiTagEnumClass.GENERAL,
         )
-        preparation.compute_self_consumption_injection_self_sufficiency(
+        preparation.compute_self_consumption_and_injection(
             result_dataframe=filtered,
             electricity_production_in_kilowatt_hour=total_production_kwh,
-            electricity_consumption_in_kilowatt_hour=total_consumption_kwh,
+            building_objects_in_district=building,
+            kpi_tag=KpiTagEnumClass.GENERAL,
+        )
+        relative_demand = preparation.compute_relative_electricity_demand(
+            total_electricity_consumption_in_kilowatt_hour=total_consumption_kwh,
+            electricity_from_grid_in_kilowatt_hour=0.0,
+            building_objects_in_district=building,
+            kpi_tag=KpiTagEnumClass.GENERAL,
+        )
+        preparation.compute_self_sufficiency_according_to_solar_htw_berlin(
+            relative_electricity_demand_in_percent=relative_demand,
             building_objects_in_district=building,
             kpi_tag=KpiTagEnumClass.GENERAL,
         )
@@ -294,7 +290,9 @@ class TestANegativeProductionIsConsumption:
         collected = preparation.kpi_collection_dict_unsorted[building]
         assert collected["Total electricity consumption"]["value"] == pytest.approx(4.15, abs=1e-9)
         assert collected["Grid injection of electricity"]["value"] == pytest.approx(8.0, abs=1e-9)
-        assert collected["Self-sufficiency rate of electricity"]["value"] == pytest.approx(100.0, abs=1e-9)
+        assert collected["Self-consumption of electricity"]["value"] == pytest.approx(4.15, abs=1e-9)
+        assert collected["Self-sufficiency rate according to solar htw berlin"]["value"] == pytest.approx(100.0, abs=1e-9)
+        assert "Self-sufficiency rate of electricity" not in collected
 
     @pytest.mark.base
     def test_negative_building_production_also_counts_in_building_consumption(self) -> None:

@@ -27,9 +27,9 @@ and stored here, in `<setup_id>__<param_id>.json` (keys sorted, two-space indent
     "name": "Conditioned floor area",
     "source": {"import": null, "instance": null, "path": [], "member": "Building", "assembly": null, "name": "Building"}
   },
-  "BUI1.General.Self-sufficiency rate of electricity": {
+  "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "value": 41.2, "unit": "%", "building": "BUI1", "tag": "General",
-    "name": "Self-sufficiency rate of electricity", "source": null
+    "name": "Self-sufficiency rate according to solar htw berlin", "source": null
   }
 }
 ```

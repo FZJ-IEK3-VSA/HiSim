@@ -1,7 +1,8 @@
 # Simple split air conditioner with a Carnot-efficiency cooling law and hysteresis controller.
-# The unit reads outdoor air temperature from Weather and indoor air temperature from Building, and the Building reads
-# its cooling power back through its cooling partner port (ThermalPowerDelivered and HeatRemovedByCoolingInWatt).
-# Electricity is metered by the site's electricity grid connection.
+# It cools outside the heating season, which the site's heating curve publishes, and holds the cooling set point of the
+# site's room thermostat. The unit and its controller read the indoor air temperature at the start of the step, so the
+# result does not depend on the order of evaluation. The Building reads the cooling power back through its cooling
+# partner port (ThermalPowerDelivered and HeatRemovedByCoolingInWatt). The site's grid connection meters the electricity.
 
 schema_version: 6
 kind: assembly
@@ -11,14 +12,14 @@ description: >-
 
 parameters:
   nominal_cooling_power_in_watt:
-    {type: float, unit: WATT, default: 2000.0, range: {min: 500, max: 15000},
+    {type: float, unit: WATT, default: 2000.0, range: {min: 500, max: 50000},
      description: Nominal cooling capacity of the split unit.}
-  setpoint_temperature_in_celsius:
-    {type: float, unit: CELSIUS, default: 24.0, range: {min: 16.0, max: 30.0},
-     description: Target indoor air temperature at the center of the controller hysteresis band.}
+  rated_energy_efficiency_ratio:
+    {type: float, unit: ANY, default: 3.75, range: {min: 1.0, max: 9.5},
+     description: Cooling power divided by electrical power at 35 °C outdoors and 27 °C indoors (EN 14511).}
   deadband_in_kelvin:
     {type: float, unit: KELVIN, default: 0.5, range: {min: 0.1, max: 3.0},
-     description: Half-width of the hysteresis band around the cooling setpoint.}
+     description: Half-width of the hysteresis band around the cooling set point.}
 
 components:
   SimpleAirConditioner:
@@ -26,6 +27,7 @@ components:
     preset: standard
     config:
       nominal_cooling_power_w: {$param: nominal_cooling_power_in_watt}
+      rated_energy_efficiency_ratio: {$param: rated_energy_efficiency_ratio}
     inputs:
       - SimpleAirConditionerController
       - {$port: building}
@@ -34,32 +36,43 @@ components:
     class: hisim.components.simple_air_conditioner.SimpleAirConditionerController
     preset: standard
     config:
-      setpoint_temperature_c: {$param: setpoint_temperature_in_celsius}
       deadband_k: {$param: deadband_in_kelvin}
     inputs:
       - {$port: building}
+      - {$port: room_thermostat}                             # the cooling set point
+      - {$port: heating_curve}                               # the heating season
 
 interface:
   needs:
     building:
       {into: [SimpleAirConditioner, SimpleAirConditionerController], partner: Building}
+    room_thermostat:
+      {into: [SimpleAirConditionerController], partner: RoomThermostat}
+    heating_curve:
+      {into: [SimpleAirConditionerController], partner: HeatingCurveController}
     weather:
       {into: [SimpleAirConditioner], partner: Weather}
     electricity:
       {carrier: electricity, outputs: [SimpleAirConditioner.ElectricalPowerConsumption]}
 
 tests:
+  # The run of this contract is the fixed test day, 1 January in Aachen. It is in the heating season, so the unit is off: it
+  # draws no heat and no electricity, and none of the entries below can fail on its physics. The `monotone` entry stands here
+  # because every assembly with a numeric parameter needs one. What the contract does test is that the assembly builds and
+  # runs at the defaults, at both ends of each parameter's range and at a daily sample of combinations, and that the energy
+  # balance closes. A working day, and that a higher rated efficiency uses less electricity, is tested in
+  # tests/assemblies/test_devices_at_work.py.
   bounds:
-    - {output: SimpleAirConditioner.ThermalPowerDelivered, unit: WATT, min: -20000, max: 0}
-    - {output: SimpleAirConditioner.HeatDrawnForCoolingInWatt, unit: WATT, min: 0, max: 20000}
-    - {output: SimpleAirConditioner.HeatToAmbientInWatt, unit: WATT, min: 0, max: 30000}
-    - {output: SimpleAirConditioner.ThermalEnergyDelivered, unit: WATT_HOUR, min: -5000, max: 0}
-    - {output: SimpleAirConditioner.ElectricalPowerConsumption, unit: WATT, min: 0, max: 10000}
-    - {output: SimpleAirConditioner.ElectricalEnergyConsumption, unit: WATT_HOUR, min: 0, max: 2500}
-    - {output: SimpleAirConditioner.CoefficientOfPerformance, unit: ANY, min: 0, max: 20}
+    - {output: SimpleAirConditioner.ThermalPowerDelivered, unit: WATT, min: -50000, max: 0}
+    - {output: SimpleAirConditioner.HeatDrawnForCoolingInWatt, unit: WATT, min: 0, max: 50000}
+    - {output: SimpleAirConditioner.HeatToAmbientInWatt, unit: WATT, min: 0, max: 100000}
+    - {output: SimpleAirConditioner.ThermalEnergyDelivered, unit: WATT_HOUR, min: -12500, max: 0}
+    - {output: SimpleAirConditioner.ElectricalPowerConsumption, unit: WATT, min: 0, max: 50000}
+    - {output: SimpleAirConditioner.ElectricalEnergyConsumption, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: SimpleAirConditioner.CoefficientOfPerformance, unit: ANY, min: 0, max: 40}
     - {output: SimpleAirConditioner.RunningState, unit: ANY, min: 0, max: 1}
     - {output: SimpleAirConditionerController.ModulatingPowerSignal, unit: PERCENT, min: -1, max: 0}
   monotone:
-    - {parameter: setpoint_temperature_in_celsius, kpi: Electrical energy consumption, member: SimpleAirConditioner, direction: decreasing}
+    - {parameter: rated_energy_efficiency_ratio, kpi: Electrical energy consumption, member: SimpleAirConditioner, direction: decreasing}
   expect:
     - {kpi: Electrical energy consumption, member: SimpleAirConditioner, min: 0.0, max: 0.1}

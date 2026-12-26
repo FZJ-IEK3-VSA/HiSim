@@ -70,8 +70,7 @@ Sub-packages and Modules
   via :class:`~hisim.postprocessing.chart_singleday.ChartSingleDay`.
 
 * :mod:`hisim.postprocessing.system_chart` — component network/flow diagram
-  generation via :class:`~hisim.postprocessing.system_chart.SystemChart` and
-  :class:`~hisim.postprocessing.system_chart.SystemChartEntry`.
+  generation via :class:`~hisim.postprocessing.system_chart.SystemChart`.
 
 * :mod:`hisim.postprocessing.kpi_computation` — sub-package containing
   :mod:`hisim.postprocessing.kpi_computation.compute_kpis`

@@ -97,6 +97,26 @@ def require_a_number_in_range(owner: str, field_name: str, value: object, allowe
         raise ValueError(f"{owner}.{field_name} must be {allowed}, not {value!r}")
 
 
+def check_and_store_as_float(description: object, field_name: str, allowed: Range) -> None:
+    """Refuse a field of a description unless it is a number in its range, and store it as a ``float``.
+
+    A record writes 1 and 1.0 differently and reads both as 1.0, so a description that kept a factor given as the
+    integer 1 would give a record that another run cannot repeat line by line.
+
+    Args:
+        description: The frozen description whose ``__post_init__`` calls this.
+        field_name: The name of the field.
+        allowed: The interval the value must lie in.
+
+    Raises:
+        TypeError: If the value is not a number.
+        ValueError: If the number is not finite or lies outside the interval.
+    """
+    value = getattr(description, field_name)
+    require_a_number_in_range(type(description).__name__, field_name, value, allowed)
+    object.__setattr__(description, field_name, float(value))
+
+
 def require_a_number(owner: str, field_name: str, value: object) -> None:
     """Refuse a field's value by name unless it is a finite ``int`` or ``float``, whatever its size.
 
@@ -255,7 +275,7 @@ class ElementDescription:
     def __post_init__(self) -> None:
         """Refuse a field that is not a finite number in its range, naming the field and the value."""
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(type(self).__name__, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
 
 
 @checking_written_values
@@ -288,7 +308,7 @@ class OpaqueElementDescription:
     def __post_init__(self) -> None:
         """Refuse a field that is not a finite number in its range, naming the field and the value."""
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(type(self).__name__, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
 
 
 @checking_written_values
@@ -338,7 +358,7 @@ class WindowDescription:
         """
         owner = type(self).__name__
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
         if self.tilt_angle_in_degrees == 0:
             if self.azimuth_angle_in_degrees is not None:
                 raise ValueError(
@@ -346,7 +366,7 @@ class WindowDescription:
                     f"not {self.azimuth_angle_in_degrees!r}"
                 )
             return
-        require_a_number_in_range(owner, "azimuth_angle_in_degrees", self.azimuth_angle_in_degrees, Ranges.AZIMUTH_IN_DEGREES)
+        check_and_store_as_float(self, "azimuth_angle_in_degrees", Ranges.AZIMUTH_IN_DEGREES)
 
 
 @dataclass(frozen=True)
@@ -433,6 +453,13 @@ class BuildingDescription:
             "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
         }
     )
+    #: How many times the window element's area the solar windows may have together. The two come from different
+    #: columns of a TABULA row and differ there by a factor of 2 at most (the Swedish rows), so only more than that is
+    #: a mistake.
+    MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA: ClassVar[float] = 2.5
+    #: The room heights an air volume per floor area can mean, in m: lower than 1.8 m nobody can stand in, and above 6 m
+    #: is no home. Every TABULA row has 2.5 m.
+    ROOM_HEIGHTS_IN_M: ClassVar[Range] = Range(1.8, 6.0)
     #: The class each element field must hold: an opaque element carries an adjustment factor, a window or a door
     #: none.
     ELEMENT_CLASSES: ClassVar[Mapping[str, type]] = MappingProxyType(
@@ -466,7 +493,7 @@ class BuildingDescription:
         if not isinstance(self.solar_windows, tuple) or not all(isinstance(window, WindowDescription) for window in self.solar_windows):
             raise TypeError(f"{owner}.solar_windows must be a tuple of WindowDescription, not {self.solar_windows!r}")
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
         require_an_integer(owner, "number_of_apartments", self.number_of_apartments)
         if self.number_of_apartments < 1:
             raise ValueError(f"{owner}.number_of_apartments must be >= 1, not {self.number_of_apartments!r}")
@@ -479,4 +506,47 @@ class BuildingDescription:
             raise ValueError(
                 f"{owner}.effective_mass_area_in_m2 must be at most total_internal_surface_area_in_m2 "
                 f"({self.total_internal_surface_area_in_m2!r}), not {self.effective_mass_area_in_m2!r}"
+            )
+
+    def refuse_contradictions(self, building: str) -> None:
+        """Refuse a description two of whose values cannot both be true of one building.
+
+        Each value alone passed its range before. The check is for a building whose author stated the description, so
+        it refuses only what no house explains. For example, 303 m³ of air over 121.2 m² of floor are rooms of 2.5 m and
+        pass, while 3030 m³ would be rooms of 25 m and are refused.
+
+        A window element without any entry in ``solar_windows`` is refused, because the house would get no sun without
+        a word. A house that really gets none states its windows with 0 m², as the Norwegian rows of TABULA do, which name no
+        orientation.
+
+        Args:
+            building: The name of the building, for the message.
+
+        Raises:
+            ValueError: If solar windows have an area and the window element has none, the window element has an area
+                and no solar window is stated, the solar windows are much larger than the window element
+                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), or the air volume over the floor area is no room
+                height (:attr:`ROOM_HEIGHTS_IN_M`). The message names both values.
+        """
+        start = f"The description of the building {building!r} contradicts itself:"
+        window_area_in_m2 = self.window.area_in_m2
+        solar_window_area_in_m2 = sum(window.area_in_m2 for window in self.solar_windows)
+        if window_area_in_m2 > 0 and not self.solar_windows:
+            raise ValueError(
+                f"{start} window.area_in_m2 is {window_area_in_m2:g}, but solar_windows is empty, so no sun would reach the "
+                "house. State the windows by orientation; windows that get no sun have 0 m2 there."
+            )
+        if solar_window_area_in_m2 > self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA * window_area_in_m2:
+            raise ValueError(
+                f"{start} the areas of solar_windows add up to {solar_window_area_in_m2:g} m2, but window.area_in_m2 is "
+                f"{window_area_in_m2:g}. Both state the windows of the same house, so the sum may be at most "
+                f"{self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA:g} times as large."
+            )
+        room_height_in_m = self.conditioned_air_volume_in_m3 / self.conditioned_floor_area_in_m2
+        lowest_in_m, highest_in_m = self.ROOM_HEIGHTS_IN_M.minimum, self.ROOM_HEIGHTS_IN_M.maximum
+        if not self.ROOM_HEIGHTS_IN_M.contains(room_height_in_m):
+            raise ValueError(
+                f"{start} conditioned_air_volume_in_m3 is {self.conditioned_air_volume_in_m3:g} and "
+                f"conditioned_floor_area_in_m2 is {self.conditioned_floor_area_in_m2:g}, which would be rooms {room_height_in_m:.3g} m "
+                f"high. Between {lowest_in_m:g} m and {highest_in_m:g} m are possible."
             )

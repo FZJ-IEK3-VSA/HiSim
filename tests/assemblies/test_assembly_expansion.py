@@ -9,7 +9,7 @@ from typing import Any, Dict
 import pytest
 import yaml
 
-from hisim.components.building import BuildingConfig
+from hisim.components.csvloader import CSVLoaderConfig
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
@@ -238,32 +238,32 @@ def test_a_member_configured_by_a_named_constructor_always_writes_its_fed_fields
 
     A named constructor computes its configuration from its arguments, so the expansion has no origin to
     compare with before the build; it writes every fed field that carries a value. Here the constructor
-    builds a ``heavy`` house and the parameter asks for ``medium``, which is the field's default. Fails when
-    the expansion compares with the field default instead: the line is dropped and the house stays heavy.
+    builds a loader of a file separated by ``;`` and the parameter asks for ``,``, which is the field's default. Fails when
+    the expansion compares with the field default instead: the line is dropped and the loader keeps the ``;``.
     """
     library = Library(tmp_path)
     library.add(
-        "test/built_house",
+        "test/built_loader",
         """
         schema_version: 6
         kind: assembly
-        name: test/built_house
-        description: A building configured by its named constructor.
+        name: test/built_loader
+        description: A file loader configured by its named constructor.
         parameters:
-          capacity_class:
-            {type: string, default: medium, description: Heat capacity class of the building.}
+          separator:
+            {type: string, default: ",", description: What separates the columns of the file.}
         components:
-          Building:
-            class: hisim.components.building.Building
+          Loader:
+            class: hisim.components.csvloader.CSVLoader
             constructor:
-              for_tabula_code: {building_code: DE.N.SFH.05.Gen.ReEx.001.002, building_heat_capacity_class: heavy}
-            config: {building_heat_capacity_class: {$param: capacity_class}}
+              for_csv_file: {csv_filename: wind.csv, column: 1, loadtype: ELECTRICITY, unit: WATT, column_name: wind, sep: ";"}
+            config: {sep: {$param: separator}}
         tests: {bounds: [], monotone: []}
         """,
     )
-    assert {field.name: field.default for field in dataclasses.fields(BuildingConfig)}["building_heat_capacity_class"] == "medium"
-    flat, _record = expand_text(site(imports="house: {assembly: test/built_house}"), library.resolver())
-    assert flat.components["house-Building"].config == {"building_heat_capacity_class": "medium"}
+    assert {field.name: field.default for field in dataclasses.fields(CSVLoaderConfig)}["sep"] == ","
+    flat, _record = expand_text(site(imports="profile: {assembly: test/built_loader}"), library.resolver())
+    assert flat.components["profile-Loader"].config == {"sep": ","}
 
 
 @pytest.mark.assemblies

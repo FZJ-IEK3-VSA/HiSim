@@ -52,7 +52,7 @@ class BuildingUValueResults(NamedTuple):
 # the first simulation run be validated against the TABULA reference instead of against a
 # second self-referential run, so a regression in the TABULA defaults would be
 # caught rather than masked.
-EXPECTED_U_VALUE_WALL: float = 0.234  # U_Actual_Wall_1   [W/(m²·K)]
+EXPECTED_U_VALUE_WALL: float = 0.2328  # U_Actual_Wall_1 to _3, weighted by their areas [W/(m²·K)]
 EXPECTED_U_VALUE_WINDOW: float = 1.3  # U_Actual_Window_1 [W/(m²·K)]
 EXPECTED_U_VALUE_DOOR: float = 1.3  # U_Actual_Door_1   [W/(m²·K)]
 EXPECTED_U_VALUE_ROOF: float = 0.41  # U_Actual_Roof_1   [W/(m²·K)]
@@ -165,12 +165,13 @@ def _connect_components(
 
 
 def _extract_building_results(my_building: building.Building) -> BuildingUValueResults:
-    """Read the six U-value and thermal-demand fields from the model parameters."""
+    """Read the four U-values the building uses from its description, and the thermal demand from the model parameters."""
+    description = my_building.model_parameters.description
     return BuildingUValueResults(
-        u_value_wall=my_building.model_parameters.u_value_wall,
-        u_value_window=my_building.model_parameters.u_value_window,
-        u_value_door=my_building.model_parameters.u_value_door,
-        u_value_roof=my_building.model_parameters.u_value_roof,
+        u_value_wall=description.wall.u_value_in_watt_per_m2_per_kelvin,
+        u_value_window=description.window.u_value_in_watt_per_m2_per_kelvin,
+        u_value_door=description.door.u_value_in_watt_per_m2_per_kelvin,
+        u_value_roof=description.roof.u_value_in_watt_per_m2_per_kelvin,
         total_heat_conductance_transmission=my_building.model_parameters.total_heat_conductance_transmission,
         max_thermal_building_demand_in_watt=my_building.model_parameters.max_thermal_building_demand_in_watt,
     )

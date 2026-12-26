@@ -573,3 +573,20 @@ def test_an_element_origin_cannot_be_changed_after_it_is_recorded() -> None:
     origin = ElementOrigin(u_value_origin="configured", fixed_adjustment_factor=1.0, adjustment_factor_from_tabula_row=False)
     with pytest.raises(dataclasses.FrozenInstanceError):
         origin.u_value_origin = "U_Actual_Wall_1"  # type: ignore[misc]  # the refused assignment is the case under test
+
+
+@pytest.mark.base
+def test_a_number_given_as_an_integer_is_stored_as_a_float() -> None:
+    """A record writes 1 and 1.0 differently, so a kept integer would make the record of a run differ from the one of its repetition."""
+    element = OpaqueElementDescription(area_in_m2=100, u_value_in_watt_per_m2_per_kelvin=1, adjustment_factor=1)
+    window = WindowDescription(
+        area_in_m2=10,
+        tilt_angle_in_degrees=90,
+        azimuth_angle_in_degrees=180,
+        frame_area_fraction_reduction_factor=0,
+        glass_solar_transmittance=1,
+        nonperpendicular_reduction_factor=1,
+        external_shading_vertical_reduction_factor=1,
+    )
+
+    assert {type(value) for description in (element, window) for value in vars(description).values()} == {float}

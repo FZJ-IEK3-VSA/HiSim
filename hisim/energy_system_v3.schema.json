@@ -749,7 +749,8 @@
                 "maxProperties": 1,
                 "propertyNames": {
                   "enum": [
-                    "for_tabula_code"
+                    "for_tabula_code",
+                    "for_description"
                   ]
                 },
                 "properties": {
@@ -797,6 +798,221 @@
                         "type": "string"
                       }
                     }
+                  },
+                  "for_description": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "description",
+                      "technical_room_location"
+                    ],
+                    "properties": {
+                      "description": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "source": {
+                            "type": "string"
+                          },
+                          "conditioned_floor_area_in_m2": {
+                            "type": "number"
+                          },
+                          "floor": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "wall": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "roof": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "window": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin"
+                            ]
+                          },
+                          "door": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin"
+                            ]
+                          },
+                          "solar_windows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "area_in_m2": {
+                                  "type": "number"
+                                },
+                                "tilt_angle_in_degrees": {
+                                  "type": "number"
+                                },
+                                "azimuth_angle_in_degrees": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "frame_area_fraction_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "glass_solar_transmittance": {
+                                  "type": "number"
+                                },
+                                "nonperpendicular_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "external_shading_vertical_reduction_factor": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "area_in_m2",
+                                "tilt_angle_in_degrees",
+                                "azimuth_angle_in_degrees",
+                                "frame_area_fraction_reduction_factor",
+                                "glass_solar_transmittance",
+                                "nonperpendicular_reduction_factor",
+                                "external_shading_vertical_reduction_factor"
+                              ]
+                            }
+                          },
+                          "use_air_change_rate_per_hour": {
+                            "type": "number"
+                          },
+                          "infiltration_air_change_rate_per_hour": {
+                            "type": "number"
+                          },
+                          "conditioned_air_volume_in_m3": {
+                            "type": "number"
+                          },
+                          "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin": {
+                            "type": "number"
+                          },
+                          "effective_mass_area_in_m2": {
+                            "type": "number"
+                          },
+                          "total_internal_surface_area_in_m2": {
+                            "type": "number"
+                          },
+                          "number_of_apartments": {
+                            "type": "integer"
+                          },
+                          "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "conditioned_floor_area_in_m2",
+                          "floor",
+                          "wall",
+                          "roof",
+                          "window",
+                          "door",
+                          "solar_windows",
+                          "use_air_change_rate_per_hour",
+                          "infiltration_air_change_rate_per_hour",
+                          "conditioned_air_volume_in_m3",
+                          "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin",
+                          "effective_mass_area_in_m2",
+                          "total_internal_surface_area_in_m2",
+                          "number_of_apartments",
+                          "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin"
+                        ]
+                      },
+                      "technical_room_location": {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      "initial_internal_temperature_in_celsius": {
+                        "type": "number"
+                      },
+                      "enable_opening_windows": {
+                        "type": "boolean"
+                      }
+                    }
                   }
                 }
               },
@@ -805,10 +1021,223 @@
                 "additionalProperties": false,
                 "properties": {
                   "building_code": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "source": {
+                            "type": "string"
+                          },
+                          "conditioned_floor_area_in_m2": {
+                            "type": "number"
+                          },
+                          "floor": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "wall": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "roof": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "window": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin"
+                            ]
+                          },
+                          "door": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin"
+                            ]
+                          },
+                          "solar_windows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "area_in_m2": {
+                                  "type": "number"
+                                },
+                                "tilt_angle_in_degrees": {
+                                  "type": "number"
+                                },
+                                "azimuth_angle_in_degrees": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "frame_area_fraction_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "glass_solar_transmittance": {
+                                  "type": "number"
+                                },
+                                "nonperpendicular_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "external_shading_vertical_reduction_factor": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "area_in_m2",
+                                "tilt_angle_in_degrees",
+                                "azimuth_angle_in_degrees",
+                                "frame_area_fraction_reduction_factor",
+                                "glass_solar_transmittance",
+                                "nonperpendicular_reduction_factor",
+                                "external_shading_vertical_reduction_factor"
+                              ]
+                            }
+                          },
+                          "use_air_change_rate_per_hour": {
+                            "type": "number"
+                          },
+                          "infiltration_air_change_rate_per_hour": {
+                            "type": "number"
+                          },
+                          "conditioned_air_volume_in_m3": {
+                            "type": "number"
+                          },
+                          "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin": {
+                            "type": "number"
+                          },
+                          "effective_mass_area_in_m2": {
+                            "type": "number"
+                          },
+                          "total_internal_surface_area_in_m2": {
+                            "type": "number"
+                          },
+                          "number_of_apartments": {
+                            "type": "integer"
+                          },
+                          "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "conditioned_floor_area_in_m2",
+                          "floor",
+                          "wall",
+                          "roof",
+                          "window",
+                          "door",
+                          "solar_windows",
+                          "use_air_change_rate_per_hour",
+                          "infiltration_air_change_rate_per_hour",
+                          "conditioned_air_volume_in_m3",
+                          "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin",
+                          "effective_mass_area_in_m2",
+                          "total_internal_surface_area_in_m2",
+                          "number_of_apartments",
+                          "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "building_heat_capacity_class": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "initial_internal_temperature_in_celsius": {
                     "type": "number"

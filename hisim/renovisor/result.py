@@ -61,6 +61,7 @@ from hisim.renovisor.request import House, Request
 from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.translate import TranslatedSystem
+from hisim.renovisor.translate_editor import config_with_constructor_args_of
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -287,7 +288,9 @@ class ResultBuilder:
         reading = RealizedRecord.load(self._output)
         realized = reading.model
         house = House.from_dict(self._applied.house)
-        areas = ElementAreas.resolve(RealizedRecord.building_config(realized), house)
+        # The record states the Building as its description; the translated system still names the TABULA code.
+        translated_config = config_with_constructor_args_of(self._translated.model.components.get(self._translated.names.building))
+        areas = ElementAreas.resolve(RealizedRecord.building_config(realized), house, translated_config)
         measure_paths = {layer.measure_id: InventoryPaths.package_measure_of(self._request.document, layer.measure_id) for layer in self._applied.layers}
         layers = EnvelopeLayers.of(self._applied.layers, areas, measure_paths)
         period = Period.from_parameters(self._parameters)

@@ -1,7 +1,7 @@
 """The model parameters of a building: what the 5R1C model and the sizing read, computed from a building description.
 
-Holds ``BuildingModelParameters``, which takes a ``BuildingConfig``, gets the building's description from the TABULA
-building derivation (``tabula_derivation.py``) and computes from it every quantity the rest of a scenario is sized
+Holds ``BuildingModelParameters``, which takes a ``BuildingConfig``, takes the building's description from it or from
+the TABULA building derivation (``tabula_derivation.py``) and computes from it every quantity the rest of a scenario is sized
 against: the element conductances, the ventilation conductance, the ISO 13790 network constants, the window
 geometries and the maximum heating demand. The declaration of those facts is on the configuration, in ``config.py``;
 this module is the physics behind them.
@@ -66,9 +66,9 @@ class BuildingModelParameters:
     Terms: a building description (:class:`BuildingDescription`) states every quantity of the building in final form;
     the model parameters are what this class computes from it -- the conductance U · A · b of every envelope element,
     the thermal-bridging and ventilation conductances, their totals, the ISO 13790 constants, the window geometries
-    and the maximum heating demand. A TABULA building gets its description from the TABULA building derivation, which
-    also hands on the facts only a TABULA building has (its row, the scaling factors, the per-direction window areas,
-    the ``tabula_ref_*`` reference indicators).
+    and the maximum heating demand. An explicit building states its description in its configuration; a TABULA building
+    gets it from the TABULA building derivation, which also hands on the facts only a TABULA building has (its row, the
+    scaling factors, the per-direction window areas, the ``tabula_ref_*`` reference indicators).
     """
 
     # Fixed model constants, named without changing any value (cleanup phase 3, hazard 7).
@@ -119,9 +119,10 @@ class BuildingModelParameters:
     ):
         """Compute every model parameter of the building as one explicit ordered pipeline.
 
-        The configuration's heating reference temperature and heat capacity class come first, then the building description of the TABULA building derivation with the
-        facts only a TABULA building has, then the model parameters from the description, the
-        maximum thermal demand from those, and the TABULA reference indicators last.
+        The configuration's behaviour fields come first (heating reference temperature), then the
+        building description: an explicit building's own, or that of the TABULA building derivation
+        with the facts only a TABULA building has. Then the model parameters from the description,
+        the maximum thermal demand from those, and for a TABULA building the reference indicators last.
 
         Raises:
             ValueError: If the description is refused by its ranges, the opaque conductance does not lie
@@ -137,10 +138,14 @@ class BuildingModelParameters:
 
         self.building_heat_capacity_class = self.buildingconfig.building_heat_capacity_class
 
-        derivation = TabulaBuildingDerivation(config)
-        #: The building description every model parameter below is computed from.
-        self.description: BuildingDescription = derivation.description
-        self._take_the_tabula_facts(derivation)
+        if config.description is not None:
+            #: The building description every model parameter below is computed from.
+            self.description: BuildingDescription = config.description
+            self._name_the_description_as_the_origin()
+        else:
+            derivation = TabulaBuildingDerivation(config)
+            self.description = derivation.description
+            self._take_the_tabula_facts(derivation)
 
         self.set_envelope_conductances()
 
@@ -148,30 +153,11 @@ class BuildingModelParameters:
 
         self.get_max_thermal_building_demand()
 
-        self.set_reference_data_from_tabula(
-            buildingdata=self.buildingdata_ref,
-            scaled_conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
-        )
-
-    @property
-    def u_value_wall(self) -> float:
-        """Actual U-value of the wall element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Wall_1"].values[0])
-
-    @property
-    def u_value_window(self) -> float:
-        """Actual U-value of the window element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Window_1"].values[0])
-
-    @property
-    def u_value_door(self) -> float:
-        """Actual U-value of the door element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Door_1"].values[0])
-
-    @property
-    def u_value_roof(self) -> float:
-        """Actual U-value of the roof element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Roof_1"].values[0])
+        if config.building_code is not None:
+            self.set_reference_data_from_tabula(
+                buildingdata=self.buildingdata_ref,
+                scaled_conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
+            )
 
     def element_values(self) -> Dict[str, "BuildingModelParameters.ElementValues"]:
         """Return what the building uses for each envelope element, by element name.
@@ -198,7 +184,8 @@ class BuildingModelParameters:
     def window_geometries_of(cls, config: Any) -> Tuple[WindowGeometry, ...]:
         """Return the windows of a building whose configuration is not sized yet.
 
-        They are the solar windows of the building description, which reads no sized field. The model parameters also need
+        They are the solar windows of the building description, the building's own or the one derived from its TABULA
+        row, which reads no sized field. The model parameters also need
         the outside design temperature, which the sizing takes from the weather, for the heating load; no window depends
         on it. The preparation phase, which runs before the sizing, asks here.
 
@@ -212,7 +199,8 @@ class BuildingModelParameters:
             ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
             ValueError: if the description is refused by its ranges.
         """
-        return cls.window_geometries_of_description(TabulaBuildingDerivation(config).description)
+        description = config.description if config.description is not None else TabulaBuildingDerivation(config).description
+        return cls.window_geometries_of_description(description)
 
     @staticmethod
     def window_geometries_of_description(description: BuildingDescription) -> Tuple[WindowGeometry, ...]:
@@ -273,8 +261,12 @@ class BuildingModelParameters:
 
     @property
     def tabula_report_lines(self) -> List[str]:
-        """What the TABULA row does not state by itself, for the Building's report: the door, and the corrected cells."""
-        notes = TabulaCorrections.shipped().notes_of(self.buildingcode)
+        """What the TABULA row does not state by itself, for the Building's report: the door, and the corrected cells.
+
+        An explicit building has no row to correct, so its lines are the door's alone.
+        """
+        building_code = self.buildingconfig.building_code
+        notes = () if building_code is None else TabulaCorrections.shipped().notes_of(building_code)
         return self.door_report_lines + [f"TABULA row: {note}" for note in notes]
 
     #: The column of the TABULA rows that states the condition of the cellar (:class:`CellarCondition`).
@@ -380,6 +372,32 @@ class BuildingModelParameters:
         self._door_area_origin = derivation.door_area_origin
         self._door_u_value_origin = derivation.door_u_value_origin
         self._element_origins: Mapping[str, ElementOrigin] = derivation.element_origins
+
+    #: Where every value of an explicit building comes from, in :meth:`element_values` and the door's report lines.
+    EXPLICIT_ORIGIN: ClassVar[str] = "description"
+
+    def _name_the_description_as_the_origin(self) -> None:
+        """Name the description as the origin of every element's values and of the door's, for an explicit building.
+
+        An explicit building has no row: each element's U-value comes from the description, and its adjustment factor
+        is the description's b, for window and door 1.
+        """
+        description = self.description
+        self._door_area_origin = self._door_u_value_origin = self.EXPLICIT_ORIGIN
+        self._element_origins = {
+            element_name: ElementOrigin(
+                u_value_origin=self.EXPLICIT_ORIGIN,
+                fixed_adjustment_factor=adjustment_factor,
+                adjustment_factor_from_tabula_row=False,
+            )
+            for element_name, adjustment_factor in (
+                ("floor", description.floor.adjustment_factor),
+                ("wall", description.wall.adjustment_factor),
+                ("roof", description.roof.adjustment_factor),
+                ("window", self.ADJUSTMENT_FACTOR_OF_WINDOW_AND_DOOR),
+                ("door", self.ADJUSTMENT_FACTOR_OF_WINDOW_AND_DOOR),
+            )
+        }
 
     def set_envelope_conductances(self) -> None:
         """Compute the area, U-value, adjustment factor and conductance of every envelope element, and their totals.

@@ -1,16 +1,21 @@
 """The area the two basement insulation measures cover (``hisim/renovisor/layers.py``)."""
 
-from typing import Optional
+from pathlib import Path
+from typing import Any, Dict, Optional
 
 import pytest
 
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.renovisor.apply import AddedLayer, MeasureRegistry, apply
 from hisim.renovisor.layers import BasementInsulationArea, ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Material, Request
+from hisim.renovisor.result import ResultBuilder
 from hisim.renovisor.result_inputs import ResultInputs
+from hisim.renovisor.translate import Translator
 from hisim.renovisor.vocabulary import ThermalElement
 from hisim.renovisor.whitelist import Whitelist
+from hisim.simulationparameters import SimulationParameters
 from tests.renovisor.test_economics_context import _building, _built, _mockup
 
 pytestmark = pytest.mark.base
@@ -131,3 +136,77 @@ def test_the_outer_walls_are_the_ones_of_the_simulated_building() -> None:
     areas = ElementAreas.resolve(building, house)
 
     assert areas.outer_walls_in_m is not None and areas.outer_walls_in_m() == SimulatedEnvelope(building).exposed_edge_length_in_m(house.building.number_of_storeys)
+
+
+def _record_of(building: Dict[str, Any]) -> Dict[str, Any]:
+    """The ``Building`` config a realized record holds for a translated one: its description, and no TABULA code."""
+    config = SimulatedEnvelope(building, -3.0).information().buildingconfig
+    record: Dict[str, Any] = config.record_view().to_dict()
+    assert record["building_code"] is None and record["description"] is not None
+    return record
+
+
+@pytest.mark.parametrize("storeys", [None, 2])
+@pytest.mark.parametrize("stated", [{}, {"facade_area_in_m2": 140.0}], ids=["no_area_stated", "facade_stated"])
+def test_a_record_gives_the_areas_and_outer_walls_of_the_tabula_building(storeys: Optional[int], stated: Dict[str, float]) -> None:
+    """Fails if a record's description loses the outer walls, an area, or whether the request stated it."""
+    document = _mockup()
+    document["home_inventory"]["building_config"]["general"]["number_of_storeys"] = storeys
+    details = document["home_inventory"]["building_config"]["envelope_details"]
+    details["facade"].pop("area_in_m2", None)
+    if stated:
+        details["facade"]["area_in_m2"] = stated["facade_area_in_m2"]
+    request = Request.parse(document)
+    house = House.from_dict(apply(request, [], Whitelist.load()).house)
+    building = _building(heating_reference_temperature_in_celsius=-3.0, **stated)
+
+    from_the_row = ElementAreas.resolve(building, house)
+    from_the_record = ElementAreas.resolve(_record_of(building), house, _building(**stated))
+
+    assert from_the_row.outer_walls_in_m is not None and from_the_record.outer_walls_in_m is not None
+    assert from_the_record.outer_walls_in_m() == from_the_row.outer_walls_in_m()
+    for element in ThermalElement:
+        row, record = from_the_row.statement_of(element), from_the_record.statement_of(element)
+        assert row is not None and record is not None
+        assert from_the_record.area_of(element) == from_the_row.area_of(element)
+        assert (record.origin, record.source_text, record.request_pointer) == (row.origin, row.source_text, row.request_pointer)
+    facade = from_the_record.statement_of(ThermalElement.FACADE)
+    assert facade is not None and facade.origin is (ParameterOrigin.REQUEST if stated else ParameterOrigin.SIMULATION_OUTPUT)
+
+
+@pytest.mark.parametrize("storeys, outer_walls_in_m", [(2, 30.0), (None, None)])
+def test_a_stated_building_gives_its_outer_walls_when_the_storeys_are_known(storeys: Optional[int], outer_walls_in_m: Optional[float]) -> None:
+    """150 m2 of wall, window and door on two storeys of 2.5 m are 30 m of outer walls; without a storey count there is no length."""
+    record = _record_of(_building())
+    description = record["description"]
+    description["wall"]["area_in_m2"], description["window"]["area_in_m2"], description["door"]["area_in_m2"] = 128.0, 20.0, 2.0
+    description["conditioned_floor_area_in_m2"], description["conditioned_air_volume_in_m3"] = 120.0, 300.0
+    document = _mockup()
+    document["home_inventory"]["building_config"]["general"]["number_of_storeys"] = storeys
+    request = Request.parse(document)
+
+    areas = ElementAreas.resolve(record, House.from_dict(apply(request, [], Whitelist.load()).house))
+
+    assert (None if areas.outer_walls_in_m is None else areas.outer_walls_in_m()) == (None if outer_walls_in_m is None else pytest.approx(outer_walls_in_m))
+
+
+def test_the_result_counts_the_area_the_cost_counts(tmp_path: Path) -> None:
+    """The records a build writes give ``result.json`` the basement area of the cost, though they name no TABULA code."""
+    document = _mockup()
+    document["package"]["measures"] = [{"id": "basement_external_insulation", "options": {"material": "xps_rigid_board"}}]
+    whitelist, request = Whitelist.load(), Request.parse(document)
+    applied = apply(request, request.measures, whitelist)
+    system = Translator(whitelist).translate(request, applied)
+    energy_system = tmp_path / system.file_name
+    energy_system.write_text(system.yaml_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    parameters.result_directory = str(tmp_path / "results")
+    write_records(build_energy_system(energy_system, parameters), str(tmp_path))
+
+    result = ResultBuilder(request, applied, system, tmp_path, parameters).build({})
+
+    assert system.economic_context is not None
+    (cost,) = [entry.facts for entry in system.economic_context.extra_cost_facts if entry.subject == "basement_external_insulation"]
+    (area,) = [entry["value"] for entry in result["input_values"] if entry["parameter"] == "basement_external_insulation.size"]
+    assert area == pytest.approx(cost.size)
+    assert result["kpis"]["embodied_co2_in_kg"]["value"] > 0.0

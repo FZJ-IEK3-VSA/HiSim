@@ -29,6 +29,7 @@ import math
 import threading
 from dataclasses import dataclass, replace
 from enum import Enum
+from functools import partial
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
@@ -47,18 +48,22 @@ class SimulatedEnvelope:
     config carries, which is the request's stated area the translator wrote, and where the config
     carries none the TABULA row's area scaled to the conditioned floor area, as the Building's own
     :class:`~hisim.components.building.BuildingModelParameters` computes it -- never re-derived. The
-    economic context sizes its envelope cost subjects with it, and the result payload its layers.
+    economic context sizes its envelope cost subjects with it; the result payload reads the same areas
+    from the realized record's description.
 
     Args:
-        building_config: The ``Building`` configuration fields: the realized record's ``config``
-            block, or the translator's config merged with its ``for_tabula_code`` arguments.
-            Either carries the TABULA archetype under ``building_code``.
+        building_config: The ``Building`` configuration fields: the translator's config merged with
+            its ``for_tabula_code`` arguments, which carries the TABULA archetype under
+            ``building_code``. A realized record states a description instead (:meth:`ElementAreas.from_description`).
         heating_reference_temperature_in_celsius: The outside design temperature, which decides
             the design heat load only; ``None`` keeps whatever the mapping carries.
     """
 
     #: The suffix of a ``BuildingConfig`` envelope area field.
     AREA_SUFFIX: ClassVar[str] = "_area_in_m2"
+
+    #: The elements whose areas add up to the outer surface of all storeys above the ground.
+    OUTER_SURFACE_ELEMENTS: ClassVar[Tuple[ThermalElement, ...]] = (ThermalElement.FACADE, ThermalElement.WINDOW, ThermalElement.DOOR)
 
     #: The field naming the TABULA archetype, a ``for_tabula_code`` constructor argument.
     BUILDING_CODE_KEY: ClassVar[str] = "building_code"
@@ -258,7 +263,7 @@ class SimulatedEnvelope:
         )
         archetype = envelope.information().buildingdata_ref
         storeys = float(number_of_storeys) if own_shape and number_of_storeys is not None else float(archetype["n_Storey_effective_envelope"].values[0])
-        surface_in_m2 = sum(envelope.area_of(element) or 0.0 for element in (ThermalElement.FACADE, ThermalElement.WINDOW, ThermalElement.DOOR))
+        surface_in_m2 = sum(envelope.area_of(element) or 0.0 for element in self.OUTER_SURFACE_ELEMENTS)
         return surface_in_m2 / (storeys * float(archetype["h_room"].values[0]))
 
     def area_of(self, element: ThermalElement) -> Optional[float]:
@@ -362,7 +367,7 @@ class ElementAreas:
             detail of each is the phrase naming the file and field it was read from.
         outer_walls_in_m: Returns the length of the outer walls along the ground
             (:meth:`SimulatedEnvelope.exposed_edge_length_in_m`), which sizes the basement measures and is worked out only
-            for them; None without a Building archetype.
+            for them; None when neither a TABULA code nor a stated number of storeys gives it.
     """
 
     #: The suffix a ``BuildingConfig`` envelope area field carries.
@@ -373,6 +378,21 @@ class ElementAreas:
 
     #: The request block holding the same five areas.
     REQUEST_BLOCK: ClassVar[str] = "house.building"
+
+    #: The field of the record's ``Building`` config that states the building as a description.
+    DESCRIPTION_KEY: ClassVar[str] = "description"
+
+    #: The field of the record's ``Building`` config with the outside design temperature, which the translated one leaves to the sizing.
+    DESIGN_TEMPERATURE_KEY: ClassVar[str] = "heating_reference_temperature_in_celsius"
+
+    #: The element of the description that holds each element's area: its own name, but ``facade`` is ``wall``.
+    DESCRIPTION_ELEMENTS: ClassVar[Mapping[ThermalElement, str]] = {
+        ThermalElement.ROOF: "roof",
+        ThermalElement.FACADE: "wall",
+        ThermalElement.FLOOR: "floor",
+        ThermalElement.WINDOW: "window",
+        ThermalElement.DOOR: "door",
+    }
 
     def __init__(
         self, areas: Mapping[ThermalElement, float], statements: Mapping[ThermalElement, StatedProvenance],
@@ -394,22 +414,30 @@ class ElementAreas:
         return f"{cls.REQUEST_BLOCK}.{element.value}.area_in_m2"
 
     @classmethod
-    def resolve(cls, building_config: Mapping[str, Any], house: House) -> "ElementAreas":
+    def resolve(cls, building_config: Mapping[str, Any], house: House, translated_config: Optional[Mapping[str, Any]] = None) -> "ElementAreas":
         """Resolve every element's area as the realized record's Building simulates it.
 
-        The rule is :class:`SimulatedEnvelope`'s: the config's own area, else the Building's
-        scaled TABULA area. Only a record without a ``Building`` archetype -- one that could not
+        A record states its Building as a description, whose element areas are the ones the run
+        simulates (:meth:`from_description`). A config without one follows
+        :class:`SimulatedEnvelope`'s rule: the config's own area, else the Building's scaled TABULA
+        area. Only a config with neither a description nor an archetype -- a record that could not
         be read -- falls back to the areas the request states.
 
         Args:
             building_config: The ``config`` block of the realized record's ``Building``
                 component; an empty mapping when the record has no such component.
-            house: The renovated house, read for the areas the request stated.
+            house: The renovated house, read for the areas and the number of storeys the request stated.
+            translated_config: The ``Building`` configuration the run was started from, which still names the TABULA
+                code a record's description no longer has. It only gives the length of the outer walls.
 
         Returns:
-            The resolved areas. An element without one (a zero TABULA area, or no record and no
+            The resolved areas. An element without one (a zero area, or no record and no
             stated area) is absent from the result, which :meth:`area_of` reports as ``None``.
         """
+        description = building_config.get(cls.DESCRIPTION_KEY)
+        if description is not None:
+            design_temperature_in_celsius = building_config.get(cls.DESIGN_TEMPERATURE_KEY)
+            return cls.from_description(description, house, SimulatedEnvelope(translated_config or {}, design_temperature_in_celsius))
         areas: Dict[ThermalElement, float] = {}
         statements: Dict[ThermalElement, StatedProvenance] = {}
         envelope = SimulatedEnvelope(building_config)
@@ -459,6 +487,58 @@ class ElementAreas:
         """
         path = InventoryPaths.element_field(element, "area_in_m2")
         return StatedProvenance(ParameterOrigin.REQUEST, source_text=path, detail=detail, request_pointer=InventoryPaths.pointer(path))
+
+    @classmethod
+    def from_description(cls, description: Mapping[str, Any], house: House, translated: SimulatedEnvelope) -> "ElementAreas":
+        """Return the areas of a Building stated as a description: each element's ``area_in_m2``.
+
+        For example, ``{"wall": {"area_in_m2": 160.2, ...}, ...}`` gives the facade 160.2 m², read at
+        ``realized.energy_system.yaml: Building.config.description.wall.area_in_m2``. It is the request's area when the
+        house states that very number, and otherwise one the Building computed.
+
+        Args:
+            description: The ``description`` mapping of the record's ``Building`` config.
+            house: The renovated house, for the areas and the number of storeys the request states.
+            translated: The envelope of the ``Building`` configuration the run was started from; its TABULA code gives
+                the length of the outer walls. Without a code the length follows from the description.
+
+        Returns:
+            The areas; an element of zero area is absent, as a zero TABULA area is.
+        """
+        areas: Dict[ThermalElement, float] = {}
+        statements: Dict[ThermalElement, StatedProvenance] = {}
+        for element, key in cls.DESCRIPTION_ELEMENTS.items():
+            area = positive_number(description[key]["area_in_m2"])
+            if area is None:
+                continue
+            areas[element] = area
+            detail = f"realized.energy_system.yaml: Building.config.{cls.DESCRIPTION_KEY}.{key}.area_in_m2"
+            statements[element] = (
+                cls.request_area(element, detail)
+                if positive_number(house.element(element.value).area_in_m2) == area
+                else StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail=f"{detail}, from {description['source']} (the request states none)")
+            )
+        storeys = house.building.number_of_storeys
+        outer_walls_in_m: Optional[Callable[[], float]] = None
+        if translated.building_code() is not None:
+            outer_walls_in_m = partial(translated.exposed_edge_length_in_m, storeys)
+        elif storeys is not None:
+            outer_walls_in_m = partial(cls.outer_walls_of_description_in_m, description, storeys)
+        return cls(areas=areas, statements=statements, outer_walls_in_m=outer_walls_in_m)
+
+    @classmethod
+    def outer_walls_of_description_in_m(cls, description: Mapping[str, Any], number_of_storeys: int) -> float:
+        """Return the length of the outer walls of a stated building: its outer surface over the height of its storeys.
+
+        It is the rule of :meth:`SimulatedEnvelope.exposed_edge_length_in_m` with the numbers of the description: the
+        outer surface is wall, window and door, and the room height the air volume per floor area.
+
+        For example, 150 m² of outer surface on two storeys of a house with 300 m³ of air over 120 m² of floor, which
+        is 2.5 m of room height, give 30 m.
+        """
+        surface_in_m2 = sum(float(description[cls.DESCRIPTION_ELEMENTS[element]]["area_in_m2"]) for element in SimulatedEnvelope.OUTER_SURFACE_ELEMENTS)
+        room_height_in_m = float(description["conditioned_air_volume_in_m3"]) / float(description["conditioned_floor_area_in_m2"])
+        return surface_in_m2 / (number_of_storeys * room_height_in_m)
 
     def area_of(self, element: ThermalElement) -> Optional[float]:
         """Return one element's area in square metres, or ``None`` when neither source had it."""

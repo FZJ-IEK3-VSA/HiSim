@@ -597,6 +597,15 @@ class ConfigBase:
             view: the copy to adjust; the live configuration is a different object.
         """
 
+    def record_view(self: ConfigBaseT) -> ConfigBaseT:
+        """Return the configuration a realized record states for this one: by default this configuration itself.
+
+        A subclass whose configuration names a lookup returns a copy that states the looked-up facts instead, so a
+        record does not depend on a catalogue a later version could answer differently; the run keeps its own
+        configuration. ``BuildingConfig`` states a TABULA building as its description.
+        """
+        return self
+
     def to_dict(self) -> Dict[str, Any]:
         """Dumps this configuration as a plain dict of its dataclass fields.
 

@@ -8,12 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from scripts.plausibility_audit_lib.models import (
-    Finding,
-    extract_sankey_panel_values,
-    find_first_column,
-    parse_power_to_kw,
-)
+from scripts.plausibility_audit_lib.models import Finding, extract_sankey_panel_values, find_first_column, parse_power_to_kw
 
 MISSPELLED_KPI_FRAGMENTS: Tuple[Tuple[str, str], ...] = (
     ("suffiency", "sufficiency"),
@@ -91,7 +86,15 @@ def check_balance_and_integrity(
         declared_comps = balance.get("components") or []
         if verdict != "closes" and not (verdict == "nothing_declared" and len(declared_comps) == 0):
             findings.append(
-                Finding("P0", "balance_integrity", "balance_verdict", f"Energy balance verdict is '{verdict}' (expected 'closes')", f"balance_report.json verdict={verdict!r}", bal_path, scenario_id)
+                Finding(
+                    "P0",
+                    "balance_integrity",
+                    "balance_verdict",
+                    f"Energy balance verdict is '{verdict}' (expected 'closes')",
+                    f"balance_report.json verdict={verdict!r}",
+                    bal_path,
+                    scenario_id,
+                )
             )
         for field_name in ("loop_faults", "unlinked", "unmetered", "undeclared"):
             raw_items = balance.get(field_name)
@@ -159,13 +162,29 @@ def check_balance_and_integrity(
         nan_cols = [str(c) for c in df.columns if df[c].isna().any()]
         if nan_cols:
             findings.append(
-                Finding("P0", "balance_integrity", "csv_nan_values", f"{len(nan_cols)} column(s) contain NaN in all_results.csv", f"Columns: {nan_cols[:10]}", csv_str, scenario_id)
+                Finding(
+                    "P0",
+                    "balance_integrity",
+                    "csv_nan_values",
+                    f"{len(nan_cols)} column(s) contain NaN in all_results.csv",
+                    f"Columns: {nan_cols[:10]}",
+                    csv_str,
+                    scenario_id,
+                )
             )
         numeric_df = df.select_dtypes(include=[np.number])
         inf_cols = [str(c) for c in numeric_df.columns if np.isinf(numeric_df[c].to_numpy(dtype=float)).any()]
         if inf_cols:
             findings.append(
-                Finding("P0", "balance_integrity", "csv_inf_values", f"{len(inf_cols)} column(s) contain Inf in all_results.csv", f"Columns: {inf_cols[:10]}", csv_str, scenario_id)
+                Finding(
+                    "P0",
+                    "balance_integrity",
+                    "csv_inf_values",
+                    f"{len(inf_cols)} column(s) contain Inf in all_results.csv",
+                    f"Columns: {inf_cols[:10]}",
+                    csv_str,
+                    scenario_id,
+                )
             )
         if balance and isinstance(balance.get("timesteps"), int):
             expected_rows = int(balance["timesteps"])

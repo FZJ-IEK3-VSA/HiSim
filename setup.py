@@ -63,6 +63,8 @@ setup(
             "economics/input_names.json",
             # The colours and layout of the energy balance's Sankey diagram:
             "postprocessing/energy_balance/figure/sankey_style.yaml",
+            # and the ranges its values are compared with:
+            "postprocessing/energy_balance/plausibility_ranges.yaml",
             # Vendored RenoVisor API contract, the one list of what the translator accepts
             # without acting on it, and the page of usage the image ships beside them:
             "renovisor/contract/*.yaml",
@@ -80,6 +82,8 @@ setup(
             "renovisor/tabula_measures.yaml",
             "renovisor/interface/*.md",
             "renovisor/interface/*.json",
+            # The site templates a renovated house is put together from:
+            "renovisor/sites/*.yaml",
         ]
     },
     include_package_data=True,

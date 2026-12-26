@@ -344,7 +344,7 @@ class TabulaBuildingDerivation:
 
         Raises:
             ZeroReferenceWindowAreaError: If the row's windows cannot be distributed over the directions.
-            ValueError: If the configuration names no TABULA code, or the derived description is refused by its
+            ValueError: If the configuration names no TABULA code or one the table does not have, or the derived description is refused by its
                 ranges; the message names the code.
         """
         if config.building_code is None or config.building_heat_capacity_class is None:
@@ -433,11 +433,19 @@ class TabulaBuildingDerivation:
     def get_building_from_tabula(
         self,
     ):
-        """Get the building code from a TABULA building."""
+        """Take the row the building code names from the TABULA table.
+
+        Raises:
+            ValueError: If no row has that code; the message names the building and the code.
+        """
         d_f = self.read_housing_reference_dataframe()
 
         # Gets parameters from chosen building (copied, so the shared cached frame stays untouched)
         self.buildingdata_ref = d_f.loc[d_f["Code_BuildingVariant"] == self.buildingcode].copy()
+        if self.buildingdata_ref.empty:
+            raise ValueError(
+                f"The building {self.buildingconfig.component_id.name!r} names the TABULA code {self.buildingcode!r}, which no row of the TABULA table has."
+            )
 
     def get_constants(
         self,

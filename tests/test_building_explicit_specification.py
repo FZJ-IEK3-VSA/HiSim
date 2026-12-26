@@ -208,6 +208,12 @@ class TestTheConfigurationRefuses:
         with pytest.raises(TypeError, match=rf"description of type {type(description).__name__}, which must be a BuildingDescription"):
             BuildingConfig(component_id=ComponentID("Building"), description=description)
 
+    def test_a_code_the_tabula_table_does_not_have(self) -> None:
+        """A misspelt code is refused by its name, by the derivation itself as by the model parameters."""
+        config = BuildingConfig.for_tabula_code(name="House", building_code="DE.N.SFH.99")
+        with pytest.raises(ValueError, match=r"building 'House' names the TABULA code 'DE\.N\.SFH\.99', which no row"):
+            TabulaBuildingDerivation(config)
+
     def test_a_tabula_derivation_of_an_explicit_building(self) -> None:
         """An explicit building has no row, so the TABULA building derivation refuses it instead of failing inside."""
         with pytest.raises(ValueError, match="names no TABULA code"):

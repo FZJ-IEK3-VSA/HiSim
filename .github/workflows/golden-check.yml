@@ -4,7 +4,7 @@
 #
 # THREE WEEKS. January covers heating, July cooling, solar heat and domestic hot water alone, and the
 # first week of October the switch of the heating season, which goes off and on again in it. The full
-# years run in Pants (golden-year-in-pants.yml).
+# years run in Pants (tests-pants.yml), and so do the same weeks once more.
 # Whether the July and October weeks find anything the full years do not is looked at in the middle of
 # January 2027 (bead hisim-week-goldens-beside-pants-j7k2).
 #
@@ -33,7 +33,7 @@
 # Gate: BLOCKING. Any KPI divergence or run error, in any mode, fails its shard and the
 # summary job.
 #
-# The heavier full-year pairs run separately, in golden-year-in-pants.yml, which starts at the same
+# The heavier full-year pairs run separately, in tests-pants.yml, which starts at the same
 # time as this workflow and does not wait for it.
 
 name: golden-check

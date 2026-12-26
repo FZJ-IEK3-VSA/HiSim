@@ -349,7 +349,7 @@ jobs:
   lpg-profile-cap:
     name: lpg-profile-cap
     needs: [changes, pytest]
-    if: always() && needs.changes.outputs.run_tests == 'true' && github.workflow == 'tests'
+    if: ${{ !cancelled() && needs.changes.outputs.run_tests == 'true' && github.workflow == 'tests' }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     steps:
       - uses: actions/checkout@v7

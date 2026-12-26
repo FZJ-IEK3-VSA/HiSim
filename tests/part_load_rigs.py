@@ -120,10 +120,10 @@ class TankRig:
         """Iterate one tank step with :class:`PartLoadRule` commanding a heater's fraction, as the simulator would.
 
         Each pass restores the tank to the step start, applies the rule to the ratio the heater ran in the previous
-        pass and the tank's end temperature for it, and steps the tank with the averaged flow at the new ratio:
-        controller, device and tank in that order. The first pass starts from the whole step, as a heater that ran
-        nothing before does under the rule. Nothing but the actual ratio and the end temperature carries from one pass to
-        the next, as in the simulator.
+        pass and the two end temperatures the tank published for it, with and without the heater, and steps the tank with
+        the averaged flow at the new ratio: controller, device and tank in that order. The first pass starts from the whole
+        step, as a heater that ran nothing before does under the rule. Nothing but the actual ratio and the end temperatures
+        carries from one pass to the next, as in the simulator.
 
         Args:
             seconds_per_timestep: The step length, in s.
@@ -141,7 +141,7 @@ class TankRig:
         tank.i_save_state()
         stsv.set_output_value(fakes[0], draw_in_liter_per_step)
         stsv.set_output_value(fakes[1], supply_temperature_in_celsius)
-        end_temperature_in_celsius = start_temperature_in_celsius
+        end_temperature_in_celsius = end_without_heater_in_celsius = start_temperature_in_celsius
         actual_ratio = 0.0
         ratios: List[float] = []
         for _ in range(passes):
@@ -150,12 +150,14 @@ class TankRig:
                 actual_ratio=actual_ratio,
                 start_temperature_in_celsius=start_temperature_in_celsius,
                 end_temperature_in_celsius=end_temperature_in_celsius,
+                end_temperature_without_circuit_in_celsius=end_without_heater_in_celsius,
                 target_temperature_in_celsius=target_temperature_in_celsius,
             )
             ratios.append(actual_ratio)
             stsv.set_output_value(fakes[2], actual_ratio * full_load_mass_flow_in_kg_per_second)
             tank.i_simulate(0, stsv, False)
             end_temperature_in_celsius = Rig.output(stsv, tank.water_temperature_at_end_of_step_in_celsius_channel)
+            end_without_heater_in_celsius = Rig.output(stsv, tank.water_temperature_at_end_of_step_without_heat_generator_channel)
         return ratios, end_temperature_in_celsius
 
 

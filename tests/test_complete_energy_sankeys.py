@@ -1,4 +1,4 @@
-"""The connected energy Sankey of the heat-pump and the gas household draws the whole house: the acceptance of the complete Sankeys.
+"""The connected energy Sankey of four recorded households draws the whole house: the acceptance of the complete Sankeys.
 
 Beads hisim-mzft (the acceptance) and hisim-energy-sankeys-9uoo.8 (the system balance per carrier).
 
@@ -10,8 +10,8 @@ tolerance (decision 6 of the epic: 0.1 % of the throughput over the run, and per
 take minus what they give (§4.4, owner decision Q-J), and every metered port passes a meter. Because no component is
 undeclared, both meter checks are enforced (owner decision Q-H) and the run itself would have failed on a gap.
 
-The second January week at 900 s of the two households of the spec's §7, each run once per module with a predefined
-occupancy profile.
+The second January week at 900 s of the two households of the spec's §7 and the two without a space-heating buffer, each
+run once per module with a predefined occupancy profile.
 """
 
 import json
@@ -24,7 +24,7 @@ from tests.test_energy_balance_generators import run_household
 
 
 class Acceptance:
-    """What the acceptance runs and what it reads: the two households, the meters each must have and the report."""
+    """What the acceptance runs and what it reads: the households, the meters each must have and the report."""
 
     #: The heat-pump, gas, district-heating and bufferless gas-boiler households.
     TWINS: ClassVar[Tuple[str, ...]] = (

@@ -53,6 +53,7 @@ from hisim.components.generic_boiler import BoilerType
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.planned_condition import PlannedCondition
 from hisim.renovisor.pv_arrays import as_float as _as_float
 from hisim.renovisor.request_bounds import (
     Bound,
@@ -2439,15 +2440,14 @@ class SemanticChecks:
         """
         inventory = document[InventoryPaths.ROOT]
         measures = document[InventoryPaths.PACKAGE]["measures"]
-        problems: List[Problem] = []
-        problems.extend(cls._required(inventory))
-        problems.extend(Bounds.problems(document))
+        problems: List[Problem] = [*cls._required(inventory), *Bounds.problems(document)]
         problems.extend(cls._country(inventory))
         problems.extend(cls._states(inventory))
         problems.extend(cls._unsupported(inventory, measures))
         problems.extend(cls._heat_pump_ratings(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
+        problems.extend(Problem(path, ProblemCode.MEASURE_OPTION_MISSING, why) for path, why in PlannedCondition.refusals(measures))
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
         problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, why) for path, why in CoolingUnit.refusals(inventory, measures))

@@ -176,4 +176,7 @@ the translator's own build rather than a user's request.
 #: to 35 °C is below 1 is refused at any temperature, no longer only at the one nearest 35 °C.
 #: ``7.11.0`` an air conditioner is more efficient at part load than at full power, by the ratio of a common split unit of its
 #: size, and a cooling point rated at part load holds at its own power. Such a point of ``cooling_points`` has a ``power_share``.
-TRANSLATOR_VERSION: str = "7.11.0"
+#: ``7.12.0`` a planned measure that states only its ``condition``, with or without an ``installation_year``, is refused
+#: (``measure.option.missing`` at the measure's ``options``): it can mean servicing the device, which HiSim does not calculate,
+#: or buying a new one. ``facade_surface``, a repair itself, still may.
+TRANSLATOR_VERSION: str = "7.12.0"

@@ -65,6 +65,7 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostSchema
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.kpis import KpiSchema
+from hisim.renovisor.planned_condition import PlannedCondition
 from hisim.renovisor.pv_array_probes import SolarArrayProbes
 from hisim.renovisor.request import (
     Bound,
@@ -560,9 +561,12 @@ class ProbeSet:
     #: The options an option probe states beside the one it varies, by ``measure.option``, where the
     #: measure's smallest package (:meth:`package`) is a generator the option is not for: a planned
     #: heat generator is first the catalogue's first value, an air-source heat pump, and
-    #: ``power_in_watt`` is the rated output of every generator but a heat pump.
+    #: ``power_in_watt`` is the rated output of every generator but a heat pump. A condition alone does not say
+    #: what is installed and is refused (:class:`~hisim.renovisor.planned_condition.PlannedCondition`), so it is
+    #: probed beside a type or a size.
     OPTION_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
         "heating_system.power_in_watt": {"type_of_system": "condensing_gas_heating"},
+        **PlannedCondition.PROBED_BESIDE,
     }
 
     #: What a field probe of one value has to change first, by ``(path relative to home_inventory,
@@ -621,12 +625,8 @@ class ProbeSet:
     #: either end of :attr:`OPEN_END_POINTS`; any other leaf of the block starts from ``""``'s.
     COST_BANDS: ClassVar[Dict[str, Dict[str, Any]]] = {
         "": {"min_in_euro_per_m2": 50, "max_in_euro_per_m2": 70, "source": "materials.yaml measure_costs IE, the capability probe set / its band"},
-        "min_in_euro_per_m2": {
-            "min_in_euro_per_m2": 50, "max_in_euro_per_m2": 1000, "source": "materials.yaml measure_costs IE, the capability probe set / its band",
-        },
-        "max_in_euro_per_m2": {
-            "min_in_euro_per_m2": 0, "max_in_euro_per_m2": 70, "source": "materials.yaml measure_costs IE, the capability probe set / its band",
-        },
+        "min_in_euro_per_m2": {"min_in_euro_per_m2": 50, "max_in_euro_per_m2": 1000, "source": "materials.yaml measure_costs IE, the capability probe set / its band"},
+        "max_in_euro_per_m2": {"min_in_euro_per_m2": 0, "max_in_euro_per_m2": 70, "source": "materials.yaml measure_costs IE, the capability probe set / its band"},
         "min_in_euro_per_kwp": {
             "min_in_euro_per_kwp": 900, "max_in_euro_per_kwp": 3000, "source": "materials.yaml measure_costs IE, the capability probe set / its band",
         },

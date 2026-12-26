@@ -750,15 +750,20 @@ class FluidLoopChannel:
 
 @dataclass(frozen=True)
 class StatisticTag:
-    """Metadata tagging an output for ``balance_report.json`` device and storage statistics (schema 7, §5.2).
+    """Says that ``balance_report.json`` states statistics of an output, and which.
 
-    Passed to :meth:`hisim.component.Component.add_output` as ``statistic=``. Each :class:`~hisim.loadtypes.StatisticRole`
-    requires a matching output unit (:attr:`ALLOWED_UNITS`) and the rating or capacity metadata its derived statistics need.
+    Passed to :meth:`hisim.component.Component.add_output` as ``statistic=``, for example
+    ``StatisticTag(StatisticRole.STATE_OF_CHARGE, capacity_in_kilowatt_hour=10.0)``. Each role fits outputs of certain
+    units (:attr:`ALLOWED_UNITS`) and needs the numbers its statistics are related to.
     """
 
+    #: What the output represents.
     role: lt.StatisticRole
+    #: The rated power of a generator, in W, for the two power roles: the power it gives, not the fuel it takes.
     rated_in_watt: Optional[float] = None
+    #: The capacity a state of charge is a share of, in kWh, for that role.
     capacity_in_kilowatt_hour: Optional[float] = None
+    #: The area of a PV array's modules, in m²; only with ``ELECTRIC_OUTPUT_POWER``, left out by other generators.
     module_area_in_square_metre: Optional[float] = None
 
     #: Units accepted for each statistic role (read-only).
@@ -776,7 +781,13 @@ class StatisticTag:
     )
 
     def __post_init__(self) -> None:
-        """Refuse an unknown role, missing required rating/capacity, or non-positive/non-finite metadata."""
+        """Check the role and its numbers.
+
+        Raises:
+            ValueError: If the role is no :class:`~hisim.loadtypes.StatisticRole`, if a rating, capacity or module area
+                is given to a role that has none, if a power role has no rating or a state of charge no capacity, or if one of
+                the numbers is not finite or not above 0.
+        """
         if not isinstance(self.role, lt.StatisticRole):
             raise ValueError(f"StatisticTag.role must be a StatisticRole, got {self.role!r}.")
         needs_rating = self.role in (lt.StatisticRole.THERMAL_OUTPUT_POWER, lt.StatisticRole.ELECTRIC_OUTPUT_POWER)
@@ -809,7 +820,16 @@ class StatisticTag:
                 )
 
     def check_fits(self, component_name: str, field_name: str, unit: lt.Units) -> None:
-        """Refuse this tag on an output whose unit does not match its role."""
+        """Refuse this tag on an output whose unit does not match its role.
+
+        Args:
+            component_name: The component that declares the output, for the message.
+            field_name: The output's name, for the message.
+            unit: The output's unit.
+
+        Raises:
+            ValueError: If the unit is none of the role's :attr:`ALLOWED_UNITS`.
+        """
         allowed = self.ALLOWED_UNITS[self.role]
         if unit not in allowed:
             expected = ", ".join(sorted(u.value for u in allowed))

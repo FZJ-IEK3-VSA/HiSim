@@ -6,10 +6,9 @@ radiation that reaches the inside. Every element, the windows and the door inclu
 Φ_r,k = R_se · U_k · A_k · h_r · Δθ_er (Eq. 47) to a sky Δθ_er colder than the air, reduced by its view factor
 F_r = (1 + cos β) / 2 (11.4.6). The building's sky term Φ_sky = Σ_k F_r,k · Φ_r,k is one number for the whole run.
 
-Symbols: α the solar absorptance, R_se the external surface
-resistance, U and A the element's U-value and area, h_r the external radiative heat transfer coefficient, Δθ_er the
-difference between the outdoor air and the apparent sky temperature, β the tilt, F_sh the shading reduction factor for
-external obstacles, I the irradiance on the plane.
+Symbols: α the solar absorptance, R_se the external surface resistance, U and A the element's U-value and area, h_r the
+external radiative heat transfer coefficient, Δθ_er the difference between the outdoor air and the apparent sky
+temperature, β the tilt, F_sh the shading reduction factor for external obstacles, I the irradiance on the plane.
 
 Every function is pure: it reads the surfaces and the parameters and nothing else, so the solar-gains producer can take
 this module into its cache key as it takes ``window.py``.
@@ -17,6 +16,7 @@ this module into its cache key as it takes ``window.py``.
 
 import math
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import ClassVar, Iterable, Mapping
 
 from hisim.components.building.description import ElementDescription, Range, Ranges, SkyFacingSurfaceDescription, WindowDescription, require_a_number_in_range
@@ -43,12 +43,14 @@ class EnvelopeRadiationParameters:
     external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = 4.5
 
     #: The interval of every field.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        "opaque_solar_absorptance": Ranges.UNIT_INTERVAL,
-        "sky_temperature_difference_in_kelvin": Ranges.NOT_NEGATIVE,
-        "external_surface_resistance_in_m2_kelvin_per_watt": Ranges.NOT_NEGATIVE,
-        "external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "opaque_solar_absorptance": Ranges.UNIT_INTERVAL,
+            "sky_temperature_difference_in_kelvin": Ranges.NOT_NEGATIVE,
+            "external_surface_resistance_in_m2_kelvin_per_watt": Ranges.NOT_NEGATIVE,
+            "external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+        }
+    )
 
     def __post_init__(self) -> None:
         """Refuse a value that is not a finite number in its range, naming the field and the value.

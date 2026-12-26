@@ -385,8 +385,8 @@ class EnergyBalanceReport:
         The record the cost engine reads, built from the balance computed here, so the economics never derives an
         energy itself. A port's energy is its total over the run, with the steps kept in memory; a meter's import and
         export are its published totals, with whether they agree with the ports it reads. The loop tags list every
-        loop a component tags, also one the balance does not book: the heat distribution system without a buffer tags
-        its loop but books no heat on it, and still takes part in the heating. For example, in a run with a PV system, a
+        loop a component tags, also one the balance does not book, since such a component still takes part in the
+        heating. For example, in a run with a PV system, a
         household load and an electricity meter, the PV's electricity production and the load's consumption are ports
         whose peer is the meter, and the meter's import and export are one meter entry; a gas boiler that heats a
         buffer adds the loop tag of its space-heating loop.

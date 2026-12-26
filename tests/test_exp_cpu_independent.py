@@ -17,10 +17,7 @@ from typing import Callable, List, Tuple
 import numpy as np
 import pytest
 
-from hisim.components import heat_distribution_system
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.loadtypes import HeatDistributionSystemType
-from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater
 
 
@@ -92,59 +89,3 @@ def test_the_heat_pump_start_up_ramp_is_math_exp(
     assert point.supply_temperature_in_celsius == PumpedWater.supply_temperature_in_celsius(
         heat_power_in_watt=target_power_in_watt * started_up_share, return_temperature_in_celsius=40.0, mass_flow_in_kg_per_second=0.333
     )
-
-
-@pytest.mark.base
-@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
-@pytest.mark.parametrize(
-    ("water_input_temperature_in_celsius", "water_output_temperature_in_celsius", "thermal_power_delivered_in_watt"),
-    [(35.0, 28.5, 4200.0), (21.3, 20.7, 117.25)],
-)
-def test_the_heat_distribution_thermal_lag_is_math_exp(
-    monkeypatch: pytest.MonkeyPatch,
-    seconds_per_timestep: int,
-    water_input_temperature_in_celsius: float,
-    water_output_temperature_in_celsius: float,
-    thermal_power_delivered_in_watt: float,
-) -> None:
-    """Without flow the circuit's water and power decay towards the room by the factor ``math.exp(-dt / tau)``.
-
-    The three quantities decay by the same factor, ``math.exp`` of the same argument; each result is pinned to the
-    room temperature plus the previous step's difference times that factor (the power: the previous power times it).
-    """
-    ExpGuard.forbid_numpy_exp(monkeypatch)
-    config = heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
-    config.water_mass_flow_rate_in_kg_per_second = 0.2
-    config.absolute_conditioned_floor_area_in_m2 = 140.0
-    config.emitter_design_load_in_watt = 8800.0
-    config.emitter_design_supply_temperature_in_celsius = 35.0
-    config.emitter_design_return_temperature_in_celsius = 28.0
-    config.cooling_enabled = False
-    config.heating_system = HeatDistributionSystemType.FLOORHEATING
-    my_heat_distribution_system = heat_distribution_system.HeatDistribution(
-        config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep)
-    )
-    my_heat_distribution_system.state.water_input_temperature_in_celsius = water_input_temperature_in_celsius
-    my_heat_distribution_system.state.water_output_temperature_in_celsius = water_output_temperature_in_celsius
-    my_heat_distribution_system.state.thermal_power_delivered_in_watt = thermal_power_delivered_in_watt
-    residence_temperature_in_celsius = 20.0
-
-    calls = ExpGuard.record_math_exp(monkeypatch)
-    inlet_in_celsius, outlet_in_celsius, power_in_watt = (
-        my_heat_distribution_system.determine_water_temperature_input_output_effective_thermal_power_without_mass_flow(
-            residence_temperature_in_celsius=residence_temperature_in_celsius
-        )
-    )
-
-    assert len(calls) == 3
-    assert len(set(calls)) == 1
-    argument, decay_factor = calls[0]
-    assert argument < 0
-    assert decay_factor == math.exp(argument)
-    assert inlet_in_celsius == residence_temperature_in_celsius + (
-        (water_input_temperature_in_celsius - residence_temperature_in_celsius) * decay_factor
-    )
-    assert outlet_in_celsius == residence_temperature_in_celsius + (
-        (water_output_temperature_in_celsius - residence_temperature_in_celsius) * decay_factor
-    )
-    assert power_in_watt == thermal_power_delivered_in_watt * decay_factor

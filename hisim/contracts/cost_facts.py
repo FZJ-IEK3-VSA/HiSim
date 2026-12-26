@@ -43,6 +43,7 @@ ADAPTER_PRICED_CLASS_NAMES: FrozenSet[str] = frozenset(
         "SimpleDHWStorage",
         "StratifiedDHWStorage",
         "SolarThermalSystem",
+        "AirConditioner",
         "ElectricityMeter",
         "GasMeter",
         "L2GenericEnergyManagementSystem",

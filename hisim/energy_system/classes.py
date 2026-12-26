@@ -21,7 +21,7 @@ fails here and only here, with a message naming what the class does offer.
 
 The binder here resolves; it judges nothing. What it cannot resolve — a class path that does not
 import to a configurable component — it records, and the binding rules of the setup rules
-(:mod:`hisim.setup_rules.bindings`) refuse it together with every preset, constructor, argument,
+(:mod:`hisim.energy_system.rules.bindings`) refuse it together with every preset, constructor, argument,
 ``config`` key and sizing fact the classes do not declare, every fault of the file at once.
 
 The stage returns what it learned rather than throwing it away. A :class:`ClassBindings`
@@ -60,7 +60,7 @@ class ClassBinder:
     configuration class the component takes, describes it and looks up the preset or constructor the
     entry names. An entry whose class path does not resolve to a configurable component gets no
     binding: its refusal (``EF-10``) is recorded instead of raised, and the binding rules
-    (:mod:`hisim.setup_rules.bindings`) refuse it with every other fault of the file. A preset or a
+    (:mod:`hisim.energy_system.rules.bindings`) refuse it with every other fault of the file. A preset or a
     constructor the class does not declare is left unresolved, for the same rules to name.
     """
 
@@ -305,7 +305,7 @@ def validate_classes(model: EnergySystemFile, *, file: Optional[str] = None, sou
 
     The class-binding stage of the lifecycle: it imports every
     entry's component class, finds the configuration class that component takes, and runs the
-    binding rules of the setup rules (:mod:`hisim.setup_rules.bindings`) on the result, which
+    binding rules of the setup rules (:mod:`hisim.energy_system.rules.bindings`) on the result, which
     verify that the preset, the named constructor and its arguments, the ``config`` keys and the
     ``sizing_sources`` keys all exist on that class. Nothing is constructed and nothing is
     resolved — a file that passes here is known to *describe* something the classes can

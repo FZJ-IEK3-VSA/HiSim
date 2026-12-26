@@ -104,13 +104,14 @@ def test_the_ratios_of_two_sizes_are_those_of_the_data_sheet() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("direction", ["cooling_points", "heating_points"])
-def test_a_unit_that_runs_only_at_full_power_has_no_point_at_part_load(direction: str) -> None:
+@pytest.mark.parametrize("cooling_share, heating_share", [(0.44, 1.0), (1.0, 0.44)])
+def test_a_unit_that_runs_only_at_full_power_has_no_point_at_part_load(cooling_share: float, heating_share: float) -> None:
     """Its efficiency at part load says nothing about full power; the same point is taken when the unit can run at less."""
-    points = {"cooling_points": [AirConditionerRatingPoint(35.0, 2500.0, 3.0)], direction: [AirConditionerRatingPoint(25.0, 2500.0, 5.0, 0.44)]}
-    AirConditionerConfig(ComponentID("unit"), minimum_power_share=0.5, **points)
+    cooling_points = [AirConditionerRatingPoint(25.0, 2500.0, 5.0, cooling_share)]
+    heating_points = [AirConditionerRatingPoint(7.0, 2500.0, 4.0, heating_share)]
+    AirConditionerConfig(ComponentID("unit"), cooling_points, minimum_power_share=0.5, heating_points=heating_points)
     with pytest.raises(ValueError, match="runs only at full power"):
-        AirConditionerConfig(ComponentID("unit"), minimum_power_share=1.0, **points)
+        AirConditionerConfig(ComponentID("unit"), cooling_points, minimum_power_share=1.0, heating_points=heating_points)
 
 
 @pytest.mark.base

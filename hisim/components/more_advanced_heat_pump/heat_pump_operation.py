@@ -150,6 +150,58 @@ class HeatPumpSwitchCounters:
     #: Switches from off into any mode.
     on_off: int
 
+    @classmethod
+    def after_step(
+        cls,
+        *,
+        on_off: float,
+        control_on_off: float,
+        published_previous: float,
+        control_previous: float,
+        space_heating_count: int,
+        hot_water_count: int,
+        on_off_count: int,
+        commanded_starts: int,
+        hot_water_switch_over_starts: int = 0,
+    ) -> "HeatPumpSwitchCounters":
+        """Return the updated switch counters after one step on the published track.
+
+        Args:
+            on_off: Published mode of this step (1 space heating, 2 hot water, -1 cooling, 0 off).
+            control_on_off: Control mode of this step, after minimum times.
+            published_previous: Published mode of the step before.
+            control_previous: Control mode of the step before.
+            space_heating_count: Running ``CounterSwitchToSH`` before this step.
+            hot_water_count: Running ``CounterSwitchToDHW`` before this step.
+            on_off_count: Running ``CounterOnOff`` before this step.
+            commanded_starts: Whole space-heating cycling starts commanded by the SH controller, 0 or more.
+            hot_water_switch_over_starts: Whole coarse-step hot-water switch-over starts after a cycling SH step, 0 or
+                more; added only to ``on_off`` (not a second ``hot_water`` switch or ``space_heating`` switch).
+
+        Returns:
+            The counters after the step.
+
+        Raises:
+            ValueError: If ``commanded_starts`` or ``hot_water_switch_over_starts`` is negative.
+        """
+        if commanded_starts < 0:
+            raise ValueError(f"The space-heating controller commands 0 or more compressor starts, got {commanded_starts!r}.")
+        if hot_water_switch_over_starts < 0:
+            raise ValueError(
+                f"Hot-water switch-over estimates 0 or more compressor starts, got {hot_water_switch_over_starts!r}."
+            )
+        resumes_space_heating = control_previous == 1 and control_on_off == 1
+        return cls(
+            space_heating=space_heating_count
+            + (1 if published_previous != on_off and on_off == 1 and not resumes_space_heating else 0)
+            + commanded_starts,
+            hot_water=hot_water_count + (1 if published_previous != on_off and on_off == 2 else 0),
+            on_off=on_off_count
+            + (1 if published_previous == 0 and on_off != 0 and not resumes_space_heating else 0)
+            + commanded_starts
+            + hot_water_switch_over_starts,
+        )
+
 
 @dataclass(frozen=True)
 class HeatPumpOperation:

@@ -21,7 +21,13 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, MoreAdvancedHeatPumpHPLibState
+from hisim.components.more_advanced_heat_pump.cycling import HotWaterSwitchOverTracker
+from hisim.components.more_advanced_heat_pump.heat_pump import (
+    MoreAdvancedHeatPumpHPLib,
+    MoreAdvancedHeatPumpHPLibConfig,
+    MoreAdvancedHeatPumpHPLibState,
+    PositionHotWaterStorageInSystemSetup,
+)
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorageConfig
 from hisim.config import ComponentID, SizingContext, resolve_all
 from hisim.config.laws import ConfigSizingError, SizingError
@@ -29,6 +35,7 @@ from hisim.loadtypes import HeatDistributionSystemType, InstallationLocation
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.test_energy_system_explicit_sizes import PinnedTwin
+from tests.test_heat_pump_flow_booking import SingleStep
 
 pytestmark = pytest.mark.base
 
@@ -465,3 +472,158 @@ def test_the_heat_capacity_of_a_vessel_refuses_an_empty_one() -> None:
     for volume_in_liter in (0.0, -1.0, math.nan):
         with pytest.raises(ValueError, match="finite volume above 0 l"):
             SimpleHotWaterStorageConfig.heat_capacity_in_joule_per_kelvin_of(volume_in_liter)
+
+
+def test_hot_water_switch_over_tracker_accumulates_idle_share_on_cycling_sh_to_dhw() -> None:
+    """At 0.3 of P_min (idle share 0.7), ten fresh SH->DHW charges emit 7 whole starts with 0 remainder."""
+    tracker = HotWaterSwitchOverTracker()
+    emitted: List[int] = []
+    for _ in range(10):
+        sh_starts, tracker = tracker.after_step(
+            runs_part_load=True,
+            previous_published_mode=0,
+            published_mode=1,
+            space_heating_actual_ratio=0.3,
+            hot_water_actual_ratio=0.0,
+            space_heating_thermal_power_in_watt=0.3 * 1945.0,
+            minimum_thermal_power_in_watt=1945.0,
+        )
+        assert sh_starts == 0
+        assert tracker.preceding_cycling_idle_share == pytest.approx(0.7)
+        dhw_starts, tracker = tracker.after_step(
+            runs_part_load=True,
+            previous_published_mode=1,
+            published_mode=2,
+            space_heating_actual_ratio=0.0,
+            hot_water_actual_ratio=0.6,
+            space_heating_thermal_power_in_watt=0.0,
+            minimum_thermal_power_in_watt=1945.0,
+        )
+        emitted.append(dhw_starts)
+    assert emitted == [0, 1, 1, 0, 1, 1, 0, 1, 1, 1]
+    assert sum(emitted) == 7
+    assert tracker.accumulated_starts == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(
+    ("runs_part_load", "sh_prev_mode", "sh_ratio", "sh_power_w", "dhw_ratio"),
+    [
+        (False, 0, 0.3, 583.5, 1.0),  # <= 600 s: never estimates switch-over starts
+        (True, 0, 1.0, 1500.0, 1.0),  # whole-step SH (e.g. defrost lowered net heat below P_min): continuous, not cycling
+        (True, 0, 0.5, 2500.0, 1.0),  # partial SH above P_min (e.g. PV modulation): not cycling
+        (True, 2, 0.3, 583.5, 1.0),  # 2 -> 1 -> 2 priority-limit pause: not a new DHW charge beginning
+        (True, 0, 0.3, 583.5, 0.0),  # DHW step that ran nothing (ratio 0): no compressor start
+    ],
+)
+def test_hot_water_switch_over_tracker_ignores_non_cycling_and_fine_steps(
+    runs_part_load: bool, sh_prev_mode: float, sh_ratio: float, sh_power_w: float, dhw_ratio: float
+) -> None:
+    """Fine steps, continuous SH, non-cycling partial SH, priority bounces and zero-ratio DHW emit 0 starts."""
+    tracker = HotWaterSwitchOverTracker(accumulated_starts=0.95)
+    starts_sh, tracker = tracker.after_step(
+        runs_part_load=runs_part_load,
+        previous_published_mode=sh_prev_mode,
+        published_mode=1,
+        space_heating_actual_ratio=sh_ratio,
+        hot_water_actual_ratio=0.0,
+        space_heating_thermal_power_in_watt=sh_power_w,
+        minimum_thermal_power_in_watt=1945.0,
+    )
+    starts_dhw, tracker = tracker.after_step(
+        runs_part_load=runs_part_load,
+        previous_published_mode=1,
+        published_mode=2,
+        space_heating_actual_ratio=0.0,
+        hot_water_actual_ratio=dhw_ratio,
+        space_heating_thermal_power_in_watt=0.0,
+        minimum_thermal_power_in_watt=1945.0,
+    )
+    assert (starts_sh, starts_dhw) == (0, 0)
+    assert tracker.accumulated_starts == pytest.approx(0.95)
+
+
+def test_hot_water_switch_over_tracker_refuses_negative_minimum_power() -> None:
+    """Negative minimum thermal power is refused."""
+    with pytest.raises(ValueError, match="0 W or more"):
+        HotWaterSwitchOverTracker().after_step(
+            runs_part_load=True,
+            previous_published_mode=1,
+            published_mode=2,
+            space_heating_actual_ratio=0.0,
+            hot_water_actual_ratio=1.0,
+            space_heating_thermal_power_in_watt=0.0,
+            minimum_thermal_power_in_watt=-1.0,
+        )
+
+
+def test_switch_counters_add_hot_water_switch_over_start_only_to_on_off() -> None:
+    """A 1->2 hot-water switch-over start increments CounterOnOff without double-counting DHW or SH switches."""
+    counters = MoreAdvancedHeatPumpHPLib.switch_counters(
+        on_off=2,
+        control_on_off=2,
+        state=HeatPumpCounters.state(control_before=1, published_before=1),
+        commanded_starts=0,
+        hot_water_switch_over_starts=1,
+    )
+    assert (counters.on_off, counters.hot_water, counters.space_heating) == (1, 1, 0)
+    with pytest.raises(ValueError, match="0 or more compressor starts"):
+        MoreAdvancedHeatPumpHPLib.switch_counters(
+            on_off=2,
+            control_on_off=2,
+            state=HeatPumpCounters.state(control_before=1, published_before=1),
+            commanded_starts=0,
+            hot_water_switch_over_starts=-1,
+        )
+
+
+def test_heat_pump_component_counts_hot_water_switch_over_starts_above_600_s_only() -> None:
+    """At 900 s, cycling SH -> DHW adds a CounterOnOff start and books start-up loss; at 60 s it adds none.
+
+    Also checks that multi-pass i_restore_state does not double-accumulate the switch-over tracker within a step.
+    """
+    base_inputs: Dict[str, float] = {
+        MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,
+        MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0,
+        MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 30.04,
+        MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.03,
+        MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 33.0,
+        MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius: 33.0,
+        MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius: 60.0,
+        MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius: 60.0,
+    }
+    sh_cycling = {**base_inputs, MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1, MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 0.1}
+    dhw_charge = {**base_inputs, MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1, MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2}
+
+    hp_900 = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900, cycling_mode=False)
+    hp_900.state.hot_water_switch_over = HotWaterSwitchOverTracker(accumulated_starts=0.5)
+    hp_900.previous_state = hp_900.state.self_copy()
+
+    # Step 1: cycling space-heating step (SingleStep.heat_pump starts already in mode 1; 0.1 ratio -> idle share ~0.73)
+    out_sh = SingleStep.step(hp_900, sh_cycling)
+    hp_900.i_save_state()
+    assert out_sh[MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState] == 1
+    assert out_sh[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] < hp_900.minimum_thermal_output_power_in_watt
+    assert out_sh[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 0
+    assert hp_900.state.hot_water_switch_over.preceding_cycling_idle_share > 0.5
+
+    # Step 2: fresh DHW charge (1 -> 2): 0.5 + >0.5 crosses 1.0 -> adds 1 CounterOnOff start and books start-up loss.
+    # Run twice with i_restore_state between passes to prove no per-pass accumulation.
+    out_dhw_pass1 = SingleStep.step(hp_900, dhw_charge)
+    hp_900.i_restore_state()
+    out_dhw_pass2 = SingleStep.step(hp_900, dhw_charge)
+    hp_900.i_save_state()
+    assert out_dhw_pass1[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 1
+    assert out_dhw_pass2[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 1
+    assert out_dhw_pass2[MoreAdvancedHeatPumpHPLib.CounterSwitchToDHW] == 1
+    assert out_dhw_pass2[MoreAdvancedHeatPumpHPLib.CounterSwitchToSH] == 0
+    assert out_dhw_pass2[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] > 0.0
+
+    # At 60 s (below part-load threshold): identical 1 -> 2 transition adds no switch-over start or loss.
+    hp_60 = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=60, cycling_mode=False)
+    out_sh_60 = SingleStep.step(hp_60, sh_cycling)
+    hp_60.i_save_state()
+    assert out_sh_60[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 0
+    out_dhw_60 = SingleStep.step(hp_60, dhw_charge)
+    assert out_dhw_60[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 0
+    assert out_dhw_60[MoreAdvancedHeatPumpHPLib.CounterSwitchToDHW] == 1
+    assert out_dhw_60[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == 0.0

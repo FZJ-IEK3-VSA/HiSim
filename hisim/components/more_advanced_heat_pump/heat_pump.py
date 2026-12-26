@@ -28,7 +28,9 @@ from hisim import hydronics, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, CompressorResult, HeatSourceType
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating, StartUpLossEnergyByMode, StartUpLossLedger
+from hisim.components.more_advanced_heat_pump.cycling import (
+    CompressorControl, En14825Cycling, HotWaterSwitchOverTracker, PartLoadRating, StartUpLossEnergyByMode, StartUpLossLedger,
+)
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     HeatPumpEnergyTotals,
@@ -2383,6 +2385,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             time_on_cooling_in_seconds=self.state.published_time_on_cooling,
             time_off_in_seconds=self.state.published_time_off,
         )
+        hot_water_switch_over_starts, hot_water_switch_over = self.state.hot_water_switch_over.after_step(
+            runs_part_load=self.my_simulation_parameters.runs_part_load(), previous_published_mode=self.state.published_on_off_previous,
+            published_mode=published_on_off, space_heating_actual_ratio=actual_ratio, hot_water_actual_ratio=hot_water_ratio,
+            space_heating_thermal_power_in_watt=operation.thermal_power_space_heating_in_watt,
+            minimum_thermal_power_in_watt=self.minimum_thermal_output_power_in_watt,
+        )
         self.publish_operation(
             stsv,
             conditions,
@@ -2400,6 +2408,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 ),
             ),
             commanded_starts=int(stsv.get_input_value(self.compressor_starts_channel)),
+            hot_water_switch_over_starts=hot_water_switch_over_starts,
+            hot_water_switch_over=hot_water_switch_over,
             space_heating_full_load_electrical_power_in_watt=power_range.full_load_electrical_power_in_watt,
             defrost=defrost,
             defrost_state=defrost_state,
@@ -3261,7 +3271,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
     @staticmethod
     def switch_counters(
-        *, on_off: float, control_on_off: float, state: "MoreAdvancedHeatPumpHPLibState", commanded_starts: int
+        *,
+        on_off: float,
+        control_on_off: float,
+        state: "MoreAdvancedHeatPumpHPLibState",
+        commanded_starts: int,
+        hot_water_switch_over_starts: int = 0,
     ) -> "HeatPumpSwitchCounters":
         """Return the space-heating, hot-water and on/off switch counters after a step, on the published track.
 
@@ -3271,36 +3286,31 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         a space-heating step at ratio 0, within one heating run of the control track, is no start of its own. Above
         the part-load threshold the machine cycles inside such steps, and its space-heating controller estimates those
         starts and commands them (``commanded_starts``); they are added to the on/off and the space-heating counters.
-        At and below the threshold the commanded starts are 0 and no step runs at ratio 0. Cooling resumed after a
-        cooling step at ratio 0 counts as a start: no estimate commands cooling starts. For example, a machine that
-        was off and heats the building in this step counts one more space-heating switch and one more switch on; one
-        that heats again after a step at ratio 0 with 1 commanded start counts one of each as well, with 0 commanded
-        starts none.
+        Hot-water switch-over starts estimated above the threshold for hot-water charges beginning after a cycling
+        space-heating step (``hot_water_switch_over_starts``) are added only to ``CounterOnOff`` (not a second
+        ``CounterSwitchToDHW`` increment or ``CounterSwitchToSH``). At and below the threshold both estimated start
+        counts are 0 and no step runs at ratio 0. Cooling resumed after a cooling step at ratio 0 counts as a start:
+        no estimate commands cooling starts.
 
         Args:
             on_off: The published mode of this step: 1 space heating, 2 hot water, -1 cooling, 0 off.
             control_on_off: The control mode of this step, after the minimum times.
             state: The state before the step, with the counters and both modes of the step before.
             commanded_starts: The starts the space-heating controller estimated for this step, 0 or more.
+            hot_water_switch_over_starts: Whole coarse-step hot-water switch-over starts after a cycling SH step, 0 or
+                more.
 
         Returns:
             The counters after the step.
 
         Raises:
-            ValueError: If the commanded starts are negative.
+            ValueError: If the commanded or switch-over starts are negative.
         """
-        if commanded_starts < 0:
-            raise ValueError(f"The space-heating controller commands 0 or more compressor starts, got {commanded_starts!r}.")
-        previous = state.published_on_off_previous
-        resumes_space_heating = state.on_off_previous == 1 and control_on_off == 1
-        return HeatPumpSwitchCounters(
-            space_heating=state.counter_switch_space_heating
-            + (1 if previous != on_off and on_off == 1 and not resumes_space_heating else 0)
-            + commanded_starts,
-            hot_water=state.counter_switch_dhw + (1 if previous != on_off and on_off == 2 else 0),
-            on_off=state.counter_onoff
-            + (1 if previous == 0 and on_off != 0 and not resumes_space_heating else 0)
-            + commanded_starts,
+        return HeatPumpSwitchCounters.after_step(
+            on_off=on_off, control_on_off=control_on_off, published_previous=state.published_on_off_previous,
+            control_previous=state.on_off_previous, space_heating_count=state.counter_switch_space_heating,
+            hot_water_count=state.counter_switch_dhw, on_off_count=state.counter_onoff,
+            commanded_starts=commanded_starts, hot_water_switch_over_starts=hot_water_switch_over_starts,
         )
 
     def publish_primary_side(
@@ -3343,6 +3353,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         control: "HeatPumpModeTrack",
         published: "HeatPumpModeTrack",
         commanded_starts: int,
+        hot_water_switch_over_starts: int,
+        hot_water_switch_over: HotWaterSwitchOverTracker,
         space_heating_full_load_electrical_power_in_watt: float,
         defrost: "DefrostContribution",
         defrost_state: "DefrostState",
@@ -3378,7 +3390,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             defrost_state: The ice and the running event at the end of the step.
         """
         counters = self.switch_counters(
-            on_off=published.on_off, control_on_off=control.on_off, state=self.state, commanded_starts=commanded_starts
+            on_off=published.on_off, control_on_off=control.on_off, state=self.state,
+            commanded_starts=commanded_starts, hot_water_switch_over_starts=hot_water_switch_over_starts,
         )
         starts_in_step = counters.on_off - self.state.counter_onoff
         compressor_electrical_power_in_watt = operation.compressor_electrical_power_in_watt
@@ -3518,6 +3531,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.counter_onoff = counters.on_off
         self.state.delta_t_secondary_side = delta_t_secondary_side_in_kelvin
         self.state.start_up_loss = start_up_loss_ledger
+        self.state.hot_water_switch_over = hot_water_switch_over
         self.state.defrost = defrost_state
         self.state.defrost_events += defrost.events
         self.state.defrost_time_in_seconds += defrost.duration_in_seconds
@@ -4166,6 +4180,8 @@ class MoreAdvancedHeatPumpHPLibState:
     defrost_events: int = 0
     #: Time spent defrosting since the run began, in s.
     defrost_time_in_seconds: float = 0.0
+    #: Coarse-step hot-water switch-over start tracker (:class:`HotWaterSwitchOverTracker`); immutable.
+    hot_water_switch_over: HotWaterSwitchOverTracker = field(default_factory=HotWaterSwitchOverTracker)
 
     def self_copy(
         self,
@@ -4176,27 +4192,14 @@ class MoreAdvancedHeatPumpHPLibState:
         so every field, the published track's as well, is copied here.
         """
         return MoreAdvancedHeatPumpHPLibState(
-            self.time_on_heating,
-            self.time_off,
-            self.time_on_cooling,
-            self.on_off_previous,
-            self.published_time_on_heating,
-            self.published_time_on_cooling,
-            self.published_time_off,
-            self.published_on_off_previous,
-            self.cumulative_thermal_energy_tot_in_watt_hour,
-            self.cumulative_thermal_energy_space_heating_in_watt_hour,
-            self.cumulative_thermal_energy_dhw_in_watt_hour,
+            self.time_on_heating, self.time_off, self.time_on_cooling, self.on_off_previous,
+            self.published_time_on_heating, self.published_time_on_cooling, self.published_time_off,
+            self.published_on_off_previous, self.cumulative_thermal_energy_tot_in_watt_hour,
+            self.cumulative_thermal_energy_space_heating_in_watt_hour, self.cumulative_thermal_energy_dhw_in_watt_hour,
             self.cumulative_electrical_energy_tot_in_watt_hour,
             self.cumulative_electrical_energy_space_heating_in_watt_hour,
-            self.cumulative_electrical_energy_dhw_in_watt_hour,
-            self.counter_switch_space_heating,
-            self.counter_switch_dhw,
-            self.counter_onoff,
-            self.delta_t_secondary_side,
-            self.delta_t_primary_side,
-            self.start_up_loss,
-            self.defrost,
-            self.defrost_events,
-            self.defrost_time_in_seconds,
+            self.cumulative_electrical_energy_dhw_in_watt_hour, self.counter_switch_space_heating,
+            self.counter_switch_dhw, self.counter_onoff, self.delta_t_secondary_side, self.delta_t_primary_side,
+            self.start_up_loss, self.defrost, self.defrost_events, self.defrost_time_in_seconds,
+            self.hot_water_switch_over,
         )

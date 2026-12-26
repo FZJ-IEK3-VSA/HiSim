@@ -470,3 +470,88 @@ class StartUpLossLedger:
             f"{by_mode(dropped)}), "
             f"pending at the end {self.pending_energy_in_joule * per_kilowatt_hour:.3f} kWh"
         )
+
+
+@dataclass(frozen=True)
+class HotWaterSwitchOverTracker:
+    """Coarse-step compressor-start tracker for hot-water charges beginning after a cycling space-heating step.
+
+    Above the part-load threshold (> 600 s), a space-heating step whose delivered mean power lies below the
+    compressor's minimum output cycles at the minimum output with running share ``tau = P_delivered / P_min`` and
+    idle share ``1 - tau``. When a hot-water charge begins straight after such a step (published mode ``1 -> 2``,
+    excluding a ``2 -> 1 -> 2`` priority-limit pause inside an ongoing charge), the coarse single-mode step sees a
+    ``1 -> 2`` switch and counts no compressor start, whereas a fine-step run starts the compressor whenever it is
+    in its idle phase (probability ``1 - tau``).
+
+    This immutable state carries the preceding step's cycling idle share and a fractional start accumulator across
+    steps, emitting whole starts when the accumulator crosses 1 (using the same rounding tolerance as the
+    space-heating hysteresis-cycle estimator). At and below the part-load threshold :meth:`after_step` returns 0
+    starts and ``self`` unchanged, leaving fine-step runs bit-identical.
+    """
+
+    #: Rounding tolerance matching :attr:`MoreAdvancedHeatPumpHPLibControllerSpaceHeating.START_COUNT_ROUNDING_TOLERANCE`.
+    ROUNDING_TOLERANCE: ClassVar[float] = 1e-9
+
+    #: Idle share ``1 - tau`` of the preceding step if it was a cycling space-heating step not preceded by hot water,
+    #: else 0.0.
+    preceding_cycling_idle_share: float = 0.0
+    #: Fractional hot-water switch-over starts carried to the next step, in ``[0, 1)``.
+    accumulated_starts: float = 0.0
+
+    def after_step(
+        self,
+        *,
+        runs_part_load: bool,
+        previous_published_mode: float,
+        published_mode: float,
+        space_heating_actual_ratio: float,
+        hot_water_actual_ratio: float,
+        space_heating_thermal_power_in_watt: float,
+        minimum_thermal_power_in_watt: float,
+    ) -> Tuple[int, "HotWaterSwitchOverTracker"]:
+        """Return whole switch-over starts emitted in this step and the tracker state for the next step.
+
+        Args:
+            runs_part_load: Whether the simulation step length exceeds the part-load threshold (> 600 s).
+            previous_published_mode: Published mode of the preceding step (1 SH, 2 DHW, -1 cooling, 0 off).
+            published_mode: Published mode of this step.
+            space_heating_actual_ratio: Actual space-heating part-load ratio of this step, in ``[0, 1]``.
+            hot_water_actual_ratio: Actual hot-water part-load ratio of this step, in ``[0, 1]``.
+            space_heating_thermal_power_in_watt: Delivered space-heating thermal power of this step, in W.
+            minimum_thermal_power_in_watt: Compressor minimum thermal output power, in W, 0 or more.
+
+        Returns:
+            Tuple ``(whole_starts, next_tracker)`` where ``whole_starts`` is 0 or more.
+
+        Raises:
+            ValueError: If ``minimum_thermal_power_in_watt`` is negative.
+        """
+        if minimum_thermal_power_in_watt < 0.0:
+            raise ValueError(
+                f"A compressor's minimum thermal output is 0 W or more, got {minimum_thermal_power_in_watt!r} W."
+            )
+        if not runs_part_load:
+            return 0, self
+        whole_starts = 0
+        remainder = self.accumulated_starts
+        if (
+            previous_published_mode == 1
+            and published_mode == 2
+            and hot_water_actual_ratio > 0.0
+            and self.preceding_cycling_idle_share > 0.0
+        ):
+            total = remainder + self.preceding_cycling_idle_share
+            whole_starts = math.floor(total + self.ROUNDING_TOLERANCE)
+            remainder = max(total - whole_starts, 0.0)
+        next_idle_share = 0.0
+        if (
+            published_mode == 1
+            and previous_published_mode != 2
+            and 0.0 < space_heating_actual_ratio < 1.0
+            and 0.0 < space_heating_thermal_power_in_watt < minimum_thermal_power_in_watt
+        ):
+            next_idle_share = 1.0 - space_heating_thermal_power_in_watt / minimum_thermal_power_in_watt
+        return whole_starts, HotWaterSwitchOverTracker(
+            preceding_cycling_idle_share=next_idle_share,
+            accumulated_starts=remainder,
+        )

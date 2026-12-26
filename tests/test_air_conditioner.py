@@ -1,5 +1,7 @@
 """The air conditioner unit: its rating points, its Carnot law through them, its heat and its electricity."""
 
+import dataclasses
+import math
 from typing import Any, Dict, List
 
 import pytest
@@ -92,20 +94,25 @@ def test_heat_and_electricity_follow_the_power_share_and_the_part_of_the_step(si
 
 @pytest.mark.base
 def test_the_unit_calculates_in_a_forced_pass_like_in_any_other(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The unit is physics: a forced pass that repeated the last heat beside a new signal would book wrong electricity."""
+    """The unit is physics: a forced pass that repeated the last heat beside a new signal would book wrong electricity.
+
+    The forced pass follows a free one at another signal and must give what a fresh unit gives in a free pass.
+    """
     unit = AirConditioner(OneStep.parameters(), Units.with_points())
     step = OneStep(unit)
-    inputs = {"TemperatureOutside": 30.0, "TemperatureIndoorAir": 24.0, "ModulatingPowerSignal": -0.8, "RequestedPartLoadRatio": 1.0}
-    free = step.run(inputs)
+    conditions = {"TemperatureOutside": 30.0, "TemperatureIndoorAir": 24.0, "RequestedPartLoadRatio": 1.0}
+    before = step.run({**conditions, "ModulatingPowerSignal": -0.8})
     simulate = unit.i_simulate
     monkeypatch.setattr(unit, "i_simulate", lambda timestep, stsv, _force: simulate(timestep, stsv, True))
-    assert step.run(inputs) == free
+    forced = step.run({**conditions, "ModulatingPowerSignal": -0.65})
+    assert forced == Units.step(Units.with_points(), **conditions, ModulatingPowerSignal=-0.65) != before
 
 
 @pytest.mark.base
 def test_a_unit_without_heating_points_cannot_heat() -> None:
-    """It publishes 0 W as its greatest heating power, and its cooling power and minimum share whether it runs or not."""
-    values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=30.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=0.0)
+    """Asked to heat at full power it moves no heat and draws no electricity, and it publishes 0 W as its greatest heating power."""
+    values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=5.0, TemperatureIndoorAir=18.0, ModulatingPowerSignal=1.0)
+    assert values[AirConditioner.ThermalPowerDelivered] == values[AirConditioner.ElectricalPowerConsumption] == 0.0
     assert values[AirConditioner.GreatestHeatingPowerInWatt] == 0.0
     assert values[AirConditioner.GreatestCoolingPowerInWatt] == 2000.0
     assert values[AirConditioner.MinimumPowerShare] == 0.4
@@ -152,6 +159,25 @@ def test_an_unknown_catalogue_unit_is_refused_with_the_known_ones() -> None:
 
 
 @pytest.mark.base
+def test_a_scale_factor_multiplies_every_capacity_and_nothing_else() -> None:
+    """Half a unit has half of every capacity, cooling and heating, the efficiencies of the whole one and its minimum share."""
+    whole, half = (AirConditionerConfig.for_device("AirConditioner", "Daikin", "FTXZ35N/RXZ35N", scale_factor=factor) for factor in (1.0, 0.5))
+    for whole_points, half_points in ((whole.cooling_points, half.cooling_points), (whole.heating_points, half.heating_points)):
+        assert len(whole_points) == 3
+        assert half_points == [dataclasses.replace(point, capacity_in_watt=0.5 * point.capacity_in_watt) for point in whole_points]
+    assert half.minimum_power_share == whole.minimum_power_share
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("short_list", ["EER W/W", "COP W/W", "Heating capacity W"])
+def test_a_catalogue_row_with_a_missing_value_is_refused(short_list: str) -> None:
+    """A row whose lists are not equally long raises; without the check the unit would lose its last rating point unnoticed."""
+    row = utils.load_smart_appliance(AirConditionerConfig.CATALOGUE_NAME)[0]
+    with pytest.raises(ValueError, match="shorter|longer"):
+        AirConditionerConfig.of_catalogue_entry("AirConditioner", {**row, short_list: row[short_list][:-1]}, scale_factor=1.0)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(
     ("kind", "asset_class"),
     [
@@ -179,3 +205,13 @@ def test_the_minimum_lift_is_reported_once(monkeypatch: pytest.MonkeyPatch) -> N
     step.run({"TemperatureOutside": 10.0, **running})
     step.run({"TemperatureOutside": 10.0, **running})
     assert len(messages) == 1 and "8.00 K" in messages[0]
+
+
+@pytest.mark.base
+def test_a_temperature_that_is_not_a_number_reaches_the_results_without_a_warning_about_the_lift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The electricity is NaN, which the check of the results names; a warning that the minimum lift took effect would be wrong."""
+    messages: List[str] = []
+    monkeypatch.setattr(log, "warning", messages.append)
+    values = Units.step(Units.with_points(), TemperatureOutside=math.nan, TemperatureIndoorAir=24.0, ModulatingPowerSignal=-1.0)
+    assert math.isnan(values[AirConditioner.ElectricalPowerConsumption])
+    assert not messages

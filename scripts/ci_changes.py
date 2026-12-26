@@ -10,9 +10,10 @@ ensures GitHub always registers every workflow and its summary/gate jobs as comp
 branch-protection required checks never stall in ``Expected``. Those always-on ``changes`` and
 ``discover`` jobs plus the golden summaries are about ten lightweight gate jobs on a pull request;
 a metadata-only pull request (for example root or roadmap Markdown, ``.github`` Markdown, or beads)
-runs only those ~10 gate jobs and zero heavy jobs: no simulations, tests, or linters. ``docs/**``
-still starts the Sphinx docs build, and ``system_docs/**`` still starts the pytest matrix because
-tests read those documents.
+runs only those ~10 gate jobs and no simulations or linters. ``docs/**`` still starts the Sphinx docs build.
+The workflow ``tests (pants)`` does not ask this script: it runs on every pull request and takes from its
+cache what a change cannot affect. ``run_tests`` decides about ``tests.yml``, which runs only for a pull
+request from a fork; there ``system_docs/**`` starts the tests, because some of them read those documents.
 """
 
 from __future__ import annotations

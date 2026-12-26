@@ -284,6 +284,11 @@ states `faces` (`measure.option.missing` without). A record's `used_area_in_perc
 power is stated), nor has a face's `shading_losses_in_percent` (bead hisim-8ik8). `photovoltaic_system: {}` on the
 building is one array sized by HiSim's roof-area law, `approximated`.
 
+**A condition alone is no measure.** A planned measure that states only its `condition`, with or without an
+`installation_year`, is refused (`measure.option.missing` at `package.measures[i].options`): it can mean servicing the
+device or buying a new one, and HiSim does not calculate servicing. State what is installed, such as a type or a size,
+or leave the measure out. `facade_surface` is a repair itself and may state its condition alone.
+
 **The face checks.** A record names a face by `azimuth_in_degree` and `tilt_in_degree` together; HiSim refuses what
 makes that lookup fail, loses an array or leaves a collector's area unknowable (`request.FaceRecords`), on the building's
 records and a plan's alike: two roof faces facing one way, a record naming a face the roof does not list, two

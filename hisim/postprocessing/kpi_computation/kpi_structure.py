@@ -365,7 +365,7 @@ class KpiEntry:
     same name, and its entry carries ``source`` (:class:`KpiSource`, an object with the fields
     ``import``, ``instance``, ``path``, ``member``, ``assembly``, ``name``, ``display_name``,
     ``label``). A
-    **derived KPI** (the General tag, the meter-derived cost totals, district totals) is keyed by
+    **derived KPI** (the General tag, district totals) is keyed by
     its bare name and carries ``"source": null``. A key's shape is fixed by its producer, never by
     who else is present, and readers filter on ``source.*`` rather than splitting keys
     (:class:`~hisim.postprocessing.kpi_computation.kpi_address.KpiFinder`). Before and after, for

@@ -118,7 +118,7 @@ def _build_config(nom_load: float = 987.0) -> generic_electrolyzer_h2.Electrolyz
         nom_load: nominal electrical load in kW.
 
     Returns:
-        ElectrolyzerConfig: the HTecME450 PEM configuration at that rating, cost fields unset.
+        ElectrolyzerConfig: the HTecME450 PEM configuration at that rating.
     """
     return generic_electrolyzer_h2.ElectrolyzerConfig(
         component_id=ComponentID(name="HTecME450"),

@@ -172,6 +172,7 @@ class BuildingConfig(ConfigBase):
         refused at configuration construction.
 
         Raises:
+            TypeError: If the description is no :class:`BuildingDescription`, for example a dictionary.
             ValueError: If both or neither of ``building_code`` and ``description`` are set, a field of the TABULA
                 building specification is set beside a description, the heat capacity class beside a code is not
                 one of the five, the apartment override is not a whole number, ``technical_room_location`` is
@@ -185,6 +186,11 @@ class BuildingConfig(ConfigBase):
                 f"(an explicit building), not {'both' if self.description is not None else 'neither'}."
             )
         if self.description is not None:
+            if not isinstance(self.description, BuildingDescription):
+                raise TypeError(
+                    f"The building {name!r} has a description of type {type(self.description).__name__}, which must be a "
+                    "BuildingDescription; BuildingDescription.from_dict builds one from a dictionary."
+                )
             stated = [field for field in ("building_heat_capacity_class", *self.TABULA_OVERRIDE_FIELDS) if getattr(self, field) is not None]
             if stated:
                 raise ValueError(

@@ -202,6 +202,12 @@ class TestTheConfigurationRefuses:
         with pytest.raises(ValueError, match="'very light', 'light', 'medium', 'heavy', 'very heavy'"):
             BuildingConfig(component_id=ComponentID("Building"), building_code=CODE, building_heat_capacity_class=heat_capacity_class)
 
+    @pytest.mark.parametrize("description", [_hand_written().to_dict(), "a house"], ids=["dict", "text"])  # type: ignore[attr-defined]
+    def test_a_description_that_is_no_building_description(self, description: Any) -> None:
+        """A dictionary would only fail later, inside the model parameters, so it is refused here with its type."""
+        with pytest.raises(TypeError, match=rf"description of type {type(description).__name__}, which must be a BuildingDescription"):
+            BuildingConfig(component_id=ComponentID("Building"), description=description)
+
     def test_a_tabula_derivation_of_an_explicit_building(self) -> None:
         """An explicit building has no row, so the TABULA building derivation refuses it instead of failing inside."""
         with pytest.raises(ValueError, match="names no TABULA code"):

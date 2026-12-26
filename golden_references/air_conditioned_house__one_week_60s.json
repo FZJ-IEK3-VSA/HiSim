@@ -12,7 +12,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "kWh",
-    "value": 79.0
+    "value": 74.1
   },
   "BUI1.Air Conditioner.Thermal energy delivered - cooling (AirConditioner)": {
     "building": "BUI1",
@@ -366,7 +366,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 4.60072997355238
+    "value": 4.559399744527582
   },
   "BUI1.Electricity Meter.Max power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -396,7 +396,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.5561744473602719
+    "value": 0.5375774023117087
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -411,7 +411,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.4546699642800018
+    "value": 0.4655463054149325
   },
   "BUI1.Electricity Meter.Min power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -456,7 +456,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 93.43730715652568
+    "value": 90.31300358836705
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -471,7 +471,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 76.38455399904029
+    "value": 78.21177930970866
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",
@@ -479,7 +479,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 76.3845539990403
+    "value": 78.21177930970866
   },
   "BUI1.General.PV production": {
     "building": "BUI1",
@@ -495,7 +495,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 93.43730715652568
+    "value": 90.31300358836705
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -511,7 +511,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 87.60318512876287
+    "value": 90.87430163696395
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -527,7 +527,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 87.60318512876287
+    "value": 90.87430163696395
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -535,7 +535,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 67.92598169861611
+    "value": 68.10626842613999
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -543,7 +543,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 44.12022947371684
+    "value": 42.293004163048465
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -551,7 +551,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 36.612844903116425
+    "value": 35.0965355434291
   },
   "BUI1.General.Self-consumption rate of electricity": {
     "building": "BUI1",
@@ -559,7 +559,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 36.61284490311642
+    "value": 35.096535543429084
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -567,7 +567,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 32.07401830138389
+    "value": 31.89373157386001
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -575,7 +575,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 32.074018301383894
+    "value": 31.893731573860013
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -583,7 +583,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 137.5575366302425
+    "value": 132.60600775141552
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -599,7 +599,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 32.07
+    "value": 31.89
   },
   "BUI1.General.Windturbine production": {
     "building": "BUI1",

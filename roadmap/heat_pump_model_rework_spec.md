@@ -290,8 +290,22 @@ point; the result cache stays.
     hot-water heat over electricity from 2.872 to 2.848 (−0.84 %). Because the energy manager now sees the loss,
     its dispatch moves slightly: the starts go from 584 to 581 at 60 s and from 529 to 530 at 900 s, and 0.36 kWh
     (2.2 %) of the 16.26 kWh owed at 60 s is dropped, 0.85 kWh (5.8 %) of 14.75 kWh at 900 s.
-  * **Follow-up.** Bead hisim-start-up-power-profile-1b4b models the start phase itself (at least the hold power, at
-    most full load, reduced heat) and replaces this capped booking.
+  * **Replaced by physical start-up power profile and thermal ramp (2026-12-26, bead hisim-start-up-power-profile-1b4b, superseding hisim-compressor-warm-up-source-8c3e).**
+    The provisional 60 s equivalent loss time (`En14825Cycling.START_UP_LOSS_TIME_IN_SECONDS`) and the capped
+    carry-over queue (`StartUpLossLedger`) with its dropped remainder are removed and replaced by
+    `StartUpProfile` and `StartUpPhaseState` in `hisim/components/more_advanced_heat_pump/cycling.py`:
+    * During the initial hold phase (`t < t_hold = 60 s` for both `INVERTER` and `ON_OFF`), the compressor draws
+      `P_el(t) = min(P_full, max(f_hold · P_full, P_cmd))` with `f_hold = 0.50` for `INVERTER` (IEA HPT Annex 57
+      Task 3 report §2.5.4 fixed higher-frequency start-up phase, e.g. 40 Hz; Panasonic inverter compressor manual
+      50–70 rps for ~1 min for oil return; Danfoss VZH / CDS303 ~50 rps initial speed) and `f_hold = 1.0` for
+      `ON_OFF` (Uhlmann & Bertsch 2012, *Int. J. Refrig.* 35(8):2138–2149; O'Neal & Katipamula 1991; Henderson &
+      Rengarajan 1996). After `t_hold` it draws `P_cmd`.
+    * Simultaneously, delivered heat rises along `1 - exp(-t / tau_th)` with `tau_th = 120 s` (Garde et al. 1997,
+      CLIMA 2000, arXiv:1212.5665; O'Neal & Katipamula 1991; Uhlmann & Bertsch 2012; Qiao & Laughman 2023, MERL
+      TR2023-127, rise time 168–723 s) over the 600 s (`5 · tau_th`) start-up window.
+    * The start-up excess electricity `P_el(t) - P_cmd · (1 - exp(-t / tau_th))` never raises compressor draw above
+      `P_full`, telescopes analytically between 60 s and 900 s / 3600 s, closes the energy balance via
+      `StartUpLossPowerInWatt`, and resets immediately on a stop with zero carry-over and zero dropped remainder.
 * Verified against the certified A12 points (§5).
 
 ### 3.3 Step (c): humidity and defrost (children .6 and .3)
@@ -583,14 +597,12 @@ questions stay here with their answers, so a reader of an earlier draft finds wh
   *As built (2026-12-13):* 60 s of the step's full-load electricity per compressor start, provisional until a
   sourced warm-up time replaces the assumed 10 min / 10 min test cycle (§3.2, bead
   hisim-compressor-warm-up-source-8c3e).
-  *Amended (2026-12-14):* a start never draws more than full load. The compressor's running draw plus the booked loss
-  stays at or below the step's full-load electricity of its mode; the remainder carries over into the next running
-  steps, and what is still pending at a stop is dropped (2.2 % of the created energy in the full year at 60 s,
-  5.8 % at 900 s). Reason: the July-week peak at 60 s rose from 0.21 to 2.33 kW from a full-load hot-water start
-  that drew twice its full load. Sources: MERL TR2023-127; IEA HPT Annex 57 Task 3 report §2.5.4; the Panasonic
-  inverter compressor manual's 1 min hold at 50-70 rps (§3.2). Bead hisim-start-up-power-profile-1b4b models the
-  start phase itself. The booked loss is part of the per-mode electricity of the start's mode, so the energy
-  manager, the meter, the SPF and the per-mode KPIs count it once (§3.2, bead hisim-start-up-loss-spf-5e4b).
+  *Replaced (2026-12-26, bead hisim-start-up-power-profile-1b4b, superseding hisim-compressor-warm-up-source-8c3e):*
+  the provisional 60 s `t_start_loss` and `StartUpLossLedger` carry-over queue are removed and replaced by
+  `StartUpProfile` / `StartUpPhaseState` (§3.2): during the first 60 s the compressor draws
+  `min(P_full, max(f_hold · P_full, P_cmd))` (`f_hold = 0.50` inverter, `1.0` on/off) while heat rises with
+  `tau_th = 120 s` over the 600 s window; fine and coarse steps integrate the same analytical profile with zero
+  carry-over across stops.
 * **Q8 — Brine.** The pooled brine fit gains little (10.0 → 9.6 %) and its hot-water COP is +13 % against EN 16147
   (29 units). Keep the pooled brine fit, or wait for step b's Cdh before judging?
   *Decided (decision 16):* keep the pooled brine fit now; re-judge after step b's cycling term.

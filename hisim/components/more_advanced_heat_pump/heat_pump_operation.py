@@ -253,6 +253,9 @@ class HeatPumpOperation:
     #: Optional brine-pump electricity attributed to cooling in a coarse step that runs both hot water and cooling,
     #: in W; ``None`` for a single-mode step (where cooling owns the whole brine-pump draw while ``cools`` is True).
     electrical_power_brine_pump_for_cooling_in_watt: Optional[float] = None
+    #: Fraction of the step the compressor actually runs, in ``[0, 1]`` (1 for continuous running, cycling or
+    #: part-load share below it, 0 when the compressor is off or in passive cooling).
+    compressor_running_share: float = 0.0
 
     @property
     def brine_pump_electrical_power_for_cooling_in_watt(self) -> float:
@@ -410,6 +413,7 @@ class HeatPumpOperation:
             mass_flow_hot_water_in_kg_per_second=0.0,
             cools=False,
             defrost_heat_to_ambient_in_watt=0.0,
+            compressor_running_share=heating.compressor_running_share,
         )
 
     @staticmethod
@@ -442,6 +446,7 @@ class HeatPumpOperation:
             mass_flow_hot_water_in_kg_per_second=heating.mass_flow_in_kg_per_second,
             cools=False,
             defrost_heat_to_ambient_in_watt=0.0,
+            compressor_running_share=heating.compressor_running_share,
         )
 
     @staticmethod
@@ -455,6 +460,7 @@ class HeatPumpOperation:
         eer: float,
         outlet_temperature_in_celsius: float,
         mass_flow_in_kg_per_second: float,
+        compressor_running_share: float = 0.0,
     ) -> "HeatPumpOperation":
         """Return a step that cools the building through the space-heating circuit; the hot water idles."""
         return HeatPumpOperation(
@@ -473,6 +479,7 @@ class HeatPumpOperation:
             mass_flow_hot_water_in_kg_per_second=0.0,
             cools=True,
             defrost_heat_to_ambient_in_watt=0.0,
+            compressor_running_share=compressor_running_share,
         )
 
     @staticmethod
@@ -504,6 +511,9 @@ class HeatPumpOperation:
             cools=True,
             defrost_heat_to_ambient_in_watt=hot_water.defrost_heat_to_ambient_in_watt,
             electrical_power_brine_pump_for_cooling_in_watt=cooling.electrical_power_brine_pump_in_watt,
+            compressor_running_share=min(
+                hot_water.compressor_running_share + cooling.compressor_running_share, 1.0
+            ),
         )
 
     @staticmethod

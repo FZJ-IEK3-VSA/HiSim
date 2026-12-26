@@ -16,7 +16,7 @@ import pytest
 
 from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
-from hisim.components.more_advanced_heat_pump.cycling import StartUpLossLedger
+from hisim.components.more_advanced_heat_pump.cycling import StartUpPhaseState
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
@@ -833,17 +833,17 @@ class TestTheMachine:
         assert defrost_steps > 0
         assert set(counters) == {0.0}
 
-    def test_the_start_up_loss_stays_within_the_full_load_less_the_defrost_draw(self) -> None:
-        """A defrost is no start, but its electricity is compressor draw: a pending loss books only the headroom above it."""
+    def test_a_defrost_step_does_not_book_start_up_excess_or_exceed_full_load(self) -> None:
+        """A reverse-cycle defrost is no start: even during an active start-up phase it books 0 excess and stays below full load."""
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
         steady.heat_pump.state.defrost = DefrostState(2.0, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
-        steady.heat_pump.state.start_up_loss = StartUpLossLedger(pending=((1.0, 1.0e6),))
+        steady.heat_pump.state.start_up_phase = StartUpPhaseState(active=True, elapsed_seconds=60.0)
         _, defrost_electricity_in_watt = AirSourceDefrost.defrost_rates_in_watt(coil_heat_in_joule=Air.A2_EVENT_COIL_HEAT_IN_JOULE)
         outputs = steady.step()
         full_load_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt]
-        booked_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
-        assert booked_in_watt == pytest.approx(full_load_in_watt - defrost_electricity_in_watt, rel=1e-9)
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(full_load_in_watt, rel=1e-9)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == 0.0
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(defrost_electricity_in_watt, rel=1e-9)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] <= full_load_in_watt
         assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 0.0
 
     def test_a_brine_machine_never_defrosts_and_its_answers_are_bit_identical(self) -> None:

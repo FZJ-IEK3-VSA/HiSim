@@ -3,8 +3,8 @@
 Second of the three data/integration test files (split per the PR-3 review's 500-line rule):
 strict spot-series CSV parsing (review finding 25), the validation harness's gap findings,
 the `lifecycle_costs.json` serialization round-trip, and variant comparison. The data-layer
-resolution tests are in `test_economics_data_and_integration.py`; the CLI and the parity
-harness are in `test_economics_cli_and_parity.py`.
+resolution tests are in `test_economics_data_and_integration.py`; the CLI is in
+`test_economics_cli.py`.
 """
 
 import os
@@ -346,8 +346,8 @@ class TestSerializationRoundtrip:
         from dataclasses import replace
 
         from hisim.config import ComponentID, DisplayConfig
-        from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
         from hisim.contracts.kpi_structure import KpiAddressStep, KpiSource
+        from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
 
         source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig(pretty_name="Heat pump"))
         write_inputs(replace(self._inputs(), component_sources={"HeatPump": source}), str(tmp_path))
@@ -386,8 +386,8 @@ class TestSerializationRoundtrip:
         from dataclasses import replace
 
         from hisim.config import ComponentID, DisplayConfig
-        from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
         from hisim.contracts.kpi_structure import KpiSource
+        from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
 
         source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig(pretty_name="Heat pump"))
         write_inputs(replace(self._inputs(), component_sources={"HeatPump": source}), str(tmp_path))

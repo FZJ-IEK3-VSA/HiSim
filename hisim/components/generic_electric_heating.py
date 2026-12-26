@@ -1,6 +1,5 @@
 """Electric Heating Module."""
 
-# Owned
 import logging
 import math
 from dataclasses import dataclass, field
@@ -14,10 +13,10 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
 from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, is_auto, preset, sized_field
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
-from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump
 
@@ -122,8 +121,8 @@ class ElectricHeatingConfig(ConfigBase):
     def preset_resistive(cls, name: str) -> "ElectricHeatingConfig":
         """Resistive electric heating, scaled to the building it heats.
 
-        The field defaults are that appliance: every watt drawn becomes a watt of heat, space
-        heating only, and the investment costs left to the cost database. What the preset does
+        The field defaults are that appliance: every watt drawn becomes a watt of heat, for space
+        heating only. What the preset does
         not fix is how large the appliance is: ``maximum_electric_power_w`` stays ``AUTO`` so
         that it is copied from the building's heating load.
 

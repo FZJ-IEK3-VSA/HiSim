@@ -2,28 +2,31 @@
 
 Part of the ``hisim.components.building`` package split (see the package ``__init__``
 for the layout and the physics references: EPISCOPE/TABULA, RC_BuildingSimulator,
-EN ISO 13790). Holds the ``Building`` component together with its ``BuildingState``,
-moved verbatim from the former single-module ``building.py``.
+EN ISO 13790). Holds the ``Building`` component; the state it carries between two time
+steps is ``BuildingState`` in ``state.py``.
 """
 
 import math
-from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
+from types import MappingProxyType
+from typing import Any, ClassVar, List, Mapping, NamedTuple, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
 
 from hisim import component as cp, loadtypes as lt, log, utils
+from hisim.components.building.air_conditioner_ports import BuildingAirConditionerPorts
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.information import BuildingInformation
+from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.building.rc_network import BuildingRcNetwork
+from hisim.components.building.state import BuildingState
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import DisplayConfig
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, StatisticTag
-from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 
@@ -84,58 +87,7 @@ class HeatingSeasonComfort(NamedTuple):
     fifth_percentile_air_temperature_in_celsius: Optional[float]
 
 
-class BuildingState:
-    """BuildingState class."""
-
-    def __init__(
-        self,
-        *,
-        thermal_mass_temperature_in_celsius: float,
-        thermal_capacitance_in_joule_per_kelvin: float,
-        indoor_air_temperature_in_celsius: float,
-        windows_are_open: bool = False,
-    ) -> None:
-        """Construct all the neccessary attributes for the BuildingState object.
-
-        The two temperatures and the windows are the values the state carries from one step into the next. At the start
-        of a step they are the values the previous step ended at (on the first step the configured initial temperature
-        and shut windows); ``Building.i_simulate`` replaces them with this step's values, which the next step then
-        starts from.
-
-        Args:
-            thermal_mass_temperature_in_celsius: The thermal mass temperature the state carries into the next step,
-                in °C.
-            thermal_capacitance_in_joule_per_kelvin: The thermal mass's heat capacity, in J/K.
-            indoor_air_temperature_in_celsius: The indoor air temperature the state carries into the next step, in °C.
-            windows_are_open: Whether the occupants leave the windows open into the next step.
-        """
-        # this is labeled as t_m in the paper [1] (** Check header)
-        self.thermal_mass_temperature_in_celsius: float = thermal_mass_temperature_in_celsius
-        self.indoor_air_temperature_in_celsius: float = indoor_air_temperature_in_celsius
-        self.windows_are_open: bool = windows_are_open
-
-        # this is labeled as c_m in the paper [1] (** Check header)
-        self.thermal_capacitance_in_joule_per_kelvin: float = thermal_capacitance_in_joule_per_kelvin
-
-    def calc_stored_thermal_power_in_watt(
-        self,
-    ) -> float:
-        """Calculate the thermal power stored by the thermal mass per second."""
-        return (self.thermal_mass_temperature_in_celsius * self.thermal_capacitance_in_joule_per_kelvin) / 3600
-
-    def self_copy(
-        self,
-    ) -> "BuildingState":
-        """Copy the Building State."""
-        return BuildingState(
-            thermal_mass_temperature_in_celsius=self.thermal_mass_temperature_in_celsius,
-            thermal_capacitance_in_joule_per_kelvin=self.thermal_capacitance_in_joule_per_kelvin,
-            indoor_air_temperature_in_celsius=self.indoor_air_temperature_in_celsius,
-            windows_are_open=self.windows_are_open,
-        )
-
-
-class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
+class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, BuildingAirConditionerPorts):
     """Building class.
 
     This class calculates the thermal behaviour of the building based on the RC Simulator (** paper [1]) and the EN ISO 13790 norm (see header).
@@ -153,9 +105,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
     Parameters
     ----------
-    building_code :str
-        Code reference to a specific residence typology list in EPISCOPE/TABULA database
-    building_heat_capacity_class: str
+    building_code : Optional[str]
+        Code reference to a specific residence typology list in EPISCOPE/TABULA database; None for an
+        explicit building, which states its description instead
+    building_heat_capacity_class: Optional[str]
         Heat capacity of residence defined using one of the following terms:
             - very light
             - light
@@ -171,7 +124,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
-    # Inputs -> heating device
+    # Inputs -> heating and cooling devices
     ThermalPowerDelivered = "ThermalPowerDelivered"
     ThermalPowerCHP = "ThermalPowerCHP"
     #: The space heating the building receives, in W, >= 0: an energy port that books the heating direction of the
@@ -198,7 +151,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     # Inputs -> room thermostat. The building reads the room band of its RoomThermostat (L2); with the heating curve's
     # HeatingSeason below, one of the two L2 signals that reach a physics component, an exception listed in
     # system_docs/component_design_principles.md §A: the configured band for its window rule, report and comfort KPIs,
-    # the effective band for its theoretical demand.
+    # the effective band for its theoretical demand, and its heating set point also for how far the occupants air.
     SetHeatingTemperatureInCelsius = "SetHeatingTemperatureInCelsius"
     SetCoolingTemperatureInCelsius = "SetCoolingTemperatureInCelsius"
     EffectiveSetHeatingTemperatureInCelsius = "EffectiveSetHeatingTemperatureInCelsius"
@@ -206,8 +159,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
     # Inputs -> heating curve
     #: 1 on a day of the heating season, else 0: the heating curve's daily signal. The theoretical demand heats only in
-    #: the heating season and cools only outside it, and the occupants open the windows only outside it, so every
-    #: building reads it (mandatory). An L2 signal into physics, under the same listed exception as the room band.
+    #: the heating season and cools only outside it, and the occupants leave the cooling to a cooling device outside
+    #: it, so every building reads it (mandatory). An L2 signal into physics, under the same listed exception as the room band.
     HeatingSeason = "HeatingSeason"
 
     # Outputs
@@ -233,6 +186,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     SetHeatingTemperatureOfStepInCelsius = "SetHeatingTemperatureOfStepInCelsius"
     TotalThermalPowerToResidence = "TotalThermalPowerToResidence"
     SolarGainThroughWindows = "SolarGainThroughWindows"
+    #: The solar radiation the walls and the roof absorb and pass inside, in W: the first term of ISO 13790 Eq. 44.
+    SolarGainThroughOpaqueElementsInWatt = "SolarGainThroughOpaqueElementsInWatt"
     InternalHeatGainsFromOccupancy = "InternalHeatGainsFromOccupancy"
     TheoreticalThermalBuildingDemand = "TheoreticalThermalBuildingDemand"
     TheoreticalThermalEnergyBuildingDemand = "TheoreticalThermalEnergyBuildingDemand"
@@ -258,6 +213,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     TransmissionLossWindowsAndDoorsInWatt = "TransmissionLossWindowsAndDoorsInWatt"
     TransmissionLossOpaqueInWatt = "TransmissionLossOpaqueInWatt"
     GainsLostThroughWindowsInWatt = "GainsLostThroughWindowsInWatt"
+    #: The heat the walls, roof, windows and door radiate to the sky, in W: the second term of ISO 13790 Eq. 44, one
+    #: number for the run.
+    SkyRadiationLossInWatt = "SkyRadiationLossInWatt"
     ThermalMassStoredEnergyIncreaseInWattHour = "ThermalMassStoredEnergyIncreaseInWattHour"
 
     #: The indoor air temperature above which a summer hour counts as overheating: the limit of
@@ -275,6 +233,15 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     )
     OVERHEATING_DEGREE_HOURS_KPI = (
         f"Degree-hours of building indoor air temperature above {OVERHEATING_THRESHOLD_IN_CELSIUS:.1f} Celsius"
+    )
+    #: The outputs whose energy over the run is a KPI, and its name.
+    ANNUAL_ENERGY_KPIS: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            SolarGainThroughWindows: "Solar energy gains",
+            SolarGainThroughOpaqueElementsInWatt: "Solar energy gains through opaque elements",
+            InternalHeatGainsFromOccupancy: "Internal energy gains",
+            SkyRadiationLossInWatt: "Sky radiation losses",
+        }
     )
     #: The unit the Building publishes every degree-hour KPI in.
     DEGREE_HOURS_UNIT = "°C*h"
@@ -352,18 +319,18 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         self.set_heating_temperature_in_celsius: float = math.nan
         self.set_cooling_temperature_in_celsius: float = math.nan
 
-        #: The solar gains through the windows over the run's window, a reference to the calculation's prepared
-        #: result. Set in :meth:`i_prepare_simulation`.
+        #: The solar gains through the windows and the opaque elements over the run's window, a reference to the
+        #: calculation's prepared result. Set in :meth:`i_prepare_simulation`.
         self.solar_gain_series: SolarGainSeries
         #: Whether the first simulated timestep has checked the internal-heat-gain inputs yet; see
         #: :meth:`warn_about_unconnected_internal_heat_gains`.
         self.internal_heat_gain_inputs_checked: bool = False
 
-        self.my_building_information = BuildingInformation(
+        self.model_parameters = BuildingModelParameters(
             config=self.buildingconfig,
         )
         #: The floor's transmission adjustment factor b, dimensionless, from which the cellar temperature follows.
-        self.floor_adjustment_factor: float = self.my_building_information.element_values()["floor"].adjustment_factor
+        self.floor_adjustment_factor: float = self.model_parameters.element_values()["floor"].adjustment_factor
         # The cellar temperature refuses a factor outside [0, 1]; evaluating it once here refuses it when the building
         # is built rather than in its first step.
         self.unheated_cellar_temperature_in_celsius(
@@ -379,7 +346,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
         self.state: BuildingState = BuildingState(
             thermal_mass_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
-            thermal_capacitance_in_joule_per_kelvin=self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
             indoor_air_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
         )
         self.previous_state = self.state.self_copy()
@@ -388,18 +354,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         # Input channels
 
         self.thermal_power_delivered_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.ThermalPowerDelivered,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            False,
+            self.component_name, self.ThermalPowerDelivered, lt.LoadTypes.HEATING, lt.Units.WATT, False
         )
         self.thermal_power_chp_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.ThermalPowerCHP,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            False,
+            self.component_name, self.ThermalPowerCHP, lt.LoadTypes.HEATING, lt.Units.WATT, False,
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         )
         # The two directions of the signed ThermalPowerDelivered above, each >= 0, read from the device that feeds it,
@@ -422,6 +380,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             False,
             energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
         )
+        self.add_air_conditioner_inputs()
         self.altitude_channel: cp.ComponentInput = self.add_input(
             self.component_name,
             self.Altitude,
@@ -566,7 +525,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             self.TotalThermalPowerToResidence,
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
-            output_description=f"here a description for {self.TotalThermalPowerToResidence} will follow.",
+            output_description=(
+                "The heat the heated zone receives, in W: the internal gains, the net solar gains (through the windows "
+                "and the opaque elements less the heat radiated to the sky) and the thermal power delivered."
+            ),
         )
         self.solar_gain_through_windows_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -574,6 +536,19 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
             output_description="The solar heat gain through the windows, in W: the sun's heat entering the heated zone.",
+            energy_port=EnergyPort(
+                lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SOLAR, environment=lt.EnvironmentNode.SOLAR
+            ),
+        )
+        self.solar_gain_through_opaque_elements_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.SolarGainThroughOpaqueElementsInWatt,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description=(
+                "The solar radiation the walls and the roof absorb and pass into the heated zone, in W: F_sh times "
+                "alpha R_se U A times the irradiance on each sky-facing surface (ISO 13790 Eq. 44 and 46)."
+            ),
             energy_port=EnergyPort(
                 lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SOLAR, environment=lt.EnvironmentNode.SOLAR
             ),
@@ -712,80 +687,71 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         self.add_default_connections(self.get_default_connections_from_lpg_household())
         self.add_default_connections(self.get_default_connections_from_hds())
         self.add_default_connections(self.get_default_connections_from_electric_heater())
-        self.add_default_connections(self.get_default_connections_from_simple_air_conditioner())
+        self.add_air_conditioner_default_connections()
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
+
+    def add_loss_output(self, field_name: str, output_description: str) -> cp.ComponentOutput:
+        """Add one output that states a heat flow out of the heated zone, in W, with the energy port of a loss.
+
+        For example, :attr:`VentilationLossInWatt` enters the zone's energy balance as room heat that leaves it.
+
+        Args:
+            field_name: The name of the output.
+            output_description: What the heat flow is, for the documentation of the outputs.
+        """
+        return self.add_output(
+            self.component_name, field_name, lt.LoadTypes.HEATING, lt.Units.WATT, output_description=output_description,
+            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+        )
 
     def add_energy_port_outputs(self) -> None:
         """Add the outputs that state the heated zone's losses and stored heat, each with its energy port.
 
         The heated zone receives the space heating its heating system delivers and gives a cooling device the heat it
         removes, both on input ports (:attr:`HeatReceivedInWatt`, ``SPACE_HEATING_HEAT``, and
-        :attr:`HeatRemovedByCoolingInWatt`, ``COOLING``), the heat of a CHP on its input :attr:`ThermalPowerCHP`, the
+        :attr:`HeatRemovedByCoolingInWatt` and :attr:`HeatRemovedByAirConditionerInWatt`, ``COOLING``), the heat of a CHP on its input :attr:`ThermalPowerCHP`, the
         internal gains on its inputs :attr:`HeatingByResidents` and :attr:`HeatingByDevices` (``ROOM_HEAT``, from the
         occupancy) and on its dynamic inputs of the heat devices release into the heated zone (``ROOM_HEAT``) and the
-        sun's heat through the windows on its output :attr:`SolarGainThroughWindows` (``SOLAR``).
+        sun's heat through the windows and the opaque elements on its outputs :attr:`SolarGainThroughWindows` and
+        :attr:`SolarGainThroughOpaqueElementsInWatt` (``SOLAR``).
         The outputs added here are what it loses to the outside by ventilation, by transmission through windows and
-        doors and through the opaque elements, and through the share of the gains on the window surfaces, and what its
-        thermal mass stores (all ``ROOM_HEAT``). Every step of the 5R1C model closes over these ports to float
-        precision, provided the two port inputs read the two directions of the heat :attr:`ThermalPowerDelivered`
-        reads.
+        doors and through the opaque elements, through the share of the gains on the window surfaces and by radiation to
+        the sky, and what its thermal mass stores (all ``ROOM_HEAT``). Every step of the 5R1C model closes over these ports to float
+        precision, provided :attr:`HeatReceivedInWatt` and :attr:`HeatRemovedByCoolingInWatt` read the two directions of the
+        heat :attr:`ThermalPowerDelivered` reads.
         """
-        self.ventilation_loss_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.ventilation_loss_channel = self.add_loss_output(
             self.VentilationLossInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The heat the base ventilation carries from the indoor air to the outside, in W: H_ve times the indoor "
-                "air temperature of the model's solve minus the outside temperature; negative while the outside is warmer."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The heat the base ventilation carries from the indoor air to the outside, in W: H_ve times the indoor "
+            "air temperature of the model's solve minus the outside temperature; negative while the outside is warmer.",
         )
-        self.airing_loss_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.airing_loss_channel = self.add_loss_output(
             self.AiringLossInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The heat open windows carry from the indoor air to the outside, in W: the airing conductance times the "
-                "indoor air temperature of the model's solve minus the outside temperature; zero while the windows are "
-                "shut and negative while the outside is warmer."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The heat open windows carry from the indoor air to the outside, in W: the airing conductance times the "
+            "indoor air temperature of the model's solve minus the outside temperature; zero while the windows are "
+            "shut and negative while the outside is warmer.",
         )
-        self.transmission_loss_windows_and_doors_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.transmission_loss_windows_and_doors_channel = self.add_loss_output(
             self.TransmissionLossWindowsAndDoorsInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The heat that leaves through windows and doors, in W: H_tr_w times the internal surface temperature "
-                "minus the outside temperature; negative while the outside is warmer."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The heat that leaves through windows and doors, in W: H_tr_w times the internal surface temperature "
+            "minus the outside temperature; negative while the outside is warmer.",
         )
-        self.transmission_loss_opaque_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.transmission_loss_opaque_channel = self.add_loss_output(
             self.TransmissionLossOpaqueInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The heat that leaves through the opaque elements (walls, roof, floor), in W: H_tr_em times the step's "
-                "mean thermal mass temperature minus the outside temperature; negative while the outside is warmer."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The heat that leaves through the opaque elements (walls, roof, floor), in W: H_tr_em times the step's "
+            "mean thermal mass temperature minus the outside temperature; negative while the outside is warmer.",
         )
-        self.gains_lost_through_windows_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.gains_lost_through_windows_channel = self.add_loss_output(
             self.GainsLostThroughWindowsInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The share of the solar gains and of half the internal gains that ISO 13790's gain split gives to no "
-                "node, in W: the gains on the window surfaces, which leave through the windows."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The share of the solar gains and of half the internal gains that ISO 13790's gain split gives to no "
+            "node, in W: the gains on the window surfaces, which leave through the windows.",
+        )
+        self.sky_radiation_loss_channel = self.add_loss_output(
+            self.SkyRadiationLossInWatt,
+            "The heat the walls, roof, windows and door radiate to a sky colder than the outside air, in W: "
+            "F_r R_se U A h_r times the sky temperature difference, summed over the elements (ISO 13790 Eq. 44 and "
+            "47); positive and constant over the run.",
         )
         self.thermal_mass_stored_energy_increase_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -907,14 +873,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         ]
 
     @staticmethod
-    def get_default_connections_from_simple_air_conditioner() -> List[cp.ComponentConnection]:
-        """Get simple air conditioner default connections: the heat it draws from the room, <= 0 as delivered and >= 0 as removed."""
-        return [
-            cp.ComponentConnection(Building.ThermalPowerDelivered, "SimpleAirConditioner", "ThermalPowerDelivered"),
-            cp.ComponentConnection(Building.HeatRemovedByCoolingInWatt, "SimpleAirConditioner", "HeatDrawnForCoolingInWatt"),
-        ]
-
-    @staticmethod
     def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:
         """Return the default connection from the heating curve: the heating season it publishes.
 
@@ -1025,13 +983,13 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_delivered_channel)
-        # read before the CHP's heat is added, which would hide a small cooling
-        if thermal_power_delivered_in_watt < 0.0 and self.buildingconfig.enable_opening_windows:
-            raise ValueError(
-                f"A device cools {self.component_name!r} in timestep {timestep} although its occupants open the windows: set enable_opening_windows to false."
-            )
+        net_heat_of_air_conditioner_in_watt = self.net_heat_of_air_conditioner_in_watt(stsv)
+        # read before the heat of the CHP is added, which would hide a small cooling
+        if thermal_power_delivered_in_watt < 0.0 and self.buildingconfig.enable_opening_windows and not self.buildingconfig.heating_device_also_cools:
+            raise ValueError(f"The heating device of {self.component_name!r} cools in timestep {timestep} beside opening windows: set heating_device_also_cools to true.")
         if self.thermal_power_chp_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_chp_channel)
+        thermal_power_delivered_in_watt += net_heat_of_air_conditioner_in_watt
 
         previous_thermal_mass_temperature_in_celsius = self.state.thermal_mass_temperature_in_celsius
         indoor_air_temperature_at_start_of_step_in_celsius = self.state.indoor_air_temperature_in_celsius
@@ -1039,12 +997,14 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         # Performs calculations
         # item() gives a Python float, with which the step's arithmetic is faster than with a numpy scalar.
         solar_heat_gain_through_windows_in_watt = self.solar_gain_series.solar_gain_through_windows_in_watt.item(timestep)
+        solar_heat_gain_through_opaque_elements_in_watt = self.solar_gain_series.solar_gain_through_opaque_elements_in_watt.item(timestep)
+        solar_heat_gains_in_watt = self.net_solar_heat_gains_in_watt(
+            solar_heat_gain_through_windows_in_watt, solar_heat_gain_through_opaque_elements_in_watt
+        )
 
         # calc total thermal power to building from all heat sources
 
-        total_thermal_power_to_residence_in_watt = (
-            internal_heat_gains_in_watt + solar_heat_gain_through_windows_in_watt + thermal_power_delivered_in_watt
-        )
+        total_thermal_power_to_residence_in_watt = internal_heat_gains_in_watt + solar_heat_gains_in_watt + thermal_power_delivered_in_watt
 
         base_ventilation_conductance_in_watt_per_kelvin = self.thermal_conductance_by_ventilation_in_watt_per_kelvin
 
@@ -1055,7 +1015,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             return self.calc_crank_nicolson(
                 thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
                 internal_heat_gains_in_watt=internal_heat_gains_in_watt,
-                solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
+                solar_heat_gains_in_watt=solar_heat_gains_in_watt,
                 outside_temperature_in_celsius=temperature_outside_in_celsius,
                 thermal_mass_temperature_prev_in_celsius=previous_thermal_mass_temperature_in_celsius,
                 ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
@@ -1063,43 +1023,46 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
         # calc temperatures and heat flow rates with crank nicolson method from ISO 13790, here with shut windows
         step_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin)
+        air_temperature_with_shut_windows_in_celsius = step_result[2]
         window_open_share_of_step = 0.0
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
-        # the occupants may open the windows and, by default (``both_set_points_every_step=False``), which of the two
-        # set temperatures the theoretical demand holds.
+        # a cooling device may run and, by default (``both_set_points_every_step=False``), which of the two set
+        # temperatures the theoretical demand holds.
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
+        # The thermostat owns the room band and has already applied both L2 shifts to its effective set point.
+        set_heating_temperature_modified_in_celsius = stsv.get_input_value(self.effective_set_heating_temperature_channel)
 
-        # The decision reads the state the step starts from and signals no pass moves, so it is the same in every pass.
-        # The share follows this pass's heat flows; it is continuous in them, so the passes settle.
-        window_closing_temperature_in_celsius = self.buildingconfig.window_closing_temperature_in_celsius
+        # The decision reads the state the step starts from and signals, never this pass's heat flows, so no device flips it
+        # by reacting to the room. The share follows this pass's heat flows; it is continuous in them, so the passes settle.
+        aired_temperature_in_celsius = self.buildingconfig.aired_temperature_in_celsius(
+            is_heating_season, self.state.heated_up_to_in_celsius(is_heating_season, set_heating_temperature_modified_in_celsius)
+        )
         windows_are_open = self.buildingconfig.enable_opening_windows is True and self.occupants_have_the_windows_open(
             windows_were_open=self.state.windows_are_open,
-            is_heating_season=is_heating_season,
-            window_closing_temperature_in_celsius=window_closing_temperature_in_celsius,
+            a_device_may_cool=not is_heating_season and (self.has_air_conditioner() or self.buildingconfig.heating_device_also_cools),
+            aired_temperature_in_celsius=aired_temperature_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             indoor_air_temperature_in_celsius=indoor_air_temperature_at_start_of_step_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
         if windows_are_open:
-            fully_open_result = solve_step(
-                base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin
-            )
+            fully_open_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin)
+            air_temperature_with_open_windows_in_celsius = fully_open_result[2]
             window_open_share_of_step = self.window_open_share_of_step(
-                air_temperature_with_shut_windows_in_celsius=step_result[2],
-                air_temperature_with_open_windows_in_celsius=fully_open_result[2],
-                window_closing_temperature_in_celsius=window_closing_temperature_in_celsius,
+                air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
+                air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
+                window_closing_temperature_in_celsius=aired_temperature_in_celsius,
                 outside_temperature_in_celsius=temperature_outside_in_celsius,
             )
             if window_open_share_of_step == 1.0:
                 step_result = fully_open_result
             elif window_open_share_of_step > 0.0:
                 step_result = solve_step(
-                    base_ventilation_conductance_in_watt_per_kelvin
-                    + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
+                    base_ventilation_conductance_in_watt_per_kelvin + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
                 )
         airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
-        # The occupants leave the windows open for the next step while the room needs them to stay at the closing temperature.
+        # The occupants leave the windows open for the next step while the room needs them to stay at the aired temperature.
         self.state.windows_are_open = window_open_share_of_step > 0.0
 
         (
@@ -1123,17 +1086,14 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             thermal_mass_temperature_in_celsius=thermal_mass_average_bulk_temperature_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
             internal_heat_gains_in_watt=internal_heat_gains_in_watt,
-            solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
+            solar_heat_gains_in_watt=solar_heat_gains_in_watt,
             airing_conductance_in_watt_per_kelvin=airing_conductance_of_step_in_watt_per_kelvin,
         )
         thermal_mass_stored_energy_increase_in_watt_hour = (
-            self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+            self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
             * (next_thermal_mass_temperature_in_celsius - previous_thermal_mass_temperature_in_celsius)
             / SECONDS_PER_HOUR
         )
-
-        # The thermostat owns the room band and has already applied both L2 shifts to its effective set point.
-        set_heating_temperature_modified_in_celsius = stsv.get_input_value(self.effective_set_heating_temperature_channel)
 
         try:
             theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
@@ -1202,6 +1162,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         stsv.set_output_value(self.total_thermal_power_to_residence_channel, total_thermal_power_to_residence_in_watt)
 
         stsv.set_output_value(self.solar_gain_through_windows_channel, solar_heat_gain_through_windows_in_watt)
+        stsv.set_output_value(self.solar_gain_through_opaque_elements_channel, solar_heat_gain_through_opaque_elements_in_watt)
         stsv.set_output_value(
             self.internal_heat_gains_from_residents_and_devices_channel,
             internal_heat_gains_through_occupancy_in_watt + internal_heat_gains_through_devices_in_watt,
@@ -1254,6 +1215,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         stsv.set_output_value(self.transmission_loss_windows_and_doors_channel, heat_losses.windows_and_doors_in_watt)
         stsv.set_output_value(self.transmission_loss_opaque_channel, heat_losses.opaque_in_watt)
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
+        stsv.set_output_value(self.sky_radiation_loss_channel, self.model_parameters.sky_radiation_loss_in_watt)
         stsv.set_output_value(
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
         )
@@ -1345,8 +1307,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         cls,
         *,
         windows_were_open: bool,
-        is_heating_season: bool,
-        window_closing_temperature_in_celsius: float,
+        a_device_may_cool: bool,
+        aired_temperature_in_celsius: float,
         set_cooling_temperature_in_celsius: float,
         indoor_air_temperature_in_celsius: float,
         outside_temperature_in_celsius: float,
@@ -1354,21 +1316,24 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         """Return whether the occupants have the windows open in this step.
 
         They open them when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN` above the cooling set
-        temperature. Once open, the windows stay open below it too, as long as the previous step left them open
-        (:attr:`BuildingState.windows_are_open`). Open or not, they are shut in the heating season, when the outside
-        is not cooler than the room, and when the cooling set temperature does not lie above the closing temperature.
+        temperature and above the temperature they air down to. Once open, the windows stay open below it too, as long as the previous step left them open
+        (:attr:`BuildingState.windows_are_open`). Open or not, they are shut on a day a device may cool and when the outside
+        is not cooler than the room.
         For example, with a 22 °C closing temperature, a 25 °C cooling set temperature and 18 °C outside, the windows
-        open at 25.5 °C, are still open at 22 °C and do not open at 24 °C.
+        open at 25.5 °C, are still open at 22 °C and do not open at 24 °C. With a 20 °C cooling set temperature they open
+        above 22.01 °C.
 
-        The previous step leaves them open while the room would rise above the closing temperature with shut windows.
-        The room air itself cannot decide that: airing holds it at the closing temperature while the walls are still
-        warm, and shut windows would let it rise at once. Every argument is fixed when the step starts, so the answer
-        is the same in every pass of the step.
+        The previous step leaves them open while the room would rise above the aired temperature with shut windows.
+        The room air itself cannot decide that: airing holds it at the aired temperature while the walls are still
+        warm, and shut windows would let it rise at once. Every argument is fixed when the step starts or a signal,
+        so the room's own reaction to the heating or to the airing cannot flip the answer between the passes.
 
         Args:
             windows_were_open: Whether the previous step left the windows open.
-            is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
-            window_closing_temperature_in_celsius: The room air temperature the occupants air toward, in °C.
+            a_device_may_cool: Whether the house has a cooling device and the day is outside the heating season. In the
+                season such a device rests, and the occupants air as in any house.
+            aired_temperature_in_celsius: The room air temperature the occupants air down to in this step, in °C: the
+                configured closing temperature, or a higher one in the heating season.
             set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
             indoor_air_temperature_in_celsius: The indoor air temperature at the start of the step, in °C.
             outside_temperature_in_celsius: The outside temperature, in °C.
@@ -1377,12 +1342,11 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             True if the windows are open, provided the configuration enables opening them.
         """
         return (
-            not is_heating_season
-            and window_closing_temperature_in_celsius < set_cooling_temperature_in_celsius
+            not a_device_may_cool
             and outside_temperature_in_celsius < indoor_air_temperature_in_celsius
             and (
                 windows_were_open
-                or set_cooling_temperature_in_celsius < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
+                or max(set_cooling_temperature_in_celsius, aired_temperature_in_celsius) < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
             )
         )
 
@@ -1395,7 +1359,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     def i_prepare_simulation(
         self,
     ) -> None:
-        """Look the solar gains through the windows up in the calculation's prepared series.
+        """Look the solar gains through the windows and the opaque elements up in the calculation's prepared series.
 
         The preparation phase read or computed them before sizing (``BUILDING_SOLAR_GAIN_SERIES``,
         :class:`hisim.components.building.preparation.SolarGainsStep`). A building whose configuration did not pass the phase
@@ -1476,21 +1440,21 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             self.thermal_conductance_by_ventilation_in_watt_per_kelvin,
         ) = self.get_conductances()
         #: The ventilation conductance fully open windows add to the indoor air node, in W/K.
-        self.airing_conductance_in_watt_per_kelvin = self.my_building_information.ventilation_conductance_in_watt_per_kelvin(
+        self.airing_conductance_in_watt_per_kelvin = self.model_parameters.ventilation_conductance_in_watt_per_kelvin(
             self.AIRING_AIR_CHANGE_RATE_PER_HOUR
         )
         #: The share of the solar gains and of the internal gains' half not given to the air that ISO 13790's gain
         #: split (C.2, C.3) puts on no node, H_tr_w / (h_ms A_t), dimensionless: the gains on the window surfaces,
         #: which leave through the windows. About 0.8 % in the household twins.
         self.share_of_gains_lost_through_windows = self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin / (
-            self.my_building_information.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
-            * self.my_building_information.total_internal_surface_area_in_m2
+            self.model_parameters.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+            * self.model_parameters.total_internal_surface_area_in_m2
         )
 
         #: The area of all windows, added direction by direction, in m².
         self.total_scaled_windows_area = 0.0
-        for window_area_in_m2 in self.my_building_information.scaled_window_areas_in_m2:
-            self.total_scaled_windows_area += window_area_in_m2
+        for window in self.model_parameters.window_geometries():
+            self.total_scaled_windows_area += window.area_in_m2
 
     def __str__(
         self,
@@ -1514,7 +1478,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         """Write important variables to report."""
         lines = []
 
-        lines.append(f"Max Thermal Demand [W]: {self.my_building_information.max_thermal_building_demand_in_watt}")
+        lines.append(f"Max Thermal Demand [W]: {self.model_parameters.max_thermal_building_demand_in_watt}")
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Conductances:")
         lines.append("--------------------------------------------")
@@ -1538,28 +1502,28 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Construction:")
         lines.append("--------------------------------------------")
-        lines.append(f"Number of Apartments: {self.my_building_information.number_of_apartments}")
+        lines.append(f"Number of Apartments: {self.model_parameters.number_of_apartments}")
         lines.append(
-            f"Conditioned Floor Area (A_f) [m2]: {self.my_building_information.scaled_conditioned_floor_area_in_m2:.2f}"
+            f"Conditioned Floor Area (A_f) [m2]: {self.model_parameters.scaled_conditioned_floor_area_in_m2:.2f}"
         )
         lines.append(
-            f"Effective Mass Area (A_m), based on ISO 13790 [m2]: {self.my_building_information.effective_mass_area_in_m2:.2f}"
+            f"Effective Mass Area (A_m), based on ISO 13790 [m2]: {self.model_parameters.effective_mass_area_in_m2:.2f}"
         )
         lines.append(
-            f"Total Internal Surface Area, based on ISO 13790 (A_t) [m2]: {self.my_building_information.total_internal_surface_area_in_m2:.2f}"
+            f"Total Internal Surface Area, based on ISO 13790 (A_t) [m2]: {self.model_parameters.total_internal_surface_area_in_m2:.2f}"
         )
 
         lines.append(f"Total Window Area [m2]: {self.total_scaled_windows_area:.2f}")
         lines.append(f"Set heating temperature in celsius: {self.set_heating_temperature_in_celsius}")
         lines.append(f"Set cooling temperature in celsius: {self.set_cooling_temperature_in_celsius}")
-        lines.extend(self.my_building_information.tabula_report_lines)
+        lines.extend(self.model_parameters.tabula_report_lines + self.model_parameters.sky_radiation_report_lines)
 
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Capacitances:")
         lines.append("--------------------------------------------")
         lines.append(
             f"Floor Related Thermal Capacitance of Thermal Mass, based on ISO 13790 [Wh/m2.K]: "
-            f"{(self.my_building_information.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin):.2f}"
+            f"{(self.model_parameters.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin):.2f}"
         )
         return self.buildingconfig.get_string_dict() + lines
 
@@ -1578,7 +1542,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         contribute is emitted at most once.
         """
 
-        list_of_kpi_entries: List[KpiEntry] = self.get_building_kpis_from_building_information(
+        list_of_kpi_entries: List[KpiEntry] = self.get_building_kpis_from_model_parameters(
             list_of_kpi_entries=[]
         )
         lowered_heating_set_temperatures_in_celsius = self.lowered_heating_set_temperatures_in_celsius(
@@ -1752,7 +1716,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             ),
         )
 
-    def get_building_kpis_from_building_information(self, list_of_kpi_entries: List[KpiEntry]) -> List[KpiEntry]:
+    def get_building_kpis_from_model_parameters(self, list_of_kpi_entries: List[KpiEntry]) -> List[KpiEntry]:
         """Check building kpi values.
 
         Check for all timesteps and count the
@@ -1760,15 +1724,13 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         in order to verify if energy system provides enough heating and cooling.
         """
         # get heating load and heating ref temperature
-        heating_load_in_watt = self.my_building_information.max_thermal_building_demand_in_watt
+        heating_load_in_watt = self.model_parameters.max_thermal_building_demand_in_watt
         # get building area
-        scaled_conditioned_floor_area_in_m2 = self.my_building_information.scaled_conditioned_floor_area_in_m2
+        scaled_conditioned_floor_area_in_m2 = self.model_parameters.scaled_conditioned_floor_area_in_m2
         # get rooftop area
-        scaled_rooftop_area_in_m2 = self.my_building_information.roof_area_in_m2
+        scaled_rooftop_area_in_m2 = self.model_parameters.roof_area_in_m2
         # get specific heating load
         specific_heating_load_in_watt_per_m2 = heating_load_in_watt / scaled_conditioned_floor_area_in_m2
-        # get tabula ref value for heating demand per year
-        specific_heating_demand_per_year_tabula = self.my_building_information.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year
 
         # make kpi entries and append to list
         heating_load_in_watt_entry = KpiEntry(
@@ -1807,14 +1769,16 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         )
         list_of_kpi_entries.append(specific_heating_load_in_watt_per_m2_entry)
 
-        specific_heating_demand_ref_in_watt_per_m2_entry = KpiEntry(
-            name="Tabula reference energy need for heating",
-            unit="kWh/m2",
-            value=specific_heating_demand_per_year_tabula,
-            tag=KpiTagEnumClass.BUILDING,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(specific_heating_demand_ref_in_watt_per_m2_entry)
+        # An explicit building has no TABULA row, so no reference value to compare with.
+        if self.buildingconfig.building_code is not None:
+            specific_heating_demand_ref_in_watt_per_m2_entry = KpiEntry(
+                name="Tabula reference energy need for heating",
+                unit="kWh/m2",
+                value=self.model_parameters.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year,
+                tag=KpiTagEnumClass.BUILDING,
+                description=self.component_name,
+            )
+            list_of_kpi_entries.append(specific_heating_demand_ref_in_watt_per_m2_entry)
         return list_of_kpi_entries
 
     def get_building_temperature_deviation_from_set_temperatures(
@@ -1952,8 +1916,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         self, output: Any, index: int, postprocessing_results: pd.DataFrame, list_of_kpi_entries: List[KpiEntry]
     ) -> List[KpiEntry]:
         """Get KPIs for building outputs."""
-        energy_gains_from_solar_in_kilowatt_hour: Optional[float] = None
-        energy_gains_from_internal_in_kilowatt_hour: Optional[float] = None
         heating_demand_in_kilowatt_hour: Optional[float] = None
         cooling_demand_in_kilowatt_hour: Optional[float] = None
 
@@ -1984,34 +1946,18 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             )
             list_of_kpi_entries.append(cooling_demand_entry)
 
-        elif output.field_name == self.SolarGainThroughWindows:
-            solar_gains_values_in_watt = postprocessing_results.iloc[:, index]
-            # get energy from power
-            energy_gains_from_solar_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=solar_gains_values_in_watt, time_resolution_in_seconds=self.seconds_per_timestep
+        elif output.field_name in self.ANNUAL_ENERGY_KPIS:
+            energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
+                power_timeseries_in_watt=postprocessing_results.iloc[:, index], time_resolution_in_seconds=self.seconds_per_timestep
             )
-            energy_gains_from_solar_entry = KpiEntry(
-                name="Solar energy gains",
-                unit="kWh",
-                value=energy_gains_from_solar_in_kilowatt_hour,
-                tag=KpiTagEnumClass.BUILDING,
-                description=self.component_name,
+            list_of_kpi_entries.append(
+                KpiEntry(
+                    name=self.ANNUAL_ENERGY_KPIS[output.field_name],
+                    unit="kWh",
+                    value=energy_in_kilowatt_hour,
+                    tag=KpiTagEnumClass.BUILDING,
+                    description=self.component_name,
+                )
             )
-            list_of_kpi_entries.append(energy_gains_from_solar_entry)
-
-        elif output.field_name == self.InternalHeatGainsFromOccupancy:
-            internal_gains_values_in_watt = postprocessing_results.iloc[:, index]
-            # get energy from power
-            energy_gains_from_internal_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=internal_gains_values_in_watt, time_resolution_in_seconds=self.seconds_per_timestep
-            )
-            energy_gains_from_internal_entry = KpiEntry(
-                name="Internal energy gains",
-                unit="kWh",
-                value=energy_gains_from_internal_in_kilowatt_hour,
-                tag=KpiTagEnumClass.BUILDING,
-                description=self.component_name,
-            )
-            list_of_kpi_entries.append(energy_gains_from_internal_entry)
 
         return list_of_kpi_entries

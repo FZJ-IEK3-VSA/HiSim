@@ -183,8 +183,9 @@ and the baseline the rig leaves behind is full parity rather than a list of exce
 fleet runs are a start on the second item as well: the candidates for the permanent gate are now every setup,
 which makes the question one of cost rather than of trust.
 
-- [x] Confirm the whole stack is green with the rig still in place, over every runnable window → hisim-declarative-systems-b3b.22
-      (July is fenced pending `roadmap/midyear_start_epic.md`; R11.5 as amended 2026-09-06)
+- [x] Confirm the whole stack is green with the rig still in place, over the January week → hisim-declarative-systems-b3b.22
+      (the comparisons of all setups covered that week only; the July week stayed fenced off, see
+      `roadmap/midyear_start_epic.md`; R11.5 as amended 2026-09-06)
 - [x] Decide which setups earned a place in the permanent gate, on the rig's accumulated evidence — the six the → hisim-declarative-systems-b3b.22
       2026-08-28 scan cleared are the candidates, not the answer
 - [x] Add those to `scripts/golden_config.json` and bless their references → hisim-declarative-systems-b3b.22

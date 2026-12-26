@@ -12,14 +12,12 @@ from dataclasses_json import dataclass_json
 from scipy.interpolate import interp1d
 
 from hisim import component as cp, loadtypes as lt, utils
-
-# Import modules from HiSim
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 ELECTROLYZER_TABLE_FILE_NAME = "electrolyzer_manufacturer_config.json"
@@ -100,13 +98,6 @@ class ElectrolyzerConfig(ConfigBase):
 
         ElectrolyzerConfig.for_device("Electrolyzer", electrolyzer_name="HTecME450")
         ElectrolyzerConfig.preset_alkaline("Electrolyzer")
-
-    Besides the electrochemical parameters, the configuration carries the five cost fields every
-    costed component in the library declares. They are read as a set: while all five are ``None``
-    — the default, and what both builders below produce — postprocessing looks the figures up
-    from the device database for the simulated year and country and scales them by ``nom_load``,
-    the electrolyzer's rating in kW. Setting all five overrides that lookup with the values given
-    here, for a specific quoted machine.
     """
 
     MAIN_CLASS = "hisim.components.generic_electrolyzer_h2.Electrolyzer"

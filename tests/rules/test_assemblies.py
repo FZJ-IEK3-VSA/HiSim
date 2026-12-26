@@ -15,6 +15,7 @@ from typing import ClassVar, Optional, Sequence, Tuple, Type
 import pytest
 
 from hisim import loadtypes as lt
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.assemblies.addresses import Block, sequence
 from hisim.energy_system.assemblies.binding import PortBinder, PortRefused
 from hisim.energy_system.assemblies.expansion import ImportExpander, expand_imports, recorded_sequence_refusal
@@ -51,7 +52,6 @@ from hisim.setup_rules.assemblies import (
     VerbOnAnActivePort,
     WeightFree,
 )
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRule, Skip
 from hisim.setup_rules.subjects import BuiltDocument, ExpandedImports, ImportedAssemblies

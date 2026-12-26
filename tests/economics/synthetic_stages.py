@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
+from hisim.contracts.kpi_structure import KpiSource
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
@@ -31,7 +32,6 @@ from hisim.economics.staged import Stage
 from hisim.economics.subsidies import Benefit, BenefitKind, Condition, EligibleCostSpec, LoanTermsBenefit, PayoutKind, ShareBenefit, SubsidyCatalog, SubsidyScheme
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.contracts.kpi_structure import KpiSource
 from tests.fake_component_source import plain_component_source
 
 

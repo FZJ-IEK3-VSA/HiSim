@@ -18,6 +18,7 @@ from typing import Any, ClassVar, Dict
 
 import pytest
 
+from hisim.contracts.kpi_structure import KpiAddressStep
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.staged import StagedEvaluator
@@ -28,7 +29,6 @@ from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
-from hisim.contracts.kpi_structure import KpiAddressStep
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,

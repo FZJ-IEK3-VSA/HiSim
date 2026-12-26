@@ -24,10 +24,10 @@ from hisim.components import (
     weather,
 )
 from hisim.config import ComponentID, SizingContext, concrete
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.contracts.setup_kind import SetupKind
 from hisim.simulator import SimulationParameters
 from tests import functions_for_testing as fft
 
@@ -46,8 +46,7 @@ def test_house(
     heat distribution, gas boiler, hot water storage, electricity and gas
     meters) and runs all timesteps. Then asserts that the gas meter's
     total gas demand matches the gas boiler's consumption within a 5%
-    relative tolerance, and logs KPI values (total consumption, opex costs,
-    CO2 footprint).
+    relative tolerance, and logs the two consumptions.
 
     Args:
         my_simulation_parameters: Optional simulation parameters. If None,
@@ -110,7 +109,7 @@ def test_house(
         SizingContext(heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius)
     )
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
 
     # Build the room thermostat, the L2 controller that owns the room band the building, the heating curve and the
     # emitters read
@@ -132,8 +131,8 @@ def test_house(
         ).resolve(
             SizingContext(
                 generator_design_supply_class=generic_boiler.GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
-                heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-                conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+                heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+                conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
                 set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             )
@@ -155,7 +154,7 @@ def test_house(
                 emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
                 emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
                 emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
-                conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+                conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
             )
@@ -168,7 +167,7 @@ def test_house(
 
     # Gas boiler and controller
     my_gas_heater_config = generic_boiler.GenericBoilerConfig.preset_condensing_gas("CondensingGasBoiler").resolve(
-        SizingContext(heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt)
+        SizingContext(heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt)
     )
     my_gas_heater = generic_boiler.GenericBoiler(
         config=my_gas_heater_config, my_simulation_parameters=my_simulation_parameters,
@@ -210,7 +209,7 @@ def test_house(
     # DHW storage
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
         SizingContext(
-            number_of_apartments=my_building_information.number_of_apartments,
+            number_of_apartments=my_building_model_parameters.number_of_apartments,
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
@@ -252,8 +251,8 @@ def test_house(
         "HeatingCurveController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,

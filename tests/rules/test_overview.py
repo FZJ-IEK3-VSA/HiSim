@@ -21,9 +21,9 @@ from hisim.cli_exit import ExitCodes
 from hisim.cli_setup_rules import SetupRuleCommands
 from hisim.component import PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, preset
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.executor import run_energy_system
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import SetupRuleViolation
 from hisim.setup_rules.subjects import BuiltSystem, LoadedDocument

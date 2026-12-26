@@ -23,9 +23,9 @@ from hisim.caching import CacheClient, CacheKey
 from hisim.components import generic_car_profile
 from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.economics.facts import CostRelevance
 from hisim.lpg.household_result import LpgCarRecord
-from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.preparation.step import PreparationStep, PreparedKind, PreparedResult
 from hisim.simulationparameters import SimulationParameters
 

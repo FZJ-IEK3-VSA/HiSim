@@ -13,6 +13,7 @@ from hisim.components.example_component import ExampleComponentConfig
 from hisim.components.weather import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import ComponentID, SizingContext
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import ConfigurationOutcome
@@ -31,7 +32,6 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import PreparationStep, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
 from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, BuiltSystem, ConfiguredDocument, LoadedDocument, RunResults

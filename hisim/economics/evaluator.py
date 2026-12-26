@@ -15,6 +15,7 @@ from types import MappingProxyType
 from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
+from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import heat_flows
 from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, ModernizationLevySubjectBasis, TenancyFact, get_ruleset
@@ -56,7 +57,6 @@ from hisim.economics.tariffs import FeedInKind, TariffContract
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
-from hisim.contracts.kpi_structure import KpiSource
 from hisim.write_guard import WriteGuard
 
 

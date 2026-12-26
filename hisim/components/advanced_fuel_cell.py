@@ -12,16 +12,16 @@ from hisim import loadtypes as lt, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
 @dataclass
 class CHPConfig(ConfigBase):
-    """Configuration of the modulating fuel-cell CHP: one machine, its power band and its cost.
+    """Configuration of the modulating fuel-cell CHP: one machine and its power band.
 
     The unit is described by the band it modulates in -- a minimum and a maximum electrical and
     thermal power with an efficiency at each end -- by the fuel it runs on, by how long it must
@@ -32,13 +32,6 @@ class CHPConfig(ConfigBase):
 
     which is the 3 kW electric, 4 kW thermal hydrogen machine every caller in this repository
     builds; nothing here is sized against a building, so the configuration it returns is complete.
-
-    Besides the machine's operating parameters, the configuration carries the five cost fields
-    every costed component in the library declares. They are read as a set: while all five are
-    ``None`` -- the default, and what the preset above produces -- postprocessing looks the figures
-    up from the device database for the simulated year and country and scales them by ``p_el_max``,
-    the unit's electrical rating, which is what a micro-CHP's price is quoted per. Setting all five
-    overrides that lookup with the values given here, for a specific quoted machine.
     """
 
     MAIN_CLASS = "hisim.components.advanced_fuel_cell.CHP"
@@ -679,7 +672,7 @@ class CHP(PhysicsComponent):
                 stsv.set_output_value(self.th_power_channel, 0)  # ThermalPowerOutput
                 stsv.set_output_value(self.mass_out_temp_channel, 0)  # mass output temp
                 stsv.set_output_value(self.mass_out_channel, 0)  # mass output flow
-                stsv.set_output_value(self.el_power_channel, 0)  # mass output flow
+                stsv.set_output_value(self.el_power_channel, 0)  # ElectricityOutput
                 self.number_of_cycles = self.state.cycle_number
                 el_power = 0
                 self.state = CHPState(

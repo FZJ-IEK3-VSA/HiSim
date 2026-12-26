@@ -1225,8 +1225,8 @@ class BurnerSequence:
                         0.0,
                         0.0,
                         1.0 if is_modulating else 0.0,
-                    ),
-                    strict=True):
+                    ), strict=True,
+                ):
                     stsv.set_output_value(fake, value)
                 boiler.i_restore_state()
                 boiler.i_simulate(timestep, stsv, False)
@@ -1914,8 +1914,8 @@ class ControllerBuild:
         """
         from hisim import component as cp  # pylint: disable=import-outside-toplevel  # keeps the test module light
         from hisim.component_wrapper import ComponentWrapper  # pylint: disable=import-outside-toplevel  # as above
-        from hisim.setup_rules.components import MandatoryInputConnected  # pylint: disable=import-outside-toplevel
         from hisim.contracts.setup_kind import SetupKind  # pylint: disable=import-outside-toplevel  # as above
+        from hisim.setup_rules.components import MandatoryInputConnected  # pylint: disable=import-outside-toplevel
         from hisim.setup_rules.rule import RuleStage  # pylint: disable=import-outside-toplevel  # as above
         from hisim.setup_rules.subjects import BuiltSystem  # pylint: disable=import-outside-toplevel  # as above
         from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel  # as above

@@ -16,6 +16,7 @@ import json
 import os
 from typing import Any, Dict, Optional
 
+from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import heat_flows
 from hisim.economics.calculators.aggregation import TimelineAggregation
@@ -53,7 +54,6 @@ from hisim.economics.tariffs import TariffContract, contract_to_json, load_tarif
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
 
 
 class SerializationFileNames:
@@ -467,8 +467,8 @@ def contracts_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> D
 def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> EvaluationInputs:
     """Deserialize `EvaluationInputs`; only `simulation_year` and `simulated_period_fraction` are required.
 
-    Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands, the
-    parity pass, and tests with hand-written input files. Other fields fall back to their dataclass defaults.
+    Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands and
+    tests with hand-written input files. Other fields fall back to their dataclass defaults.
 
     Args:
         raw: The parsed ``economic_inputs.json`` payload.

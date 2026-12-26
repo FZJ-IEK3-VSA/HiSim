@@ -34,11 +34,11 @@ from hisim.components.generic_pv_system import PVSystem
 from hisim.components.sumbuilder import SumBuilderForTwoInputs
 from hisim.components.tariff_provider import TariffProvider
 from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.setup_kind import SetupKind
 from hisim.economics.bridge import build_evaluation_inputs
 from hisim.economics.facts import CostRelevance
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.components import CostRelevanceDeclared, PricedHasCostFacts, UndeclaredCostRelevanceError, UnpriceableComponentError
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator

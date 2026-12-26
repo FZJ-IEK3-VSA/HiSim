@@ -14,9 +14,9 @@ from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Johanna Ganglbauer"
@@ -32,7 +32,7 @@ __status__ = "development"
 @dataclass_json
 @dataclass
 class CarConfig(ConfigBase):
-    """What a car is: its fuel, its consumption per kilometre and its costs.
+    """What a car is: its fuel and its consumption per kilometre.
 
     Which car of which household drives it is not part of it: that is the configuration of the
     :class:`hisim.components.car_driving.CarDriving` the car reads its distance from.

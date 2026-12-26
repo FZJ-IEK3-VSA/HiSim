@@ -1,4 +1,4 @@
-"""Heating meter module to measure district heating consumption, costs and co2 emission."""
+"""Heating meter that measures the consumption of district heating."""
 
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple
@@ -10,9 +10,9 @@ from hisim import component as cp, dynamic_component, loadtypes as lt
 from hisim.component import ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
-from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 DEFAULT_SOURCE_WEIGHT = 999
@@ -55,8 +55,8 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
 
     Sums heat-delivered and heat-consumption inputs from dynamically connected
     sources (e.g. heat pumps) and consumers (e.g. heat distribution systems),
-    computes per-timestep and cumulative energy in watt-hours, and derives
-    OPEX costs and CO2 emissions for district heating.
+    and computes per-timestep and cumulative energy in watt-hours. The cost engine
+    prices that energy; the meter knows no price.
     """
 
     cost_relevance = CostRelevance.METER
@@ -386,6 +386,7 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
         list_of_kpi_entries.append(total_heating_energy_consumption_in_building_in_kwh_entry)
 
         return list_of_kpi_entries
+
 
 @dataclass
 class HeatingMeterState:

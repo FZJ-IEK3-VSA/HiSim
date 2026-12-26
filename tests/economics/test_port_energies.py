@@ -33,7 +33,7 @@ def ports_by_name(record: PortEnergies) -> Dict[str, PortEnergy]:
 
 
 class TaggingEmitter(cp.PhysicsComponent):
-    """A stand-in emitter that tags its space-heating loop but books none of it, as the heat distribution system without a buffer does."""
+    """A stand-in emitter that tags its space-heating loop but books none of it in the energy balance."""
 
     LOOP = FluidLoop("space_heating", carrier=SPACE_HEATING, fluid=LoopFluid.WATER, supplies=True, may_cool=False, pumps=True)
 

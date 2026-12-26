@@ -547,9 +547,31 @@ def test_the_occupants_leave_the_heat_the_energy_manager_stored(redirected_solar
 
 
 @pytest.mark.base
+def test_a_raise_does_not_outlast_the_heating_season(redirected_solar_gain_cache) -> None:
+    """A house heated to 24 °C in one season and to 20 °C in the next is aired by the 20 °C again.
+
+    The set temperature is still 24 °C in the step between the seasons. The room is at 24.5 °C with a 23 °C cooling set
+    temperature, so the occupants open the windows unless they still air down to 25 °C. Catches: a building that does not
+    tell its state that the season ended, and a reset that keeps the set temperature of the step between the seasons.
+    """
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(), 24.5, 24.5)
+    aired.set_input("set_cooling_temperature_channel", 23.0)
+    windows = []
+    for is_heating_season, set_heating_temperature_in_celsius in ((1.0, 24.0), (0.0, 24.0), (1.0, 20.0)):
+        aired.set_input("heating_season_channel", is_heating_season)
+        aired.set_input("effective_set_heating_temperature_channel", set_heating_temperature_in_celsius)
+        windows.append(aired.simulate_pass()[Building.OpenWindow])
+        aired.building.state.indoor_air_temperature_in_celsius = 24.5
+        aired.building.state.windows_are_open = False
+        aired.building.i_save_state()
+    assert windows == [0.0, 1.0, 1.0]
+
+
+@pytest.mark.base
 def test_the_house_remembers_the_highest_set_temperature_of_the_season() -> None:
     """A night setback does not lower it, a raise lifts it until the season ends, and the next season starts anew."""
-    state = BuildingState(thermal_mass_temperature_in_celsius=20.0, thermal_capacitance_in_joule_per_kelvin=1.0, indoor_air_temperature_in_celsius=20.0)
+    state = BuildingState(thermal_mass_temperature_in_celsius=20.0, indoor_air_temperature_in_celsius=20.0)
     steps = [(True, 20.0), (True, 16.0), (True, 22.0), (True, 20.0), (False, 20.0), (True, 20.0)]
     assert [state.heated_up_to_in_celsius(season, set_temperature) for season, set_temperature in steps] == [20.0, 20.0, 22.0, 22.0, 20.0, 20.0]
     assert state.self_copy().warmest_heating_set_temperature_in_celsius == 20.0

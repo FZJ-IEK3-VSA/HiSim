@@ -17,7 +17,7 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import BenefitKind
-from hisim.economics.tariffs import TariffContract
+from hisim.contracts.tariffs import TariffContract
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.contracts.uncertainty import UncertainValue
 

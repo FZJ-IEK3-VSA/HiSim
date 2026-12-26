@@ -21,7 +21,7 @@ from hisim.economics.database import CostDatabase
 from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck, PriceScope
 from hisim.economics.sources import Authorship, EvidenceStatement, FieldEvidence, RowEvidence, SourceEntry, SourceRegistry
 from hisim.economics.subsidies import SubsidyCatalog
-from hisim.economics.tariffs import TariffContract, load_tariff_contract
+from hisim.economics.tariffs import DEFAULT_TARIFFS_PATH, load_tariff_contract
 
 pytestmark = pytest.mark.base
 
@@ -405,7 +405,7 @@ class TestLoadersRefuseUnratedRows:
 
     def test_a_tariff_file(self, tmp_path):
         """A tariff contract file that states no class fails at the file boundary instead of loading unrated."""
-        directory = _clone(tmp_path, TariffContract.DEFAULT_PATH, "tariffs")
+        directory = _clone(tmp_path, DEFAULT_TARIFFS_PATH, "tariffs")
         _rewrite(os.path.join(directory, "DE_DYNAMIC_SYNTHETIC_2024.json"), lambda data: data.pop("evidence_class"))
         with pytest.raises(CostDataError, match="misses mandatory field 'evidence_class'"):
             load_tariff_contract("DE_DYNAMIC_SYNTHETIC_2024", directory)
@@ -440,7 +440,7 @@ class TestShippedFiles:
     def _shipped_data_files() -> List[str]:
         """The shipped files that cite sources: every JSON file of both directories but the registries and questions."""
         files = []
-        for directory in (CostDatabase.DEFAULT_PATH, TariffContract.DEFAULT_PATH, SubsidyCatalog.DEFAULT_PATH):
+        for directory in (CostDatabase.DEFAULT_PATH, DEFAULT_TARIFFS_PATH, SubsidyCatalog.DEFAULT_PATH):
             for name in sorted(os.listdir(directory)):
                 if name.endswith(".json") and name != "sources.json" and not name.startswith("questions_"):
                     files.append(os.path.join(directory, name))

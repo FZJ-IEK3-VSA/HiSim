@@ -51,7 +51,8 @@ from hisim.economics.subsidies import (
     SubsidyContext,
     SubsidyDecision,
 )
-from hisim.economics.tariffs import TariffContract, contract_to_json, load_tariff_contract
+from hisim.contracts.tariffs import TariffContract
+from hisim.economics.tariffs import contract_from_json, contract_to_json, load_tariff_contract
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
@@ -451,7 +452,7 @@ def contracts_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> D
     embedded = raw.get("tariff_contracts")
     if embedded:
         for carrier_name, contract_raw in embedded.items():
-            contract = TariffContract.from_json(contract_raw)
+            contract = contract_from_json(contract_raw)
             if contract.is_default_contract:
                 continue
             contracts[EnergyCarrier(carrier_name)] = contract

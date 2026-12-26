@@ -22,7 +22,7 @@ import pytest
 from hisim.economics.calculators.energy import StatedPrices, priced_contract
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
-from hisim.economics.catalog_entries import FeedInKind
+from hisim.contracts.tariffs import FeedInKind
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs
 from hisim.economics.facts import BillingDeterminants

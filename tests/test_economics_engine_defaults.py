@@ -30,7 +30,7 @@ from hisim.economics.perspectives import InstallationContext, Perspective, Subsi
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult
-from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
+from hisim.contracts.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType

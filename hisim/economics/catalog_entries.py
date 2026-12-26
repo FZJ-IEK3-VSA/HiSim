@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import enum
 import os
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -20,6 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping,
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import MAX_MAINTENANCE_RATE_PER_YEAR, check_maintenance_rate_per_year
+from hisim.contracts.tariffs import FeedInKind
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.loadtypes import CalorificBasis, ComponentType, Units
@@ -418,37 +418,6 @@ class DeviceEntry(ProvenancedEntry):
         """
         stem = os.path.splitext(self.data_file)[0]
         return f"{stem}.{self.component_type.name}@{self.valid_from_year}"
-
-
-class FeedInKind(str, enum.Enum):
-    """How exported electricity is paid for, and so how the engine projects the payment over the horizon.
-
-    - FIXED_TARIFF: a statutory rate fixed for a contract duration, such as the German EEG tariff. The engine holds
-      the year-1 revenue nominally constant for `FeedIn.duration_in_years` and escalates it afterwards at
-      `EconomicParameters.feed_in_escalation_rate`.
-    - MARKET_LINKED: a rate the supplier sets and may change at any time, but which must reflect the market value of
-      the exported electricity, such as Ireland's Clean Export Guarantee (CRU decision CRU202454). Nothing holds it
-      fixed, so the engine escalates it from year 1 with the electricity price, at the escalation rate of the
-      contract's carrier.
-    - SPOT_REFERENCED: direct marketing, a share of the spot proceeds plus a markup.
-
-    A price entry may declare FIXED_TARIFF or MARKET_LINKED for its country's feed-in row
-    (`EnergyPriceEntry.feed_in_kind`); a tariff contract may declare any kind.
-    """
-
-    NONE = "NONE"
-    FIXED_TARIFF = "FIXED_TARIFF"  # EEG, nominally constant for its duration
-    SPOT_REFERENCED = "SPOT_REFERENCED"  # direct marketing
-    MARKET_LINKED = "MARKET_LINKED"  # supplier-set, follows the electricity market (IE Clean Export Guarantee)
-
-    @property
-    def pays_rate_per_kwh(self) -> bool:
-        """Return whether every kWh sold earns the contract's flat rate.
-
-        True for FIXED_TARIFF and MARKET_LINKED, the two kinds a price entry can declare; they differ only in how the
-        rate evolves over the horizon. SPOT_REFERENCED pays from the spot price, NONE pays nothing.
-        """
-        return self in (FeedInKind.FIXED_TARIFF, FeedInKind.MARKET_LINKED)
 
 
 @dataclass(frozen=True)

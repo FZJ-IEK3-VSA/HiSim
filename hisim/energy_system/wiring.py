@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import log
 from hisim.component import Component
+from hisim.contracts.tariffs import TariffContractConfig, TariffResolver
 from hisim.energy_system.bindings import ClassBinding
 from hisim.energy_system.channels import FeedRequest, TagDecoder
 from hisim.energy_system.configure import ConfiguredSystem
@@ -178,15 +179,23 @@ class ComponentBuilder:
     of a component module.
     """
 
-    def __init__(self, system: ConfiguredSystem, simulation_parameters: SimulationParameters) -> None:
+    def __init__(
+        self,
+        system: ConfiguredSystem,
+        simulation_parameters: SimulationParameters,
+        tariff_resolver: Optional[TariffResolver] = None,
+    ) -> None:
         """Prepares the builder for one configured system.
 
         Args:
             system: The configured system, its configurations complete and sized.
             simulation_parameters: Parameters of the run, handed to every component.
+            tariff_resolver: Optional resolver turning a tariff contract id into a
+                :class:`~hisim.contracts.tariffs.ResolvedTariff` for tariff-consuming components.
         """
         self.system = system
         self.simulation_parameters = simulation_parameters
+        self.tariff_resolver = tariff_resolver
 
     def build(self) -> Tuple[Tuple[Tuple[str, Component], ...], Tuple[WiringRefusal, ...]]:
         """Constructs every component of the system in file order.
@@ -224,9 +233,17 @@ class ComponentBuilder:
             refusal keeps the exception as its ``cause``) or returned a non-component.
         """
         try:
-            component = binding.component_class(
-                my_simulation_parameters=self.simulation_parameters, config=config
-            )
+            kwargs: Dict[str, Any] = {
+                "my_simulation_parameters": self.simulation_parameters,
+                "config": config,
+            }
+            if (
+                self.tariff_resolver is not None
+                and getattr(binding.component_class, "REQUIRES_TARIFF_RESOLUTION", False)
+                and isinstance(config, TariffContractConfig)
+            ):
+                kwargs["resolved_tariff"] = self.tariff_resolver.resolve(config.tariff_contract_id)
+            component = binding.component_class(**kwargs)
         except Exception as error:  # pylint: disable=broad-except
             return WiringRefusal(
                 EnergySystemErrorId.COMPONENT_CONSTRUCTION_FAILED,
@@ -507,6 +524,7 @@ def wire_energy_system(
     simulation_parameters: SimulationParameters,
     consuming: Sequence[ConsumingOutput] = (),
     selection: Optional[FeedSelection] = None,
+    tariff_resolver: Optional[TariffResolver] = None,
 ) -> WiredSystem:
     """Builds every component of a configured energy system and plans its connections as the file says.
 
@@ -527,12 +545,16 @@ def wire_energy_system(
         selection: Selects observers' feeds among the constructed components and lands the metered
             consuming outputs (an expansion of imports' selection plan); ``None`` for a file with no
             observer, controllable or landed meter feed.
+        tariff_resolver: Optional resolver handed to :class:`ComponentBuilder` so tariff-consuming
+            components receive resolved contracts without importing ``hisim.economics``.
 
     Returns:
         The wired system: its components, the planned wires and every refusal the wiring recorded, those of the
         selection (``EF-7S``, ``EF-7U``, ``EF-7V``) among them.
     """
-    components, construction_refusals = ComponentBuilder(system, simulation_parameters).build()
+    components, construction_refusals = ComponentBuilder(
+        system, simulation_parameters, tariff_resolver=tariff_resolver
+    ).build()
     if construction_refusals:
         return WiredSystem(components=components, wires=(), resolved_feeds=(), consuming=tuple(consuming), refusals=construction_refusals)
     planner = WiringPlanner(model, components, selection)

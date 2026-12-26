@@ -54,7 +54,7 @@ from hisim.economics.results import (
     TariffAssumption,
 )
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext, SubsidyDecision, SubsidyPackageContext
-from hisim.economics.tariffs import FeedInKind, TariffContract
+from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType

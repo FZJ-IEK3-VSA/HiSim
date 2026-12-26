@@ -30,7 +30,7 @@ from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import BenefitKind, OperationalBenefit, SubsidyCatalog
-from hisim.economics.tariffs import CapacityCharge, CapacityChargeKind
+from hisim.contracts.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.economics.timeline import CostCategory
 from hisim.contracts.uncertainty import UncertainValue
 from tests.economics.ledger_completeness import LedgerCompleteness

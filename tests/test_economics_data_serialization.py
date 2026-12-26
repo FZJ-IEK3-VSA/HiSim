@@ -551,18 +551,18 @@ class TestSerializationRoundtrip:
         charge with its billing interval, a fixed feed-in tariff and a §14a controllability
         discount, so every branch of the embedding format is exercised by a single fixture.
         """
-        from hisim.economics.tariffs import (
-    CapacityCharge,
-    CapacityChargeKind,
-    ControllabilityDiscount,
-    ControllabilityKind,
-    FeedIn,
-    FeedInKind,
-    SupplyKind,
-    TariffContract,
-    TariffSupply,
-    TimeOfUseBand,
-)
+        from hisim.contracts.tariffs import (
+            CapacityCharge,
+            CapacityChargeKind,
+            ControllabilityDiscount,
+            ControllabilityKind,
+            FeedIn,
+            FeedInKind,
+            SupplyKind,
+            TariffContract,
+            TariffSupply,
+            TimeOfUseBand,
+        )
 
         return TariffContract(
             id="TEST_IN_MEMORY_ELECTRICITY",
@@ -1071,7 +1071,7 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
     @staticmethod
     def _contract(kind, rate=0.082):
         """A flat electricity contract with the given feed-in terms."""
-        from hisim.economics.tariffs import FeedIn, SupplyKind, TariffContract, TariffSupply
+        from hisim.contracts.tariffs import FeedIn, SupplyKind, TariffContract, TariffSupply
 
         return TariffContract(
             id="TEST_FLAT",
@@ -1090,7 +1090,7 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
     def test_the_tariff_record_is_built_from_the_contract_and_round_trips(self):
         """One builder, so the kind and the rate cannot be filled inconsistently by hand."""
         from hisim.economics.results import TariffAssumption
-        from hisim.economics.tariffs import FeedInKind
+        from hisim.contracts.tariffs import FeedInKind
 
         assumption = TariffAssumption.from_contract(self._contract(FeedInKind.FIXED_TARIFF))
         assert assumption.feed_in_kind is FeedInKind.FIXED_TARIFF
@@ -1102,7 +1102,7 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
     def test_a_contract_without_feed_in_carries_no_rate(self):
         """`NONE` with a rate would publish a price nothing was ever paid at."""
         from hisim.economics.results import TariffAssumption
-        from hisim.economics.tariffs import FeedInKind
+        from hisim.contracts.tariffs import FeedInKind
 
         assumption = TariffAssumption.from_contract(self._contract(FeedInKind.NONE))
         assert assumption.feed_in_rate_in_euro_per_kwh is None

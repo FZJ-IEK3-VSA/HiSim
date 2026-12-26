@@ -66,6 +66,7 @@ def test_importing_all_contracts_submodules_loads_no_higher_layer() -> None:
         "hisim.contracts.port_energies",
         "hisim.contracts.provenance",
         "hisim.contracts.setup_kind",
+        "hisim.contracts.tariffs",
         "hisim.contracts.uncertainty",
     }
     assert expected_submodules <= set(imported), f"Missing expected contracts submodules: {sorted(expected_submodules - set(imported))}"

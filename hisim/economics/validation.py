@@ -33,7 +33,7 @@ from hisim.economics.subsidies import (
     question_targets,
     scheme_context_fields,
 )
-from hisim.economics.tariffs import TariffContract
+from hisim.economics.tariffs import DEFAULT_TARIFFS_PATH, contract_from_json
 
 
 class ValidationConstants:
@@ -321,14 +321,14 @@ def validate_tariff_contracts(
 ) -> ValidationReport:
     """Check that every shipped tariff contract parses, matches its file name and cites registry sources.
 
-    Per file: the JSON parses through `TariffContract.from_json` (catalog schema, mandatory source ids) and states its
+    Per file: the JSON parses through `contract_from_json` (catalog schema, mandatory source ids) and states its
     evidence (`sources.RowEvidence`), the contract id equals the file name (contracts are looked up by file name), a
     DYNAMIC contract's `spot_series` exists, and every source id resolves against the registry and can back the
     file's evidence class. ``inline:<citation>`` sources are an error in a file; they are allowed
     only for contracts built in memory (see `tariffs.py`).
     """
     report = ValidationReport()
-    path = base_path or TariffContract.DEFAULT_PATH
+    path = base_path or DEFAULT_TARIFFS_PATH
     if not os.path.isdir(path):
         report.errors.append(f"Tariff directory {path} does not exist.")
         return report
@@ -339,7 +339,7 @@ def validate_tariff_contracts(
         try:
             with open(full_path, encoding="utf-8") as file:
                 raw = json.load(file)
-            contract = TariffContract.from_json(raw)
+            contract = contract_from_json(raw)
             evidence = RowEvidence.from_row(raw, f"Tariff contract {file_name}")
         # Catching broadly is the point: every load error is a CI error.
         except Exception as err:  # pylint: disable=broad-except

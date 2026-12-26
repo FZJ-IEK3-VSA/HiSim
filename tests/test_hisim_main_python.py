@@ -207,6 +207,7 @@ def test_initialize_from_python_rejects_invalid_simulation_parameters(python_set
         ([MODULE_CONFIG], MODULE_CONFIG, None),
         ([MODULE_CONFIG, SIMULATION_PARAMS_JSON], MODULE_CONFIG, SIMULATION_PARAMS_JSON),
     ],
+    ids=["the setup alone", "with a module configuration", "with simulation parameters too"],
 )
 def test_validate_python_arguments(
     python_setup: str,

@@ -40,7 +40,7 @@ from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError, EnergySystemStructureError
 from hisim.energy_system.model import AggregatorFeed, DefaultInputs, EnergySystemFile, ExplicitWire
 from hisim.setup_rules.rule import Fault, KeyPathStep, RuleStage, SetupRule
-from hisim.setup_rules.subjects import LoadedDocument
+from hisim.energy_system.rules.subjects import LoadedDocument
 
 
 class DocumentRule(SetupRule[LoadedDocument]):

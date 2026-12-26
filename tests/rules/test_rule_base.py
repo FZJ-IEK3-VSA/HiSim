@@ -10,9 +10,11 @@ from typing import ClassVar, FrozenSet, Sequence
 
 import pytest
 
+from hisim.component_system import BuiltSystem
 from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.rules.subjects import LoadedDocument
 from hisim.setup_rules.rule import Fault, RuleCodes, RuleDocstring, RuleStage, RuleSubject, SetupRule, SetupRuleViolation
-from hisim.setup_rules.subjects import BuiltSystem, LoadedDocument, RunResults
+from hisim.setup_rules.subjects import RunResults
 from tests.rules.sample_rules import SampleRules
 
 pytestmark = pytest.mark.base
@@ -100,8 +102,10 @@ class TestCodesAndNames:
     def test_the_family_of_a_module(self) -> None:
         """Catches a test's rule held to a family's prefix, or a package module not recognised as a family."""
         assert RuleCodes.family_of("hisim.setup_rules.meters") == "meters"
+        assert RuleCodes.family_of("hisim.energy_system.rules.document") == "document"
         assert RuleCodes.family_of("tests.rules.test_rule_base") is None
         assert RuleCodes.family_of("hisim.setup_rules") is None
+        assert RuleCodes.family_of("hisim.energy_system.rules") is None
 
     @pytest.mark.parametrize("name, good", [("room-heat-needs-receiver", True), ("finite", True), ("a2-b", True),
                                             ("RoomHeat", False), ("room_heat", False), ("-room", False), ("room-", False)])

@@ -7,12 +7,12 @@ no family of the package and the registry only knows it when a test hands it ove
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import FrozenSet, Mapping, Optional, Sequence, Tuple, Type
+from typing import Any, FrozenSet, Mapping, Optional, Sequence, Tuple, Type
 
+from hisim.component_system import BuiltSystem
 from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import RuleClass
 from hisim.setup_rules.rule import Fault, KeyPathStep, RuleSubject, SetupRule
-from hisim.setup_rules.subjects import BuiltSystem
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class SampleRules:
         code: str,
         name: str,
         *,
-        subject: Type[RuleSubject] = BuiltSystem,
+        subject: Type[Any] = BuiltSystem,
         enforced: bool = True,
         requires: FrozenSet[str] = frozenset(),
         waived_for: Mapping[SetupKind, str] = MappingProxyType({}),
@@ -69,16 +69,20 @@ class SampleRules:
         """
         reported = tuple(findings)
 
+        stage = RuleSubject.stage_of(subject)
+        if stage is None:
+            raise TypeError(f"{subject!r} is not a setup-rule subject")
+
         class SampleRule(SetupRule[subject]):  # type: ignore[valid-type]  # the subject is chosen per test
             __doc__ = cls.DOCSTRING
             CODE = code
             NAME = name
-            STAGE = subject.STAGE
+            STAGE = stage
             ENFORCED = enforced
             REQUIRES = requires
             WAIVED_FOR = waived_for
 
-            def check(self, subject: RuleSubject) -> Sequence[Fault]:
+            def check(self, subject: Any) -> Sequence[Fault]:
                 """Report the chosen findings, whatever the subject holds."""
                 del subject  # a sample rule reports the same faults on every subject
                 return tuple(

@@ -16,7 +16,12 @@ import hisim.dynamic_component as dcp
 from hisim import log, postprocessingoptions, utils
 from hisim.calculation_progress import ProgressEvent, SimulationProgress
 from hisim.component_wrapper import ComponentWrapper
-from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
+from hisim.evaluation_order import (
+    EVALUATION_ORDER_OF_KINDS,
+    EvaluationOrder,
+    evaluation_order_of as _evaluation_order_of,
+    evaluation_positions as _evaluation_positions,
+)
 from hisim.loadtypes import OutputAggregation
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.preparation.phase import PreparationPhase
@@ -54,13 +59,7 @@ class Simulator:
     #: reads nothing first, then the controllers from the coordinating level down, so that a command reaches its
     #: device in the same pass, then the devices, and the meters, which nothing reads, last. Each kind is a kind base
     #: class of :mod:`hisim.component` (:class:`hisim.component.ComponentKinds`).
-    EVALUATION_ORDER_OF_KINDS: ClassVar[Tuple[Type[cp.Component], ...]] = (
-        cp.DataSourceComponent,
-        cp.L2ControllerComponent,
-        cp.L1ControllerComponent,
-        cp.PhysicsComponent,
-        cp.MeterComponent,
-    )
+    EVALUATION_ORDER_OF_KINDS: ClassVar[Tuple[Type[cp.Component], ...]] = EVALUATION_ORDER_OF_KINDS
 
     #: How many passes one time step may take per 60 s of step length before the simulator gives up on it. It is
     #: also the smallest limit: steps of 60 s and shorter get 100 passes, a 900 s step 1500, a 3600 s step 6000.
@@ -494,25 +493,7 @@ class Simulator:
         Raises:
             ValueError: If ``kinds`` and ``sources`` differ in length.
         """
-        rank_of_kind = {kind: rank for rank, kind in enumerate(Simulator.EVALUATION_ORDER_OF_KINDS)}
-        by_kind = sorted(range(len(kinds)), key=lambda position: rank_of_kind[kinds[position]])
-        l2 = L2Order.ordered(kinds, sources)
-        ordered_l2 = iter(l2.positions)
-        physics = PhysicsOrder.ordered(kinds, sources)
-        reordered_physics = iter(physics.positions)
-        positions: List[int] = []
-        for position in by_kind:
-            if kinds[position] is cp.L2ControllerComponent:
-                positions.append(next(ordered_l2))
-            elif kinds[position] is cp.PhysicsComponent:
-                positions.append(next(reordered_physics))
-            else:
-                positions.append(position)
-        return EvaluationOrder(
-            positions=tuple(positions),
-            physics_cycles=physics.physics_cycles,
-            l2_cycles=l2.l2_cycles,
-        )
+        return _evaluation_positions(kinds, sources)
 
     @staticmethod
     def evaluation_order_of(components: Sequence[cp.Component]) -> EvaluationOrder:
@@ -535,19 +516,7 @@ class Simulator:
         Raises:
             ComponentKindNotDeclaredError: If a component's class inherits no kind base class, or more than one.
         """
-        # An output is keyed by the object itself: an input resolves to the very output its component registered.
-        position_of_output = {output: position for position, component in enumerate(components) for output in component.outputs}
-        kinds = [cp.ComponentKinds.of(type(component)) for component in components]
-        sources: List[FrozenSet[int]] = [
-            frozenset(
-                position_of_output[component_input.source_output]
-                for component_input in component.inputs
-                if component_input.source_output is not None and component_input.source_output in position_of_output
-            )
-            for component in components
-        ]
-        order: EvaluationOrder = Simulator.evaluation_positions(kinds, sources)
-        return order
+        return _evaluation_order_of(components)
 
     def evaluation_plan(self) -> List[ComponentWrapper]:
         """Return the wrapped components in the order a pass evaluates them.

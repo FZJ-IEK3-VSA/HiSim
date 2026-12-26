@@ -60,8 +60,8 @@ groups:
     modules: [hisim.subcomponents]
     may_import: [leaves, physics_constants, config, shared_code]
   component_model:
-    description: the component base classes, ports and fluid-loop walk
-    modules: [hisim.component, hisim.dynamic_component, hisim.energy_port, hisim.part_load, hisim.explicit_state_controller, hisim.fluid_loops]
+    description: the component base classes, ports, system snapshots, evaluation order and fluid-loop walk
+    modules: [hisim.component, hisim.component_system, hisim.dynamic_component, hisim.energy_port, hisim.evaluation_order, hisim.part_load, hisim.explicit_state_controller, hisim.fluid_loops]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, preparation]
   components:
     description: the components, one folder or module each
@@ -77,7 +77,7 @@ groups:
     may_import: [leaves, physics_constants, parameters, contracts, infrastructure]
   simulator:
     description: runs the components and hands the run record to post-processing and economics; records chosen components' calls when the parameters ask for it (component_trace)
-    modules: [hisim.simulator, hisim.component_wrapper, hisim.evaluation_order, hisim.component_trace]
+    modules: [hisim.simulator, hisim.component_wrapper, hisim.component_trace]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, postprocessing, economics, preparation]
   setup_rules:
     description: the rules engine and the system-level rules

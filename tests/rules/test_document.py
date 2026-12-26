@@ -13,7 +13,7 @@ import pytest
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError, EnergySystemStructureError
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import load_energy_system, parse_energy_system
-from hisim.setup_rules.document import (
+from hisim.energy_system.rules.document import (
     ConfigurationStated,
     DocumentRule,
     KnownSizingSource,
@@ -32,7 +32,7 @@ from hisim.setup_rules.document import (
 )
 from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import LoadedDocument
+from hisim.energy_system.rules.subjects import LoadedDocument
 from hisim.simulationparameters import SimulationParameters
 from tests.assemblies.helpers import Mocks, both_libraries
 from tests.functions_for_testing import DocumentRules

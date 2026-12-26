@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, ClassVar, FrozenSet, List, Optional, Sequence,
 
 from hisim import loadtypes as lt
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
-from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
+from hisim.component_system import AddedSystem, BuiltSystem
 
 if TYPE_CHECKING:
     from hisim.component import Component
@@ -589,14 +589,13 @@ class KindInEvaluationOrder(SetupRule[BuiltSystem]):
 
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault listing the kinds of the components that the evaluation order does not place."""
-        # The kinds and the order live with the component layer and the simulator, which collecting the rules must not import.
         from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
-        from hisim.simulator import Simulator  # pylint: disable=import-outside-toplevel
+        from hisim import evaluation_order  # pylint: disable=import-outside-toplevel
 
         unknown = [
             ComponentKinds.of(type(component)).__name__
             for component in subject.components
-            if ComponentKinds.problem(type(component)) is None and ComponentKinds.of(type(component)) not in Simulator.EVALUATION_ORDER_OF_KINDS
+            if ComponentKinds.problem(type(component)) is None and ComponentKinds.of(type(component)) not in evaluation_order.EVALUATION_ORDER_OF_KINDS
         ]
         if not unknown:
             return []
@@ -624,14 +623,12 @@ class EvaluationOrderRule(SetupRule[BuiltSystem]):
         Returns:
             The order with its cycles (``Simulator.evaluation_order_of``), or ``None``.
         """
-        # The order lives with the simulator, which collecting the rules must not import (the module docstring).
         from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
-        from hisim.simulator import Simulator  # pylint: disable=import-outside-toplevel
+        from hisim.evaluation_order import evaluation_order_of  # pylint: disable=import-outside-toplevel
 
         if any(ComponentKinds.problem(type(component)) is not None for component in subject.components):
             return None
-        order: EvaluationOrder = Simulator.evaluation_order_of(subject.components)
-        return order
+        return evaluation_order_of(subject.components)
 
     @staticmethod
     def names(components: Sequence[Component], cycle: Sequence[int]) -> str:

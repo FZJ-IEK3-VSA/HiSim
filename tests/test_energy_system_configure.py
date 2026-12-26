@@ -45,7 +45,7 @@ from hisim.energy_system.document import RawDocument
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.sizing_bridge import resolve_sizing, sizing_sources_bridge
 from hisim.loadtypes import HeatDistributionSystemType
-from hisim.setup_rules.sizing import ConsumerPhrasing, KernelFailure
+from hisim.energy_system.rules.sizing import ConsumerPhrasing, KernelFailure
 from hisim.simulationparameters import SimulationParameters
 
 

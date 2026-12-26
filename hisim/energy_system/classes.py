@@ -44,9 +44,10 @@ from hisim.config.presets import constructors_of, presets_of
 from hisim.energy_system.bindings import BindingFailure, ClassBinding, ClassBindings
 from hisim.energy_system.errors import CatalogueRefusal, EnergySystemBindingError, EnergySystemErrorId, EnergySystemRuleError
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import BoundDocument
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap
@@ -333,7 +334,9 @@ def validate_classes(model: EnergySystemFile, *, file: Optional[str] = None, sou
     """
     bindings = ClassBinder(model).bind()
     try:
-        SetupRuleRegistry.collect().run(RuleStage.BUILD, BoundDocument(model=model, bindings=bindings, file=file, source_map=source_map), model.setup_kind)
+        SetupRuleRegistry.from_catalogue(ALL_RULES).run(
+            RuleStage.BUILD, BoundDocument(model=model, bindings=bindings, file=file, source_map=source_map), model.setup_kind
+        )
     except SetupRuleViolation as violation:
         refusal = EnergySystemRuleError.wrap_if_needed(violation)
         cause = next((item.cause for item in bindings.refusals if item.cause is not None), None)
@@ -365,7 +368,9 @@ def collect_class_failures(model: EnergySystemFile) -> Tuple[BindingFailure, ...
         One failure per failing entry, in file order; empty when the whole file binds.
     """
     bindings = ClassBinder(model).bind()
-    findings = SetupRuleRegistry.collect().findings(RuleStage.BUILD, BoundDocument(model=model, bindings=bindings), model.setup_kind)
+    findings = SetupRuleRegistry.from_catalogue(ALL_RULES).findings(
+        RuleStage.BUILD, BoundDocument(model=model, bindings=bindings), model.setup_kind
+    )
     first: Dict[str, BindingFailure] = {}
     for fault in findings.faults:
         if fault.component is not None and fault.component not in first:

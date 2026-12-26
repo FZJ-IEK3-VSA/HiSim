@@ -20,7 +20,7 @@ import pytest
 from hisim.energy_system.assemblies.model import BoundsDeclaration, ExpectDeclaration, MonotoneDeclaration
 from hisim.energy_system.assemblies.parameters import select
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
-from hisim.setup_rules.assemblies import LibraryChecker
+from hisim.energy_system.rules.assemblies import LibraryChecker
 from tests.assemblies import checks
 from tests.assemblies.helpers import Mocks
 from tests.assemblies.isolation import IsolationRun, run_isolation

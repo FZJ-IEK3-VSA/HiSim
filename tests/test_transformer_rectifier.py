@@ -310,7 +310,7 @@ def test_transformer_kpi_entries_integrate_its_delivered_lost_and_curtailed_powe
     )
     assert all(e.name_of_source_component == transformer.component_name for e in entries.values())
     for entry in entries.values():
-        json.dumps(entry.to_dict())  # the webtool writer serializes exactly this; it must not raise
+        json.dumps(entry.to_dict())  # the KPI JSON writer serializes exactly this; it must not raise
 
 
 @pytest.mark.base

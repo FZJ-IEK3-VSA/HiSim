@@ -345,7 +345,7 @@ def test_chp_kpi_entries_integrate_the_period() -> None:
     )
     assert all(entry.name_of_source_component == chp.component_name for entry in entries.values())
     for entry in entries.values():
-        json.dumps(entry.to_dict())  # the webtool writer serializes exactly this; it must not raise
+        json.dumps(entry.to_dict())  # the KPI JSON writer serializes exactly this; it must not raise
 
 
 @pytest.mark.base

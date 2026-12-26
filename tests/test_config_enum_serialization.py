@@ -1,7 +1,7 @@
 """Round-trip proof that every enum in a component config serializes as a readable string.
 
-HiSim writes component configurations to JSON (scenario files, webtool results,
-result directories) through dataclasses_json, which encodes an enum by its
+HiSim writes component configurations to files (for example the record of a
+run's energy system) through dataclasses_json, which encodes an enum by its
 ``value`` and decodes a typed enum field by calling ``EnumClass(value)``. Giving
 each enum a string value therefore makes the on-disk representation
 self-describing without any custom encoder or decoder.

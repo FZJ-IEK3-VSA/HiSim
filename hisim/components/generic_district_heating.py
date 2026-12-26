@@ -276,7 +276,7 @@ class DistrictHeating(PhysicsComponent):
     ) -> None:
         """Construct all the neccessary attributes."""
         if my_display_config is None:
-            my_display_config = DisplayConfig(display_in_webtool=True)
+            my_display_config = DisplayConfig()
         self.district_heating_config = config
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config

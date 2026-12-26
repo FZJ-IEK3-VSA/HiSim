@@ -161,14 +161,14 @@ class Car(cp.PhysicsComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: CarConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Initializes Car.
 
         Args:
             my_simulation_parameters: Parameters of the run.
             config: The car's configuration.
-            my_display_config: What the webtool and the report show of this component.
+            my_display_config: the name under which the results show this component.
         """
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -202,7 +202,7 @@ class Car(cp.PhysicsComponent):
                 field_name=self.ElectricityOutput,
                 load_type=lt.LoadTypes.ELECTRICITY,
                 unit=lt.Units.WATT,
-                postprocessing_flag=[lt.ComponentType.CAR, lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
+                postprocessing_flag=[lt.ComponentType.CAR],
                 output_description=(
                     "The electricity the car uses while driving, in W: the metres driven in the step times the "
                     "consumption per kilometre. It is the driving energy the car delivers."
@@ -221,7 +221,6 @@ class Car(cp.PhysicsComponent):
                     lt.InandOutputType.FUEL_CONSUMPTION,
                     lt.LoadTypes.DIESEL,
                     lt.ComponentType.CAR,
-                    lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
                 ],
                 output_description="Diesel Consumption of the car while driving [l].",
             )

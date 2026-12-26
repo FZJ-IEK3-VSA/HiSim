@@ -82,8 +82,8 @@ steps of §5.
 
 | Interface | Defined in | Read by |
 |---|---|---|
-| Component output and input names | the `ComponentOutput` / `ComponentInput` field names, as class constants of the component | the connections of energy-system files and assemblies, the result CSV columns, the webtool JSON |
-| KPI addresses | the building, the `KpiEntry` name and tag, and for a component KPI its `KpiSource` (`hisim/postprocessing/kpi_computation/kpi_structure.py`, `kpi_address.py`) | the golden references (one leaf per address), RenoVisor's `KpiSources` in `hisim/renovisor/kpis.py` (guarded by `tests/renovisor/test_kpis.py`), the cost engine, the webtool |
+| Component output and input names | the `ComponentOutput` / `ComponentInput` field names, as class constants of the component | the connections of energy-system files and assemblies, the result CSV columns, `component_connections.json` |
+| KPI addresses | the building, the `KpiEntry` name and tag, and for a component KPI its `KpiSource` (`hisim/postprocessing/kpi_computation/kpi_structure.py`, `kpi_address.py`) | the golden references (one leaf per address), RenoVisor's `KpiSources` in `hisim/renovisor/kpis.py` (guarded by `tests/renovisor/test_kpis.py`), the cost engine |
 | Configuration field names and preset names | the `ConfigBase` dataclasses and their `@preset` class methods | every `*.energy_system.yaml` and assembly file, the RenoVisor translator (`hisim/renovisor/translate.py`), `hisim energy-system describe` |
 | Component class paths | `MAIN_CLASS` and the module path of the class | the `class:` key of every energy-system file and assembly |
 | The energy-system file format | `schema_version` 6, with or without assemblies (`EnergySystemFile.SCHEMA_VERSION` in `hisim/energy_system/model.py`); the committed schemas `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` | the RenoVisor translator, editors through the `$schema` line, every committed file |

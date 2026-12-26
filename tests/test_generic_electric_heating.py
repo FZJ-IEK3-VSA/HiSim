@@ -56,7 +56,7 @@ def _make_electric_heating(
     return ElectricHeating(
         my_simulation_parameters=my_simulation_parameters,
         config=config,
-        my_display_config=DisplayConfig(display_in_webtool=True),
+        my_display_config=DisplayConfig(),
     )
 
 
@@ -210,7 +210,7 @@ def test_electric_heating_display_config_default_instances_are_isolated() -> Non
     Regression guard for the mutable-default-argument pitfall: each
     :class:`ElectricHeating` constructed without an explicit
     ``my_display_config`` must receive its own :class:`DisplayConfig`
-    instance, and the default must keep ``display_in_webtool=True``.
+    instance.
     """
     my_simulation_parameters = SimulationParameters.one_day_only(
         year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP
@@ -230,12 +230,12 @@ def test_electric_heating_display_config_default_instances_are_isolated() -> Non
     assert isinstance(first.my_display_config, DisplayConfig)
     assert isinstance(second.my_display_config, DisplayConfig)
     assert first.my_display_config is not second.my_display_config
-    assert first.my_display_config.display_in_webtool is True
-    assert second.my_display_config.display_in_webtool is True
+    assert first.my_display_config.pretty_name is None
+    assert second.my_display_config.pretty_name is None
 
     # Mutating one must not propagate to the other.
-    first.my_display_config.display_in_webtool = False
-    assert second.my_display_config.display_in_webtool is True
+    first.my_display_config.pretty_name = "Electric heater A"
+    assert second.my_display_config.pretty_name is None
 
 
 def test_electric_heating_controller_display_config_default_instances_are_isolated() -> None:
@@ -262,12 +262,11 @@ def test_electric_heating_controller_display_config_default_instances_are_isolat
     assert isinstance(first.my_display_config, DisplayConfig)
     assert isinstance(second.my_display_config, DisplayConfig)
     assert first.my_display_config is not second.my_display_config
-    # The controller default is DisplayConfig() -> display_in_webtool False.
-    assert first.my_display_config.display_in_webtool is False
-    assert second.my_display_config.display_in_webtool is False
+    assert first.my_display_config.pretty_name is None
+    assert second.my_display_config.pretty_name is None
 
-    first.my_display_config.display_in_webtool = True
-    assert second.my_display_config.display_in_webtool is False
+    first.my_display_config.pretty_name = "Controller A"
+    assert second.my_display_config.pretty_name is None
 
 
 @pytest.mark.base

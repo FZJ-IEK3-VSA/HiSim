@@ -59,7 +59,6 @@ from hisim.loadtypes import (
     EnergyRole,
     InandOutputType,
     LoadTypes,
-    OutputPostprocessingRules,
     Units,
 )
 from hisim.components.configuration import (
@@ -829,7 +828,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: MoreAdvancedHeatPumpHPLibConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ):
         """Loads the parameters of the specified heat pump.
 
@@ -1236,7 +1235,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         # Define component outputs
         self.p_th_space_heating: ComponentOutput = self.add_output(
             object_name=self.component_name, field_name=self.ThermalOutputPowerSH, load_type=LoadTypes.HEATING, unit=Units.WATT,
-            output_description=("Thermal output power hot Water Storage in Watt"), postprocessing_flag=[OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
+            output_description="Thermal output power for space heating in W",
         )
 
         self.p_el_space_heating: ComponentOutput = self.add_output(
@@ -1250,7 +1249,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         self.p_el_cooling: ComponentOutput = self.add_output(
             object_name=self.component_name, field_name=self.ElectricalInputPowerForCooling, load_type=LoadTypes.ELECTRICITY, unit=Units.WATT,
-            postprocessing_flag=[OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
             output_description=(
                 "Electricity of the compressor for active cooling in W, with the start-up loss the step books for "
                 "active-cooling starts (StartUpLossLedger)."
@@ -1520,7 +1518,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             unit=Units.WATT,
             postprocessing_flag=[
                 InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,
-                OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
             ],
             output_description="Electricity input power for total HP in Watt",
         )
@@ -1531,7 +1528,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.HEATING,
             unit=Units.WATT,
             output_description="Thermal output power for total HP in Watt",
-            postprocessing_flag=[OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         self.thermal_energy_hp_tot_channel: ComponentOutput = self.add_output(
@@ -1616,7 +1612,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 load_type=LoadTypes.HEATING,
                 unit=Units.WATT,
                 output_description=("Thermal output power dhw Storage in Watt"),
-                postprocessing_flag=[OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
             )
 
             self.p_el_dhw: ComponentOutput = self.add_output(

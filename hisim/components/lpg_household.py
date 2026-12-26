@@ -578,7 +578,6 @@ class LpgHousehold(cp.DataSourceComponent):
             field_name=self.ElectricalEnergyConsumption,
             load_type=lt.LoadTypes.ELECTRICITY,
             unit=lt.Units.WATT_HOUR,
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
             output_description="Electrical energy consumption by residents.",
         )
 

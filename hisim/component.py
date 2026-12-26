@@ -483,8 +483,7 @@ class Component:
             my_config: The component's own configuration; it must be a
                 :class:`~hisim.config.ConfigBase` and must no longer carry any unresolved
                 ``AUTO`` field.
-            my_display_config: How this component is presented in postprocessing, the report
-                and the webtool.
+            my_display_config: The name under which the results show this component.
 
         Raises:
             ValueError: If ``name`` is not a usable identifier, if ``my_simulation_parameters``

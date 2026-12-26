@@ -169,7 +169,7 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
     ) -> None:
         """Initialize the component."""
         if my_display_config is None:
-            my_display_config = DisplayConfig(display_in_webtool=True)
+            my_display_config = DisplayConfig()
         self.config: FuelMeterConfig = config
         self.name: str = self.config.component_id.name
         self.my_component_inputs: List[DynamicConnectionInput] = []

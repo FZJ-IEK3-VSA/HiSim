@@ -183,7 +183,7 @@ def test_electrolyzer_kpi_entries_read_the_final_cumulative_values() -> None:
     )
     assert all(e.name_of_source_component == electrolyzer.component_name for e in entries.values())
     for entry in entries.values():
-        json.dumps(entry.to_dict())  # the webtool writer serializes exactly this; it must not raise
+        json.dumps(entry.to_dict())  # the KPI JSON writer serializes exactly this; it must not raise
 
 
 @pytest.mark.base

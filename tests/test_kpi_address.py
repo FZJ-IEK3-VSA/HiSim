@@ -112,7 +112,7 @@ def test_a_source_needs_a_name() -> None:
 @pytest.mark.base
 def test_a_plain_component_source_is_its_identity_and_its_display_name() -> None:
     """Catches the source mixing up the member (the plain name) and the runtime name (the key)."""
-    source = KpiSource.for_component(ComponentID("HeatPump", building="BUI2"), DisplayConfig.show("Heat pump"))
+    source = KpiSource.for_component(ComponentID("HeatPump", building="BUI2"), DisplayConfig(pretty_name="Heat pump"))
 
     assert source == KpiSource(
         import_key=None,
@@ -132,7 +132,7 @@ def test_the_base_class_stamps_its_source_on_every_entry_and_keeps_a_source_alre
     foreign = KpiSource.for_component(ComponentID("Battery"), DisplayConfig())
     component = _ReportingComponent(
         ComponentID("EMS"),
-        DisplayConfig.show("Energy manager"),
+        DisplayConfig(pretty_name="Energy manager"),
         [
             KpiEntry(name="Own", unit="-", value=1.0),
             KpiEntry(name="On behalf", unit="-", value=2.0, source=foreign),

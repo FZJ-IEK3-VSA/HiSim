@@ -20,7 +20,6 @@ from hisim.components.building.information import BuildingInformation
 from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.loadtypes import OutputPostprocessingRules
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass, KpiHelperClass
@@ -586,7 +585,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
             output_description="The solar heat gain through the windows, in W: the sun's heat entering the heated zone.",
-            postprocessing_flag=[OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
             energy_port=EnergyPort(
                 lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SOLAR, environment=lt.EnvironmentNode.SOLAR
             ),
@@ -600,7 +598,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                 f"The internal heat gains, in W: the residents' body heat ({self.HeatingByResidents}) plus the heat the "
                 f"devices release ({self.HeatingByDevices}), both from the occupancy."
             ),
-            postprocessing_flag=[OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.theoretical_thermal_building_demand_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -664,7 +661,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
             output_description=f"here a description for {self.TotalThermalMassHeatFlux} will follow.",
-            postprocessing_flag=[OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.open_window_channel: cp.ComponentOutput = self.add_output(
             self.component_name,

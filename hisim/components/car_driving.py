@@ -284,7 +284,7 @@ class CarDriving(cp.DataSourceComponent):
         Args:
             my_simulation_parameters: the run's parameters.
             config: which car it is.
-            my_display_config: what the webtool and the report show of this component.
+            my_display_config: the name under which the results show this component.
         """
         self.config = config
         super().__init__(

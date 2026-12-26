@@ -420,7 +420,7 @@ Epic hisim-component-physics-4g9.
 | hisim-air-conditioner-long-step-aim-h3v6 (P3) | Q2, as built | – |
 | hisim-air-conditioner-eu-data-sheets-p8n2 (P3) | Q3 | – |
 | hisim-air-conditioner-step-tolerance-w5j9 (P3) | Q4 and its test | – |
-| hisim-air-conditioner-room-response-k7d4 (P3) | Q5 | this change |
+| hisim-air-conditioner-room-response-k7d4 (P3) | Q5 | #1921 |
 | hisim-component-physics-4g9.61 (P3) | the unit itself holds its minimum run and idle times (§4.3) | – |
 
 #1873 settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. Two older beads stay open

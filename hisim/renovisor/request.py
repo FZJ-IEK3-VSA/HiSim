@@ -1420,7 +1420,7 @@ class Heating:
     writes the ratings it states for the new one.
 
     Args:
-        type_of_system: The generator, which selects the base file.
+        type_of_system: The generator, which selects the starting energy system.
         flow_temperature_in_celsius: The heating circuit's design flow temperature, the inventory's
             ``heat_distribution_system.design_flow_temperature_in_celsius``.
         heatpump_scop_en14825_w35: The heat pump's rated SCOP for the low-temperature application.
@@ -2330,7 +2330,7 @@ class SemanticChecks:
     )
 
     #: The fuel and the boiler type of the ``GenericBoiler`` each boiler generator runs: the
-    #: twin's preset (``BaseFiles.BY_GENERATOR``) with the re-typing of ``BaseFiles.BOILER_TYPE``.
+    #: twin's preset (``GeneratorBlueprints.BY_GENERATOR``) with the re-typing of ``GeneratorBlueprints.BOILER_TYPE``.
     #: ``tests/renovisor/test_translate.py`` pins this table to the translated twins;
     #: ``translate._boiler_installation_year`` reads the fuel.
     BOILER_FUEL_AND_TYPE: ClassVar[Dict[HeatGenerator, Tuple[lt.LoadTypes, BoilerType]]] = {
@@ -2687,7 +2687,7 @@ class SemanticChecks:
     def _required(cls, inventory: Mapping[str, Any]) -> List[Problem]:
         """Refuse an inventory without one of HiSim's required leaves, or without the type of its heat generator.
 
-        The generator selects the base file and no typology supplies one, so the building's
+        The generator selects the starting energy system and no typology supplies one, so the building's
         ``heating_system`` must be stated with its ``type_of_system``. Since contract ``7df3b02`` the
         key may be left out (the same statement as null) and an occurrence may be ``{}``; HiSim
         refuses both, at the key and at ``type_of_system``. ``none`` is refused as a state HiSim has
@@ -2708,7 +2708,7 @@ class SemanticChecks:
                 Problem(
                     path=InventoryPaths.occurrence(cls.HEATING_MEASURE[0]),
                     code=ProblemCode.REQUIRED_MISSING,
-                    message="the heat generator has to be stated: the base file is selected by it, and no typology default stands in",
+                    message="the heat generator has to be stated: it selects the starting energy system, and no typology default stands in",
                 )
             )
         elif isinstance(heating, Mapping) and heating.get(cls.HEATING_MEASURE[1]) is None:
@@ -2716,7 +2716,7 @@ class SemanticChecks:
                 Problem(
                     path=InventoryPaths.occurrence_option(*cls.HEATING_MEASURE),
                     code=ProblemCode.REQUIRED_MISSING,
-                    message="the heat generator's type has to be stated: the base file is selected by it, and no typology default stands in",
+                    message="the heat generator's type has to be stated: it selects the starting energy system, and no typology default stands in",
                 )
             )
         return problems

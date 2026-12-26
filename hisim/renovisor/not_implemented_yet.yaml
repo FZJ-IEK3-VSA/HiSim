@@ -124,7 +124,7 @@
 # The heating controls the building has: HiSim's twins are recorded with their own control, and the costs price a new
 # control as an addition, so the kind in place is not read.
 - path: home_inventory.already_performed_measures.temperature_control_system.type_of_system
-  note: The heating control in place is not simulated and not priced; the recorded base files carry their own.
+  note: The heating control in place is not simulated and not priced; the simulated energy system carries its own.
   tracked: hisim-renovisor-translator-epc.4
 
 # The cars the household has: their electricity needs a computed driving profile, so the simulation leaves them out. The
@@ -363,7 +363,7 @@
   deliberate: The catalogue states the two rated outputs for the heat pump kinds only; every other generator states
     power_in_watt, which is read.
 
-# The district-heating and electric-heating twins carry no space-heating buffer (translate.py BaseFiles).
+# A house with district or electric heating has no space-heating buffer (composer.py, GeneratorBlueprints).
 - measure: heating_system.storage_volume_in_liter
   when: heating.type_of_system in [district_heating, electric_heating]
   note: No space-heating buffer store beside district heating or direct electric heating in HiSim yet; the
@@ -643,11 +643,11 @@
 # --- Ventilation, controls, appliances, behaviour
 
 - measure: optimize_behaviour_for_self_consumption_of_pv
-  note: No EMS-without-battery option in the recorded base files yet.
+  note: No energy management system without a battery yet.
   tracked: hisim-renovisor-translator-epc.3
 
 - measure: temperature_setpoints.cooling_setpoint_in_celsius
-  note: No cooling in the recorded base files; the cooling setpoint is recorded only.
+  note: No cooling is simulated yet; the cooling setpoint is recorded only.
   tracked: hisim-route-e-physics-options-2f38
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced

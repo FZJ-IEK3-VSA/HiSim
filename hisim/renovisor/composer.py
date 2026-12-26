@@ -134,6 +134,15 @@ class GeneratorBlueprints:
         }
     )
 
+    #: Generator -> the ``boiler_type`` its heating assembly is swapped to, where the blueprint's assembly is the other type.
+    BOILER_TYPE: ClassVar[Mapping[HeatGenerator, str]] = MappingProxyType(
+        {
+            HeatGenerator.CONVENTIONAL_GAS_HEATING: "CONVENTIONAL",
+            HeatGenerator.CONVENTIONAL_LPG_HEATING: "CONVENTIONAL",
+            HeatGenerator.CONDENSING_OIL_HEATING: "CONDENSING",
+        }
+    )
+
     @classmethod
     def of(cls, generator: HeatGenerator) -> GeneratorBlueprint:
         """Return the blueprint of one generator.

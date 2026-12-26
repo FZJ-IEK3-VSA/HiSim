@@ -6,8 +6,7 @@ and the golden references are computed from them. So the composer is right when 
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Tuple
+from typing import Any, Dict, Tuple
 
 import pytest
 
@@ -17,50 +16,41 @@ from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints, SiteShape
-from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.vocabulary import HeatGenerator
 from hisim.renovisor.whitelist import TranslatorError
+from tests.renovisor.composed_houses import ComposedHouses
 
 
-class ComposedHouses:
-    """The houses the composer can put together, beside the committed file of each."""
-
-    #: Where the committed files live.
-    DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
-
-    #: Every generator without a solar collector, and those that can have one with it.
-    CASES: ClassVar[List[Tuple[HeatGenerator, bool]]] = [
-        (generator, with_solar_thermal)
-        for generator, blueprint in GeneratorBlueprints.BY_GENERATOR.items()
-        for with_solar_thermal in ([False, True] if blueprint.supports_solar_thermal else [False])
-    ]
-
-    @staticmethod
-    def expanded(model: EnergySystemFile) -> Dict[str, Any]:
-        """Return the file with every import replaced by its components, without its name and description."""
-        flat, _ = expand_imports(model, AssemblyResolver.default())
-        document = dict(EnergySystemEmitter.to_document(flat))
-        return {key: value for key, value in document.items() if key not in ("name", "description")}
+def expanded(model: EnergySystemFile) -> Dict[str, Any]:
+    """Return the file with every import replaced by its components, without its name and description."""
+    flat, _ = expand_imports(model, AssemblyResolver.default())
+    document = dict(EnergySystemEmitter.to_document(flat))
+    return {key: value for key, value in document.items() if key not in ("name", "description")}
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("generator", "with_solar_thermal"), ComposedHouses.CASES)
-def test_the_composed_house_is_the_committed_one(generator: HeatGenerator, with_solar_thermal: bool) -> None:
+@pytest.mark.parametrize(("house", "file_name"), ComposedHouses.COMMITTED.items(), ids=ComposedHouses.COMMITTED.values())
+def test_the_composed_house_is_the_committed_one(house: Tuple[HeatGenerator, bool], file_name: str) -> None:
     """Catches a blueprint or a site template that differs from the file the golden references are computed from."""
-    committed = load_energy_system(ComposedHouses.DIRECTORY / BaseFiles.select(generator, with_solar_thermal))
-    composed = AssemblyComposer.compose(generator, with_solar_thermal)
-    expected, actual = ComposedHouses.expanded(committed), ComposedHouses.expanded(composed)
+    expected = expanded(load_energy_system(ComposedHouses.DIRECTORY / file_name))
+    actual = expanded(AssemblyComposer.compose(*house))
     assert actual == expected
     assert list(actual["components"]) == list(expected["components"]), "the components are evaluated in another order"
 
 
 @pytest.mark.base
-def test_every_generator_with_a_committed_file_has_a_blueprint_that_names_its_component() -> None:
-    """Catches a generator the composer does not know, and a wrong address of the generator in the expanded file."""
-    assert set(GeneratorBlueprints.BY_GENERATOR) == set(BaseFiles.BY_GENERATOR)
-    for generator, blueprint in GeneratorBlueprints.BY_GENERATOR.items():
-        assert blueprint.generator_component == BaseFiles.generator_component(BaseFiles.select(generator, False))
-        assert blueprint.supports_solar_thermal == BaseFiles.has_solar_thermal_wiring(generator)
+@pytest.mark.parametrize(("generator", "with_solar_thermal"), ComposedHouses.every_house())
+def test_every_house_expands_and_has_its_generator(generator: HeatGenerator, with_solar_thermal: bool) -> None:
+    """Catches an assembly that does not fit the site template, and a wrong address of the generator."""
+    components = expanded(AssemblyComposer.compose(generator, with_solar_thermal))["components"]
+    assert GeneratorBlueprints.of(generator).generator_component in components
+    assert ("solar-Collector" in components) is with_solar_thermal
+
+
+@pytest.mark.base
+def test_every_generator_of_the_vocabulary_has_a_blueprint() -> None:
+    """Catches a generator a request can name and the composer does not know."""
+    assert set(GeneratorBlueprints.BY_GENERATOR) == set(HeatGenerator)
 
 
 @pytest.mark.base

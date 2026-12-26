@@ -174,7 +174,7 @@ class TraceExample:
         renovated: The house after the package.
         yaml_text: The energy-system file the translator produced.
         report: The mapping report.
-        base_file: The twin the file came from.
+        base_file: The site template the file came from.
     """
 
     request: Mapping[str, Any]
@@ -184,13 +184,12 @@ class TraceExample:
     base_file: str
 
     @classmethod
-    def build(cls, base_files_directory: Optional[Path] = None) -> "TraceExample":
+    def build(cls) -> "TraceExample":
         """Trace the vendored mockup: the one example both sides of the contract point at."""
-        directory = base_files_directory or (Path(__file__).resolve().parents[2] / "energy_systems")
         whitelist = Whitelist.load()
         request = Request.parse(ContractFiles.request_mockup())
         applied = apply(request, request.measures, whitelist)
-        translated = Translator(directory, whitelist).translate(request, applied)
+        translated = Translator(whitelist).translate(request, applied)
         return cls(
             request=request.document,
             renovated=applied.house,
@@ -212,22 +211,19 @@ class TranslationMap:
     TITLE: ClassVar[str] = "RenoVisor translation map"
 
     @classmethod
-    def render(
-        cls, base_files_directory: Optional[Path] = None, document: Optional[CapabilityDocument] = None
-    ) -> str:
+    def render(cls, document: Optional[CapabilityDocument] = None) -> str:
         """Return the whole page as one string.
 
         Args:
-            base_files_directory: Where the composed base files live.
-            document: The capability document the page shows, when the caller built it already
-                for the same base files; built here when omitted.
+            document: The capability document the page shows, when the caller built it already;
+                built here when omitted.
 
         Returns:
             The HTML, deterministic for one state of the translator.
         """
         if document is None:
-            document = CapabilityDocument.build(base_files_directory=base_files_directory)
-        trace = TraceExample.build(base_files_directory)
+            document = CapabilityDocument.build()
+        trace = TraceExample.build()
         parts: List[str] = [
             "<!doctype html>",
             '<html lang="en"><head><meta charset="utf-8">',
@@ -444,6 +440,6 @@ class TranslationMap:
         return "".join(parts)
 
 
-def render(base_files_directory: Optional[Path] = None) -> str:
+def render() -> str:
     """Return the translation map, in one call."""
-    return TranslationMap.render(base_files_directory)
+    return TranslationMap.render()

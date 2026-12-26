@@ -1,31 +1,30 @@
 """Turning one renovated house into one runnable energy-system file, and saying what landed where.
 
-``translate`` is pure: a house in, a file and a report out, and no input beyond one base file on
-disk. That is what makes it testable exhaustively and what lets the capability document run
-hundreds of probes in a second.
+``translate`` is pure: a house in, a file and a report out, and no input beyond the site templates and the assembly
+library HiSim ships. That is what makes it testable exhaustively and what lets the capability document run hundreds of
+probes in a second.
 
-It picks the base file from the renovated generator (:class:`BaseFiles`), swaps the three
-components that are parameterised by an identifier rather than by a variant onto their named
-constructors, writes the request's own numbers into the parameters of the base file's imported assemblies and the
-config blocks of its own components, removes the imports of the devices the house does not have, dumps the file with
-the format's own canonical emitter and loads the dumped text back as a structural self-check.
+It lets the composer put the starting energy system together for the renovated generator
+(:class:`~hisim.renovisor.composer.AssemblyComposer`), swaps the three components that are parameterised by an
+identifier rather than by a variant onto their named constructors, writes the request's own numbers into the parameters
+of the imported assemblies and the config blocks of the site's components, removes the imports of the devices the house
+does not have, dumps the file with the format's own canonical emitter and loads the dumped text back as a structural
+self-check.
 
-The base files are the composed files ``energy_systems/*.composed.energy_system.yaml``: each imports a heating assembly,
-the hot water, the array, the battery with its energy manager and the meters from ``energy_systems/assemblies/``. What
-they lack -- a night setback, an air conditioner, an energy manager without a battery, solar thermal beside a third
-generator, a car -- is ``not_implemented_yet`` with a note.
+What the assemblies lack -- a night setback, an air conditioner, an energy manager without a battery, solar thermal
+beside a third generator, a car -- is ``not_implemented_yet`` with a note.
 
-What may be written is deliberately narrow: a component's configuration values, the arguments of a named
+What may be written after that is deliberately narrow: a component's configuration values, the arguments of a named
 constructor, an assembly's declared parameters within their ranges, the other type of the same boiler, and leaving out
 the array or the battery with its energy manager. Authoring an ``inputs`` item, a ``sizing_sources`` block or a
-component entry is forbidden, because those are the reviewed content of the base file and a library that writes them
-has quietly become a second, untested system description. :class:`ImportRule` is that rule as a check rather than as a
-promise, and it runs on every translation.
+component entry is forbidden, because those are the reviewed content of the templates and assemblies and a library that
+writes them has quietly become a second, untested system description. :class:`ImportRule` is that rule as a check rather
+than as a promise, and it runs on every translation.
 """
 
 from dataclasses import dataclass, fields
 from enum import Enum
-from pathlib import Path
+
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
@@ -37,7 +36,7 @@ from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION, write_provenance
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
 from hisim.renovisor.apply_types import RatingLine
-from hisim.renovisor.base_models import load_base_model
+from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
@@ -54,6 +53,7 @@ from hisim.renovisor.weather_regions import WeatherSite
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
 from hisim.renovisor.translate_editor import (
     ConstructorSwaps,
+    DocumentPaths,
     Edit,
     EditKind,
     ImportRule,
@@ -62,105 +62,6 @@ from hisim.renovisor.translate_editor import (
     config_with_constructor_args_of as _config_with_constructor_args_of,
     design_temperature_of as _design_temperature_of,
 )
-
-
-class BaseFiles:
-    """Which composed base file one heat generator runs, and whether its boiler has to be exchanged for the other type.
-
-    Three generators run a base file whose boiler is of the other type, so its heating assembly is exchanged:
-    ``conventional_gas_heating`` and ``conventional_lpg_heating`` take ``heating/gas_conventional_boiler`` in the gas
-    file and ``condensing_oil_heating`` takes ``heating/oil_condensing_boiler`` in the oil file. Every other generator that
-    shares a file with another is an approximation the whitelist carries a note for, not a change of the file.
-    """
-
-    #: Where the recorded files live, relative to the repository root.
-    DIRECTORY: ClassVar[str] = "energy_systems"
-
-    #: The suffix every recorded base file carries.
-    SUFFIX: ClassVar[str] = ".energy_system.yaml"
-
-    #: generator -> the base file it runs. A generator
-    #: the request validation refuses (``SemanticChecks.UNSUPPORTED_GENERATORS``, today
-    #: ``solid_fuel_heating``) has no file, since no translation ever meets it.
-    BY_GENERATOR: ClassVar[Dict[HeatGenerator, str]] = {
-        HeatGenerator.CONDENSING_GAS_HEATING: "household_gas_building_sizer.composed",
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: "household_gas_building_sizer.composed",
-        HeatGenerator.CONVENTIONAL_LPG_HEATING: "household_gas_building_sizer.composed",
-        HeatGenerator.CONDENSING_LPG_HEATING: "household_gas_building_sizer.composed",
-        HeatGenerator.CONVENTIONAL_OIL_HEATING: "household_oil_building_sizer.composed",
-        HeatGenerator.CONDENSING_OIL_HEATING: "household_oil_building_sizer.composed",
-        HeatGenerator.HVO_HEATING: "household_oil_building_sizer.composed",
-        HeatGenerator.PELLET_HEATING: "household_pellets_building_sizer.composed",
-        HeatGenerator.BIOMASS_HEATING: "household_pellets_building_sizer.composed",
-        HeatGenerator.WOODCHIP_HEATING: "household_wood_chips_building_sizer.composed",
-        HeatGenerator.HYDROGEN_HEATING: "household_hydrogen_boiler_building_sizer.composed",
-        HeatGenerator.AIR_SOURCE_HEAT_PUMP: "household_heatpump_building_sizer.composed",
-        HeatGenerator.GROUND_SOURCE_HEAT_PUMP: "household_heatpump_building_sizer.composed",
-        HeatGenerator.HYBRID_HEAT_PUMP: "household_heatpump_building_sizer.composed",
-        HeatGenerator.ELECTRIC_HEATING: "household_electric_heating_building_sizer.composed",
-        HeatGenerator.DISTRICT_HEATING: "household_district_heating_building_sizer.composed",
-    }
-
-    #: generator -> the composed base that also wires a solar thermal collector, for the two that have one.
-    WITH_SOLAR_THERMAL: ClassVar[Dict[HeatGenerator, str]] = {
-        HeatGenerator.CONDENSING_GAS_HEATING: "household_gas_solar_thermal_building_sizer.composed",
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: "household_gas_solar_thermal_building_sizer.composed",
-        HeatGenerator.AIR_SOURCE_HEAT_PUMP: "household_heatpump_solar_thermal_building_sizer.composed",
-    }
-
-    #: generator -> the ``boiler_type`` its heating import switches assembly to.
-    BOILER_TYPE: ClassVar[Dict[HeatGenerator, str]] = {
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: "CONVENTIONAL",
-        HeatGenerator.CONVENTIONAL_LPG_HEATING: "CONVENTIONAL",
-        HeatGenerator.CONDENSING_OIL_HEATING: "CONDENSING",
-    }
-
-    #: The generators whose twin is a heat pump, which alone has a flow temperature to write.
-    HEAT_PUMPS: ClassVar[Tuple[HeatGenerator, ...]] = HeatGenerator.heat_pumps()
-
-    #: The generators whose twin is a ``GenericBoiler``, which alone takes a seasonal efficiency.
-    BOILERS: ClassVar[Tuple[HeatGenerator, ...]] = HeatGenerator.boilers()
-
-    @classmethod
-    def select(cls, generator: HeatGenerator, with_solar_thermal: bool) -> str:
-        """Return the file name of the twin one house runs.
-
-        Args:
-            generator: The renovated house's heat generator.
-            with_solar_thermal: Whether the house has a solar thermal collector *and* the
-                generator is one of the two the twins wire a collector for.
-
-        Returns:
-            The file name, without a directory.
-
-        Raises:
-            TranslatorError: If the generator has no twin, naming it. Either the request validation
-                refuses it (``SemanticChecks.UNSUPPORTED_GENERATORS``) and the request reached the
-                translator without :meth:`Request.parse`, or the vocabulary has grown a generator
-                this table does not know.
-        """
-        if with_solar_thermal and generator in cls.WITH_SOLAR_THERMAL:
-            return cls.WITH_SOLAR_THERMAL[generator] + cls.SUFFIX
-        if generator not in cls.BY_GENERATOR:
-            raise TranslatorError(SemanticChecks.missing_row_message(generator, "no base twin"))
-        return cls.BY_GENERATOR[generator] + cls.SUFFIX
-
-    @classmethod
-    def generator_component(cls, file_name: str) -> str:
-        """Return the address of one base file's heat generator."""
-        return SystemNames.for_composed(file_name).generator
-
-    @classmethod
-    def has_solar_thermal_wiring(cls, generator: HeatGenerator) -> bool:
-        """Return whether a recorded twin wires a solar thermal collector for this generator."""
-        return generator in cls.WITH_SOLAR_THERMAL
-
-    @classmethod
-    def file_names(cls) -> Tuple[str, ...]:
-        """Return the file name of every twin `select` can return, sorted, with or without solar thermal."""
-        names = {stem + cls.SUFFIX for stem in cls.BY_GENERATOR.values()}
-        names |= {stem + cls.SUFFIX for stem in cls.WITH_SOLAR_THERMAL.values()}
-        return tuple(sorted(names))
 
 
 class BatteryCapacityLaw:
@@ -255,7 +156,8 @@ class TranslatedSystem:
 
     Args:
         model: The edited document.
-        base_file_name: The twin it came from.
+        base_file_name: The site template it was put together from, such as ``hydronic_buffer.site.yaml``.
+        names: The address of each device's component, such as ``heating-Boiler`` for the generator.
         file_name: What the dumped file is called, ``renovisor_<hash>.energy_system.yaml``.
         yaml_text: The canonical text, byte-stable for one request.
         edits: Every change made, with its provenance.
@@ -269,6 +171,7 @@ class TranslatedSystem:
 
     model: EnergySystemFile
     base_file_name: str
+    names: SystemNames
     file_name: str
     yaml_text: str
     edits: Tuple[Edit, ...]
@@ -281,10 +184,9 @@ class TranslatedSystem:
 
 
 class Translator:
-    """Writes one renovated house into one composed base file, and reports every leaf of the request.
+    """Writes one renovated house into an energy system put together from assemblies, and reports every leaf of the request.
 
     Args:
-        base_files_directory: Where the ``*.composed.energy_system.yaml`` files live.
         whitelist: The parsed ``not_implemented_yet.yaml``; every leaf with no target is asked
             of it and a leaf it does not carry fails the build.
     """
@@ -292,6 +194,7 @@ class Translator:
     #: The name and description every translated document carries. Both are deterministic: two
     #: runs of the same request must produce the same bytes.
     NAME_TEMPLATE: ClassVar[str] = "renovisor_{hash}"
+    FILE_SUFFIX: ClassVar[str] = ".energy_system.yaml"
     DESCRIPTION_TEMPLATE: ClassVar[str] = (
         "RenoVisor translator {version} from base {base}"
     )
@@ -311,9 +214,8 @@ class Translator:
         "(floor 0.5, others 1) instead of taking the TABULA row's"
     )
 
-    def __init__(self, base_files_directory: Path, whitelist: Optional[Whitelist] = None) -> None:
-        """Store the directory and the list; nothing is read until :meth:`translate`."""
-        self._directory = Path(base_files_directory)
+    def __init__(self, whitelist: Optional[Whitelist] = None) -> None:
+        """Store the list of what is accepted and not simulated; without one, the committed list is read here."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
 
     def translate(self, request: Request, applied: AppliedPackage) -> TranslatedSystem:
@@ -361,14 +263,14 @@ class Translator:
         )
         model = editor.build()
         text = dump_energy_system(model)
-        file_name = f"{name}{BaseFiles.SUFFIX}"
+        file_name = f"{name}{self.FILE_SUFFIX}"
         report.energy_system_file = file_name
         report.set_measures(applied.measures)
         # The economic context is built from the *edited* model, because its envelope subjects are
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.
         plan_twin = RealizedTwin.of(model)
-        names = SystemNames.for_composed(base_file_name)
+        names = stages.names
         built = EconomicContextBuilder(
             request, applied,
             _building_config(model, names),
@@ -398,6 +300,7 @@ class Translator:
         translated = TranslatedSystem(
             model=model,
             base_file_name=base_file_name,
+            names=names,
             file_name=file_name,
             yaml_text=text,
             edits=tuple(edits),
@@ -430,18 +333,16 @@ class Translator:
                 measure and its house is its own base case.
 
         Returns:
-            The recorded twin, the editor holding the written house, the report, the edit log, the
+            The energy system the composer put together, the editor holding the written house, the report, the edit log, the
             house's heating load, whether the twin has a water circuit (``has_water_circuit``) and the
             house's heat generator.
         """
         house = House.from_dict(applied.house)
         raw = applied.house
         generator = house.heating.type_of_system
-        with_solar_thermal = house.solar_thermal_system is not None and BaseFiles.has_solar_thermal_wiring(
-            generator
-        )
-        base_file_name = BaseFiles.select(generator, with_solar_thermal)
-        base = load_base_model(self._directory / base_file_name)
+        blueprint = GeneratorBlueprints.of(generator)
+        base_file_name = blueprint.site_shape.file_name
+        base = AssemblyComposer.compose(generator, house.solar_thermal_system is not None and blueprint.supports_solar_thermal)
         editor = SystemEditor(base)
         report = MappingReport(request.schema_version, request.country.value)
         report.base_file = base_file_name
@@ -452,7 +353,7 @@ class Translator:
             report.used(path, self.ECONOMICS_TARGET, value=value, note=note)
         self._cost_blocks(request, raw, report)
         edits: List[Edit] = []
-        writer = RoleWriter(editor, base_file_name, edits)
+        writer = RoleWriter(editor, ComposedNames.SHARED.with_generator(blueprint.generator_component), edits)
         state = _TranslationState(
             request=request,
             applied=applied,
@@ -483,6 +384,7 @@ class Translator:
         return _Stages(
             base=base,
             base_file_name=base_file_name,
+            names=writer.names,
             editor=editor,
             report=report,
             edits=edits,
@@ -614,8 +516,9 @@ class _Stages:
     """What :meth:`Translator._run_stages` leaves behind: the twin chosen and the house written.
 
     Args:
-        base: The recorded twin as it was loaded, for the comparison with the file written.
-        base_file_name: Its file name.
+        base: The energy system as the composer put it together, for the diff rule.
+        base_file_name: The file name of its site template.
+        names: The address of each device's component.
         editor: The working copy the stages wrote the house into.
         report: The mapping report the stages filled in.
         edits: The log of changes the stages made.
@@ -628,6 +531,7 @@ class _Stages:
 
     base: EnergySystemFile
     base_file_name: str
+    names: SystemNames
     editor: SystemEditor
     report: MappingReport
     edits: List[Edit]
@@ -649,7 +553,7 @@ class _TranslationState:
         applied: What the package came to.
         house: The renovated house, typed.
         raw: The renovated house as plain dictionaries, which every ``when`` is evaluated on.
-        base_file_name: The twin being written into.
+        base_file_name: The file name of the site template the house is written into.
         editor: The working copy of it.
         report: The mapping report being filled in.
         edits: The log of changes, appended to.
@@ -991,7 +895,7 @@ def _roof_shape_target(state: _TranslationState) -> Optional[str]:
     if unknown is not None:
         return state.writer.target_of(WriteRole.PV_TILT, instance=unknown.name)
     collector = state.house.solar_thermal_system
-    takes_shape = collector is not None and collector.tilt is None and BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system)
+    takes_shape = collector is not None and collector.tilt is None and GeneratorBlueprints.of(state.house.heating.type_of_system).supports_solar_thermal
     return state.writer.target_of(WriteRole.SOLAR_TILT) if takes_shape else None
 
 
@@ -1090,16 +994,17 @@ def _heating(state: _TranslationState) -> None:
     path = InventoryPaths.occurrence_option(*SemanticChecks.HEATING_MEASURE)
     word = _catalogue_word(state, "heating_system", "type_of_system", generator.value)
     sent_word = state.stated(path) if state.stated(path) is not None else word
+    assembly_target = state.writer.target_of(WriteRole.HEATING_BOILER_TYPE)
     entry = state.whitelist.match(Unmapped.measure(f"heating_system.type_of_system={word}", word), state.raw)
     if entry is not None:
         state.report.not_implemented_yet(path, entry.note, value=sent_word)
     else:
         approximated = _generator_note(state, generator)
         if approximated is not None:
-            state.report.approximated(path, approximated, target=state.base_file_name, value=sent_word)
+            state.report.approximated(path, approximated, target=assembly_target, value=sent_word)
         else:
-            state.report.used(path, state.base_file_name, value=sent_word, note=_generator_assumption(generator))
-    boiler_type = BaseFiles.BOILER_TYPE.get(generator)
+            state.report.used(path, assembly_target, value=sent_word, note=_generator_assumption(generator))
+    boiler_type = GeneratorBlueprints.BOILER_TYPE.get(generator)
     if boiler_type is not None:
         provenance = write_provenance.boiler_type_write(state.stated, path, planned, word, boiler_type)
         note = f"the twin's boiler is re-typed as {boiler_type} for this generator"
@@ -1349,11 +1254,11 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
             recorded heat-pump twin has.
     """
     path = InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius")
-    if generator in BaseFiles.HEAT_PUMPS:
+    if generator in HeatGenerator.heat_pumps():
         design_day = state.design_day
         if design_day is None:
             raise TranslateError(
-                f"the heat-pump twin {state.base_file_name} has no heat distribution controller",
+                f"the heat pump's house {state.base_file_name} has no heat distribution controller",
                 "the heat pump is rated at its emitters' design-day supply, which needs the emitters",
             )
         rating_flow = design_day.rating_flow_temperature_in_celsius()
@@ -1499,7 +1404,7 @@ def _heat_pump_output(state: _TranslationState, option: str, value_in_watt: floa
     design_day = state.design_day
     if design_day is None:
         raise TranslateError(
-            f"the heat-pump twin {state.base_file_name} has no heat distribution controller",
+            f"the heat pump's house {state.base_file_name} has no heat distribution controller",
             "the heat pump's rated output is written at its emitters' design-day supply, which needs the emitters",
         )
     rating_flow_in_celsius = design_day.rating_flow_temperature_in_celsius()
@@ -1629,7 +1534,7 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
     component = state.writer.names.generator
     _, config = _realized(twin, component)
     generator = state.house.heating.type_of_system
-    heat_pump = generator in BaseFiles.HEAT_PUMPS
+    heat_pump = generator in HeatGenerator.heat_pumps()
     origin = "the measure's" if replaced else "the building's"
     if (option == "power_in_watt" or option in GeneratorRatings.HEAT_PUMP_OUTPUTS) and GeneratorRatings.line(option, generator, None) is None:
         return _StandingRating(None, None, _no_such_output(option, heat_pump))
@@ -1703,7 +1608,7 @@ def _realized(twin: RealizedTwin, component: str) -> Tuple[str, Any]:
     for name, class_name, config in twin.components:
         if name == component:
             return class_name, config
-    raise TranslateError(f"the realized twin has no {component}", "every twin carries the generator BaseFiles names")
+    raise TranslateError(f"the realized twin has no {component}", "every blueprint names a component of its heating assembly")
 
 
 def _scop_role(option: str) -> WriteRole:
@@ -1756,7 +1661,7 @@ def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator
     year dates the boiler's register row as well); its note says what the year does to the boiler.
     """
     year = state.raw.get("heating", {}).get("installation_year")
-    if year is None or generator not in BaseFiles.BOILERS:
+    if year is None or generator not in HeatGenerator.boilers():
         return
     path = InventoryPaths.occurrence_option("heating_system", "installation_year")
     note = "the boiler's installation year, which picks its efficiency row"
@@ -2009,7 +1914,7 @@ def _absent_device(state: _TranslationState, key: str, value: Any, target: str, 
     """Report a device the house does not have: ``used`` where the building states ``none``, ``defaulted`` where nobody has said.
 
     ``none`` is a statement the translator acts on -- it leaves out the array, leaves out the battery with its energy
-    manager, picks the base file without a collector -- so its line is ``used``; null and an absent key say
+    manager, composes the house without a collector -- so its line is ``used``; null and an absent key say
     nothing, and the line is the default taken (§4).
     """
     if state.stated(key) == InventorySchema.NOT_PERFORMED:
@@ -2209,9 +2114,9 @@ def _solar_thermal(state: _TranslationState) -> None:
     collector = state.house.solar_thermal_system
     key = InventoryPaths.occurrence("solar_thermal_system")
     if collector is None:
-        _absent_device(state, key, InventorySchema.NOT_PERFORMED, state.base_file_name, "no solar thermal collector: the twin without one")
+        _absent_device(state, key, InventorySchema.NOT_PERFORMED, DocumentPaths.import_presence("solar"), "no solar thermal collector")
         return
-    if not BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system):
+    if not GeneratorBlueprints.of(state.house.heating.type_of_system).supports_solar_thermal:
         state.listed(key, None)
         return
     faces = f"{key}.faces"
@@ -2560,7 +2465,6 @@ def _steps(path: str) -> List[Any]:
 def translate(
     request: Request,
     applied: AppliedPackage,
-    base_files_directory: Path,
     whitelist: Optional[Whitelist] = None,
 ) -> TranslatedSystem:
     """Translate one renovated house with the committed tables, in one call.
@@ -2568,7 +2472,6 @@ def translate(
     Args:
         request: The validated request.
         applied: What applying the package came to.
-        base_files_directory: Where the composed base files live.
         whitelist: The parsed list; the committed one when omitted.
 
     Returns:
@@ -2578,4 +2481,4 @@ def translate(
         TranslatorError: For an unmapped and unlisted leaf, a change no translation may make or a file that
             does not load back.
     """
-    return Translator(base_files_directory, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)

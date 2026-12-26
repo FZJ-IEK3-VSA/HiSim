@@ -35,8 +35,6 @@ class TestRobS00821Completes:
     DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent / "issue126_rob_s00821"
     #: The request the backend sent, restated as schema version 2.
     REQUEST: ClassVar[Path] = DIRECTORY / "rob-s00821.calculation-request.yaml"
-    #: The recorded twins the translator starts from.
-    BASE_FILES: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
     #: The window: it ends two days after step 3496 (6 February, 10:00), where the run used to fail.
     START: ClassVar[datetime.datetime] = datetime.datetime(2019, 1, 1)
     END: ClassVar[datetime.datetime] = datetime.datetime(2019, 2, 8)
@@ -57,7 +55,7 @@ class TestRobS00821Completes:
         """
         translated = tmp_path / "translated"
         exit_code = Calculation(
-            request_path=self.REQUEST, output_directory=translated, base_files_directory=self.BASE_FILES
+            request_path=self.REQUEST, output_directory=translated
         ).translate_only()
         assert exit_code == ExitCode.FINISHED
         (energy_system,) = translated.glob("renovisor_*.energy_system.yaml")

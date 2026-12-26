@@ -18,7 +18,7 @@ under ``missing`` with a reason rather than being filled with a plausible zero (
       "schema_version": 1,
       "translator_version": "...", "calculation_version": {"image_digest": null},
       "contract": {"commit": "...", "files": {...}},
-      "base_file": "household_heatpump_building_sizer.composed.energy_system.yaml",
+      "base_file": "hydronic_buffer.site.yaml",
       "weather_basis": {"location": "IE", "dataset": "OPEN_METEO", "year": 2019},
       "period": {"start": "...", "end": "...", "fraction_of_year": 0.0027},
       "kpis": {...},
@@ -57,7 +57,7 @@ from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
 from hisim.renovisor.request import House, Request
 from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.roles import ComposedNames, SystemNames
+from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.provenance import MissingField, Period
 from hisim.renovisor.result_inputs import ResultInputs
@@ -293,7 +293,7 @@ class ResultBuilder:
         period = Period.from_parameters(self._parameters)
         country = self._country()
 
-        names = SystemNames.for_composed(self._translated.base_file_name)
+        names = self._translated.names
         kpis = KpiBuilder(
             document=KpiDocument.load(results),
             period=period,

@@ -192,6 +192,22 @@ class TestValveState:
         assert cool_state == -1.0 and cool_opening > 0.0
 
     @pytest.mark.base
+    def test_the_controllers_integral_goes_on_from_step_to_step_and_not_from_pass_to_pass(self) -> None:
+        """Catches an integral that adds up over the passes of a step or is lost between two steps.
+
+        In a room at its set point plus 0.5 K the valve is a quarter open at first, 0.5 K over the 2 K band below one half; an hour
+        at 900 s takes a quarter of the error over the band, 0.0625 per step, off the integral.
+        """
+        controller, stsv, fakes = self.controller_with_inputs(cooling_enabled=False)
+        for timestep in range(3):
+            controller.i_restore_state()
+            for _ in range(6):
+                self.step(controller, stsv, fakes, room_temp=20.5, timestep=timestep)
+            controller.i_save_state()
+            assert controller.state_at_step_start.integral_heating == pytest.approx(-0.0625 * (timestep + 1))
+            assert controller.state_at_step_start.opening == pytest.approx(0.25 - 0.0625 * timestep, abs=1e-3)
+
+    @pytest.mark.base
     def test_a_forced_pass_holds_the_last_free_pass_state_and_opening(self) -> None:
         """Catches a forced pass moving the valve or reading NaN from stsv."""
         controller, stsv, fakes = self.controller_with_inputs(cooling_enabled=False)
@@ -842,6 +858,20 @@ class TestEmitterKpis:
             "Hours of emitter heat below the building's ideal heating demand": ("h", pytest.approx(0.5)),
             "Energy of emitter heat below the building's ideal heating demand": ("kWh", pytest.approx(0.075)),
         }
+
+    @pytest.mark.base
+    def test_a_run_without_the_buildings_demand_is_refused(self) -> None:
+        """Catches a shortfall of 0 reported because the building's demand was not found."""
+        system = heat_distribution_system.HeatDistribution
+        assert system.BUILDING_HEATING_DEMAND_OUTPUT == building.Building.TheoreticalHeatingDemand
+        with pytest.raises(ValueError, match="needs one output 'TheoreticalHeatingDemand' of the building 'BUI1', but there are 0"):
+            system.emitter_shortfall_series_in_watt(
+                all_outputs=self.run_outputs(with_curve=False)[:2],
+                postprocessing_results=self.run_results(),
+                emitter_capacity_at_full_flow_in_watt=self.run_results()[1],
+                building_label="BUI1",
+                heating_season=None,
+            )
 
     @pytest.mark.base
     def test_without_a_heating_curve_only_the_emitter_shortfall_is_published(self) -> None:

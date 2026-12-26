@@ -175,7 +175,8 @@ class OptionLine:
     planned generator's rating line gets the translator's sentence with the house's numbers (an
     output below the heating load, an output not written), which only exist once the twin is
     written (``translate._generator_ratings``); so does the line of a planned air conditioner that is sized
-    for the house (``AirConditioning.translate``). Nothing else ever changes a line after it is recorded.
+    for the house (``AirConditioning.translate``) and the type of a planned energy management system
+    (``EnergyManagement.credit_the_heating_control``). Nothing else ever changes a line after it is recorded.
 
     Args:
         name: The option's name in the catalogue.

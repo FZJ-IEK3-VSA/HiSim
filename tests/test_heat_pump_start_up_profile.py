@@ -11,20 +11,12 @@ Covers :class:`StartUpProfile` and :class:`StartUpPhaseState` (bead hisim-start-
 
 import dataclasses
 import math
-from typing import Dict
+from typing import ClassVar, Dict
 
 import pytest
 
-from hisim.components.more_advanced_heat_pump.cycling import (
-    CompressorControl,
-    StartUpLossEnergyByMode,
-    StartUpPhaseState,
-    StartUpProfile,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    PositionHotWaterStorageInSystemSetup,
-)
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, StartUpLossEnergyByMode, StartUpPhaseState, StartUpProfile
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
 
 pytestmark = pytest.mark.base
@@ -253,7 +245,7 @@ class TestStartUpPhaseState:
 class TestHeatPumpComponentStartUpProfile:
     """Component-level tests of start-up power bounding, multi-step tracking, and energy balance closure."""
 
-    HEATING_LOW_LOAD: Dict[str, float] = {
+    HEATING_LOW_LOAD: ClassVar[Dict[str, float]] = {
         MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,
         MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 7.0,
         MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 7.0,

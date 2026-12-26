@@ -80,7 +80,7 @@ def assert_energy_closes(tank: StratifiedLayers, t0: Tuple[float, ...], result: 
         abs(v)
         for v in (*result.coil_heat_j_per_coil, result.tap_heat_j, result.loss_j, result.stored_energy_change_j)
     )
-    t_scale = max(max(abs(t) for t in t0), max(abs(t) for t in result.t_end_c_per_layer), 1.0)
+    t_scale = max(1.0, *(abs(t) for t in (*t0, *result.t_end_c_per_layer)))
     internal_energy_scale = tank.number_of_layers * tank.layer_heat_capacity_j_per_k * t_scale
     # Float64 rounding of T_k + dT_k over n sub-steps leaves O(n * C_total * ulp(T_scale)) J (~1e-9 to 1e-8 J = ~1e-12 Wh).
     bound_j = max(1e-9, 1e-12 * (internal_energy_scale + throughput))
@@ -958,7 +958,7 @@ def test_interval_weights_uniform_full_tank_exact_linear_mean_and_monotonicity()
     for n_layers in (2, 5, 10, 20):
         full_w = StratifiedLayers.interval_weights(0.0, 1.0, n_layers)
         assert len(full_w) == n_layers
-        for layer, weight in full_w:
+        for _layer, weight in full_w:
             assert weight == pytest.approx(1.0 / n_layers, abs=1e-13)
 
         # On a linear profile T(h) = 15 + 40 * h, the [0.5, 0.7] mean is exact midpoint 15 + 40 * 0.60 for N >= 5.

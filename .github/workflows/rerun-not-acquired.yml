@@ -23,6 +23,7 @@
 # Their failure says nothing of their own, so a lost run job beside them still gets its re-run.
 # lpg-profile-cap is one too: it fails when the lost job was the only one to report a count. If it
 # fails for the cap itself, it fails again in the re-run, as the counts of the other jobs stay.
+# The closing checks of tests (pants) hold that cap, and compare the tests only when no job was lost.
 # A new job of that kind goes into the list.
 #
 # THE RETRY LIMIT. run_attempt < 3 stops a loop. A re-run made with GITHUB_TOKEN may not start
@@ -44,8 +45,6 @@ on:
       - docs-build
       - golden-check
       - golden-year
-      - golden-year-in-pants
-      - golden-week-in-pants
       - golden-update
       - assemblies nightly
       - nightly main
@@ -75,6 +74,7 @@ jobs:
             golden-check summary
             assemble goldens and open PR
             lpg-profile-cap
+            closing checks
         run: |
           set -euo pipefail
           lost=0; aggregate=0; other=0

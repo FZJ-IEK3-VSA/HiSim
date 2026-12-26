@@ -32,7 +32,7 @@ from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, r
 from hisim.config import DisplayConfig, concrete
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.energy_port import EnergyPort, StatisticTag
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 

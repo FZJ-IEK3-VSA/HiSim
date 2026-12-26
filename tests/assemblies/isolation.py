@@ -76,7 +76,7 @@ from hisim.energy_system.executor import SimulationParametersReader, build_energ
 from hisim.energy_system.imports_model import Port, PortKind, PortState
 from hisim.energy_system.model import EnergySystemFile
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 
 #: The import key of the assembly under test in its isolation system.
 SUBJECT = "subject"

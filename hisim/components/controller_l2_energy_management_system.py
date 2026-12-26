@@ -20,7 +20,7 @@ from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.economics.facts import CostRelevance
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 

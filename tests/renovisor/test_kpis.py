@@ -24,8 +24,8 @@ from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import ComfortGrades, GradeScale
@@ -784,7 +784,7 @@ def test_a_realized_record_refused_by_a_rule_violation_is_read_as_its_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A plain SetupRuleViolation wrapped as EnergySystemRuleError is caught without importing setup_rules."""
-    from hisim.setup_rules.kinds import SetupKind
+    from hisim.contracts.setup_kind import SetupKind
     from hisim.setup_rules.registry import SetupRuleRegistry
     from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation
 

@@ -35,7 +35,7 @@ from hisim.config import (
 )
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 #: The result type of a bracketed fixed-point solve (:meth:`SimpleDHWStorage.solve_bracketed_fixed_point`).

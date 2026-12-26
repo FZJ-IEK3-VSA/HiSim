@@ -25,7 +25,7 @@ from hisim.components.generic_car_profile import CarProfileInputs, produce_car_p
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.economics.facts import CostRelevance
 from hisim.lpg.household_result import LpgCarRecord
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.preparation.step import PreparationStep, PreparedKind, PreparedResult
 from hisim.simulationparameters import SimulationParameters
 

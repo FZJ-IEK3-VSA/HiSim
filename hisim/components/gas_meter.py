@@ -18,7 +18,7 @@ from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTy
 from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, MeteredExchange
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 

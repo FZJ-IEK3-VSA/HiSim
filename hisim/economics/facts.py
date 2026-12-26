@@ -21,7 +21,7 @@ from hisim.economics.catalog_entries import CostDataError, DeviceEntry
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 
 
 class CostRelevance(str, enum.Enum):

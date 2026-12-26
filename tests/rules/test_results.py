@@ -20,7 +20,7 @@ from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import LoopColumns
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.results import (
     AllRows,

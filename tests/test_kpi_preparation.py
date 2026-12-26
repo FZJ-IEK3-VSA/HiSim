@@ -21,9 +21,9 @@ from hisim.component_wrapper import ComponentWrapper
 from hisim.components.transformer_rectifier import Transformer, TransformerConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.loadtypes import ComponentType, InandOutputType, LoadTypes, Units
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
+from hisim.contracts.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 

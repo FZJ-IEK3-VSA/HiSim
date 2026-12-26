@@ -27,7 +27,7 @@ from hisim.config import ComponentID, SizingContext, concrete
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.simulator import SimulationParameters
 from tests import functions_for_testing as fft
 

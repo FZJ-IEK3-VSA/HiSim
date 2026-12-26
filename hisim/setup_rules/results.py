@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, List, Sequence
 import numpy as np
 import pandas as pd
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 from hisim.setup_rules.subjects import RunResults
 

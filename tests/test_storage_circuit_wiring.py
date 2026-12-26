@@ -25,7 +25,7 @@ from hisim.components.generic_electric_heating import ElectricHeating, ElectricH
 from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig, SimpleHotWaterStorage, SimpleHotWaterStorageConfig
 from hisim.config import ComponentID
 from hisim.setup_rules.components import MandatoryInputConnected
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import BuiltSystem
 from hisim.simulationparameters import SimulationParameters

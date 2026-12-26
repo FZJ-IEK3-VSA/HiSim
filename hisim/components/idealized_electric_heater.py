@@ -20,7 +20,7 @@ from hisim.component import StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 
 

@@ -1065,7 +1065,7 @@ class Inventory:
                 "self-sufficiency, relative demand, self-consumption ≤ 100 %; batteries publish their stored-energy increase; KPI entries have a source, a tag, a "
                 "unique address"
             ),
-            lives="hisim/postprocessing/kpi_computation/kpi_preparation.py, kpi_structure.py, kpi_address.py",
+            lives="hisim/postprocessing/kpi_computation/kpi_preparation.py, hisim/contracts/kpi_structure.py, hisim/contracts/kpi_address.py, kpi_address.py",
             note="the HTW Berlin definitions are a prosumer household's, noted",
         ),
         RuleRecord(

@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep, KpiSource
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_structure import KpiAddressStep, KpiSource
 from scripts.golden_kpis import golden_leaf
 
 

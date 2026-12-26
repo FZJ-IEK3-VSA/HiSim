@@ -51,7 +51,7 @@ from hisim.setup_rules.assemblies import (
     VerbOnAnActivePort,
     WeightFree,
 )
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRule, Skip
 from hisim.setup_rules.subjects import BuiltDocument, ExpandedImports, ImportedAssemblies

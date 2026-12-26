@@ -50,7 +50,7 @@ from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, V
 from hisim.energy_system.names import NameRules
 from hisim.energy_system.repository import RepositoryLayout
 from hisim.energy_system.schema_classes import ComponentClassScan, JsonTypes
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 
 
 class SchemaBuilder:

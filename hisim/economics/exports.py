@@ -19,7 +19,7 @@ from hisim.economics import views
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import EvaluationMatrix, HeatCostNaming, VariantComparison
 from hisim.economics.timeline import Actor, discount_factor
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 
 
 class ExportFileNames:

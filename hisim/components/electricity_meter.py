@@ -16,7 +16,7 @@ from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts, missing_meter_column_error
 from hisim.energy_port import MeteredExchange
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 

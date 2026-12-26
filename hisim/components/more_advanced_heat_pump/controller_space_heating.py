@@ -24,7 +24,7 @@ from hisim.economics.facts import CostRelevance
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import HeatDistributionSystemType, LoadTypes, OutputAggregation, Units
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 
 

@@ -30,7 +30,7 @@ from hisim.setup_rules.document import (
     SizingSourceNamesItsFact,
     ValidName,
 )
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation
 from hisim.setup_rules.subjects import LoadedDocument
 from hisim.simulationparameters import SimulationParameters

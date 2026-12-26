@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from hisim.config import ComponentID
 from hisim.energy_system.imports_model import BindingVerbs, ImportEntry, PlacedPlaceholder, Port, Selection
 from hisim.energy_system.names import NameRules
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 
 
 class SourceReference(BaseModel):

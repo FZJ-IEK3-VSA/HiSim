@@ -15,7 +15,7 @@ from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemFo
 from hisim.energy_system.loader import dump_energy_system, parse_energy_system
 from hisim.energy_system.model import AggregatorFeed, DefaultInputs, ExplicitWire
 from hisim.energy_system.source_lines import LineIndex
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep, KpiSource
+from hisim.contracts.kpi_structure import KpiAddressStep, KpiSource
 from tests.assemblies.helpers import Library, Mocks, Real, both_libraries, build_text, expand_text, imports, site
 
 REPOSITORY = Path(__file__).resolve().parents[2]

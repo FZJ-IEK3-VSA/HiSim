@@ -433,7 +433,7 @@ groups:
 def test_energy_system_rule_error_wraps_plain_setup_rule_violations() -> None:
     """Catches a plain SetupRuleViolation slipping past the energy_system boundary without EnergySystemError."""
     from hisim.energy_system.errors import EnergySystemStructureError
-    from hisim.setup_rules.kinds import SetupKind
+    from hisim.contracts.setup_kind import SetupKind
     from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation, Skip
 
     fault = Fault(code="XX-01", name="custom-check", stage=RuleStage.LOAD, message="broken; see: hisim setup-rules show XX-01")
@@ -460,7 +460,7 @@ def test_energy_system_rule_error_wraps_plain_setup_rule_violations() -> None:
 @pytest.mark.base
 def test_load_energy_system_wraps_plain_setup_rule_violations_into_energy_system_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches load_energy_system letting a plain SetupRuleViolation escape, forcing callers to import setup_rules."""
-    from hisim.setup_rules.kinds import SetupKind
+    from hisim.contracts.setup_kind import SetupKind
     from hisim.setup_rules.registry import SetupRuleRegistry
     from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation
 

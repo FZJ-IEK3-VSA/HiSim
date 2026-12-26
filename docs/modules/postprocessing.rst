@@ -79,9 +79,13 @@ Sub-packages and Modules
   :mod:`hisim.postprocessing.kpi_computation.kpi_preparation`
   (:class:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation`,
   data preparation helpers for KPI calculation), and
-  :mod:`hisim.postprocessing.kpi_computation.kpi_structure`
-  (:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiEntry`,
-  :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiTagEnumClass`).
+  :mod:`hisim.postprocessing.kpi_computation.kpi_address`
+  (:class:`~hisim.postprocessing.kpi_computation.kpi_address.KpiFinder`). The
+  shared KPI data structures live in :mod:`hisim.contracts.kpi_structure`
+  (:class:`~hisim.contracts.kpi_structure.KpiEntry`,
+  :class:`~hisim.contracts.kpi_structure.KpiTagEnumClass`) and
+  :mod:`hisim.contracts.kpi_address`
+  (:class:`~hisim.contracts.kpi_address.KpiAddress`).
 
 API Reference
 -------------

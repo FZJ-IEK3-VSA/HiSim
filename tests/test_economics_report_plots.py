@@ -67,7 +67,7 @@ from hisim.economics.report_prose import payback_interval_sentence, treemap_disc
 from hisim.economics.results import EvaluationMatrix, compare
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import CostCategory
-from hisim.postprocessing.chartbase import SavedChartResolution
+from hisim.contracts.chartbase import SavedChartResolution
 
 # The oracle's fixture, reused rather than rebuilt: it is the run these charts are meant to draw —
 # banded, subsidised, multi-perspective, multi-subject — and a second fixture here would be a

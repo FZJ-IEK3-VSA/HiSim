@@ -40,7 +40,7 @@ from hisim.energy_system.executor import build_energy_system
 from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 

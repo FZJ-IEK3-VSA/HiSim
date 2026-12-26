@@ -205,7 +205,9 @@ def test_the_drawn_overall_view_starts_the_pv_at_its_electricity_and_merges_its_
     pv_ports = {port["output"]: port["total_kwh"] for port in balance_entry(results, "pv-pv_system-PVSystem")["ports"]}
     pv_dc = pv_ports["ElectricityOutput"] + pv_ports["HeatLossInWatt"] + pv_ports["HeatToHeatedZoneInWatt"]
     assert drawn[("sun", "pv-pv_system-PVSystem")].kilowatt_hours == pytest.approx(pv_dc, rel=1e-9)
-    assert (results / "energy_sankeys" / "overall.html").exists()
+    # Plotly overall.html is retired (spec D13); per-carrier electricity.html remains alongside energy_sankey.json.
+    assert not (results / "energy_sankeys" / "overall.html").exists()
+    assert (results / "energy_sankeys" / "electricity.html").exists()
 
     kinds = {node["name"]: NodeKind(node["kind"]) for node in diagrams["overall"]["nodes"]}
     threshold = SankeyDrawing.SMALL_FLOW_SHARE * max(link.kilowatt_hours for link in drawing.links)

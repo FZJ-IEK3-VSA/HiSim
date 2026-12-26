@@ -773,13 +773,12 @@ def test_the_sankey_draws_each_transfer_once_and_only_residuals_beyond_the_toler
 
 @pytest.mark.base
 def test_the_sankey_files_are_written_into_the_result_directory(tmp_path: Path) -> None:
-    """The JSON and one HTML per view, the connected graph first, sharing one plotly.min.js."""
+    """The JSON keeps every view (overall first); per-carrier HTMLs share one plotly.min.js (overall.html retired per D13)."""
     chain().write(str(tmp_path))
 
     written = json.loads((tmp_path / "energy_sankeys" / "energy_sankey.json").read_text())
     assert list(written) == ["overall", "electricity", "space_heating_heat"]
-    for name in written:
-        assert (tmp_path / "energy_sankeys" / f"{name}.html").stat().st_size > 0
+    assert not (tmp_path / "energy_sankeys" / "overall.html").exists() and all((tmp_path / "energy_sankeys" / f"{n}.html").stat().st_size > 0 for n in ("electricity", "space_heating_heat"))
     assert (tmp_path / "energy_sankeys" / "plotly.min.js").exists()
 
 
@@ -801,7 +800,8 @@ def test_a_view_with_nothing_to_draw_stays_in_the_json_and_gets_no_html(tmp_path
     written = json.loads((tmp_path / "energy_sankeys" / "energy_sankey.json").read_text())
     assert set(written) == {"overall", "electricity", "cooling", "cooling_subsystem"}
     assert written["cooling"]["links"][0]["value_kwh"] == pytest.approx(0.0005)
-    assert {path.name for path in (tmp_path / "energy_sankeys").glob("*.html")} == {"overall.html", "electricity.html"}
+    # Plotly overall.html is retired (spec D13); per-carrier HTMLs remain for views with flows above 1 Wh.
+    assert {path.name for path in (tmp_path / "energy_sankeys").glob("*.html")} == {"electricity.html"}
 
 
 @pytest.mark.base

@@ -101,6 +101,23 @@ hisim kpis list results/<run directory> --tag "Electricity Meter"
 The filters are `--building`, `--tag`, `--name`, `--source` (the source's runtime name), `--import`
 and `--instance`.
 
+### Energy balance and the matplotlib Sankey figure
+
+Every simulation checks its energy balance automatically; `EXPORT_ENERGY_BALANCE` writes
+`balance_report.json` (schema `hisim.energy_balance/7`, including flow-weighted fluid-loop
+statistics and device state statistics) and `energy_sankeys/energy_sankey.json` plus per-carrier
+interactive plotly HTML views (`electricity.html`, `space_heating_heat.html`, etc.).
+
+Adding `PLOT_SANKEY` (together with `COMPUTE_KPIS`) renders the connected all-carrier matplotlib
+Sankey figure into `energy_sankeys/` as `overall.png`, `overall.pdf`, `overall.svg` and
+`overall.layout.json`, including component metrics, plausibility warnings, loop temperatures,
+unmet hot-water stubs and the data panel below the diagram (`roadmap/sankey_matplotlib_layout_spec.md`).
+To re-render a finished result directory (optionally with a hand-tuned pin file), run:
+
+```bash
+hisim energy-system sankey results/<run directory>
+```
+
 ## Finding out what to write
 
 ```bash

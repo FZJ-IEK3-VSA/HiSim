@@ -215,7 +215,7 @@ class TestCostDeclarations:
             PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
         ):
             assert PostProcessingOptions.requests_lifecycle_costs([PostProcessingOptions.PLOT_LINE, option]), option
-        assert not PostProcessingOptions.requests_lifecycle_costs([PostProcessingOptions.COMPUTE_CAPEX])
+        assert not PostProcessingOptions.requests_lifecycle_costs([PostProcessingOptions.COMPUTE_KPIS])
         assert not PostProcessingOptions.requests_lifecycle_costs([])
 
     def test_has_cost_facts_source(self) -> None:

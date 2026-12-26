@@ -848,25 +848,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
         )
         list_of_kpi_entries.append(min_total_power_to_grid_in_kw_entry)
 
-        # get opex costs
-        opex_costs = self.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
-        opex_costs_in_euro_entry = KpiEntry(
-            name="Opex costs of electricity consumption from grid",
-            unit="Euro",
-            value=opex_costs.opex_energy_cost_in_euro,
-            tag=KpiTagEnumClass.ELECTRICITY_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex_costs_in_euro_entry)
-        co2_footprint_in_kg_entry = KpiEntry(
-            name="CO2 footprint of electricity consumption from grid",
-            unit="kg",
-            value=opex_costs.co2_footprint_in_kg,
-            tag=KpiTagEnumClass.ELECTRICITY_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_in_kg_entry)
-
         return list_of_kpi_entries
 
 

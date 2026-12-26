@@ -149,14 +149,15 @@ class TestTheResultPayload:
         assert "IE" in emissions["source"]
         assert emissions["value"] > 0
 
-    def test_the_mapping_report_warns_that_the_legacy_tables_are_placeholders(
+    def test_the_mapping_report_carries_translator_metadata(
         self, tmp_path: Path
     ) -> None:
-        """So that a reader of the raw KPI document knows why its cost entries are absurd."""
+        """The mapping report records translator version and commit metadata without retired legacy_factors."""
         assert run(baseline_document(), tmp_path, "baseline") == ExitCode.FINISHED
 
         report = json.loads((tmp_path / "baseline" / Outputs.MAPPING_REPORT).read_text(encoding="utf-8"))
-        assert report["translator"]["legacy_factors"] == "placeholder"
+        assert "legacy_factors" not in report["translator"]
+        assert "version" in report["translator"]
 
     def test_every_cost_field_is_missing_and_says_where_the_money_is(self, tmp_path: Path) -> None:
         """Step 10 moved the money; decision R8 says the payload has to state that, field by field."""

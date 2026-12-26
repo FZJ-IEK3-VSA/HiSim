@@ -595,25 +595,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         )
         list_of_kpi_entries.append(total_energy_consumption_in_kwh_entry)
 
-        # try to get opex costs
-        opex_costs = self.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
-        opex_costs_in_euro_entry = KpiEntry(
-            name="Opex costs of gas consumption from grid",
-            unit="Euro",
-            value=opex_costs.opex_energy_cost_in_euro,
-            tag=KpiTagEnumClass.GAS_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex_costs_in_euro_entry)
-        co2_footprint_in_kg_entry = KpiEntry(
-            name="CO2 footprint of gas consumption from grid",
-            unit="kg",
-            value=opex_costs.co2_footprint_in_kg,
-            tag=KpiTagEnumClass.GAS_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_in_kg_entry)
-
         return list_of_kpi_entries
 
     @staticmethod

@@ -2246,168 +2246,113 @@ class GenericBoiler(PhysicsComponent):
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
-        assert isinstance(self.config, GenericBoilerConfig)
-        capex_dataclass = self.get_cost_capex(self.config, self.my_simulation_parameters)
+        kpi_tags_by_carrier = {
+            lt.LoadTypes.GAS: KpiTagEnumClass.GAS_BOILER,
+            lt.LoadTypes.OIL: KpiTagEnumClass.OIL_BOILER,
+            lt.LoadTypes.GREEN_HYDROGEN: KpiTagEnumClass.HYDROGEN_BOILER,
+            lt.LoadTypes.PELLETS: KpiTagEnumClass.PELLET_BOILER,
+            lt.LoadTypes.WOOD_CHIPS: KpiTagEnumClass.WOOD_CHIP_BOILER,
+        }
+        kpi_tag = kpi_tags_by_carrier.get(self.energy_carrier)
+        if kpi_tag is None:
+            raise ValueError(f"Energy carrier {self.energy_carrier} not implemented for Generic boiler.")
 
         # Energy related KPIs
         sh_thermal_energy_delivered_in_kilowatt_hour = None
         dhw_thermal_energy_delivered_in_kilowatt_hour = None
+        sh_consumption_in_kilowatt_hour = None
+        dhw_consumption_in_kwh = None
         for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.ThermalOutputEnergySh and output.unit == lt.Units.WATT_HOUR:
+            if output.component_name == self.component_name and output.unit == lt.Units.WATT_HOUR:
+                if output.field_name == self.ThermalOutputEnergySh:
                     sh_thermal_energy_delivered_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
-                if output.field_name == self.ThermalOutputEnergyDhw and output.unit == lt.Units.WATT_HOUR:
+                elif output.field_name == self.ThermalOutputEnergyDhw:
                     dhw_thermal_energy_delivered_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
+                elif output.field_name == self.EnergyDemandSh:
+                    sh_consumption_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
+                elif output.field_name == self.EnergyDemandDhw:
+                    dhw_consumption_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
 
         assert sh_thermal_energy_delivered_in_kilowatt_hour is not None
         assert dhw_thermal_energy_delivered_in_kilowatt_hour is not None
+        assert sh_consumption_in_kilowatt_hour is not None
+        assert dhw_consumption_in_kwh is not None
         total_thermal_energy_delivered_in_kilowatt_hour = round(
             sh_thermal_energy_delivered_in_kilowatt_hour + dhw_thermal_energy_delivered_in_kilowatt_hour, 1
         )
         sh_thermal_energy_delivered_in_kilowatt_hour = round(sh_thermal_energy_delivered_in_kilowatt_hour, 1)
         dhw_thermal_energy_delivered_in_kilowatt_hour = round(dhw_thermal_energy_delivered_in_kilowatt_hour, 1)
-        thermal_energy_delivered_entry = KpiEntry(
-            name="Total thermal energy delivered",
-            unit="kWh",
-            value=total_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(thermal_energy_delivered_entry)
 
-        sh_thermal_energy_delivered_entry = KpiEntry(
-            name="Thermal energy delivered for space heating",
-            unit="kWh",
-            value=sh_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
+        unrounded_total_consumption_in_kwh = sh_consumption_in_kilowatt_hour + dhw_consumption_in_kwh
+        total_consumption_in_kwh = round(unrounded_total_consumption_in_kwh, 1)
+        sh_consumption_in_kilowatt_hour = round(sh_consumption_in_kilowatt_hour, 1)
+        dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
+        self.config.consumption_in_kilowatt_hour = total_consumption_in_kwh
+        self.fuel_consumption_in_liter = round(
+            unrounded_total_consumption_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1
         )
-        list_of_kpi_entries.append(sh_thermal_energy_delivered_entry)
-        dhw_thermal_energy_delivered_entry = KpiEntry(
-            name="Thermal energy delivered for domestic hot water",
-            unit="kWh",
-            value=dhw_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
+        self.fuel_consumption_in_kg = round(
+            self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1
         )
-        list_of_kpi_entries.append(dhw_thermal_energy_delivered_entry)
 
-        energy_consumption = KpiEntry(
-            name=f"Total {self.energy_carrier.value} consumption (energy)",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(energy_consumption)
-
-        sh_energy_consumption = KpiEntry(
-            name=f"Energy {self.energy_carrier.value} consumption for space heating",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_space_heating_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(sh_energy_consumption)
-
-        dhw_energy_consumption = KpiEntry(
-            name=f"Energy {self.energy_carrier.value} consumption for doemstic hot water",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_domestic_hot_water_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_energy_consumption)
-
-        fuel_consumption_l = KpiEntry(
-            name=f"Total {self.energy_carrier.value} consumption (volume)",
-            unit="l",
-            value=self.fuel_consumption_in_liter,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(fuel_consumption_l)
-
-        fuel_consumption_kg = KpiEntry(
-            name=f"Total {self.energy_carrier.value} consumption (mass)",
-            unit="kg",
-            value=self.fuel_consumption_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(fuel_consumption_kg)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Fuel costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        return [
+            KpiEntry(
+                name="Total thermal energy delivered",
+                unit="kWh",
+                value=total_thermal_energy_delivered_in_kilowatt_hour,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Thermal energy delivered for space heating",
+                unit="kWh",
+                value=sh_thermal_energy_delivered_in_kilowatt_hour,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Thermal energy delivered for domestic hot water",
+                unit="kWh",
+                value=dhw_thermal_energy_delivered_in_kilowatt_hour,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Total {self.energy_carrier.value} consumption (energy)",
+                unit="kWh",
+                value=total_consumption_in_kwh,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Energy {self.energy_carrier.value} consumption for space heating",
+                unit="kWh",
+                value=sh_consumption_in_kilowatt_hour,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Energy {self.energy_carrier.value} consumption for doemstic hot water",
+                unit="kWh",
+                value=dhw_consumption_in_kwh,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Total {self.energy_carrier.value} consumption (volume)",
+                unit="l",
+                value=self.fuel_consumption_in_liter,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Total {self.energy_carrier.value} consumption (mass)",
+                unit="kg",
+                value=self.fuel_consumption_in_kg,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+        ]
 
 
 @dataclass_json

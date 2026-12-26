@@ -676,7 +676,7 @@ def _resolved_or_not_installed(component: Any, facts: ComponentCostFacts) -> Fac
 def get_cost_facts(component: Any) -> Optional[ComponentCostFacts]:
     """Return just the facts of `extract_cost_facts`, dropping any reason, for callers that only inspect.
 
-    For parity tooling and interactive inspection. `bridge.py` uses `extract_cost_facts`, because dropping the reason
+    For interactive inspection. `bridge.py` uses `extract_cost_facts`, because dropping the reason
     would let a component vanish from the cost results silently.
     """
     return extract_cost_facts(component).facts

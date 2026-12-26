@@ -13,7 +13,7 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
     {
       "translator": {"version", "commit", "request_schema_version",
                      "contract": {"commit", "home_inventory_version", "measures_version", "materials_version"},
-                     "hisim_commit", "legacy_factors"},
+                     "hisim_commit"},
       "base_file": "hydronic_buffer.site.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
       "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
@@ -103,8 +103,7 @@ class MappingReport:
 
     Args:
         request_schema_version: The schema version the request declared.
-        country: The dwelling's country, which decides whether the header warns about the
-            legacy factor tables.
+        country: The dwelling's country.
     """
 
     #: The file this report is written to.
@@ -145,16 +144,6 @@ class MappingReport:
     #: cost subject (``hisim.renovisor.economics.MeasureSubjects``) and the measures the economics
     #: stage record lists (``hisim.renovisor.economics.EconomicsStageRecords``) both use it.
     ACTED_ON_STATUSES: ClassVar[Tuple[ReportStatus, ...]] = (ReportStatus.USED, ReportStatus.APPROXIMATED)
-
-    #: What the header says about the legacy per-year fuel-price, emission-factor and device-cost
-    #: tables of ``hisim/components/configuration.py``. ``reviewed`` is a country with sourced
-    #: rows; ``placeholder`` is one registered with the sentinel ``-1e9`` in every number, which
-    #: is why the cost and CO2 entries of that run's ``all_kpis.json`` read as visible nonsense.
-    #: The payload publishes none of those leaves -- its operational CO2 comes from the lifecycle
-    #: cost engine, which has its own per-country data files -- but a reader of the raw KPI
-    #: document needs to know before they read one.
-    LEGACY_REVIEWED: ClassVar[str] = "reviewed"
-    LEGACY_PLACEHOLDER: ClassVar[str] = "placeholder"
 
     def __init__(self, request_schema_version: int = 2, country: str = "DE") -> None:
         """Create an empty report for one request."""
@@ -361,7 +350,6 @@ class MappingReport:
                 "request_schema_version": self._schema_version,
                 "contract": self.contract_block(),
                 "hisim_commit": HiSimCommit.of(),
-                "legacy_factors": self.legacy_factors(),
             },
             "base_file": self.base_file,
             "energy_system_file": self.energy_system_file,
@@ -380,23 +368,6 @@ class MappingReport:
     def contract_block(cls) -> Dict[str, str]:
         """Return the contract this release implements: the commit, for identification, and the triple a request states."""
         return {"commit": ContractFiles.contract_commit(), **ContractFiles.contract_versions()}
-
-    def legacy_factors(self) -> str:
-        """Return whether this country's legacy factor tables are data or sentinel placeholders.
-
-        Returns:
-            ``"reviewed"`` or ``"placeholder"``. Ireland is a placeholder until sourced Irish
-            fuel prices, emission factors and device costs exist (finding F2), so every legacy
-            cost and CO2 entry of an Irish run's ``all_kpis.json`` is ``-1e9``-scaled on
-            purpose. Nothing the payload publishes reads one of them.
-        """
-        from hisim.components.configuration import PlaceholderCountryFactors
-
-        return (
-            self.LEGACY_PLACEHOLDER
-            if PlaceholderCountryFactors.is_placeholder(self._country)
-            else self.LEGACY_REVIEWED
-        )
 
     def assert_complete(self, document: Mapping[str, Any]) -> None:
         """Raise when the report does not account for exactly the leaves the request carries.

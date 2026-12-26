@@ -383,22 +383,6 @@ def test_postprocessing_option_provide_detailed_iteration_logging() -> None:
         log.current_logger().reset()
 
 
-def test_postprocessing_option_compute_opex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
-    """Test that PostProcessingOptions.COMPUTE_OPEX produces the operational costs and CO2 footprint CSV file."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_OPEX,
-        expected_files=["operational_costs_co2_footprint.csv"],
-    )
-
-
-def test_postprocessing_option_compute_capex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
-    """Test that PostProcessingOptions.COMPUTE_CAPEX produces the investment cost and CO2 footprint CSV file."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_CAPEX,
-        expected_files=["investment_cost_co2_footprint.csv"],
-    )
-
-
 def test_postprocessing_option_compute_kpis(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
     """Test that PostProcessingOptions.COMPUTE_KPIS computes key performance indicators and logs them."""
     postprocessing_option_framework.run(PostProcessingOptions.COMPUTE_KPIS, expected_files=["hisim_simulation.log"])

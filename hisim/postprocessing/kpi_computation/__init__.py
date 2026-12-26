@@ -138,10 +138,10 @@ and
 The self-consumption and self-sufficiency rates follow the definitions for
 PV-battery systems in households published by HTW Berlin
 (https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf).
-Cost and emission figures are read from the ``investment_cost_co2_footprint``
-and ``operational_costs_co2_footprint`` CSV files written by the CAPEX/OPEX
-post-processing step and aggregated per simulated period (see
-:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.read_opex_and_capex_costs_from_results`).
+Carrier-spanning purchased energy consumption and overall energy self-sufficiency
+are aggregated from the meter KPIs (see
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_purchased_energy_and_self_sufficiency`).
+Cost and emission figures are produced exclusively by :mod:`hisim.economics`.
 
 Modules
 -------

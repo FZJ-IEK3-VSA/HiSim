@@ -492,52 +492,25 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
+        total_heat_consumed_in_kwh: Optional[float] = None
+        for index, output in enumerate(all_outputs):
+            if (
+                output.component_name == self.component_name
+                and output.field_name == self.HeatConsumption
+                and output.unit == lt.Units.WATT_HOUR
+            ):
+                total_heat_consumed_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
+                break
+        assert total_heat_consumed_in_kwh is not None
 
-        # Energy related KPIs
         energy_consumption = KpiEntry(
             name="Total energy consumption",
             unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
+            value=round(total_heat_consumed_in_kwh, 2),
+            tag=KpiTagEnumClass.FUEL_METER,
             description=self.component_name,
         )
-        list_of_kpi_entries.append(energy_consumption)
-
-        # Economic and environmental KPIs
-
-        opex = KpiEntry(
-            name="OPEX - Energy costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        return list_of_kpi_entries
+        return [energy_consumption]
 
     @staticmethod
     def get_cost_capex(

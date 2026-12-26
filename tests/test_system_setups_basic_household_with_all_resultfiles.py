@@ -35,8 +35,6 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
             PostProcessingOptions.EXPORT_RESULTS_IN_ONE_FILE,
             PostProcessingOptions.EXPORT_MONTHLY_RESULTS,
             PostProcessingOptions.MAKE_NETWORK_CHARTS,
-            PostProcessingOptions.COMPUTE_OPEX,
-            PostProcessingOptions.COMPUTE_CAPEX,
             PostProcessingOptions.COMPUTE_KPIS,
             PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION,
             PostProcessingOptions.WRITE_KPIS_TO_JSON,

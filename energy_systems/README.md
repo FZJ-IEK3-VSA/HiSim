@@ -252,7 +252,7 @@ assemblies, where leaving out an import or naming another assembly makes the dif
 
 A house may use any file of `simulation_parameters/`. Two files that mean the same are refused by
 `tests/test_simulation_parameters_library.py`: the same period, resolution, set of post-processing options, logging level,
-country and year. A file is named for its content, as in `one_week_minutely_kpis_costs.simulation.yaml`, and never for the
+country and year. A file is named for its content, as in `one_week_minutely_kpis.simulation.yaml`, and never for the
 house that first needed it.
 
 Settings of a machine do not belong into such a file, above all `cache_dir_path` and `cache_directories`. A run

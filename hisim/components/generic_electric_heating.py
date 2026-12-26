@@ -667,77 +667,51 @@ class ElectricHeating(PhysicsComponent):
             t_return_c=return_temperature_in_celsius,
         )
 
+    def _electricity_consumption_in_kwh(
+        self,
+        all_outputs: List,
+        postprocessing_results: pd.DataFrame,
+    ) -> tuple[float, float]:
+        """Integrate space-heating and domestic-hot-water electricity demand in kWh."""
+        sh_consumption_in_kwh = None
+        dhw_consumption_in_kwh = None
+        factor = self.my_simulation_parameters.seconds_per_timestep / 3.6e6
+        for index, output in enumerate(all_outputs):
+            if output.component_name != self.component_name or output.load_type != LoadTypes.ELECTRICITY or output.unit != Units.WATT:
+                continue
+            if output.field_name == self.ElectricOutputShPower:
+                sh_consumption_in_kwh = sum(postprocessing_results.iloc[:, index]) * factor
+            elif output.field_name == self.ElectricOutputDhwPower:
+                dhw_consumption_in_kwh = sum(postprocessing_results.iloc[:, index]) * factor
+        if sh_consumption_in_kwh is None:
+            raise ValueError(f"Could not find {self.ElectricOutputShPower} output for component {self.component_name}")
+        if dhw_consumption_in_kwh is None:
+            raise ValueError(f"Could not find {self.ElectricOutputDhwPower} output for component {self.component_name}")
+        return sh_consumption_in_kwh, dhw_consumption_in_kwh
+
     def get_cost_opex(
         self,
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
     ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of energy and maintenance costs.
-
-        The total electricity consumption is rounded once from the unrounded sum of both parts; each
-        part is rounded separately for its own KPI. Energy cost and CO2 are derived from the unrounded
-        total, matching ``GenericBoiler`` and ``DistrictHeating``.
-        """
-        sh_consumption_in_kwh = None
-        dhw_consumption_in_kwh = None
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricOutputShPower
-                and output.unit == Units.WATT
-            ):
-                sh_consumption_in_kwh = (
-                    sum(postprocessing_results.iloc[:, index])
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6
-                )
-            if (
-                output.component_name == self.component_name
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricOutputDhwPower
-                and output.unit == Units.WATT
-            ):
-                dhw_consumption_in_kwh = (
-                    sum(postprocessing_results.iloc[:, index])
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6
-                )
-
-        if sh_consumption_in_kwh is None:
-            raise ValueError(
-                f"Could not find {self.ElectricOutputShPower} output for component {self.component_name}"
-            )
-        if dhw_consumption_in_kwh is None:
-            raise ValueError(
-                f"Could not find {self.ElectricOutputDhwPower} output for component {self.component_name}"
-            )
-
+        """Calculate OPEX costs, consisting of energy and maintenance costs."""
+        sh_consumption_in_kwh, dhw_consumption_in_kwh = self._electricity_consumption_in_kwh(
+            all_outputs, postprocessing_results
+        )
         unrounded_total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
-        total_consumption_in_kwh = round(unrounded_total_consumption_in_kwh, 1)
-        sh_consumption_in_kwh = round(sh_consumption_in_kwh, 1)
-        dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
-
         emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
             self.my_simulation_parameters.year, self.my_simulation_parameters.country
         )
-        co2_per_unit = emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh
-        euro_per_unit = emissions_and_cost_factors.electricity_costs_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
+        return OpexCostDataClass(
+            opex_energy_cost_in_euro=unrounded_total_consumption_in_kwh * emissions_and_cost_factors.electricity_costs_in_euro_per_kwh,
             opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_consumption_in_kwh,
-            consumption_for_space_heating_in_kwh=sh_consumption_in_kwh,
-            consumption_for_domestic_hot_water_in_kwh=dhw_consumption_in_kwh,
+            co2_footprint_in_kg=unrounded_total_consumption_in_kwh * emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh,
+            total_consumption_in_kwh=round(unrounded_total_consumption_in_kwh, 1),
+            consumption_for_space_heating_in_kwh=round(sh_consumption_in_kwh, 1),
+            consumption_for_domestic_hot_water_in_kwh=round(dhw_consumption_in_kwh, 1),
             loadtype=LoadTypes.ELECTRICITY,
             kpi_tag=KpiTagEnumClass.ELECTRIC_HEATING,
         )
-
-        return opex_cost_data_class
 
     @staticmethod
     def get_cost_capex(
@@ -770,36 +744,16 @@ class ElectricHeating(PhysicsComponent):
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        opex = self.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
-        assert isinstance(self.config, ElectricHeatingConfig)
-        capex = self.get_cost_capex(self.config, self.my_simulation_parameters)
-        tag = opex.kpi_tag
+        sh_consumption_in_kwh, dhw_consumption_in_kwh = self._electricity_consumption_in_kwh(
+            all_outputs, postprocessing_results
+        )
+        total_consumption_in_kwh = round(sh_consumption_in_kwh + dhw_consumption_in_kwh, 1)
+        tag = KpiTagEnumClass.ELECTRIC_HEATING
         desc = self.component_name
         return [
-            KpiEntry(name="Total energy consumption", unit="kWh", value=opex.total_consumption_in_kwh, tag=tag, description=desc),
-            KpiEntry(name="Energy consumption for space heating", unit="kWh", value=opex.consumption_for_space_heating_in_kwh, tag=tag, description=desc),
-            KpiEntry(name="Energy consumption for domestic hot water", unit="kWh", value=opex.consumption_for_domestic_hot_water_in_kwh, tag=tag, description=desc),
-            KpiEntry(name="CAPEX - Investment cost", unit="EUR", value=capex.capex_investment_cost_in_euro, tag=tag, description=desc),
-            KpiEntry(name="CAPEX - CO2 Footprint", unit="kg", value=capex.device_co2_footprint_in_kg, tag=tag, description=desc),
-            KpiEntry(name="OPEX - Energy costs", unit="EUR", value=opex.opex_energy_cost_in_euro, tag=tag, description=desc),
-            KpiEntry(name="OPEX - Maintenance costs", unit="EUR", value=opex.opex_maintenance_cost_in_euro, tag=tag, description=desc),
-            KpiEntry(name="OPEX - CO2 Footprint", unit="kg", value=opex.co2_footprint_in_kg, tag=tag, description=desc),
-            KpiEntry(
-                name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                unit="EUR",
-                value=capex.capex_investment_cost_for_simulated_period_in_euro
-                + opex.opex_energy_cost_in_euro
-                + opex.opex_maintenance_cost_in_euro,
-                tag=tag,
-                description=desc,
-            ),
-            KpiEntry(
-                name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-                unit="kg",
-                value=capex.device_co2_footprint_for_simulated_period_in_kg + opex.co2_footprint_in_kg,
-                tag=tag,
-                description=desc,
-            ),
+            KpiEntry(name="Total energy consumption", unit="kWh", value=total_consumption_in_kwh, tag=tag, description=desc),
+            KpiEntry(name="Energy consumption for space heating", unit="kWh", value=round(sh_consumption_in_kwh, 1), tag=tag, description=desc),
+            KpiEntry(name="Energy consumption for domestic hot water", unit="kWh", value=round(dhw_consumption_in_kwh, 1), tag=tag, description=desc),
         ]
 
 

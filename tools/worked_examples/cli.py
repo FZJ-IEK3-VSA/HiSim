@@ -27,7 +27,7 @@ class Cli:
 
     Class-scoped because the two suffixes and the two skipped prefixes together *are* the discovery
     convention — an example is a file, with no registry to update — and because the exit codes are a
-    contract with CI: `.github/workflows/worked-examples.yml` fails the job on any non-zero code,
+    contract with CI: `.github/workflows/quality.yml` fails the job on any non-zero code,
     and the three values distinguish "nothing to do", "a YAML drifted" and "a workbook is broken".
     """
 

@@ -80,7 +80,7 @@ class Real:
         "config: {number_of_apartments: 1.0}, "
         "inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}, {$port: cooling}], "
         "ports: {heating: {partner: [HeatDistribution, ElectricHeating], optional: true}, "
-        "cooling: {partner: SimpleAirConditioner, optional: true}}, "
+        "cooling: {partner: AirConditioner, optional: true}}, "
         "observes: [{flow: HEAT_TO_BUILDING}]}"
     )
     #: The room thermostat beside a built building, the source of its room band and of the heating set point the

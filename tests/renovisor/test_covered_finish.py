@@ -2,7 +2,7 @@
 
 import copy
 from dataclasses import replace
-from typing import Any, ClassVar, Dict, List, Mapping, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Tuple
 
 import pytest
 
@@ -74,11 +74,6 @@ class TestTheUpkeep:
     )
 
     @staticmethod
-    def unpriced(item: SubjectCostFacts) -> SubjectCostFacts:
-        """Return the subject as one nobody has a price for."""
-        return replace(item, facts=replace(item.facts, price_is_unknown=True))
-
-    @staticmethod
     def rows() -> List[DeviceEntry]:
         """Return the Dutch rows of the shipped cost database."""
         return UnknownAge.database().devices["NL"]
@@ -107,23 +102,6 @@ class TestTheUpkeep:
         assert self.kept(self.INSULATION, [self.COVERING], rows, notes).facts.maintenance_rate_override == UncertainValue.exact(0.0)
         assert "roof_covering" in notes["warm_roof_insulation"]
 
-    def test_beside_a_covering_nobody_has_a_price_for_the_insulation_keeps_its_upkeep(self) -> None:
-        """The covering's upkeep is a share of its price, so it books none and the roof would have none at all."""
-        notes: Dict[str, str] = {}
-        assert self.kept(self.INSULATION, [self.unpriced(self.COVERING)], self.rows(), notes) == self.INSULATION and not notes
-
-    def test_beside_a_covering_without_a_row_the_insulation_keeps_its_upkeep(self) -> None:
-        """A price the request states buys the covering, but its yearly rate stands in the row that is missing."""
-        rows = [row for row in self.rows() if row.component_type is not ComponentType.ROOF_COVERING_SLATE]
-        notes: Dict[str, str] = {}
-        assert self.kept(self.INSULATION, [self.COVERING], rows, notes) == self.INSULATION and not notes
-
-    def test_insulation_nobody_has_a_price_for_is_left_as_it_is(self) -> None:
-        """It books no upkeep, so there is none the covering could book instead, and the note must not say so."""
-        insulation = self.unpriced(self.INSULATION)
-        notes: Dict[str, str] = {}
-        assert self.kept(insulation, [self.COVERING], self.rows(), notes) == insulation and not notes
-
 
 class TestThePackage:
     """The finish's cost subject in a package with and without insulation of its element."""
@@ -131,12 +109,12 @@ class TestThePackage:
     INSULATION: ClassVar[Mapping[str, Any]] = {"id": "external_insulation", "options": {"material": "eps_rigid_board", "thickness_in_mm": 120}}
 
     @staticmethod
-    def facts(measures: List[Mapping[str, Any]], country: str = "NL") -> Tuple[Dict[str, ComponentCostFacts], Dict[str, str]]:
-        """Return the cost facts by subject and the subject notes of the mockup's house in one country."""
+    def facts(measures: List[Mapping[str, Any]], country: str = "NL", kept: Sequence[str] = ()) -> Tuple[Dict[str, ComponentCostFacts], Dict[str, str]]:
+        """Return the cost facts by subject and the subject notes of the mockup's house in one country, with some of the parts it *kept*."""
         document: Dict[str, Any] = copy.deepcopy(ContractFiles.request_mockup())
         document["home_inventory"]["location"]["country_code"] = country
         document["package"]["measures"] = list(measures)
-        request, whitelist = Request.parse(document), acting_on(*(measure["id"] for measure in measures))
+        request, whitelist = Request.parse(document), acting_on(*(measure["id"] for measure in measures), *kept)
         applied = apply(request, request.measures, whitelist)
         building = {
             "building_code": applied.code.code, "absolute_conditioned_floor_area_in_m2": House.FLOOR_AREA_IN_M2, "number_of_apartments": 1,
@@ -192,22 +170,42 @@ class TestThePackage:
         assert covering.purchase_share == pytest.approx(105.0 / 180.0) and covering.share_is_beside_subject == "warm_roof_insulation"
         assert "holds taking off the old tiles and laying them again" in notes["roof_covering"] and "105 instead of 180 EUR/m2" in notes["roof_covering"]
 
-    def test_the_upkeep_of_a_roof_with_both_is_that_of_the_covering(self) -> None:
-        """Tiles, lead and gutters are looked after once; the insulation alone books them itself."""
+    @pytest.mark.parametrize("covering", ["roof_covering", "existing_roof_covering"])
+    def test_the_upkeep_of_an_insulated_roof_is_that_of_its_covering(self, covering: str) -> None:
+        """Tiles, lead and gutters are looked after once, whether the covering is new or the one the house keeps."""
         insulation = {"id": "warm_roof_insulation", "options": {"material": "eps_rigid_board", "thickness_in_mm": 130}}
-        covering = {"id": "roof_covering", "options": {"type_of_system": "slate"}}
-        alone, notes = self.facts([insulation])
-        assert alone["warm_roof_insulation"].maintenance_rate_override is None and "upkeep" not in notes.get("warm_roof_insulation", "")
+        new = [{"id": "roof_covering", "options": {"type_of_system": "slate"}}] if covering == "roof_covering" else []
 
-        facts, notes = self.facts([insulation, covering])
+        facts, notes = self.facts([insulation, *new], kept=["roof_covering"])
 
         rate = facts["warm_roof_insulation"].maintenance_rate_override
         assert rate is not None and (rate.minimum, rate.best_estimate, rate.maximum) == (0.0, 0.0, 0.0)
         assert facts["warm_roof_insulation"].stated_provenance["maintenance_rate_override"].origin is ParameterOrigin.CONFIG_OVERRIDE
-        assert facts["roof_covering"].maintenance_rate_override is None
-        assert notes["warm_roof_insulation"].endswith(
-            "from the year the new finish on it, roof_covering, is laid, that finish's yearly upkeep is booked instead of this one's"
-        )
+        assert facts[covering].maintenance_rate_override is None
+        assert "no yearly upkeep of its own" in notes["warm_roof_insulation"] and f"on it, {covering}," in notes["warm_roof_insulation"]
+
+    @pytest.mark.parametrize(("insulation_is_priced", "covering_is_priced", "has_a_row"), [
+        (True, True, True), (False, True, True), (True, False, True), (True, True, False),
+    ])
+    def test_the_insulation_keeps_an_upkeep_nobody_else_books(
+        self, monkeypatch: pytest.MonkeyPatch, insulation_is_priced: bool, covering_is_priced: bool, has_a_row: bool
+    ) -> None:
+        """A covering without a price or without a row in the country books none; insulation without a price has none to leave out."""
+        def subject(name: str, asset_class: ComponentType, is_priced: bool) -> SubjectCostFacts:
+            """Return one subject of 100 m2."""
+            return SubjectCostFacts(name, ComponentCostFacts(
+                asset_class=asset_class, size=100.0, size_unit=Units.SQUARE_METER, count=1, price_is_unknown=not is_priced,
+            ))
+
+        insulation = subject("warm_roof_insulation", ComponentType.ROOF_INSULATION_OVER_JOISTS, insulation_is_priced)
+        covering = subject("roof_covering", ComponentType.ROOF_COVERING_SLATE, covering_is_priced)
+        database, notes = UnknownAge.database(), {}  # type: Any, Dict[str, str]
+        monkeypatch.setattr(CostDatabase, "has_device_entry", lambda _database, asset_class, country: has_a_row)
+
+        kept = CoveredFinish.without_upkeep_of_the_finish([insulation], [covering], "NL", database, notes)[0]
+
+        is_left_out = insulation_is_priced and covering_is_priced and has_a_row
+        assert (kept.facts.maintenance_rate_override is not None) is is_left_out and bool(notes) is is_left_out
 
     def test_the_insulation_of_a_wall_has_no_upkeep_to_leave_out(self) -> None:
         """Its cost class books none, so nothing is stated and nothing is said."""

@@ -1,10 +1,9 @@
 """Tests for how :meth:`hisim.simulator.Simulator.prepare_simulation_directory` picks a directory.
 
-The result path lives in a process-wide singleton, which is fine for the usual one-run-per-process
-invocation and was not fine for anything that runs two simulations in one process — a reference
-setup followed by a variant, as the economic examples do. The second run found the first run's
-directory still configured in the singleton, adopted it as "set manually", and overwrote the first
-run's artifacts; the comparison that followed then compared the variant against itself.
+A calculation has a result path provider of its own. A script that runs simulators without a calculation shares
+one between them, for example a reference setup followed by a variant. A second run that found the first run's
+directory still configured there, and took it for a caller's choice, would overwrite the first run's artifacts;
+the comparison that follows would then compare the variant against itself.
 
 **Error class.** A failure here loses *results*, silently and after the expensive part is done, so
 it is worse than a crash. The two directions below are the whole rule: a directory a caller chose
@@ -26,9 +25,9 @@ pytestmark = pytest.mark.base
 
 @pytest.fixture(name="clean_path_provider", autouse=True)
 def fixture_clean_path_provider():
-    """Gives each test a fresh path-provider singleton and leaves none behind.
+    """Gives each test a new path provider outside every calculation and leaves none behind.
 
-    The singleton is exactly the state under test, so a test that inherited it from an earlier one
+    That provider is exactly the state under test, so a test that inherited it from an earlier one
     would be testing the wrong thing, and one that leaked it would break whatever runs next.
     Autouse rather than requested per test: every test in this file needs it, and none of them has
     anything to say to it.

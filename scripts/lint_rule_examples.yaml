@@ -1,0 +1,1962 @@
+# One piece of faulty code per linter rule, for scripts/check_lint_rules.py: the linter that has to report it, the rule it
+# has to name, and the code. The name is that of the pylint rule, or the code and name of a rule that pylint does not have.
+# A mistake in parentheses is a variant: linters often catch one form of a mistake and miss another.
+
+ruff:
+  anomalous-backslash-in-string:
+    rule: W605
+    code: |
+      """Doc."""
+      A = "\d"
+  assert-on-string-literal:
+    rule: PLW0129
+    code: |
+      """Doc."""
+      assert "text"
+  assert-on-tuple:
+    rule: F631
+    code: |
+      """Doc."""
+      assert (1 == 1, "text")
+  assigning-non-slot:
+    rule: PLE0237
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          __slots__ = ("a",)
+
+          def __init__(self) -> None:
+              """Init."""
+              self.a = 1
+              self.b = 2
+  await-outside-async:
+    rule: PLE1142
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          await x
+  bad-format-character:
+    rule: PLE1300
+    code: |
+      """Doc."""
+      print("%s %z" % (1, 2))
+  bad-indentation:
+    rule: E111
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          if f:
+            return 1
+          return 2
+  bad-open-mode:
+    rule: PLW1501
+    code: |
+      """Doc."""
+      with open("x", "rwx", encoding="utf-8") as f:
+          f.read()
+  bad-staticmethod-argument:
+    rule: PLW0211
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          @staticmethod
+          def f(self):
+              """F."""
+              return self
+  bad-str-strip-call:
+    rule: PLE1310
+    code: |
+      """Doc."""
+      print("http://x".strip("http://"))
+  bad-string-format-type:
+    rule: PLE1307
+    code: |
+      """Doc."""
+      print("%d" % "1")
+  bare-except:
+    rule: E722
+    code: |
+      """Doc."""
+      try:
+          print(1)
+      except:
+          print(2)
+  bidirectional-unicode:
+    rule: PLE2502
+    code: "\"\"\"Doc.\"\"\"\nA = \"\u202ex\"\n"
+  binary-op-exception:
+    rule: PLW0711
+    code: |
+      """Doc."""
+      try:
+          print(1)
+      except ValueError or KeyError:
+          print(2)
+  break-in-finally:
+    rule: B012
+    code: |
+      """Doc."""
+      for i in range(3):
+          try:
+              print(i)
+          finally:
+              break
+  cell-var-from-loop:
+    rule: B023
+    code: |
+      """Doc."""
+      F = []
+      for i in range(3):
+          def g():
+              """G."""
+              return i
+          F.append(g)
+  comparison-of-constants:
+    rule: PLR0133
+    code: |
+      """Doc."""
+      if 1 == 2:
+          print(1)
+  comparison-with-itself:
+    rule: PLR0124
+    code: |
+      """Doc."""
+      A = 1
+      if A == A:
+          print(1)
+  condition-evals-to-constant:
+    rule: SIM222
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          if x or True:
+              print(1)
+  consider-iterating-dictionary:
+    rule: SIM118
+    code: |
+      """Doc."""
+      D = {1: 2}
+      for k in D.keys():
+          print(k)
+  consider-merging-isinstance:
+    rule: SIM101
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          return isinstance(x, int) or isinstance(x, str)
+  consider-using-dict-items:
+    rule: PLC0206
+    code: |
+      """Doc."""
+      D = {1: 2}
+      for k in D:
+          print(k, D[k])
+  consider-using-from-import:
+    rule: PLR0402
+    code: |
+      """Doc."""
+      import os.path as path
+      print(path)
+  consider-using-in:
+    rule: PLR1714
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          return x == 1 or x == 2
+  consider-using-sys-exit:
+    rule: PLR1722
+    code: |
+      """Doc."""
+      exit(1)
+  continue-in-finally:
+    rule: B012
+    code: |
+      """Doc."""
+      for i in range(3):
+          try:
+              print(i)
+          finally:
+              continue
+  dangerous-default-value:
+    rule: B006
+    code: |
+      """Doc."""
+      def f(x=[]):
+          """F."""
+          return x
+  duplicate-argument-name:
+    rule: invalid-syntax
+    code: |
+      """Doc."""
+      def f(x, x):
+          """F."""
+          return x
+  duplicate-bases:
+    rule: PLE0241
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+
+      class B(A, A):
+          """B."""
+  duplicate-except:
+    rule: B025
+    code: |
+      """Doc."""
+      try:
+          print(1)
+      except ValueError:
+          print(2)
+      except ValueError:
+          print(3)
+  duplicate-key:
+    rule: F601
+    code: |
+      """Doc."""
+      D = {"a": 1, "a": 2}
+  duplicate-value:
+    rule: B033
+    code: |
+      """Doc."""
+      D = {1, 1}
+  empty-docstring:
+    rule: D419
+    code: |
+      """Doc."""
+      def f():
+          """"""
+  f-string-without-interpolation:
+    rule: F541
+    code: |
+      """Doc."""
+      A = f"a"
+  forgotten-debug-statement:
+    rule: T100
+    code: |
+      """Doc."""
+      breakpoint()
+  function-redefined:
+    rule: F811
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+
+
+      def f():
+          """F."""
+  global-at-module-level:
+    rule: PLW0604
+    code: |
+      """Doc."""
+      global A
+      A = 1
+  global-statement:
+    rule: PLW0603
+    code: |
+      """Doc."""
+      A = 1
+
+
+      def f():
+          """F."""
+          global A
+          A = 2
+  global-variable-not-assigned:
+    rule: PLW0602
+    code: |
+      """Doc."""
+      A = 1
+
+
+      def f():
+          """F."""
+          global A
+          print(A)
+  init-is-generator:
+    rule: PLE0100
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __init__(self):
+              """Init."""
+              yield 1
+  invalid-all-format:
+    rule: PLE0605
+    code: |
+      """Doc."""
+      __all__ = "a"
+  invalid-all-object:
+    rule: PLE0604
+    code: |
+      """Doc."""
+      __all__ = [1]
+  invalid-bool-returned:
+    rule: PLE0304
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __bool__(self):
+              """B."""
+              return "a"
+  invalid-bytes-returned:
+    rule: PLE0308
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __bytes__(self):
+              """B."""
+              return "a"
+  invalid-character-backspace:
+    rule: PLE2510
+    code: "\"\"\"Doc.\"\"\"\nA = \"\b\"\n"
+  invalid-character-esc:
+    rule: PLE2513
+    code: "\"\"\"Doc.\"\"\"\nA = \"\u001b\"\n"
+  invalid-character-nul:
+    rule: PLE2514
+    code: "\"\"\"Doc.\"\"\"\nA = \"\u0000\"\n"
+  invalid-character-sub:
+    rule: PLE2512
+    code: "\"\"\"Doc.\"\"\"\nA = \"\u001a\"\n"
+  invalid-character-zero-width-space:
+    rule: PLE2515
+    code: "\"\"\"Doc.\"\"\"\nA = \"\u200b\"\n"
+  invalid-envvar-default:
+    rule: PLW1508
+    code: |
+      """Doc."""
+      import os
+      print(os.getenv("A", 1))
+  invalid-envvar-value:
+    rule: PLE1507
+    code: |
+      """Doc."""
+      import os
+      print(os.getenv(1))
+  invalid-hash-returned:
+    rule: PLE0309
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __hash__(self):
+              """B."""
+              return "a"
+  invalid-index-returned:
+    rule: PLE0305
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __index__(self):
+              """B."""
+              return "a"
+  invalid-length-returned:
+    rule: PLE0303
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __len__(self):
+              """B."""
+              return "a"
+  invalid-str-returned:
+    rule: PLE0307
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __str__(self):
+              """B."""
+              return 1
+  logging-format-interpolation:
+    rule: G001
+    code: |
+      """Doc."""
+      import logging
+      logging.info("a {}".format(1))
+  logging-fstring-interpolation:
+    rule: G004
+    code: |
+      """Doc."""
+      import logging
+      A = 1
+      logging.info(f"a {A}")
+  logging-not-lazy:
+    rule: G002
+    code: |
+      """Doc."""
+      import logging
+      logging.info("a %s" % 1)
+  logging-too-few-args:
+    rule: PLE1206
+    code: |
+      """Doc."""
+      import logging
+      logging.info("a %s %s", 1)
+  logging-too-many-args:
+    rule: PLE1205
+    code: |
+      """Doc."""
+      import logging
+      logging.info("a %s", 1, 2)
+  misplaced-bare-raise:
+    rule: PLE0704
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          raise
+  misplaced-future:
+    rule: F404
+    code: |
+      """Doc."""
+      import os
+      from __future__ import annotations
+      print(os)
+  missing-final-newline:
+    rule: W292
+    code: "\"\"\"Doc.\"\"\"\nA = 1"
+  multiple-imports:
+    rule: E401
+    code: |
+      """Doc."""
+      import os, sys
+      print(os, sys)
+  multiple-statements:
+    rule: E701
+    code: |
+      """Doc."""
+      if print: print(1)
+  named-expr-without-context:
+    rule: PLW0131
+    code: |
+      """Doc."""
+      (a := 1)
+  nan-comparison:
+    rule: PLW0177
+    code: |
+      """Doc."""
+      import numpy as np
+      A = 1.0
+      print(A == np.nan)
+  nested-min-max:
+    rule: PLW3301
+    code: |
+      """Doc."""
+      print(min(1, min(2, 3)))
+  no-else-raise:
+    rule: RET506
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          if x:
+              raise ValueError
+          else:
+              print(x)
+  no-else-return:
+    rule: RET505
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          if x:
+              return 1
+          else:
+              return 2
+  non-ascii-module-import:
+    rule: PLC2403
+    code: |
+      """Doc."""
+      import os as ö
+      print(ö)
+  non-ascii-name:
+    rule: PLC2401
+    code: |
+      """Doc."""
+      ö = 1
+  nonlocal-and-global:
+    rule: PLE0115
+    code: |
+      """Doc."""
+      A = 1
+
+
+      def g():
+          """G."""
+          A = 2
+
+          def f():
+              """F."""
+              global A
+              nonlocal A
+              A = 3
+          return f, A
+  nonlocal-without-binding:
+    rule: PLE0117
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          nonlocal x
+          print(x)
+  not-in-loop:
+    rule: F701
+    code: |
+      """Doc."""
+      break
+  pointless-exception-statement:
+    rule: PLW0133
+    code: |
+      """Doc."""
+      ValueError("a")
+  potential-index-error:
+    rule: PLE0643
+    code: |
+      """Doc."""
+      print([1, 2, 3][4])
+  property-with-parameters:
+    rule: PLR0206
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          @property
+          def f(self, x):
+              """F."""
+              return x
+  raise-missing-from:
+    rule: B904
+    code: |
+      """Doc."""
+      try:
+          print(1)
+      except ValueError:
+          raise KeyError("a")
+  redeclared-assigned-name:
+    rule: PLW0128
+    code: |
+      """Doc."""
+      A, A = 1, 2
+  redefined-argument-from-local:
+    rule: PLR1704
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          for x in range(3):
+              print(x)
+  redefined-builtin:
+    rule: A002
+    code: |
+      """Doc."""
+      def f(id):
+          """F."""
+          return id
+  reimported:
+    rule: F811
+    code: |
+      """Doc."""
+      import os
+      import os
+      print(os)
+  repeated-keyword:
+    rule: PLE1132
+    code: |
+      """Doc."""
+      def f(**k):
+          """F."""
+          return k
+
+
+      f(a=1, **{"a": 2})
+  return-in-finally:
+    rule: B012
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          try:
+              print(1)
+          finally:
+              return 1
+  return-in-init:
+    rule: PLE0101
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __init__(self):
+              """Init."""
+              return 1
+  return-outside-function:
+    rule: F706
+    code: |
+      """Doc."""
+      return 1
+  self-assigning-variable:
+    rule: PLW0127
+    code: |
+      """Doc."""
+      A = 1
+      A = A
+  self-cls-assignment:
+    rule: PLW0642
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def f(self):
+              """F."""
+              self = 1
+              return self
+  shallow-copy-environ:
+    rule: PLW1507
+    code: |
+      """Doc."""
+      import copy
+      import os
+      print(copy.copy(os.environ))
+  simplifiable-if-expression:
+    rule: SIM210
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          return True if x else False
+  single-string-used-for-slots:
+    rule: PLC0205
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          __slots__ = "a"
+  singledispatch-method:
+    rule: PLE1519
+    code: |
+      """Doc."""
+      from functools import singledispatch
+
+
+      class A:
+          """A."""
+
+          @singledispatch
+          def f(self, x):
+              """F."""
+              return x
+  singledispatchmethod-function:
+    rule: PLE1520
+    code: |
+      """Doc."""
+      from functools import singledispatchmethod
+
+
+      @singledispatchmethod
+      def f(x):
+          """F."""
+          return x
+  singleton-comparison:
+    rule: E711
+    code: |
+      """Doc."""
+      A = 1
+      print(A == None)
+  star-needs-assignment-target:
+    rule: invalid-syntax
+    code: |
+      """Doc."""
+      A = *[1]
+  subprocess-popen-preexec-fn:
+    rule: PLW1509
+    code: |
+      """Doc."""
+      import subprocess
+      with subprocess.Popen(["a"], preexec_fn=print) as p:
+          print(p)
+  subprocess-run-check:
+    rule: PLW1510
+    code: |
+      """Doc."""
+      import subprocess
+      subprocess.run(["a"])
+  super-without-brackets:
+    rule: PLW0245
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def f(self):
+              """F."""
+
+
+      class B(A):
+          """B."""
+
+          def f(self):
+              """F."""
+              super.f()
+  too-many-star-expressions:
+    rule: F622
+    code: |
+      """Doc."""
+      *A, *B = [1, 2]
+  trailing-newlines:
+    rule: W391
+    code: "\"\"\"Doc.\"\"\"\nA = 1\n\n"
+  try-except-raise:
+    rule: TRY203
+    code: |
+      """Doc."""
+      try:
+          print(1)
+      except ValueError:
+          raise
+  typevar-double-variance:
+    rule: PLC0131
+    code: |
+      """Doc."""
+      from typing import TypeVar
+      T = TypeVar("T", covariant=True, contravariant=True)
+  typevar-name-incorrect-variance:
+    rule: PLC0105
+    code: |
+      """Doc."""
+      from typing import TypeVar
+      T = TypeVar("T", covariant=True)
+  typevar-name-mismatch:
+    rule: PLC0132
+    code: |
+      """Doc."""
+      from typing import TypeVar
+      T = TypeVar("X")
+  undefined-all-variable:
+    rule: F822
+    code: |
+      """Doc."""
+      __all__ = ["nothing"]
+  undefined-variable:
+    rule: F821
+    code: |
+      """Doc."""
+      print(nothing)
+  unexpected-special-method-signature:
+    rule: PLE0302
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __enter__(self, x):
+              """E."""
+              return x
+  unidiomatic-typecheck:
+    rule: E721
+    code: |
+      """Doc."""
+      A = 1
+      print(type(A) == int)
+  unnecessary-dict-index-lookup:
+    rule: PLR1733
+    code: |
+      """Doc."""
+      D = {1: 2}
+      for k, v in D.items():
+          print(k, D[k])
+  unnecessary-direct-lambda-call:
+    rule: PLC3002
+    code: |
+      """Doc."""
+      print((lambda x: x)(1))
+  unnecessary-lambda:
+    rule: PLW0108
+    code: |
+      """Doc."""
+      print(list(map(lambda x: str(x), [1])))
+  unnecessary-lambda-assignment:
+    rule: E731
+    code: |
+      """Doc."""
+      f = lambda x: 2 * x
+  unnecessary-list-index-lookup:
+    rule: PLR1736
+    code: |
+      """Doc."""
+      D = [1]
+      for i, v in enumerate(D):
+          print(i, D[i])
+  unnecessary-negation:
+    rule: SIM201
+    code: |
+      """Doc."""
+      A = 1
+      if not A == 2:
+          print(1)
+  unnecessary-negation (in):
+    rule: E713
+    code: |
+      """Doc."""
+      A = 1
+      if not A in (2, 3):
+          print(1)
+  unnecessary-semicolon:
+    rule: E703
+    code: |
+      """Doc."""
+      A = 1;
+  unused-wildcard-import:
+    rule: F403
+    code: |
+      """Doc."""
+      from os import *
+  use-dict-literal:
+    rule: C408
+    code: |
+      """Doc."""
+      A = dict()
+  use-dict-literal (keywords):
+    rule: C408
+    code: |
+      """Doc."""
+      A = dict(a=1)
+  use-implicit-booleaness-not-len:
+    rule: PLC1802
+    code: |
+      """Doc."""
+      A = [1]
+      if len(A):
+          print(1)
+  use-list-literal:
+    rule: C408
+    code: |
+      """Doc."""
+      A = list()
+  use-maxsplit-arg:
+    rule: PLC0207
+    code: |
+      """Doc."""
+      print("a.b".split(".")[0])
+  use-sequence-for-iteration:
+    rule: PLC0208
+    code: |
+      """Doc."""
+      for i in {1, 2}:
+          print(i)
+  used-prior-global-declaration:
+    rule: PLE0118
+    code: |
+      """Doc."""
+      A = 1
+
+
+      def f():
+          """F."""
+          print(A)
+          global A
+          A = 2
+  useless-else-on-loop:
+    rule: PLW0120
+    code: |
+      """Doc."""
+      for i in range(3):
+          print(i)
+      else:
+          print(1)
+  useless-import-alias:
+    rule: PLC0414
+    code: |
+      """Doc."""
+      import os as os
+      print(os)
+  useless-return:
+    rule: PLR1711
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          print(1)
+          return
+  useless-with-lock:
+    rule: PLW2101
+    code: |
+      """Doc."""
+      import threading
+      with threading.Lock():
+          print(1)
+  wildcard-import:
+    rule: F403
+    code: |
+      """Doc."""
+      from os import *
+      print(getcwd())
+  yield-inside-async-function:
+    rule: PLE1700
+    code: |
+      """Doc."""
+      async def f(x):
+          """F."""
+          yield from x
+  yield-outside-function:
+    rule: F704
+    code: |
+      """Doc."""
+      yield 1
+  chained-comparison:
+    rule: PLR1716
+    code: |
+      """Doc."""
+      def f(a, b, c):
+          """F."""
+          return a < b and b < c
+  consider-using-f-string:
+    rule: UP031
+    code: |
+      """Doc."""
+      A = 1
+      print("a %s" % A)
+  consider-using-f-string (format):
+    rule: UP032
+    code: |
+      """Doc."""
+      A = 1
+      print("a {}".format(A))
+  line-too-long:
+    rule: E501
+    code: |
+      """Doc."""
+      A = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  missing-class-docstring:
+    rule: D101
+    code: |
+      """Doc."""
+      class A:
+          a = 1
+  missing-function-docstring:
+    rule: D103
+    code: |
+      """Doc."""
+      def f():
+          print(1)
+  trailing-whitespace:
+    rule: W291
+    code: "\"\"\"Doc.\"\"\"\nA = 1 \n"
+  trailing-whitespace (blank line):
+    rule: W293
+    code: "\"\"\"Doc.\"\"\"\ndef f():\n    \"\"\"F.\"\"\"\n    print(1)\n  \n    print(2)\n"
+  unused-import:
+    rule: F401
+    code: |
+      """Doc."""
+      import os
+  E111 indentation-with-invalid-multiple:
+    rule: E111
+    code: |
+      """Doc."""
+      if print:
+        print(1)
+  E112 no-indented-block:
+    rule: E112
+    code: |
+      """Doc."""
+      if print:
+      print(1)
+  E113 unexpected-indentation:
+    rule: E113
+    code: |
+      """Doc."""
+      A = 1
+          B = 2
+  E114 indentation-with-invalid-multiple-comment:
+    rule: E114
+    code: |
+      """Doc."""
+      A = 1
+      if A:
+         # comment
+          print(A)
+  E115 no-indented-block-comment:
+    rule: E115
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          for i in range(3):
+          # comment
+              print(i)
+  E116 unexpected-indentation-comment:
+    rule: E116
+    code: |
+      """Doc."""
+      A = 1
+          # comment
+      B = 2
+  E117 over-indented:
+    rule: E117
+    code: |
+      """Doc."""
+      if print:
+              print(1)
+  E201 whitespace-after-open-bracket:
+    rule: E201
+    code: |
+      """Doc."""
+      print( 1)
+  E202 whitespace-before-close-bracket:
+    rule: E202
+    code: |
+      """Doc."""
+      print(1 )
+  E204 whitespace-after-decorator:
+    rule: E204
+    code: |
+      """Doc."""
+      @ staticmethod
+      def f():
+          """F."""
+  E211 whitespace-before-open-bracket:
+    rule: E211
+    code: |
+      """Doc."""
+      print (1)
+  E221 multiple-spaces-before-operator:
+    rule: E221
+    code: |
+      """Doc."""
+      A  = 1
+  E222 multiple-spaces-after-operator:
+    rule: E222
+    code: |
+      """Doc."""
+      A =  1
+  E223 tab-before-operator:
+    rule: E223
+    code: "\"\"\"Doc.\"\"\"\nA\t= 1\n"
+  E224 tab-after-operator:
+    rule: E224
+    code: "\"\"\"Doc.\"\"\"\nA =\t1\n"
+  E225 missing-whitespace-around-operator:
+    rule: E225
+    code: |
+      """Doc."""
+      A=1
+  E226 missing-whitespace-around-arithmetic-operator:
+    rule: E226
+    code: |
+      """Doc."""
+      A = 2*3
+  E227 missing-whitespace-around-bitwise-or-shift-operator:
+    rule: E227
+    code: |
+      """Doc."""
+      A = 2|3
+  E228 missing-whitespace-around-modulo-operator:
+    rule: E228
+    code: |
+      """Doc."""
+      A = 2%3
+  E231 missing-whitespace:
+    rule: E231
+    code: |
+      """Doc."""
+      print(1,2)
+  E241 multiple-spaces-after-comma:
+    rule: E241
+    code: |
+      """Doc."""
+      print(1,  2)
+  E242 tab-after-comma:
+    rule: E242
+    code: "\"\"\"Doc.\"\"\"\nprint(1,\t2)\n"
+  E251 unexpected-spaces-around-argument-or-parameter-equals:
+    rule: E251
+    code: |
+      """Doc."""
+      print("a", end = "b")
+  E252 missing-whitespace-around-parameter-equals:
+    rule: E252
+    code: |
+      """Doc."""
+      def f(x: int=1):
+          """F."""
+          return x
+  E261 too-few-spaces-before-inline-comment:
+    rule: E261
+    code: |
+      """Doc."""
+      A = 1 # comment
+  E262 no-space-after-inline-comment:
+    rule: E262
+    code: |
+      """Doc."""
+      A = 1  #comment
+  E265 no-space-after-block-comment:
+    rule: E265
+    code: |
+      """Doc."""
+      #comment
+      A = 1
+  E266 multiple-leading-hashes-for-block-comment:
+    rule: E266
+    code: |
+      """Doc."""
+      ## comment
+      A = 1
+  E271 multiple-spaces-after-keyword:
+    rule: E271
+    code: |
+      """Doc."""
+      A = 1 in  [1]
+  E272 multiple-spaces-before-keyword:
+    rule: E272
+    code: |
+      """Doc."""
+      A = 1  in [1]
+  E273 tab-after-keyword:
+    rule: E273
+    code: "\"\"\"Doc.\"\"\"\nA = 1 in\t[1]\n"
+  E274 tab-before-keyword:
+    rule: E274
+    code: "\"\"\"Doc.\"\"\"\nA = 1\tin [1]\n"
+  E275 missing-whitespace-after-keyword:
+    rule: E275
+    code: |
+      """Doc."""
+      from os import(path)
+      print(path)
+  E301 missing-blank-line-before-method:
+    rule: E301
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          a = 1
+          def f(self):
+              """F."""
+  E302 missing-blank-lines-before-top-level-definition:
+    rule: E302
+    code: |
+      """Doc."""
+      A = 1
+      def f():
+          """F."""
+  E303 too-many-blank-lines:
+    rule: E303
+    code: |
+      """Doc."""
+      A = 1
+
+
+
+      B = 2
+  E304 blank-line-after-decorator:
+    rule: E304
+    code: |
+      """Doc."""
+      @staticmethod
+
+      def f():
+          """F."""
+  E305 missing-blank-lines-after-top-level-definition:
+    rule: E305
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+      A = 1
+  E306 missing-blank-line-before-nested-definition:
+    rule: E306
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          a = 1
+          def g():
+              """G."""
+              return a
+          return g
+  E502 redundant-backslash:
+    rule: E502
+    code: |
+      """Doc."""
+      A = (1 + \
+           2)
+  W293 blank-line-with-whitespace:
+    rule: W293
+    code: "\"\"\"Doc.\"\"\"\ndef f():\n    \"\"\"F.\"\"\"\n    print(1)\n  \n    print(2)\n"
+  N801 non-camel-case-class-name:
+    rule: N801
+    code: |
+      """Doc."""
+      class bad_class:
+          """A."""
+  N802 non-lowercase-function-name:
+    rule: N802
+    code: |
+      """Doc."""
+      def badName():
+          """F."""
+  N803 non-lowercase-parameter-name:
+    rule: N803
+    code: |
+      """Doc."""
+      def f(badName):
+          """F."""
+          return badName
+  N804 class-method-receiver-not-named-cls:
+    rule: N804
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          @classmethod
+          def f(self):
+              """F."""
+  N805 instance-method-receiver-not-named-self:
+    rule: N805
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def f(this):
+              """F."""
+  N806 non-lowercase-variable-in-function:
+    rule: N806
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          badName = 1
+          return badName
+  N807 dunder-function-name:
+    rule: N807
+    code: |
+      """Doc."""
+      def __f__():
+          """F."""
+  N811 constant-imported-as-non-constant:
+    rule: N811
+    code: |
+      """Doc."""
+      from os import SEEK_SET as seek
+      print(seek)
+  N812 lowercase-imported-as-non-lowercase:
+    rule: N812
+    code: |
+      """Doc."""
+      from os import path as Path
+      print(Path)
+  N813 camel-case-imported-as-lowercase:
+    rule: N813
+    code: |
+      """Doc."""
+      from collections import OrderedDict as ordered
+      print(ordered)
+  N814 camel-case-imported-as-constant:
+    rule: N814
+    code: |
+      """Doc."""
+      from collections import OrderedDict as ORDERED
+      print(ORDERED)
+  N815 mixed-case-variable-in-class-scope:
+    rule: N815
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          badName = 1
+  N816 mixed-case-variable-in-global-scope:
+    rule: N816
+    code: |
+      """Doc."""
+      badName = 1
+  N817 camel-case-imported-as-acronym:
+    rule: N817
+    code: |
+      """Doc."""
+      from collections import OrderedDict as OD
+      print(OD)
+  D100 undocumented-public-module:
+    rule: D100
+    code: |
+      A = 1
+  D101 undocumented-public-class:
+    rule: D101
+    code: |
+      """Doc."""
+
+
+      class A:
+          a = 1
+  D102 undocumented-public-method:
+    rule: D102
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+
+          def f(self):
+              print(self)
+  D103 undocumented-public-function:
+    rule: D103
+    code: |
+      """Doc."""
+
+
+      def f():
+          print(1)
+  D105 undocumented-magic-method:
+    rule: D105
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+
+          def __str__(self):
+              return "a"
+  D106 undocumented-public-nested-class:
+    rule: D106
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+
+          class B:
+              a = 1
+  D107 undocumented-public-init:
+    rule: D107
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+
+          def __init__(self):
+              print(self)
+  D200 unnecessary-multiline-docstring:
+    rule: D200
+    code: |
+      """Doc."""
+
+
+      def f():
+          """
+          F.
+          """
+  D201 blank-line-before-function-docstring:
+    rule: D201
+    code: |
+      """Doc."""
+
+
+      def f():
+
+          """F."""
+  D204 incorrect-blank-line-after-class-docstring:
+    rule: D204
+    code: |
+      """Doc."""
+
+
+      class A:
+          """A."""
+          a = 1
+  D205 incorrect-blank-line-after-docstring-summary:
+    rule: D205
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+          More.
+          """
+  D206 docstring-tab-indentation:
+    rule: D206
+    code: "\"\"\"Doc.\"\"\"\n\n\ndef f():\n    \"\"\"F.\n\n\tMore.\n    \"\"\"\n"
+  D207 under-indented-docstring-line:
+    rule: D207
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+        More.
+          """
+  D208 over-indented-docstring-line:
+    rule: D208
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+              More.
+          """
+  D209 missing-newline-after-last-docstring-paragraph:
+    rule: D209
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          More."""
+  D212 multiline-docstring-summary-on-separate-line:
+    rule: D212
+    code: |
+      """Doc."""
+
+
+      def f():
+          """
+          F.
+
+          More.
+          """
+  D214 over-indented-docstring-section:
+    rule: D214
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+              Returns:
+              One.
+          """
+          return 1
+  D215 over-indented-docstring-section-underline:
+    rule: D215
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns
+              -------
+          One.
+          """
+          return 1
+  D300 unconventional-docstring-quotes:
+    rule: D300
+    code: |
+      """Doc."""
+
+
+      def f():
+          '''F.'''
+  D301 escape-sequence-in-docstring:
+    rule: D301
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F \d."""
+  D400 docstring-summary-without-period:
+    rule: D400
+    code: |
+      """Doc."""
+
+
+      def f():
+          """Return one"""
+  D402 signature-in-docstring:
+    rule: D402
+    code: |
+      """Doc."""
+
+
+      def f(a):
+          """f(a)."""
+          return a
+  D403 docstring-starts-with-lowercase-letter:
+    rule: D403
+    code: |
+      """Doc."""
+
+
+      def f():
+          """return one."""
+  D404 docstring-starts-with-this:
+    rule: D404
+    code: |
+      """Doc."""
+
+
+      def f():
+          """This returns one."""
+  D405 incorrectly-capitalized-docstring-section-name:
+    rule: D405
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          returns:
+              One.
+          """
+          return 1
+  D408 blank-line-before-docstring-section-underline:
+    rule: D408
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns
+
+          -------
+          One.
+          """
+          return 1
+  D409 incorrect-docstring-section-underline-length:
+    rule: D409
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns
+          ---
+          One.
+          """
+          return 1
+  D410 missing-blank-line-after-docstring-section:
+    rule: D410
+    code: |
+      """Doc."""
+
+
+      def f(a):
+          """F.
+
+          Args:
+              a: A.
+          Returns:
+              One.
+          """
+          return a
+  D411 missing-blank-line-before-docstring-section:
+    rule: D411
+    code: |
+      """Doc."""
+
+
+      def f(a):
+          """F.
+
+          More.
+          Returns:
+              One.
+          """
+          return a
+  D412 extra-blank-line-before-docstring-section-content:
+    rule: D412
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns:
+
+              One.
+          """
+          return 1
+  D414 empty-docstring-section:
+    rule: D414
+    code: |
+      """Doc."""
+
+
+      def f():
+          """F.
+
+          Returns:
+          """
+          return 1
+  D415 docstring-summary-without-terminal-punctuation:
+    rule: D415
+    code: |
+      """Doc."""
+
+
+      def f():
+          """Return one"""
+  D416 docstring-section-name-without-colon:
+    rule: D416
+    code: |
+      """Doc."""
+
+
+      def f(a):
+          """F.
+
+          Args
+              a: A.
+          """
+          return a
+  D417 undocumented-parameter:
+    rule: D417
+    code: |
+      """Doc."""
+
+
+      def f(a, b):
+          """F.
+
+          Args:
+              a: A.
+          """
+          return a, b
+  D418 overload-with-docstring:
+    rule: D418
+    code: |
+      """Doc."""
+      from typing import overload
+
+
+      @overload
+      def f(a: int) -> int:
+          """F."""
+
+
+      def f(a):
+          """F."""
+          return a
+  D419 empty-docstring:
+    rule: D419
+    code: |
+      """Doc."""
+
+
+      def f():
+          """"""
+  ungrouped-imports:
+    rule: I001
+    code: |
+      """Doc."""
+      import os.path
+      import sys
+      import numpy
+      import os.environ
+      print(os, sys, numpy)
+  wrong-import-order:
+    rule: I001
+    code: |
+      """Doc."""
+      import numpy
+      import os
+      print(os, numpy)
+
+pylint:
+  consider-using-ternary:
+    rule: consider-using-ternary
+    code: |
+      """Doc."""
+      def f(x, y, z):
+          """F."""
+          v = x and 1 or z
+          return v
+  import-self:
+    rule: import-self
+    code: |
+      """Doc."""
+      import import_self
+      print(import_self)
+  no-else-break:
+    rule: no-else-break
+    code: |
+      """Doc."""
+      for i in range(3):
+          if i:
+              break
+          else:
+              print(i)
+  no-else-continue:
+    rule: no-else-continue
+    code: |
+      """Doc."""
+      for i in range(3):
+          if i:
+              continue
+          else:
+              print(i)
+  pointless-statement:
+    rule: pointless-statement
+    code: |
+      """Doc."""
+      A = 1
+      A == 2
+  stop-iteration-return:
+    rule: stop-iteration-return
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          yield 1
+          raise StopIteration
+  stop-iteration-return (next):
+    rule: stop-iteration-return
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          yield next(x)
+  unused-variable:
+    rule: unused-variable
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          x = 1
+  unused-variable (loop):
+    rule: unused-variable
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          for x in range(3):
+              print(1)
+  unused-variable (unpacking):
+    rule: unused-variable
+    code: |
+      """Doc."""
+      def f(t):
+          """F."""
+          a, b = t
+          return a
+  consider-using-enumerate:
+    rule: consider-using-enumerate
+    code: |
+      """Doc."""
+      A = [1]
+      for i in range(len(A)):
+          print(A[i])
+  import-error:
+    rule: import-error
+    code: |
+      """Doc."""
+      import nonexistent_module_xyz
+      print(nonexistent_module_xyz)
+  invalid-name (constant):
+    rule: invalid-name
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+
+
+      lower_case_constant = 3
+  invalid-name (function):
+    rule: invalid-name
+    code: |
+      """Doc."""
+      def badName():
+          """F."""
+  invalid-name (argument):
+    rule: invalid-name
+    code: |
+      """Doc."""
+      def f(badName):
+          """F."""
+          return badName
+  invalid-name (variable):
+    rule: invalid-name
+    code: |
+      """Doc."""
+      def f():
+          """F."""
+          badName = 1
+          return badName
+  invalid-name (class):
+    rule: invalid-name
+    code: |
+      """Doc."""
+      class bad_class:
+          """A."""
+  invalid-name (attribute):
+    rule: invalid-name
+    code: |
+      """Doc."""
+      class A:
+          """A."""
+
+          def __init__(self):
+              """Init."""
+              self.badName = 1
+  too-many-return-statements:
+    rule: too-many-return-statements
+    code: |
+      """Doc."""
+      def f(x):
+          """F."""
+          if x == 1:
+              return 1
+          if x == 2:
+              return 1
+          if x == 3:
+              return 1
+          if x == 4:
+              return 1
+          if x == 5:
+              return 1
+          if x == 6:
+              return 1
+          return 2
+
+prospector:
+  E121:
+    rule: E121
+    code: |
+      """Doc."""
+      A = [
+        1,
+      ]
+  E123:
+    rule: E123
+    code: |
+      """Doc."""
+      A = [
+          1,
+          ]
+  E124:
+    rule: E124
+    code: |
+      """Doc."""
+      A = print(1,
+                2
+      )
+  E125:
+    rule: E125
+    code: |
+      """Doc."""
+      def f(first,
+          second):
+          """F."""
+          return first, second
+  E126:
+    rule: E126
+    code: |
+      """Doc."""
+      A = [
+              1,
+      ]
+  E127:
+    rule: E127
+    code: |
+      """Doc."""
+      A = print(1,
+                   2)
+  E129:
+    rule: E129
+    code: |
+      """Doc."""
+      A = 1
+      if (A and
+          A):
+          print(1)
+  E131:
+    rule: E131
+    code: |
+      """Doc."""
+      A = {
+          1:
+              2,
+            3: 4,
+      }
+  E704:
+    rule: E704
+    code: |
+      """Doc."""
+      def f(x): return 2 * x
+  diff:
+    rule: diff
+    code: |
+      """Doc."""
+      A = """
+      <<<<<<< ours
+      """
+  password:
+    rule: password
+    code: |
+      """Doc."""
+      PASSWORD = "secret-value-1"
+  secret:
+    rule: secret
+    code: |
+      """Doc."""
+      SOME_SECRET = "secret-value-1"
+  ssh_rsa_private_key:
+    rule: ssh_rsa_private_key
+    code: |
+      """Doc."""
+      A = """
+      -----BEGIN RSA PRIVATE KEY-----
+      """
+  ssh_rsa_public_key:
+    rule: ssh_rsa_public_key
+    code: |
+      """Doc."""
+      A = """
+      ssh-rsa AAAAexample
+      """
+  aws_secret_key:
+    rule: aws_secret_key
+    code: |
+      """Doc."""
+      AWS_KEY = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"

@@ -3,8 +3,8 @@
 Second of the three data/integration test files (split per the PR-3 review's 500-line rule):
 strict spot-series CSV parsing (review finding 25), the validation harness's gap findings,
 the `lifecycle_costs.json` serialization round-trip, and variant comparison. The data-layer
-resolution tests are in `test_economics_data_and_integration.py`; the CLI and the parity
-harness are in `test_economics_cli_and_parity.py`.
+resolution tests are in `test_economics_data_and_integration.py`; the CLI is in
+`test_economics_cli.py`.
 """
 
 import os

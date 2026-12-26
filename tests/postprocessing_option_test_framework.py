@@ -68,7 +68,6 @@ class PostProcessingOptionTestFramework:
         self,
         option: PostProcessingOptions,
         expected_files: Sequence[str] | None = None,
-        extra_options: Sequence[PostProcessingOptions] = (),
     ) -> None:
         """Run postprocessing for one option plus the minimal required support options.
 
@@ -77,8 +76,6 @@ class PostProcessingOptionTestFramework:
             expected_files: Optional glob/path patterns that must each match at
                 least one file produced by postprocessing. When ``None``, no
                 file-pattern assertion is performed.
-            extra_options: Further options to switch on in the same run, after the option and its
-                support options; for a test of how several options work together.
 
         Raises:
             AssertionError: If postprocessing creates or updates no files, or if
@@ -86,7 +83,7 @@ class PostProcessingOptionTestFramework:
         """
 
         case = self._case_for_option(option)
-        options = _deduplicate([*self._options_for(option), *extra_options])
+        options = _deduplicate(self._options_for(option))
         run_directory = _result_directory_for(option)
         os.makedirs(run_directory, exist_ok=True)
         self._runs_by_option[option] = Path(run_directory)
@@ -155,34 +152,6 @@ class PostProcessingOptionTestFramework:
                 test_name_prefix="postprocessing_options_base_yearly_hourly",
             )
         return self._yearly_hourly_case
-
-    def run_exactly(self, options: Sequence[PostProcessingOptions], test_name_prefix: str) -> Path:
-        """Post-process the yearly hourly run with exactly ``options``, adding no prerequisite.
-
-        :meth:`run` adds the options an option needs; a test that checks what happens without
-        one of them calls this instead. Example: ``run_exactly([WRITE_KPIS_TO_JSON],
-        "no_compute_kpis")`` leaves out ``COMPUTE_KPIS``.
-
-        Args:
-            options: The post-processing options of the run, as given.
-            test_name_prefix: Prefix of the result directory this run owns.
-
-        Returns:
-            The result directory the post-processing wrote into.
-        """
-        case = self._case_for_option(PostProcessingOptions.PLOT_LINE)
-        run_directory = _result_directory_for_prefix(test_name_prefix)
-        os.makedirs(run_directory, exist_ok=True)
-        simulation_parameters = _clone_simulation_parameters(
-            source=case.ppdt.simulation_parameters,
-            result_directory=run_directory,
-            post_processing_options=list(options),
-        )
-        ppdt = _clone_ppdt(case=case, simulation_parameters=simulation_parameters)
-        log.current_logger().reset()
-        log.current_logger().setup(run_directory)
-        postprocessing_main.PostProcessor().run(ppdt=ppdt)
-        return Path(run_directory)
 
     @staticmethod
     def _options_for(option: PostProcessingOptions) -> list[PostProcessingOptions]:

@@ -9,12 +9,11 @@ read here::
     layers.total_embodied_co2_in_kg()      # 3 010.8
 
 Where an area comes from: the area the ``Building`` of the realized energy-system record
-simulates (:class:`SimulatedEnvelope`, the one rule the economic context sizes its envelope cost
-subjects with too). That is the config's own ``facade_area_in_m2`` and its four siblings where
-the translator wrote the request's area, and where it wrote none -- the request did not state
-that element's area -- the TABULA row's area scaled to the conditioned floor area, read off the
-Building's own computation (renovisorissues #61, hisim-2pw8). Only when the record cannot be
-read do the areas come from the request alone. An element whose area is zero leaves its layer
+simulates. The record states the building as a description, whose five elements carry their areas
+(:meth:`ElementAreas.from_description`): the request's area where it states one, otherwise the
+TABULA row's area scaled to the conditioned floor area. A configuration without a description
+follows :class:`SimulatedEnvelope`, the one rule the economic context sizes its envelope cost
+subjects with too. Only when the record cannot be read do the areas come from the request alone. An element whose area is zero leaves its layer
 *unresolved* rather than assumed. An unresolved layer makes the field that needs it absent, with
 the reason named, because half a building's insulation is not a smaller answer to "how much
 carbon did this cost", it is a wrong one.
@@ -359,7 +358,7 @@ class ElementAreas:
     The five elements of the request's ``house.building`` are the five envelope fields of
     :class:`hisim.components.building.config.BuildingConfig`, named identically apart from the
     element's own case: ``facade`` is ``facade_area_in_m2``. That correspondence is what
-    :meth:`config_field` states, and it is the whole mapping -- there is no table of exceptions.
+    :meth:`config_field` states. A description names its elements itself (:attr:`DESCRIPTION_ELEMENTS`), the facade ``wall``.
 
     Args:
         areas: Area in square metres per element, for every element a number was found for.
@@ -495,13 +494,14 @@ class ElementAreas:
 
         For example, ``{"wall": {"area_in_m2": 160.2, ...}, ...}`` gives the facade 160.2 m², read at
         ``realized.energy_system.yaml: Building.config.description.wall.area_in_m2``. It is the request's area when the
-        house states that very number, and otherwise one the Building computed.
+        house states that very number, and otherwise one the Building computed; the detail then says what the request states.
 
         Args:
             description: The ``description`` mapping of the record's ``Building`` config.
             house: The renovated house, for the areas and the number of storeys the request states.
             translated: The envelope of the ``Building`` configuration the run was started from; its TABULA code gives
-                the length of the outer walls. Without a code the length follows from the description.
+                the length of the outer walls. Without a code the length follows from the description and the stated number of
+                storeys, and there is none when the house states no storeys.
 
         Returns:
             The areas; an element of zero area is absent, as a zero TABULA area is.
@@ -514,11 +514,14 @@ class ElementAreas:
                 continue
             areas[element] = area
             detail = f"realized.energy_system.yaml: Building.config.{cls.DESCRIPTION_KEY}.{key}.area_in_m2"
-            statements[element] = (
-                cls.request_area(element, detail)
-                if positive_number(house.element(element.value).area_in_m2) == area
-                else StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail=f"{detail}, from {description['source']} (the request states none)")
-            )
+            requested = house.element(element.value).area_in_m2
+            if requested == area:
+                statements[element] = cls.request_area(element, detail)
+            else:
+                said = "none" if requested is None else f"{requested:g} m2"
+                statements[element] = StatedProvenance(
+                    ParameterOrigin.SIMULATION_OUTPUT, detail=f"{detail}, from {description['source']} (the request states {said})"
+                )
         storeys = house.building.number_of_storeys
         outer_walls_in_m: Optional[Callable[[], float]] = None
         if translated.building_code() is not None:

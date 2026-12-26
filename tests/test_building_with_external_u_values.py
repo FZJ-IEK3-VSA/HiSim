@@ -225,7 +225,7 @@ def test_house_with_idealized_electric_heater_for_testing_u_values(
     )
 
     log.information("----Run 1 vs TABULA reference----")
-    assert abs(u_value_wall1_tabula - EXPECTED_U_VALUE_WALL) < 0.01, (
+    assert abs(u_value_wall1_tabula - EXPECTED_U_VALUE_WALL) < 0.0001, (
         f"u_value_wall1_tabula: {u_value_wall1_tabula} != {EXPECTED_U_VALUE_WALL}"
     )
     assert abs(u_value_window1_tabula - EXPECTED_U_VALUE_WINDOW) < 0.01, (

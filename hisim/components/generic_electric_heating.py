@@ -1,6 +1,5 @@
 """Electric Heating Module."""
 
-# Owned
 import logging
 import math
 from dataclasses import dataclass, field

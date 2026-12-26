@@ -7,7 +7,6 @@ This module contains the following classes:
 
 """
 
-# Generic/Built-in
 import copy
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -18,8 +17,6 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 import hisim.loadtypes as lt
-
-# Owned
 from hisim import component as cp, log, utils
 from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset

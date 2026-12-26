@@ -1,12 +1,10 @@
 """Example Transformer."""
 from __future__ import annotations
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import ClassVar, Dict, Mapping, Optional
 
-# Import modules from HiSim
 import pandas as pd
 from dataclasses_json import dataclass_json
 

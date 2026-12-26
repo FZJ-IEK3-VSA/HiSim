@@ -1,6 +1,5 @@
 """Example Storage."""
 
-# Generic/Built-in
 import copy
 from dataclasses import dataclass
 from typing import ClassVar
@@ -8,8 +7,6 @@ from typing import ClassVar
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-
-# Owned
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance

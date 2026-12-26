@@ -16,7 +16,6 @@ from typing import List, NamedTuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
 from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, OpexCostDataClass, SingleTimeStepValues
 from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset

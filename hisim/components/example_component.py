@@ -1,6 +1,5 @@
 """Example Component."""
 
-# Generic/Built-in
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional
 
@@ -10,8 +9,6 @@ from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.economics.facts import CostRelevance
-
-# Owned
 from hisim.simulationparameters import SimulationParameters
 
 

@@ -5,7 +5,6 @@ Heat is transfered to the drain hot water storage and either the buffer storage 
 CHP is controlled by both (i) thermal demand and (ii) electricity demand - it is only activated when both electricity and heat are needed.
 """
 
-# Owned
 import dataclasses
 import datetime
 from dataclasses import dataclass
@@ -13,7 +12,6 @@ from typing import ClassVar, List
 
 from dataclasses_json import dataclass_json
 
-# Generic/Built-in
 from hisim import component as cp, utils
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance

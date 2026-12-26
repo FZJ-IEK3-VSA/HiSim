@@ -15,7 +15,7 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, log, utils
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.explicit_state_controller import ExplicitStateController
@@ -92,13 +92,23 @@ class AirConditionerConfig(ConfigBase):
     #: ran at full power for 4 h in heating and 22 h in cooling, one of 0.6 for 121 h and 197 h.
     CAPACITY_SHARE_FOR_BUILDING_LOAD: ClassVar[float] = 0.8
 
+    #: The law of :attr:`minimum_power_share`: that of a common split unit of the size the cooling points state.
+    MINIMUM_POWER_SHARE_LAW: ClassVar[SizingLaw] = law(
+        lambda _ctx, own: AirConditionerConfig.minimum_power_share_of_size(
+            AirConditionerConfig.nominal_cooling_power_of_points_in_watt(own.value_of("cooling_points"))
+        ),
+        reads=(),
+        fields=("cooling_points",),
+        description="the smallest over the nominal power of the common split unit nearest in size to cooling_points",
+    )
+
     component_id: ComponentID
     #: The unit's cooling at full power at one or more outdoor temperatures, in rising order of the temperature.
     cooling_points: List[AirConditionerRatingPoint]
     #: The smallest share of its full power at which the compressor runs without stopping, above 0 and at most 1. The same
-    #: share holds for cooling and heating. For a unit whose data sheet states none, whoever builds the configuration takes
-    #: that of :meth:`minimum_power_share_of_size`; the field has no default.
-    minimum_power_share: float = field(metadata={"unit": Units.FRACTION})
+    #: share holds for cooling and heating. Sizable: left ``AUTO`` it is computed by :data:`MINIMUM_POWER_SHARE_LAW` from the
+    #: cooling points; state it for a unit whose data sheet does, and for several units simulated as one.
+    minimum_power_share: Sizable[float] = sized_field(rule=MINIMUM_POWER_SHARE_LAW, unit=Units.FRACTION)
     #: The unit's heating at full power at one or more outdoor temperatures, in rising order; empty for a unit that only cools.
     heating_points: List[AirConditionerRatingPoint] = field(default_factory=list)
     #: Air minus evaporating refrigerant temperature, in K: the upper end of the typical 8-12 K range of direct-expansion air
@@ -122,7 +132,7 @@ class AirConditionerConfig(ConfigBase):
         """
         if not self.cooling_points:
             raise ValueError("An air conditioner needs at least one cooling point.")
-        if not 0.0 < self.minimum_power_share <= 1.0:
+        if not is_auto(self.minimum_power_share) and not 0.0 < concrete(self.minimum_power_share) <= 1.0:
             raise ValueError(f"The minimum power share lies above 0 and is at most 1, not {self.minimum_power_share}.")
         for direction, points in (("cooling", self.cooling_points), ("heating", self.heating_points)):
             temperatures_in_celsius = [point.outdoor_temperature_in_celsius for point in points]
@@ -139,14 +149,22 @@ class AirConditionerConfig(ConfigBase):
 
     @property
     def nominal_cooling_power_in_watt(self) -> float:
-        """Return the capacity of the cooling point nearest 35 °C outdoors, in W, the size by which units are sold and priced.
+        """Return the size by which units are sold and priced, in W."""
+        return self.nominal_cooling_power_of_points_in_watt(self.cooling_points)
+
+    @classmethod
+    def nominal_cooling_power_of_points_in_watt(cls, cooling_points: Sequence[AirConditionerRatingPoint]) -> float:
+        """Return the capacity of the cooling point nearest 35 °C outdoors, in W.
 
         A size is always a stated one, never a value between two points. Example: 4000 W at 30 °C and 3000 W at 40 °C is a
         unit of 3000 W, because at the same distance the warmer point counts.
+
+        Args:
+            cooling_points: The unit's cooling at full power, at least one point.
         """
-        rating_in_celsius = self.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
+        rating_in_celsius = cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
         return min(
-            self.cooling_points,
+            cooling_points,
             key=lambda point: (abs(point.outdoor_temperature_in_celsius - rating_in_celsius), -point.outdoor_temperature_in_celsius),
         ).capacity_in_watt
 
@@ -219,7 +237,7 @@ class AirConditionerConfig(ConfigBase):
             name: The instance name, which becomes the configuration's component identity.
         """
         point = AirConditionerRatingPoint(cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS, 2000.0, 3.75)
-        return cls(ComponentID(name=name), cooling_points=[point], minimum_power_share=cls.minimum_power_share_of_size(point.capacity_in_watt))
+        return cls(ComponentID(name=name), cooling_points=[point])
 
     @constructor
     @classmethod
@@ -683,7 +701,7 @@ class AirConditioner(cp.PhysicsComponent):
         stsv.set_output_value(self.thermal_energy_generation_channel, heat_in_watt * hours_per_timestep)
         stsv.set_output_value(self.greatest_cooling_power_channel, greatest_cooling_power_in_watt)
         stsv.set_output_value(self.greatest_heating_power_channel, greatest_heating_power_in_watt)
-        stsv.set_output_value(self.minimum_power_share_channel, self.config.minimum_power_share)
+        stsv.set_output_value(self.minimum_power_share_channel, concrete(self.config.minimum_power_share))
         self.part_load_command.publish_actual_ratio(stsv, ratio if heat_in_watt != 0.0 else 0.0)
 
     def get_component_kpi_entries(

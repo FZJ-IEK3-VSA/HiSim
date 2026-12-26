@@ -13,7 +13,7 @@ section 4.7 and Appendix A.9-A.11:
   above 1, plain fixed-point iteration can oscillate. Within a step, successive passes solve ``P(u) - u = 0`` on
   ``[0, 1]`` with a secant step safeguarded by a narrowing bracket and a bisection fallback, starting with a damped
   first step (relaxation 0.3). Once a pass moves the opening by less than the hold tolerance (1e-4), the opening is
-  held so outputs repeat exactly; openings below 1e-5 snap to 0.
+  held so outputs repeat exactly, and a valve that close to an end position it aims at goes there.
 """
 
 from dataclasses import dataclass
@@ -87,46 +87,28 @@ class PiThermostatValve(Subcomponent):
     secant step starting from 0.3 relaxation.
     """
 
-    #: Default proportional band, in K (centred around the set point).
-    DEFAULT_PROPORTIONAL_BAND_IN_KELVIN: ClassVar[float] = 2.0
-    #: Default integral time constant ``T_i``, in s (1 hour).
-    DEFAULT_INTEGRAL_TIME_IN_SECONDS: ClassVar[float] = 3600.0
-    #: Default opening change below which a pass holds the previous opening so the iteration settles cleanly.
-    DEFAULT_HOLD_TOLERANCE: ClassVar[float] = 1e-4
-    #: Default opening below which the valve snaps fully shut.
-    DEFAULT_CLOSED_THRESHOLD: ClassVar[float] = 1e-5
-    #: Default relaxation factor for the first pass of a step, before two secant points exist.
-    DEFAULT_INITIAL_RELAXATION: ClassVar[float] = 0.3
+    #: Proportional band, in K, centred around the set point.
+    PROPORTIONAL_BAND_IN_KELVIN: ClassVar[float] = 2.0
+    #: Integral time ``T_i``, in s.
+    INTEGRAL_TIME_IN_SECONDS: ClassVar[float] = 3600.0
+    #: Opening change below which a pass holds the previous opening, so that the iteration settles.
+    HOLD_TOLERANCE: ClassVar[float] = 1e-4
+    #: Distance from fully shut or fully open within which a held opening goes there when the target is there: a valve left
+    #: open by a hair would count as not closed, and the integral would run to its bound while the sun heats the room.
+    END_POSITION_TOLERANCE: ClassVar[float] = 1e-3
+    #: Opening below which the valve snaps fully shut, and distance from 1 within which it snaps fully open.
+    CLOSED_THRESHOLD: ClassVar[float] = 1e-5
+    #: Relaxation factor for the first pass of a step, before two secant points exist.
+    INITIAL_RELAXATION: ClassVar[float] = 0.3
     #: Residual magnitude treated as exact convergence.
     RESIDUAL_EPSILON: ClassVar[float] = 1e-12
     #: Bounds on the dimensionless integral bias.
     INTEGRAL_BOUNDS: ClassVar[Tuple[float, float]] = (-1.0, 1.0)
 
-    proportional_band_in_kelvin: float = DEFAULT_PROPORTIONAL_BAND_IN_KELVIN
-    integral_time_in_seconds: float = DEFAULT_INTEGRAL_TIME_IN_SECONDS
-    hold_tolerance: float = DEFAULT_HOLD_TOLERANCE
-    closed_threshold: float = DEFAULT_CLOSED_THRESHOLD
-    initial_relaxation: float = DEFAULT_INITIAL_RELAXATION
-
-    def __post_init__(self) -> None:
-        """Refuse non-positive band or invalid tuning parameters."""
-        if self.proportional_band_in_kelvin <= 0.0:
-            raise ValueError(
-                f"proportional_band_in_kelvin must be above 0 K, got {self.proportional_band_in_kelvin}."
-            )
-        if self.integral_time_in_seconds < 0.0:
-            raise ValueError(
-                f"integral_time_in_seconds must be at least 0 s, got {self.integral_time_in_seconds}."
-            )
-        if not 0.0 < self.initial_relaxation <= 1.0:
-            raise ValueError(
-                f"initial_relaxation must lie in (0, 1], got {self.initial_relaxation}."
-            )
-
     def raw_target_opening(self, *, error_in_kelvin: float, integral: float) -> float:
         """Return the unclamped PI target opening ``P_raw(u)`` before ``[0, 1]`` saturation."""
-        half_band = 0.5 * self.proportional_band_in_kelvin
-        return (error_in_kelvin + half_band) / self.proportional_band_in_kelvin + integral
+        half_band = 0.5 * self.PROPORTIONAL_BAND_IN_KELVIN
+        return (error_in_kelvin + half_band) / self.PROPORTIONAL_BAND_IN_KELVIN + integral
 
     def target_opening(self, *, error_in_kelvin: float, integral: float) -> float:
         """Return the unclamped-then-saturated PI target opening ``P(u)`` in ``[0, 1]``.
@@ -158,13 +140,13 @@ class PiThermostatValve(Subcomponent):
 
         Because a larger opening pushes the room temperature toward (and past) the set point, ``P(u) - u`` decreases
         monotonically with ``u``. A positive residual raises the lower bracket bound; a negative residual lowers the
-        upper bound. If another component's signal shifts the root outside the old bracket, the opposing bound resets
-        to ``0.0`` or ``1.0``.
+        upper bound. When the opening of the last pass has crossed the opposing bound, another component's signal
+        has moved the root, and that bound goes back to ``0.0`` or ``1.0``.
 
         Args:
             target: Target opening ``P(previous_opening)`` in ``[0, 1]``.
             previous_opening: Opening published on the preceding pass (or the previous step's converged opening on
-                pass 0).
+                pass 0); 0 when the direction has just changed.
             timestep: Current simulation timestep index.
             active_mode: Active direction (``1`` heating, ``-1`` cooling).
             memory: Secant memory from the previous pass.
@@ -222,7 +204,7 @@ class PiThermostatValve(Subcomponent):
                     bisection_streak = 0
                     slow_shrink_streak = 0
 
-        opening = previous_opening + self.initial_relaxation * clamped_residual
+        opening = previous_opening + self.INITIAL_RELAXATION * clamped_residual
         if older_opening is not None and older_residual is not None:
             if (
                 abs(residual - older_residual) > self.RESIDUAL_EPSILON
@@ -244,9 +226,9 @@ class PiThermostatValve(Subcomponent):
         elif residual > self.RESIDUAL_EPSILON and opening > target:
             opening = target
 
-        if opening < self.closed_threshold and previous_opening > self.closed_threshold:
+        if opening < self.CLOSED_THRESHOLD and previous_opening > self.CLOSED_THRESHOLD:
             opening = 0.0
-        elif opening > 1.0 - self.closed_threshold and previous_opening < 1.0 - self.closed_threshold:
+        elif opening > 1.0 - self.CLOSED_THRESHOLD and previous_opening < 1.0 - self.CLOSED_THRESHOLD:
             opening = 1.0
 
         next_streak = 0
@@ -311,7 +293,7 @@ class PiThermostatValve(Subcomponent):
                 and low > 0.0
                 and high < 1.0
                 and bracket_width > 0.55 * memory.last_bracket_width
-                and abs(opening - previous_opening) >= self.hold_tolerance
+                and abs(opening - previous_opening) >= self.HOLD_TOLERANCE
             ):
                 slow_shrink_streak += 1
                 if slow_shrink_streak >= 2:
@@ -320,15 +302,16 @@ class PiThermostatValve(Subcomponent):
             else:
                 slow_shrink_streak = 0
 
-        held = self.hold_tolerance > 0.0 and abs(opening - previous_opening) < self.hold_tolerance
+        held = abs(opening - previous_opening) < self.HOLD_TOLERANCE
         if held:
-            opening = previous_opening
-        if opening < self.closed_threshold:
+            at_an_end = target in (0.0, 1.0) and abs(clamped_residual) <= self.END_POSITION_TOLERANCE
+            opening = target if at_an_end else previous_opening
+        if opening < self.CLOSED_THRESHOLD:
             opening = 0.0
-        elif opening > 1.0 - self.closed_threshold:
+        elif opening > 1.0 - self.CLOSED_THRESHOLD:
             opening = 1.0
 
-        # When hold_tolerance held the opening unchanged, keep the prior secant anchor so a later pass (while another
+        # When HOLD_TOLERANCE held the opening unchanged, keep the prior secant anchor so a later pass (while another
         # component finishes settling) does not see previous_opening == older_opening and fall back to relaxation.
         keep_prior_anchor = held and older_opening is not None
         next_memory = PiValveSecantMemory(
@@ -374,13 +357,11 @@ class PiThermostatValve(Subcomponent):
         """
         if not active:
             return 0.0
-        if self.integral_time_in_seconds <= 0.0:
-            return integral
         saturated = (opening >= 1.0 and error_in_kelvin > 0.0) or (opening <= 0.0 and error_in_kelvin < 0.0)
         if saturated:
             return integral
-        normalized_error = error_in_kelvin / self.proportional_band_in_kelvin
-        step = normalized_error * seconds_per_timestep / self.integral_time_in_seconds
+        normalized_error = error_in_kelvin / self.PROPORTIONAL_BAND_IN_KELVIN
+        step = normalized_error * seconds_per_timestep / self.INTEGRAL_TIME_IN_SECONDS
         low_bound, high_bound = self.INTEGRAL_BOUNDS
         return min(high_bound, max(low_bound, integral + step))
 

@@ -29,8 +29,8 @@ class AirConditioning:
     PRICED_ONLY: ClassVar[EconomicsOnlySpec] = EconomicsOnlySpec(
         EnergyEffect.NOT_SIMULATED, (CoolingUnit.TYPE, CoolingUnit.COOLING_POINTS), None
     )
-    #: The parameters and the building's field a simulated unit writes.
-    ROLES: ClassVar[Tuple[WriteRole, ...]] = (WriteRole.COOLING_POWER, WriteRole.COOLING_RATED_EFFICIENCY, WriteRole.SITE_BUILDING_OPENING_WINDOWS)
+    #: The parameters a simulated unit writes.
+    ROLES: ClassVar[Tuple[WriteRole, ...]] = (WriteRole.COOLING_POWER, WriteRole.COOLING_RATED_EFFICIENCY)
 
     #: The note of a unit with several indoor units.
     SEVERAL_ROOMS_NOTE: ClassVar[str] = "simulated as one unit that cools the whole house; the price is that of the stated type"
@@ -62,7 +62,8 @@ class AirConditioning:
     )
     #: The note of a simulated unit.
     WINDOWS_NOTE: ClassVar[str] = (
-        "the occupants of a house with an air conditioner keep the windows shut in summer; without one they open them to cool the house"
+        "outside the heating season the unit cools and the occupants keep the windows shut; in the heating season the unit "
+        "rests and they open them when it is too warm, as in a house without a unit"
     )
 
     @classmethod
@@ -219,7 +220,7 @@ class AirConditioning:
 
     @classmethod
     def _write(cls, state: Any, unit: CoolingUnit) -> None:
-        """Write the unit's power and efficiency, and shut the windows."""
+        """Write the unit's power and efficiency."""
         source = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.COOLING_POINTS)
         origin = WriteOrigin.REQUEST_DEFAULT if unit.design_load_in_watt is not None else WriteOrigin.REQUEST_CONVERTED
         planned = state.planned_options(cls.MEASURE)
@@ -235,7 +236,3 @@ class AirConditioning:
             ),
         ):
             state.writer.write(role, value, source=source, note=note, provenance=ProvenanceSpec(origin, sources, rule))
-        state.writer.write(
-            WriteRole.SITE_BUILDING_OPENING_WINDOWS, False, source=InventoryPaths.occurrence(cls.MEASURE), note=cls.WINDOWS_NOTE,
-            provenance=ProvenanceSpec(WriteOrigin.REQUEST_CONVERTED, sources, "Windows stay shut in a house with an air conditioner."),
-        )

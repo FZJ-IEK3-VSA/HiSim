@@ -164,4 +164,6 @@ the translator's own build rather than a user's request.
 #: the house needs at its cooling set point on all but the three days with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0
 #: or 7.1 kW, above that to the next 0.5 kW. A planned unit is sized for the house after the package, one the house has for the
 #: house before it. The simulation and the price use the same size.
-TRANSLATOR_VERSION: str = "7.7.0"
+#: ``7.8.0`` the occupants also open the windows in the heating season when it is too warm inside and cooler outside. In a
+#: house with an air conditioner they keep them shut outside the heating season only.
+TRANSLATOR_VERSION: str = "7.8.0"

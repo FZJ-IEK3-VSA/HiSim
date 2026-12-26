@@ -498,7 +498,9 @@ whose energy manager steers two cars writes the manager and both cars as compone
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
 `simple_air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
 plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly: the building reads the
-heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`.
+heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`. With `enable_opening_windows: true`
+the occupants of such a house air on the days of the heating season and leave the cooling to the unit on the others. A house
+that is cooled by its heat distribution system or by a reversible heat pump states `heating_device_also_cools: true` for that.
 
 The golden references of these houses keep plain component names such as `MoreAdvancedHeatPumpHPLib`, and the
 table `hisim/energy_system/assemblies/twins.py` names the member behind each. `tests/assemblies/test_twin_gates.py` runs

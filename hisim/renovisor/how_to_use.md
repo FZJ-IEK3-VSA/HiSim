@@ -616,7 +616,8 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   already for the house before it. The price is that of the same size, and it does not depend on the simulated period. A
   planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
   simulated. The occupants of a house with a
-  simulated unit keep the windows shut in summer. The simulated cooling point is refused
+  simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
+  The simulated cooling point is refused
   (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for
   that. Two points of one mode at the same temperature are refused (`inventory.contradiction`), in the house and in the plan. Every cooling point has to be rated at 15 to 55 °C outdoors, and the cooling set point has to lie between 16 and
   35 °C, both limits included (`range.exceeded`), whatever the type of the unit.

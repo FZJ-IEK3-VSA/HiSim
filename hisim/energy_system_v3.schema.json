@@ -1028,6 +1028,9 @@
                   "enable_opening_windows": {
                     "type": "boolean"
                   },
+                  "heating_device_also_cools": {
+                    "type": "boolean"
+                  },
                   "both_set_points_every_step": {
                     "type": "boolean"
                   },

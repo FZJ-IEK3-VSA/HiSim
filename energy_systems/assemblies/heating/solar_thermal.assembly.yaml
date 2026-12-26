@@ -89,6 +89,9 @@ tests:
     - {output: Collector.CollectorHeatLoss, unit: WATT, min: -25000, max: 125000}
       # the incident power minus the heat delivered: at most the incident power; negative when the collector fluid
       # is colder than its surroundings and gains heat from them
+    - {output: Collector.ThermalEnergyIncreaseInCollector, unit: WATT_HOUR, min: -55000, max: 30000}
+      # 700 kJ/K over 100 m²: warming at most by the 120 kW of sunlight x 0.25 h; cooling at most from the 250 °C of a
+      # standing pump to -30 °C, 54 kWh
     - {output: Collector.SolarPumpHeatLoss, unit: WATT, min: 0, max: 200}                 # at most the pump's electricity
     - {output: Controller.TargetTemperatureInCelsius, unit: CELSIUS, min: 40, max: 80}
       # the cylinder temperature above which the Controller stops the pump, its 80 °C maximum storage temperature

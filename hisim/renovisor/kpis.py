@@ -12,13 +12,13 @@ The comfort grades and summer heat protection are graded from the simulated year
 field with neither a computation nor a mocked constant is absent from the payload and is listed
 under ``result.json["missing"]`` with the reason.
 
-The three simulated figures and where they come from (decision Q22 fixed the boundaries)::
+The three simulated figures and where they come from, two of them KPIs by name (decision Q22 fixed the boundaries)::
 
     energy_demand_in_kilowatt_hour_per_year  <- "Purchased energy consumption for simulated period"
-    emissions_in_kg_co2_per_year             <- "Total CO2 emissions for simulated period"
+    emissions_in_kg_co2_per_year             <- the lifecycle cost engine (:meth:`_emissions`)
     self_sufficiency_in_percent              <- "Self-sufficiency rate of electricity"
 
-Those names are HiSim internals that a later refactor may rename, which is exactly the drift the
+The two names are HiSim internals that a later refactor may rename, which is exactly the drift the
 bindings table is guarded against, so they are gathered in :class:`KpiSources` and
 ``tests/renovisor/test_kpis.py`` greps them out of ``kpi_preparation.py``: a rename becomes a
 failing build rather than a field that quietly disappears from every result.

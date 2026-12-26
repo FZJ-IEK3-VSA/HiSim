@@ -196,6 +196,9 @@ disable=raw-checker-failed,
         consider-using-min-builtin,
         consider-using-max-builtin,
         broad-exception-raised,
+        # hisim.config.context <-> hisim.components.building was removed (hisim-repo-cleanup-o6a.4)
+        # and cross-group acyclicity is enforced by scripts/module_graph.py; pylint's cyclic-import
+        # still flags intra-package lazy/TYPE_CHECKING cycles in energy_system, economics and renovisor.
         cyclic-import,
         consider-using-generator,
         broad-except,

@@ -51,7 +51,7 @@ DEFAULT_CONDITIONED_FLOOR_AREA_IN_M2: float = 121.2
 def default_building_sizing_context() -> SizingContext:
     """The sizing context of a default-building scenario, for tests that size one component.
 
-    A real run gets its context from the building via ``SizingContext.for_building``, which
+    A real run gets its context from the building via ``BuildingConfig.sizing_context()``, which
     reads the TABULA catalogue; a unit test that only needs one fact states that fact instead,
     so it stays fast and its numbers are visible in the test.
 

@@ -113,7 +113,7 @@ class SizingFactEngine:
         """Prepares an engine run.
 
         Args:
-            seed: Starting facts (a setup's ``SizingContext.for_building`` result);
+            seed: Starting facts (a setup's ``BuildingConfig.sizing_context()`` result);
                 ``None`` means an empty context.
             sources: Per consumer name, per fact, the qualified reference(s) it shall
                 read. Needed exactly where two or more configs declare one fact.
@@ -734,7 +734,7 @@ def resolve_all(
 
     The one entry point both worlds use: the v2 executor passes the ``sizing_sources``
     mapping it parsed from the file, Python setups pass their seed context (typically
-    ``SizingContext.for_building(...)``) and the same mapping in Python form where two
+    ``building_config.sizing_context()``) and the same mapping in Python form where two
     configs declare one fact — so the template path and the setup path are structurally
     identical rather than parity-tested into agreement.
 

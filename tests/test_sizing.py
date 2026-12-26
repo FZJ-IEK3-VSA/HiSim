@@ -374,16 +374,18 @@ def test_the_batch_one_facts_are_in_the_shared_vocabulary():
 
 
 @pytest.mark.base
-def test_for_building_snapshots_the_derived_building_facts():
-    """for_building runs the TABULA lookup once and fills the building-scope facts."""
+def test_building_sizing_context_snapshots_the_derived_building_facts():
+    """BuildingConfig.sizing_context runs the TABULA lookup once and fills the building-scope facts."""
     from hisim.components.building import BuildingConfig
 
+    # SizingContext stays fact-agnostic and never imports hisim.components.
+    assert not hasattr(SizingContext, "for_building")
     # The design temperature the lookup runs against is the weather's (D-21). There is no weather
-    # here, so the test states it on the building; ``for_building`` snapshots the facts the
+    # here, so the test states it on the building; ``sizing_context`` snapshots the facts the
     # building itself derives and no longer passes that one on.
     default_building = BuildingConfig.preset_german_single_family_home("Building")
     default_building.heating_reference_temperature_in_celsius = -7.0
-    ctx = SizingContext.for_building(default_building)
+    ctx = default_building.sizing_context()
     assert ctx.one("heating_load_in_watt") is not None and ctx.one("heating_load_in_watt") > 0
     assert ctx.heating_reference_temperature_in_celsius is None
     assert ctx.number_of_apartments == 1

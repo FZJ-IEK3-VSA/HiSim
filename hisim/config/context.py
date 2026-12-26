@@ -8,12 +8,9 @@ what makes the single-registry invariant — one term per fact, no drift — rev
 a glance; ``tests/test_sizing.py`` asserts it mechanically.
 
 Per the ``hisim.config`` layering rule the module imports nothing from the rest of
-HiSim at module level. This module carries one of the package's two sanctioned
-exceptions (the other being ``hisim.log``, see the package ``__init__``):
-:meth:`SizingContext.for_building` imports the building package inside the method
-body — the building physics is what turns a ``BuildingConfig`` into sizing facts, and
-the building package necessarily imports ``ConfigBase`` from this package, so a
-module-level import here would close the cycle.
+HiSim at runtime. Building-scope snapshots are built by the building package itself
+(``BuildingConfig.sizing_context``), keeping ``SizingContext`` completely fact-agnostic
+and free of any upward dependency on ``hisim.components``.
 
 A fact whose *type* comes from outside the package — ``heat_distribution_system_type``,
 ``energy_carrier``, ``generator_design_supply_class`` and ``technical_room_location``
@@ -37,7 +34,6 @@ from hisim.config.laws import ConfigSizingError, _FactTerm
 FactValue = Optional[Union[float, Tuple[float, ...]]]
 
 if TYPE_CHECKING:
-    from hisim.components.building.config import BuildingConfig
     from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType, InstallationLocation, LoadTypes
 
 
@@ -46,7 +42,7 @@ class SizingContext:
     """The facts about the surrounding system that sizing laws may read.
 
     A small frozen snapshot, scope-resolved: today per building via
-    :meth:`for_building`, later per unit/apartment via a ``for_unit`` constructor —
+    ``BuildingConfig.sizing_context()``, later per unit/apartment via a unit-level builder —
     components never slice building structure themselves. All fields are optional; a law
     reading an absent fact fails precisely, naming field and fact. Facts that derive
     from *sibling components* rather than the building (a boiler controller's power
@@ -144,37 +140,6 @@ class SizingContext:
         the boiler a controller belongs to.
         """
         return dataclasses.replace(self, **facts)
-
-    @classmethod
-    def for_building(cls, building_config: "BuildingConfig") -> "SizingContext":
-        """Derives the building-scope facts from a building configuration.
-
-        Runs the TABULA/EPISCOPE lookup (``BuildingInformation``) exactly once and
-        snapshots the derived quantities, so no sizing law ever triggers hidden file I/O
-        and no setup recomputes the heating load per component. The import is local
-        because this module must not import components at module level (see the module
-        docstring); it is the one sanctioned exception to the package's layering rule.
-
-        The outside design temperature is not among the facts returned: it is a property of
-        the place and ``WeatherConfig`` contributes it, the building itself being one of its
-        readers (D-21). Neither is the heating set point: the room thermostat contributes it,
-        so a config that reads it sizes from the thermostat rather than from the building.
-        A caller that needs a fact the seed omits adds it with :meth:`with_facts`.
-
-        Args:
-            building_config: The building whose derived facts the returned context carries.
-
-        Returns:
-            A context with the building-derived facts filled in.
-        """
-        from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
-
-        information = BuildingInformation(config=building_config)
-        return cls(
-            heating_load_in_watt=information.max_thermal_building_demand_in_watt,
-            number_of_apartments=information.number_of_apartments,
-            conditioned_floor_area_in_m2=information.scaled_conditioned_floor_area_in_m2,
-        )
 
 
 @dataclass(frozen=True)

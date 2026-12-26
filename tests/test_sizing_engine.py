@@ -210,7 +210,7 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
     # heating load this line reads has to be the one the same number produces.
     stated = BuildingConfig.preset_german_single_family_home("Building")
     stated.heating_reference_temperature_in_celsius = -7.0
-    heating_load = SizingContext.for_building(stated).one("heating_load_in_watt")
+    heating_load = stated.sizing_context().one("heating_load_in_watt")
     controller = HeatDistributionControllerConfig.preset_building_derived("HeatDistributionController")
     hds = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
     boiler = GenericBoilerConfig.preset_condensing_gas("CondensingGasBoiler")

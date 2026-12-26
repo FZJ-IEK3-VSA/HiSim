@@ -69,8 +69,8 @@ class CostInputsExample:
     def pointers(cls, economics: Dict[str, Any]) -> List[str]:
         """Return the pointers the example shows: the chosen subject columns and scheme row of the plan, then `POINTERS`.
 
-        Example: with ``pv-azimuth_180_tilt_30-PVSystem`` the seventh row of the plan's ``by_subject``, the first pointer is
-        ``/plan/by_subject/6/investment_in_euro``.
+        Example: with ``pv-azimuth_180_tilt_30-PVSystem`` the nineteenth row of the plan's ``by_subject``, the first pointer is
+        ``/plan/by_subject/18/investment_in_euro``.
 
         Raises:
             KeyError: If a chosen subject or the scheme has no row in the plan.

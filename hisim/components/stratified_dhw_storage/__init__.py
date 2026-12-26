@@ -15,11 +15,7 @@ from hisim.components.stratified_dhw_storage.layers import (
     StratifiedLayers,
     StratifiedTankConfigError,
 )
-from hisim.components.stratified_dhw_storage.storage import (
-    StratifiedDHWStorage,
-    StratifiedDHWStorageConfig,
-    StratifiedTankState,
-)
+from hisim.components.stratified_dhw_storage.storage import StratifiedDHWStorage, StratifiedDHWStorageConfig, StratifiedTankState
 
 __all__ = [
     "CoilPorts",

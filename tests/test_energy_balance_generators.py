@@ -70,7 +70,7 @@ GENERATORS: Dict[str, Tuple[str, Set[str], Set[str], Set[Tuple[str, str, str]]]]
             ("district_heat", "district heat supply", "district_heat-FuelMeter"),
             ("district_heat", "district_heat-FuelMeter", "heating-Generator"),
             ("domestic_hot_water_heat", "heating-Generator", "dhw-DHWStorage"),
-            ("space_heating_heat", "heating-Generator", "undeclared: HeatDistributionSystem"),
+            ("space_heating_heat", "heating-Generator", "HeatDistributionSystem"),
         },
     ),
     "household_electric_heating_building_sizer": (
@@ -352,7 +352,9 @@ def test_a_solar_collector_whose_pump_runs_delivers_heat_and_closes(tmp_path: Pa
         tmp_path, "household_gas_solar_thermal_building_sizer", start="2021-01-01", end="2021-01-21"
     )
     entry = balance_entry(results, "solar-Collector")
-    assert entry["verdict"] == "closes" and abs(entry["residual_kwh"]) <= 1e-9
+    # to a millionth of what it takes in, as the generators above: the loop's heat is that of the converged flow and
+    # temperatures, the change of the heat stored in the collector that of its last pass
+    assert entry["verdict"] == "closes" and abs(entry["residual_kwh"]) <= 1e-6 * entry["consumption_kwh"]
     carriers = entry["carriers"]
     heat_out = carriers["domestic_hot_water_heat"]["production_kwh"]
     stored_change = carriers["domestic_hot_water_heat"]["stored_change_kwh"]

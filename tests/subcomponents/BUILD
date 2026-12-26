@@ -5,6 +5,7 @@ python_tests(
     dependencies=[
         "energy_systems:files",
         "energy_systems/assemblies:library",
+        "hisim/components:tariff_provider",
         "simulation_parameters:files",
     ],
 )

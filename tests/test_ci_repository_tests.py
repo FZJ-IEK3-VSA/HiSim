@@ -93,17 +93,17 @@ class TestTheWorkflow:
         """Return the shell lines of a job, a continued line as one."""
         return "\n".join(step.get("run", "") for step in cls.jobs()[job]["steps"]).replace("\\\n", " ")
 
-    def test_pants_runs_every_target_but_those_of_two_tags(self) -> None:
+    def test_pants_runs_every_target_but_those_of_three_tags(self) -> None:
         """Catches a Pants command that runs only a part of the targets, or leaves out another tag."""
         [command] = re.findall(r"^ *pants .* test .*$", self.lines("pants-test"), flags=re.MULTILINE)
-        assert set(re.findall(r"--tag=(\S+)", command)) == {f"-{RepositoryTests.TAG}", "-golden_year"}
+        assert set(re.findall(r"--tag=(\S+)", command)) == {f"-{RepositoryTests.TAG}", "-golden_year", "-golden_week"}
         assert " :: -- " in command and "--changed" not in command
         assert '-m "$MARKER_EXPR" ' in command and "--report " in command
 
     def test_the_tagged_files_run_with_the_same_markers(self) -> None:
         """Catches a job that runs other files than the script names, or drops some of their tests by their marker."""
         [listing, run] = re.findall(r"^ *pytest .*$", self.lines("repository-tests"), flags=re.MULTILINE)
-        assert '-m "$MARKER_EXPR and not golden_year" ' in listing and "--collect-only" in listing
+        assert '-m "$MARKER_EXPR and not golden_year and not golden_week" ' in listing and "--collect-only" in listing
         assert '-m "$MARKER_EXPR" ' in run and run.endswith(" $files")
         assert re.search(r'^ *files="\$\(python scripts/ci_repository_tests\.py\)"$', self.lines("repository-tests"), flags=re.MULTILINE)
         assert "tests/test_ci_repository_tests.py" in RepositoryTests.of_repository(RepositoryTests.ROOT), "this file reads the repository too"

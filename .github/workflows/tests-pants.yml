@@ -10,7 +10,8 @@
 # - The closing job `all tests ran` fails when a test of the repository was not run or skipped itself. It needs the reports
 #   of all targets, which Pants writes for cached results too.
 # - Tests that read the repository itself carry the tag `repo_lint` and run with plain pytest in the job `repository tests`.
-# - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-year-in-pants.yml.
+# - The full-year and weekly golden runs carry the tags `golden_year` and `golden_week` and have workflows of their own,
+#   golden-year-in-pants.yml and golden-week-in-pants.yml.
 # - Pants keeps the environment of a test beside its cached result, so the key of the pylpg service lies readable in
 #   `bazel-remote`. That is accepted: the key only allows asking for household profiles.
 # - External fork PRs are skipped so untrusted code never runs on the private cluster. They run tests.yml instead.
@@ -107,7 +108,7 @@ jobs:
           mkdir -p /var/cache/hisim-pants/hisim-cache-v2
           export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-v2
           SHARD="${{ matrix.shard }}/16"
-          pants --no-pantsd --stats-log --tag=-repo_lint --tag=-golden_year test --shard="$SHARD" --report --report-dir=dist/test-reports :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+          pants --no-pantsd --stats-log --tag=-repo_lint --tag=-golden_year --tag=-golden_week test --shard="$SHARD" --report --report-dir=dist/test-reports :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
 
       # What the closing job all-tests-ran compares with the list of all tests.
       - name: Upload the reports of the tests
@@ -178,7 +179,7 @@ jobs:
         run: |
           mkdir -p dist/test-reports
           # The full-year golden runs have a workflow of their own.
-          pytest --collect-only -q --disable-warnings -m "$MARKER_EXPR and not golden_year" > dist/test-reports/collected-tests.txt
+          pytest --collect-only -q --disable-warnings -m "$MARKER_EXPR and not golden_year and not golden_week" > dist/test-reports/collected-tests.txt
           tail -n 1 dist/test-reports/collected-tests.txt
           # An assignment of its own, so that a failing script ends the step instead of leaving pytest without file names.
           files="$(python scripts/ci_repository_tests.py)"

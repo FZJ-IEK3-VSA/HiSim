@@ -92,6 +92,26 @@ def require_a_number_in_range(owner: str, field_name: str, value: object, allowe
         raise ValueError(f"{owner}.{field_name} must be {allowed}, not {value!r}")
 
 
+def check_and_store_as_float(description: object, field_name: str, allowed: Range) -> None:
+    """Refuse a field of a description unless it is a number in its range, and store it as a ``float``.
+
+    A record writes 1 and 1.0 differently and reads both as 1.0, so a description that kept a factor given as the
+    integer 1 would give a record that another run cannot repeat line by line.
+
+    Args:
+        description: The frozen description whose ``__post_init__`` calls this.
+        field_name: The name of the field.
+        allowed: The interval the value must lie in.
+
+    Raises:
+        TypeError: If the value is not a number.
+        ValueError: If the number is not finite or lies outside the interval.
+    """
+    value = getattr(description, field_name)
+    require_a_number_in_range(type(description).__name__, field_name, value, allowed)
+    object.__setattr__(description, field_name, float(value))
+
+
 def require_a_number(owner: str, field_name: str, value: object) -> None:
     """Refuse a field's value by name unless it is a finite ``int`` or ``float``, whatever its size.
 
@@ -250,7 +270,7 @@ class ElementDescription:
     def __post_init__(self) -> None:
         """Refuse a field that is not a finite number in its range, naming the field and the value."""
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(type(self).__name__, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
 
 
 @checking_written_values
@@ -283,7 +303,7 @@ class OpaqueElementDescription:
     def __post_init__(self) -> None:
         """Refuse a field that is not a finite number in its range, naming the field and the value."""
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(type(self).__name__, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
 
 
 @checking_written_values
@@ -333,7 +353,7 @@ class WindowDescription:
         """
         owner = type(self).__name__
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
         if self.tilt_angle_in_degrees == 0:
             if self.azimuth_angle_in_degrees is not None:
                 raise ValueError(
@@ -341,7 +361,7 @@ class WindowDescription:
                     f"not {self.azimuth_angle_in_degrees!r}"
                 )
             return
-        require_a_number_in_range(owner, "azimuth_angle_in_degrees", self.azimuth_angle_in_degrees, Ranges.AZIMUTH_IN_DEGREES)
+        check_and_store_as_float(self, "azimuth_angle_in_degrees", Ranges.AZIMUTH_IN_DEGREES)
 
 
 @dataclass(frozen=True)
@@ -468,7 +488,7 @@ class BuildingDescription:
         if not isinstance(self.solar_windows, tuple) or not all(isinstance(window, WindowDescription) for window in self.solar_windows):
             raise TypeError(f"{owner}.solar_windows must be a tuple of WindowDescription, not {self.solar_windows!r}")
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
         require_an_integer(owner, "number_of_apartments", self.number_of_apartments)
         if self.number_of_apartments < 1:
             raise ValueError(f"{owner}.number_of_apartments must be >= 1, not {self.number_of_apartments!r}")

@@ -322,7 +322,8 @@ class Battery(PhysicsComponent):
             output_description=f"here a description for {self.StateOfCharge} will follow.",
             statistic=StatisticTag(
                 StatisticRole.STATE_OF_CHARGE,
-                capacity_in_kilowatt_hour=float(self.custom_battery_capacity_generic_in_kilowatt_hour),
+                # bslib's own capacity: a named system has one of its own, whatever the configuration says
+                capacity_in_kilowatt_hour=self.charging_parameters.capacity_in_watt_hour * 1e-3,
             ),
         )
         self.charging_power_channel: ComponentOutput = self.add_output(

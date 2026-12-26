@@ -646,7 +646,7 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
 
     # one vectorized pvlib run over the entire simulation period
     power_ratios = simulate_fct(inputs=inputs, weather=weather, module=module, inverter=inverter, irradiance=irradiance)
-    module_area_in_square_meter, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
+    module_area_in_square_meter, module_peak_power_in_watt = module_area_and_peak_power(inputs.module_database, module)
     poa_global_in_watt_per_square_meter = np.nan_to_num(np.asarray(irradiance[0]["poa_global"], dtype=float), nan=0.0)
     solar_power_ratios = poa_global_in_watt_per_square_meter * module_area_in_square_meter / module_peak_power_in_watt
     return pd.DataFrame(
@@ -659,7 +659,7 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
     )
 
 
-def module_area_and_peak_power(inputs: PvSeriesInputs, module: Any) -> Tuple[float, float]:
+def module_area_and_peak_power(module_database: PVLibModuleAndInverterEnum, module: Any) -> Tuple[float, float]:
     """Return the area and the peak power of one module, as its database states them.
 
     The peak power is the denominator of both ratios of the produced frame: the performance models divide the
@@ -667,7 +667,7 @@ def module_area_and_peak_power(inputs: PvSeriesInputs, module: Any) -> Tuple[flo
     For example, the CEC module "Trina Solar TSM-435NE09RC.05" has 1.98 m² and 9.89 A times 44 V, 435.16 W.
 
     Args:
-        inputs: the calculation's inputs; supplies the module database, which names the parameters.
+        module_database: the database the module comes from, which names the parameters.
         module: the module parameters from :func:`read_module`.
 
     Returns:
@@ -676,11 +676,11 @@ def module_area_and_peak_power(inputs: PvSeriesInputs, module: Any) -> Tuple[flo
     Raises:
         KeyError: if the module database is not one this producer implements.
     """
-    if inputs.module_database == PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE:
+    if module_database == PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE:
         return float(module["A_c"]), float(module["I_mp_ref"] * module["V_mp_ref"])
-    if inputs.module_database == PVLibModuleAndInverterEnum.SANDIA_MODULE_DATABASE:
+    if module_database == PVLibModuleAndInverterEnum.SANDIA_MODULE_DATABASE:
         return float(module["Area"]), float(module["Impo"] * module["Vmpo"])
-    raise KeyError(f"The module database '{inputs.module_database}' is not available.")
+    raise KeyError(f"The module database '{module_database}' is not available.")
 
 
 def read_module(inputs: PvSeriesInputs) -> Any:
@@ -696,12 +696,34 @@ def read_module(inputs: PvSeriesInputs) -> Any:
     Raises:
         KeyError: if the database is not one this producer implements, or holds no module of that name.
     """
-    module_database = inputs.module_database
-    module_name = inputs.module_name
+    return read_module_of_database(
+        module_database=inputs.module_database,
+        module_name=inputs.module_name,
+        load_module_data=inputs.load_module_data,
+        module_database_path=inputs.module_database_path,
+    )
 
+
+def read_module_of_database(
+    *, module_database: PVLibModuleAndInverterEnum, module_name: str, load_module_data: bool, module_database_path: Optional[str]
+) -> Any:
+    """Get the parameters of one module from a pvlib database, for example the 1.98 m² of "Trina Solar TSM-435NE09RC.05".
+
+    Args:
+        module_database: the database that holds the module.
+        module_name: the module's name in that database.
+        load_module_data: whether the database is fetched from pvlib instead of read from the bundled file.
+        module_database_path: the bundled file to read, or ``None`` when it is fetched from pvlib.
+
+    Returns:
+        Any: the module parameters, as a mapping of pvlib's parameter names to numbers.
+
+    Raises:
+        KeyError: if the database is not one this producer implements, or holds no module of that name.
+    """
     # get modules from pvlib database online
     # (TODO: test if this works, it has not been fully tested yet)
-    if inputs.load_module_data is True:
+    if load_module_data is True:
         if module_database == PVLibModuleAndInverterEnum.SANDIA_MODULE_DATABASE:
             modules = pvlib.pvsystem.retrieve_sam(name="SandiaMod")
         elif module_database == PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE:
@@ -717,12 +739,12 @@ def read_module(inputs: PvSeriesInputs) -> Any:
 
     # get modules from input data csv files
     else:
-        if module_database not in PvSeriesInputs.MODULE_DATABASES or inputs.module_database_path is None:
+        if module_database not in PvSeriesInputs.MODULE_DATABASES or module_database_path is None:
             raise KeyError(
                 f"""The module database {module_database} is not integrated
                     in the PV component here."""
             )
-        modules = pd.read_csv(inputs.module_database_path)
+        modules = pd.read_csv(module_database_path)
 
         # choose module from modules database
         module = modules.loc[modules["Name"] == module_name].copy()
@@ -893,7 +915,7 @@ def refuse_a_named_row_larger_than_a_microinverter(inputs: PvSeriesInputs, modul
         ValueError: if the row's ``Paco`` exceeds the limit; the message names the row, its ``Paco`` and the
             module's peak power.
     """
-    _, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
+    _, module_peak_power_in_watt = module_area_and_peak_power(inputs.module_database, module)
     if not np.isfinite(module_peak_power_in_watt) or module_peak_power_in_watt <= 0.0:
         raise ValueError(
             f"The module {inputs.module_name!r} has non-positive or non-finite peak power {module_peak_power_in_watt!r} W."
@@ -978,7 +1000,7 @@ def simulate_sandia(
         ArrayPowerRatios: the DC and the AC power ratio per timestep, NaN-free.
     """
     poa_irrad, airmass, aoi = irradiance
-    _, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
+    _, module_peak_power_in_watt = module_area_and_peak_power(inputs.module_database, module)
     with np.errstate(invalid="ignore", divide="ignore"):
         pvtemps = pvlib.temperature.sapm_cell(
             poa_irrad["poa_global"],
@@ -1100,7 +1122,7 @@ def simulate_cec(
         ArrayPowerRatios: the DC and the AC power ratio per timestep, NaN-free.
     """
     poa_irrad = irradiance[0]
-    _, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
+    _, module_peak_power_in_watt = module_area_and_peak_power(inputs.module_database, module)
     with np.errstate(invalid="ignore", divide="ignore"):
         # Calculate cell temperature
         pvtemps = pvlib.temperature.pvsyst_cell(

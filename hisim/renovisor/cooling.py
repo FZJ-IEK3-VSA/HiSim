@@ -7,6 +7,7 @@ decides which it is.
 
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
+from hisim.components.air_conditioner import AirConditionerConfig
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.apply_types import HousePaths
 from hisim.renovisor.cooling_load import HouseCoolingLoad
@@ -32,10 +33,12 @@ class AirConditioning:
     #: The parameters a simulated unit writes.
     ROLES: ClassVar[Tuple[WriteRole, ...]] = (WriteRole.COOLING_TYPE, WriteRole.COOLING_POINTS, WriteRole.COOLING_MINIMUM_POWER_SHARE)
 
+    #: What the smallest share of its power, which no request states, is taken from.
+    TYPICAL_NOTE: ClassVar[str] = f"typical of {AirConditionerConfig.SOURCE_OF_TYPICAL_VALUES}"
     #: The note of a unit with several indoor units.
     SEVERAL_ROOMS_NOTE: ClassVar[str] = (
         "simulated as one unit that cools the whole house; the price is that of the stated type. The request states no smallest power, "
-        "so it is the share of its power a common outdoor unit of the nearest size runs down to, 32 % from 7.1 kW on"
+        f"so it is the one of a single outdoor unit of the whole size, {TYPICAL_NOTE}"
     )
     #: The note of an occurrence that states no type.
     DEFAULT_TYPE_NOTE: ClassVar[str] = "no type stated, so a split unit"
@@ -53,7 +56,7 @@ class AirConditioning:
     SIZED_NOTE: ClassVar[str] = (
         "no cooling point stated, so the unit is sized for {house}: the smallest usual size that covers the cooling it needs at its "
         "set point on all but the three days of the weather year with the highest load. It needs {load:.0f} W and gets {power:g} W{above}, with "
-        "HiSim's default efficiency of {efficiency:g} at 35 °C; heating points do not say how much a unit cools"
+        "an efficiency of {efficiency:g} at 35 °C, " + TYPICAL_NOTE + "; heating points do not say how much a unit cools"
     )
     ABOVE_THE_SIZES_NOTE: ClassVar[str] = " (the load rounded up to a multiple of {step:g} W, because the largest usual unit has {largest:g} W)"
     LARGEST_NOTE: ClassVar[str] = " (less than the load, because it is the largest unit HiSim simulates)"
@@ -245,14 +248,14 @@ class AirConditioning:
             provenance=ProvenanceSpec(
                 origin, sources,
                 "The stated cooling points by rising temperature, below 35 °C with at least the unit's size and nowhere more efficient than a "
-                "loss-free refrigerant cycle, or without a cooling point the unit size that covers the house's cooling load, with HiSim's default efficiency at 35 °C.",
+                "loss-free refrigerant cycle, or without a cooling point the unit size that covers the house's cooling load, with the efficiency usual for it at 35 °C.",
             ),
         )
         state.writer.write(
             WriteRole.COOLING_MINIMUM_POWER_SHARE, unit.minimum_power_share, source=source,
-            note="the smallest share of its power the unit runs at",
+            note=f"the smallest share of its power the unit runs at, {cls.TYPICAL_NOTE}",
             provenance=ProvenanceSpec(
                 WriteOrigin.TRANSLATOR_CHOICE, {**sources, **type_sources},
-                "The request states none, so it is that of a common split unit of the nearest size, 7.1 kW for every larger unit.",
+                f"The request states none, so it is {cls.TYPICAL_NOTE}, for the unit's size and at most 7.1 kW. So is its efficiency there.",
             ),
         )

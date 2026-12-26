@@ -75,12 +75,7 @@ generated:
       - [Transformer, ElectricityReceivedInWatt, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
 static:
   AirConditioner:
-    cooling_only_split:
-      - [Weather, TemperatureOutside, TemperatureOutside]
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
-      - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
-      - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
-    samsung_ac120:
+    generic_split:
       - [Weather, TemperatureOutside, TemperatureOutside]
       - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]

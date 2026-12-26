@@ -46,10 +46,9 @@ components:
   AirConditioner:
     class: hisim.components.air_conditioner.AirConditioner
     constructor:
-      for_device:
-        manufacturer: Daikin
-        model_name: FTXZ35N/RXZ35N
-        scale_factor: 0.9242180759702
+      for_generic_split:
+        nominal_cooling_power_in_watt: 3500.0
+        can_heat: true
     inputs:
       - AirConditionerControllerConfig
       - Weather

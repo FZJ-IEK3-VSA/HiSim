@@ -89,7 +89,7 @@ class ReadBack:
         }),
         (COOLED, "cooling-AirConditioner", {
             WriteRole.COOLING_POINTS: ("cooling_points", [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 3600.0, "efficiency": 3.4}]),
-            WriteRole.COOLING_MINIMUM_POWER_SHARE: ("minimum_power_share", 0.3),
+            WriteRole.COOLING_MINIMUM_POWER_SHARE: ("minimum_cooling_power_share", 0.3),
             WriteRole.COOLING_TYPE: ("air_conditioner_type", "VRF"),
         }),
         (COLLECTOR, "solar-Collector", {

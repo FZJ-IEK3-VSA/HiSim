@@ -278,13 +278,13 @@ def test_recorded_twin_structure() -> None:
     assert components["Building"]["preset"] == "german_single_family_home"
     assert components["Building"]["config"]["number_of_apartments"] == 1.0
 
-    # The assembly's defaults are those of the two presets, so the expanded entries carry the preset names and no override.
-    assert components["cooling-AirConditioner"]["preset"] == "cooling_only_split"
-    assert "config" not in components["cooling-AirConditioner"]
-    built = AirConditionerConfig.preset_cooling_only_split("AirConditioner")
-    assert built.cooling_points == [AirConditionerRatingPoint(35.0, 2000.0, 3.75)] and not built.heating_points
-    assert built.resolve(SizingContext()).minimum_power_share == 0.65
-    assert built.cooling_quality_grades() == pytest.approx([3.75 * 30.0 / 288.15], rel=1e-12)
+    # The assembly's default is the generic unit of 2 kW that only cools; what the unit does at part load stays with the preset.
+    assert components["cooling-AirConditioner"]["preset"] == "generic_split"
+    config = components["cooling-AirConditioner"]["config"]
+    assert set(config) == {"cooling_points", "heating_points"} and config["heating_points"] == []
+    assert [AirConditionerRatingPoint(**point) for point in config["cooling_points"]] == AirConditionerConfig.for_generic_split(
+        "AirConditioner", 2000.0, can_heat=False
+    ).cooling_points
 
     assert components["cooling-AirConditionerController"]["preset"] == "standard"
     assert "config" not in components["cooling-AirConditionerController"]

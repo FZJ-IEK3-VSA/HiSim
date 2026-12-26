@@ -114,7 +114,8 @@ class AdapterContractScan:
         "StratifiedHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
         # The lowest power of a common split unit of 3.5 kW, as a share of that size. The extractor does not read it, but the
         # sweep resolves the whole configuration.
-        "AirConditionerConfig.minimum_power_share": 0.37,
+        "AirConditionerConfig.minimum_cooling_power_share": 0.26,
+        "AirConditionerConfig.minimum_heating_power_share": 0.25,
         # The highest supply of a propane heat pump. The extractor does not read it.
         "MoreAdvancedHeatPumpHPLibConfig.maximal_space_heating_supply_temperature_in_celsius": 75.0,
         "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": 1.37,

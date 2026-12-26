@@ -17,7 +17,7 @@ from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period
 from hisim.renovisor.translate import TranslatedSystem
 from tests.renovisor.test_air_conditioning import Units
-from tests.renovisor.test_translate import baseline, config_of, translate
+from tests.renovisor.test_translate import baseline, translate
 
 
 class Dutch:
@@ -55,7 +55,7 @@ class Sizes:
     @staticmethod
     def simulated(system: TranslatedSystem) -> float:
         """Return the size of the simulated unit."""
-        (point,) = config_of(system, Units.UNIT)["cooling_points"]
+        (point,) = system.model.imports["cooling"].parameters["cooling_points"]
         return float(point["capacity_in_watt"]) / 1000.0
 
     @staticmethod
@@ -84,7 +84,7 @@ class TestTheSizeOfAUnit:
         status, note = Units.option_line(system, "cooling_rating_points")
         assert status is ReportStatus.DEFAULTED and note is not None
         assert note.startswith("no cooling point stated, so the unit is sized for the house after the package: ")
-        assert "It needs 3887 W and gets 5000 W, with HiSim's default efficiency of 3.75 at 35 °C" in note
+        assert "It needs 3887 W and gets 5000 W, with an efficiency of 3.572 at 35 °C" in note
 
     def test_a_planned_unit_is_sized_for_the_house_after_the_package(self) -> None:
         """The insulation is there when the unit is installed, so a smaller unit is enough."""
@@ -99,7 +99,7 @@ class TestTheSizeOfAUnit:
         system.report.assert_complete(document)
         assert (Sizes.simulated(system), Sizes.priced(system, "existing_air_conditioners"), Sizes.registered(system)) == (3.5, [3.5], [3.5])
         line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points")
-        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, [Units.point(35.0, 3.75, 3500.0)])
+        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, [Units.point(35.0, 3.694, 3500.0)])
         assert "sized for the house before the package" in str(line.note) and "It needs 3380 W and gets 3500 W" in str(line.note)
 
     def test_a_house_without_a_package_is_named_so(self) -> None:
@@ -137,6 +137,7 @@ class TestTheSizeOfAUnit:
         assert entry is not None and entry.origin is origin
         smallest_power = report.write_entry("imports.cooling.parameters.minimum_power_share")
         assert smallest_power is not None and smallest_power.origin is WriteOrigin.TRANSLATOR_CHOICE
+        assert "typical of 32 split units of 8 makers" in smallest_power.rule
 
     def test_a_load_above_the_largest_size_is_rounded_up_to_half_a_kilowatt(self) -> None:
         """A house of 300 m2 needs more than 7.1 kW, and the note says how the size was chosen."""
@@ -190,7 +191,7 @@ def test_the_capability_document_says_how_the_size_is_chosen(capability_document
             "cooling_rating_points", ReportStatus.DEFAULTED,
             "no cooling point stated, so the unit is sized for the house after the package: the smallest usual size that covers the cooling it "
             "needs at its set point on all but the three days of the weather year with the highest load. It needs 0 W and gets 2000 W, with "
-            "HiSim's default efficiency of 3.75 at 35 °C; heating points do not say how much a unit cools",
+            "an efficiency of 4.099 at 35 °C, typical of 32 split units of 8 makers; heating points do not say how much a unit cools",
         ),
         (
             "heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET,

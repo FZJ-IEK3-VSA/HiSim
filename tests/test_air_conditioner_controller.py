@@ -345,7 +345,8 @@ class SolvedStep:
             component_id=ComponentID(name="AirConditioner"),
             cooling_points=[AirConditionerRatingPoint(35.0, 2000.0, 3.75)],
             heating_points=[AirConditionerRatingPoint(7.0, heating_power_in_watt, 3.75)],
-            minimum_power_share=0.4,
+            minimum_cooling_power_share=0.4,
+            minimum_heating_power_share=0.4,
         ).resolve(SizingContext())
         parameters = aired.building.my_simulation_parameters
         self.unit = AirConditioner(parameters, unit_config)

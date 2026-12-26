@@ -351,6 +351,21 @@ def test_the_produced_series_has_one_value_per_timestep_and_is_dark_at_night() -
         assert gains[0] == gains[2]
 
 
+@pytest.mark.base
+@pytest.mark.parametrize("gap", ["direct_normal", "diffuse_horizontal", "global_horizontal"])
+def test_a_gap_in_the_weather_is_refused_and_not_taken_for_night(gap: str) -> None:
+    """A timestep whose only irradiance is not a number counts as daylight, so the producer refuses it.
+
+    Catches: a test for daylight, such as ``> 0``, that takes a missing number for darkness and gives the house no sun.
+    """
+    dark: Dict[str, Any] = {
+        f"{name}_irradiance_in_watt_per_square_meter": np.array([0.0]) for name in ("direct_normal", "diffuse_horizontal", "global_horizontal")
+    }
+    dark[f"{gap}_irradiance_in_watt_per_square_meter"] = np.array([math.nan])
+    with pytest.raises(ValueError, match="not a finite number in 1 timesteps with daylight"):
+        produce_solar_gains(calculation_inputs(timesteps=1, **dark))
+
+
 class CountingIrradiance:
     """A stand-in for the plane irradiance that counts its calls and returns a fixed value per plane."""
 

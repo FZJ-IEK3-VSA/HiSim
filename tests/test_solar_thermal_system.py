@@ -13,6 +13,7 @@ from hisim import component, hydronics, log, simulator as sim
 from hisim.components import generic_boiler, generic_district_heating, generic_electric_heating, solar_thermal_system, weather
 from hisim.components.controller_l2_energy_management_system import EMSConfig
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
+from hisim.components.solar_thermal_system import SolarPumpState
 from hisim.config import AUTO, ComponentID, SizingContext
 from hisim.loadtypes import LoadTypes, Units
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
@@ -807,7 +808,7 @@ def test_at_the_switch_on_difference_the_preset_pump_lifts_by_more_than_the_swit
 
 
 class PumpTransitions:
-    """The solar pump's on/off transitions: the saved pump state, the collector's sensor, the full-storage stop."""
+    """The solar pump's on/off transitions: the saved pump state, the storage temperature, the collector's sensor."""
 
     #: The switch-on difference, K.
     ON_IN_KELVIN = solar_thermal_system.SolarThermalSystemController.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN
@@ -815,29 +816,28 @@ class PumpTransitions:
     #: The switch-off difference, K.
     OFF_IN_KELVIN = solar_thermal_system.SolarThermalSystemController.SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN
 
-    #: Each row: whether the pump ran in the previous step, how far the collector's sensor reads above the storage's
-    #: start-of-step temperature in K, whether the full-storage stop holds, whether the pump runs, and what the row
-    #: checks.
+    #: Each row: saved state, storage start temperature in °C, collector-above-storage difference in K, expected next
+    #: state, and what the row checks.
     TABLE: ClassVar = [
-        (False, 20.0, False, True, "a standing pump with a hot collector and a storage to fill switches on"),
-        (False, ON_IN_KELVIN + 0.01, False, True, "a standing pump switches on just above the switch-on difference"),
-        (False, ON_IN_KELVIN, False, False, "a standing pump stays off at exactly the switch-on difference"),
-        (False, 5.0, False, False, "a standing pump stays off between the two differences"),
-        (False, OFF_IN_KELVIN + 0.01, False, False, "a standing pump stays off just above the switch-off difference"),
-        (False, -10.0, False, False, "a standing pump stays off with a collector colder than the storage"),
-        (False, 20.0, True, False, "a standing pump stays off while the full-storage stop holds"),
-        (True, 20.0, False, True, "a running pump with a hot collector keeps running"),
-        (True, 5.0, False, True, "a running pump keeps running between the two differences"),
-        (True, OFF_IN_KELVIN + 0.01, False, True, "a running pump keeps running just above the switch-off difference"),
-        (True, OFF_IN_KELVIN, False, False, "a running pump switches off at exactly the switch-off difference"),
-        (True, 0.0, False, False, "a running pump switches off when the collector gives nothing"),
-        (True, 20.0, True, False, "the full-storage stop stops a running pump"),
-        (True, 5.0, True, False, "the full-storage stop stops a running pump inside the band too"),
+        (SolarPumpState.IDLE, 45.0, 20.0, SolarPumpState.RUNNING, "a standing pump with a hot collector and a storage to fill switches on"),
+        (SolarPumpState.IDLE, 45.0, ON_IN_KELVIN + 0.01, SolarPumpState.RUNNING, "a standing pump switches on just above the switch-on difference"),
+        (SolarPumpState.IDLE, 45.0, ON_IN_KELVIN, SolarPumpState.IDLE, "a standing pump stays off at exactly the switch-on difference"),
+        (SolarPumpState.IDLE, 45.0, 5.0, SolarPumpState.IDLE, "a standing pump stays off between the two differences"),
+        (SolarPumpState.IDLE, 45.0, OFF_IN_KELVIN + 0.01, SolarPumpState.IDLE, "a standing pump stays off just above the switch-off difference"),
+        (SolarPumpState.IDLE, 45.0, -10.0, SolarPumpState.IDLE, "a standing pump stays off with a collector colder than the storage"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, 78.5, 20.0, SolarPumpState.HELD_BY_FULL_STORAGE, "a standing pump stays off while the full-storage stop holds"),
+        (SolarPumpState.RUNNING, 45.0, 20.0, SolarPumpState.RUNNING, "a running pump with a hot collector keeps running"),
+        (SolarPumpState.RUNNING, 45.0, 5.0, SolarPumpState.RUNNING, "a running pump keeps running between the two differences"),
+        (SolarPumpState.RUNNING, 45.0, OFF_IN_KELVIN + 0.01, SolarPumpState.RUNNING, "a running pump keeps running just above the switch-off difference"),
+        (SolarPumpState.RUNNING, 45.0, OFF_IN_KELVIN, SolarPumpState.IDLE, "a running pump switches off at exactly the switch-off difference"),
+        (SolarPumpState.RUNNING, 45.0, 0.0, SolarPumpState.IDLE, "a running pump switches off when the collector gives nothing"),
+        (SolarPumpState.RUNNING, 81.0, 20.0, SolarPumpState.HELD_BY_FULL_STORAGE, "the full-storage stop stops a running pump"),
+        (SolarPumpState.RUNNING, 81.0, 5.0, SolarPumpState.HELD_BY_FULL_STORAGE, "the full-storage stop stops a running pump inside the band too"),
     ]
 
 
 class FullStorageStopTransitions:
-    """The full-storage stop's transitions: the saved stop, the storage's start-of-step temperature, the stop."""
+    """The full-storage stop's transitions: the saved state, the storage's start-of-step temperature, the stop."""
 
     #: The maximum storage temperature above which the stop sets, °C.
     MAXIMUM_IN_CELSIUS = solar_thermal_system.SolarThermalSystemController.MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS
@@ -848,20 +848,20 @@ class FullStorageStopTransitions:
         - solar_thermal_system.SolarThermalSystemController.FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN
     )
 
-    #: Each row: whether the stop held in the previous step, the storage's start-of-step temperature in °C, whether
-    #: the stop holds, and what the row checks.
+    #: Each row: saved state, the storage's start-of-step temperature in °C, whether the stop holds, and what the row
+    #: checks.
     TABLE: ClassVar = [
-        (False, 44.0, False, "a storage well below the maximum sets no stop"),
-        (False, 60.5, False, "a storage above the backups' 60 °C warm-water aim sets no stop"),
-        (False, MAXIMUM_IN_CELSIUS, False, "exactly at the maximum the stop does not set (it sets strictly above)"),
-        (False, MAXIMUM_IN_CELSIUS + 0.025, True, "a storage just above the maximum sets the stop"),
-        (False, 78.5, False, "inside the restart band a released stop stays released"),
-        (True, 81.0, True, "a holding stop holds above the maximum"),
-        (True, MAXIMUM_IN_CELSIUS, True, "a holding stop holds at the maximum"),
-        (True, 78.5, True, "a holding stop holds inside the restart band"),
-        (True, RESTART_IN_CELSIUS + 1e-6, True, "a holding stop holds just above the restart temperature"),
-        (True, RESTART_IN_CELSIUS, False, "a holding stop releases exactly 3 K below the maximum, at 77 °C"),
-        (True, 59.0, False, "a holding stop releases well below the maximum"),
+        (SolarPumpState.IDLE, 44.0, False, "a storage well below the maximum sets no stop"),
+        (SolarPumpState.IDLE, 60.5, False, "a storage above the backups' 60 °C warm-water aim sets no stop"),
+        (SolarPumpState.IDLE, MAXIMUM_IN_CELSIUS, False, "exactly at the maximum the stop does not set (it sets strictly above)"),
+        (SolarPumpState.IDLE, MAXIMUM_IN_CELSIUS + 0.025, True, "a storage just above the maximum sets the stop"),
+        (SolarPumpState.IDLE, 78.5, False, "inside the restart band a released stop stays released"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, 81.0, True, "a holding stop holds above the maximum"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, MAXIMUM_IN_CELSIUS, True, "a holding stop holds at the maximum"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, 78.5, True, "a holding stop holds inside the restart band"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, RESTART_IN_CELSIUS + 1e-6, True, "a holding stop holds just above the restart temperature"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, RESTART_IN_CELSIUS, False, "a holding stop releases exactly 3 K below the maximum, at 77 °C"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, 59.0, False, "a holding stop releases well below the maximum"),
     ]
 
 
@@ -964,41 +964,41 @@ def test_the_solar_maximum_lies_above_the_warm_water_aim_of_every_backup() -> No
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("pump_ran_in_previous_step", "collector_above_storage_in_kelvin", "full_storage_stop_holds", "expected"),
+    ("previous_state", "storage_c", "collector_above_storage_in_kelvin", "expected_state"),
     [row[:4] for row in PumpTransitions.TABLE],
     ids=[row[4] for row in PumpTransitions.TABLE],
 )
 def test_the_pump_switches_on_above_seven_kelvin_off_at_three_and_stands_while_the_storage_is_full(
-    pump_ran_in_previous_step: bool,
+    previous_state: solar_thermal_system.SolarPumpState,
+    storage_c: float,
     collector_above_storage_in_kelvin: float,
-    full_storage_stop_holds: bool,
-    expected: bool,
+    expected_state: solar_thermal_system.SolarPumpState,
 ) -> None:
     """Every transition of the pump's temperature-difference hysteresis, with the edges of both and the stop.
 
     A pump without the band would switch on and off every step; a band with the wrong edges would run the pump on too
     little heat or keep it standing on enough; a pump that ignored the stop would heat a full storage further.
     """
-    storage_c = 45.0
     assert (
-        solar_thermal_system.SolarThermalSystemController.pump_runs(
+        solar_thermal_system.SolarThermalSystemController.next_state(
+            previous_state=previous_state,
             collector_sensor_temperature_in_celsius=storage_c + collector_above_storage_in_kelvin,
             storage_temperature_at_start_in_celsius=storage_c,
-            full_storage_stop_holds=full_storage_stop_holds,
-            pump_ran_in_previous_step=pump_ran_in_previous_step,
         )
-        is expected
+        is expected_state
     )
 
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("stop_held_in_previous_step", "storage_temperature_at_start_in_celsius", "expected"),
+    ("previous_state", "storage_temperature_at_start_in_celsius", "expected_held"),
     [row[:3] for row in FullStorageStopTransitions.TABLE],
     ids=[row[3] for row in FullStorageStopTransitions.TABLE],
 )
 def test_the_full_storage_stop_sets_above_the_maximum_and_releases_three_kelvin_below_it(
-    stop_held_in_previous_step: bool, storage_temperature_at_start_in_celsius: float, expected: bool
+    previous_state: solar_thermal_system.SolarPumpState,
+    storage_temperature_at_start_in_celsius: float,
+    expected_held: bool,
 ) -> None:
     """Every transition of the full-storage stop, with the edges at the maximum and at the restart temperature.
 
@@ -1006,13 +1006,12 @@ def test_the_full_storage_stop_sets_above_the_maximum_and_releases_three_kelvin_
     second step; a stop that set at the maximum itself would stop a storage the sun has just brought to its maximum;
     a stop that set at the backups' 60 °C aim would leave the sun's heat above 60 °C on the roof.
     """
-    assert (
-        solar_thermal_system.SolarThermalSystemController.full_storage_stop_holds(
-            storage_temperature_at_start_in_celsius=storage_temperature_at_start_in_celsius,
-            stop_held_in_previous_step=stop_held_in_previous_step,
-        )
-        is expected
+    next_pump_state = solar_thermal_system.SolarThermalSystemController.next_state(
+        previous_state=previous_state,
+        collector_sensor_temperature_in_celsius=storage_temperature_at_start_in_celsius + 20.0,
+        storage_temperature_at_start_in_celsius=storage_temperature_at_start_in_celsius,
     )
+    assert (next_pump_state is solar_thermal_system.SolarPumpState.HELD_BY_FULL_STORAGE) is expected_held
 
 
 @pytest.mark.base
@@ -1240,7 +1239,7 @@ def test_an_unforced_pass_that_signals_the_pump_on_at_ratio_zero_saves_it_as_sta
     assert outputs[controller.ControlSignalToSolarThermalSystem] == 1
     assert outputs[controller.RequestedPartLoadRatio] == 0.0
     controller.i_save_state()
-    assert controller.previous_state.pump_runs is False
+    assert controller.previous_state is solar_thermal_system.SolarPumpState.IDLE
     between = steps.values(steps.BETWEEN_THE_DIFFERENCES_IN_KELVIN)
     assert steps.signal(controller, stsv, fakes, between) == 0
 

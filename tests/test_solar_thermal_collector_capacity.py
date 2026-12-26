@@ -378,11 +378,17 @@ def test_switch_ons_per_day_and_heat_agree_between_60s_and_900s_at_10_kg_per_m2_
         for idx in range(n):
             g = float(poa[idx])
             ta = float(t_out[idx])
-            pump_on = controller_cls.pump_runs(
-                collector_sensor_temperature_in_celsius=t_c,
-                storage_temperature_at_start_in_celsius=t_in,
-                full_storage_stop_holds=False,
-                pump_ran_in_previous_step=pump_ran,
+            pump_on = (
+                controller_cls.next_state(
+                    previous_state=(
+                        solar_thermal_system.SolarPumpState.RUNNING
+                        if pump_ran
+                        else solar_thermal_system.SolarPumpState.IDLE
+                    ),
+                    collector_sensor_temperature_in_celsius=t_c,
+                    storage_temperature_at_start_in_celsius=t_in,
+                )
+                is solar_thermal_system.SolarPumpState.RUNNING
             )
             if pump_on and not pump_ran:
                 switch_ons += 1

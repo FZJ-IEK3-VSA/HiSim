@@ -180,7 +180,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
-    # Inputs -> heating device
+    # Inputs -> heating and cooling devices
     ThermalPowerDelivered = "ThermalPowerDelivered"
     ThermalPowerCHP = "ThermalPowerCHP"
     #: The space heating the building receives, in W, >= 0: an energy port that books the heating direction of the
@@ -189,6 +189,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     #: The heat a cooling device takes out of the building, in W, >= 0: an energy port that books the cooling
     #: direction of the device feeding ThermalPowerDelivered.
     HeatRemovedByCoolingInWatt = "HeatRemovedByCoolingInWatt"
+    #: The heat an air conditioner takes out of the building, in W, >= 0, beside whatever heats the building through
+    #: ThermalPowerDelivered. The building computes with it, and it is an energy port.
+    HeatRemovedByAirConditionerInWatt = "HeatRemovedByAirConditionerInWatt"
 
     # Inputs -> occupancy
     HeatingByResidents = "HeatingByResidents"
@@ -397,18 +400,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         # Input channels
 
         self.thermal_power_delivered_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.ThermalPowerDelivered,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            False,
+            self.component_name, self.ThermalPowerDelivered, lt.LoadTypes.HEATING, lt.Units.WATT, False
         )
         self.thermal_power_chp_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.ThermalPowerCHP,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            False,
+            self.component_name, self.ThermalPowerCHP, lt.LoadTypes.HEATING, lt.Units.WATT, False,
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         )
         # The two directions of the signed ThermalPowerDelivered above, each >= 0, read from the device that feeds it,
@@ -429,6 +424,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             lt.LoadTypes.COOLING,
             lt.Units.WATT,
             False,
+            energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
+        )
+        self.heat_removed_by_air_conditioner_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.HeatRemovedByAirConditionerInWatt, lt.LoadTypes.COOLING, lt.Units.WATT, False,
             energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
         )
         self.altitude_channel: cp.ComponentInput = self.add_input(
@@ -732,15 +731,15 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
         The heated zone receives the space heating its heating system delivers and gives a cooling device the heat it
         removes, both on input ports (:attr:`HeatReceivedInWatt`, ``SPACE_HEATING_HEAT``, and
-        :attr:`HeatRemovedByCoolingInWatt`, ``COOLING``), the heat of a CHP on its input :attr:`ThermalPowerCHP`, the
+        :attr:`HeatRemovedByCoolingInWatt` and :attr:`HeatRemovedByAirConditionerInWatt`, ``COOLING``), the heat of a CHP on its input :attr:`ThermalPowerCHP`, the
         internal gains on its inputs :attr:`HeatingByResidents` and :attr:`HeatingByDevices` (``ROOM_HEAT``, from the
         occupancy) and on its dynamic inputs of the heat devices release into the heated zone (``ROOM_HEAT``) and the
         sun's heat through the windows on its output :attr:`SolarGainThroughWindows` (``SOLAR``).
         The outputs added here are what it loses to the outside by ventilation, by transmission through windows and
         doors and through the opaque elements, and through the share of the gains on the window surfaces, and what its
         thermal mass stores (all ``ROOM_HEAT``). Every step of the 5R1C model closes over these ports to float
-        precision, provided the two port inputs read the two directions of the heat :attr:`ThermalPowerDelivered`
-        reads.
+        precision, provided :attr:`HeatReceivedInWatt` and :attr:`HeatRemovedByCoolingInWatt` read the two directions of the
+        heat :attr:`ThermalPowerDelivered` reads.
         """
         self.ventilation_loss_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -919,11 +918,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
     @staticmethod
     def get_default_connections_from_simple_air_conditioner() -> List[cp.ComponentConnection]:
-        """Get simple air conditioner default connections: the heat it draws from the room, <= 0 as delivered and >= 0 as removed."""
-        return [
-            cp.ComponentConnection(Building.ThermalPowerDelivered, "SimpleAirConditioner", "ThermalPowerDelivered"),
-            cp.ComponentConnection(Building.HeatRemovedByCoolingInWatt, "SimpleAirConditioner", "HeatDrawnForCoolingInWatt"),
-        ]
+        """Get the simple air conditioner's default connection: the heat it draws from the room, >= 0."""
+        return [cp.ComponentConnection(Building.HeatRemovedByAirConditionerInWatt, "SimpleAirConditioner", "HeatDrawnForCoolingInWatt")]
 
     @staticmethod
     def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:
@@ -1036,13 +1032,17 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_delivered_channel)
-        # read before the CHP's heat is added, which would hide a small cooling
-        if thermal_power_delivered_in_watt < 0.0 and self.buildingconfig.enable_opening_windows:
+        removed_by_air_conditioner_in_watt = 0.0
+        if self.heat_removed_by_air_conditioner_channel.source_output is not None:
+            removed_by_air_conditioner_in_watt = stsv.get_input_value(self.heat_removed_by_air_conditioner_channel)
+        # each device is read for itself, since the heat of another would hide a small cooling
+        if min(thermal_power_delivered_in_watt, -removed_by_air_conditioner_in_watt) < 0.0 and self.buildingconfig.enable_opening_windows:
             raise ValueError(
                 f"A device cools {self.component_name!r} in timestep {timestep} although its occupants open the windows: set enable_opening_windows to false."
             )
         if self.thermal_power_chp_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_chp_channel)
+        thermal_power_delivered_in_watt -= removed_by_air_conditioner_in_watt
 
         previous_thermal_mass_temperature_in_celsius = self.state.thermal_mass_temperature_in_celsius
         indoor_air_temperature_at_start_of_step_in_celsius = self.state.indoor_air_temperature_in_celsius

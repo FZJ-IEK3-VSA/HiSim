@@ -60,6 +60,7 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import AddedLayer, GeneratorRatings, MeasureRegistry
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement
+from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
@@ -294,11 +295,7 @@ class MeasureSubjects:
         named = set(result.subjects.values())
         missing = [measure_id for measure_id in cls.acted_on(applied) if measure_id not in named]
         if missing:
-            raise TranslatorError(
-                cls.MISSING_MESSAGE.format(
-                    measures=", ".join(missing), them="it" if len(missing) == 1 else "them"
-                )
-            )
+            raise TranslatorError(cls.MISSING_MESSAGE.format(measures=", ".join(missing), them="it" if len(missing) == 1 else "them"))
 
 
 class ReplacedSubjects:
@@ -883,6 +880,7 @@ class EconomicContextBuilder:
             technical_attributes_by_subject=attributes,
             technical_attribute_origins=RequestCostOrigins.technical_attributes(self._request.document, attributes),
             costless_subjects=self._costless_equipment(result),
+            purchased_as=AirConditioning.purchased_as(self._applied.house, only_facts),
             subject_cost_overrides=self._arrays.overrides(),
             purchased_sizes_by_subject=purchased_sizes,
             living_area_in_m2=living_area,

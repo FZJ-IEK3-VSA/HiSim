@@ -95,7 +95,10 @@ class WriteRole(str, Enum):
     SITE_BUILDING_WINDOW_AREA = "site.Building.window_area_in_m2"
     SITE_BUILDING_DOOR_AREA = "site.Building.door_area_in_m2"
 
+    SITE_BUILDING_OPENING_WINDOWS = "site.Building.enable_opening_windows"
+
     SITE_ROOM_SET_TEMPERATURE = "site.RoomThermostat.set_heating_temperature_in_celsius"
+    SITE_ROOM_COOLING_SET_TEMPERATURE = "site.RoomThermostat.set_cooling_temperature_in_celsius"
     SITE_EMITTER_HEATING_SYSTEM = "site.HeatDistributionController.heating_system"
     SITE_EMITTER_DESIGN_LOAD = "site.HeatDistributionController.emitter_design_load_in_watt"
     SITE_EMITTER_DESIGN_SUPPLY_CLASS = "site.HeatDistributionController.emitter_design_supply_class"
@@ -129,6 +132,9 @@ class WriteRole(str, Enum):
     SOLAR_AREA = "solar.area_m2"
     SOLAR_AZIMUTH = "solar.azimuth"
     SOLAR_TILT = "solar.tilt"
+
+    COOLING_POWER = "cooling.nominal_cooling_power_in_watt"
+    COOLING_RATED_EFFICIENCY = "cooling.rated_energy_efficiency_ratio"
 
     @classmethod
     def element_u_value(cls, element: ThermalElement) -> "WriteRole":
@@ -187,6 +193,7 @@ class SystemNames:
         pv: Component name of the photovoltaic array.
         battery: Component name of the home battery.
         solar_thermal: Component name of the solar-thermal collector.
+        cooling: Component name of the air conditioner.
     """
 
     building: str = "Building"
@@ -201,6 +208,7 @@ class SystemNames:
     pv: str = "pv-pv_system-PVSystem"
     battery: str = "battery-battery-Battery"
     solar_thermal: str = "solar-Collector"
+    cooling: str = "cooling-SimpleAirConditioner"
 
     def with_generator(self, generator: str) -> "SystemNames":
         """Return a copy of these names with a different heat-generator component name."""
@@ -331,6 +339,8 @@ class ComposedRoleTable:
             WriteRole.SOLAR_AREA: ImportParamTarget("solar", "area_in_m2"),
             WriteRole.SOLAR_AZIMUTH: ImportParamTarget("solar", "azimuth_in_degree"),
             WriteRole.SOLAR_TILT: ImportParamTarget("solar", "tilt_in_degree"),
+            WriteRole.COOLING_POWER: ImportParamTarget("cooling", "nominal_cooling_power_in_watt"),
+            WriteRole.COOLING_RATED_EFFICIENCY: ImportParamTarget("cooling", "rated_energy_efficiency_ratio"),
         }
     )
 
@@ -348,7 +358,9 @@ class ComposedRoleTable:
             WriteRole.SITE_BUILDING_FLOOR_AREA: FieldTarget(names.building, "floor_area_in_m2"),
             WriteRole.SITE_BUILDING_WINDOW_AREA: FieldTarget(names.building, "window_area_in_m2"),
             WriteRole.SITE_BUILDING_DOOR_AREA: FieldTarget(names.building, "door_area_in_m2"),
+            WriteRole.SITE_BUILDING_OPENING_WINDOWS: FieldTarget(names.building, "enable_opening_windows"),
             WriteRole.SITE_ROOM_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_heating_temperature_in_celsius"),
+            WriteRole.SITE_ROOM_COOLING_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_cooling_temperature_in_celsius"),
             WriteRole.SITE_EMITTER_HEATING_SYSTEM: FieldTarget(names.heat_distribution_controller, "heating_system"),
             WriteRole.SITE_EMITTER_DESIGN_LOAD: FieldTarget(names.heat_distribution_controller, "emitter_design_load_in_watt"),
             WriteRole.SITE_EMITTER_DESIGN_SUPPLY_CLASS: FieldTarget(
@@ -703,7 +715,6 @@ class Targets:
     BATTERY: ClassVar[str] = ComposedNames.SHARED.battery
 
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
-    SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
     AZIMUTH: ClassVar[str] = "azimuth"
     TILT: ClassVar[str] = "tilt"

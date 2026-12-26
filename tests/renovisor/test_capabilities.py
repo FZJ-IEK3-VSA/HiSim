@@ -10,7 +10,7 @@ nobody can send, which is a promise no run can keep.
 **T-CAP** is the tally: the document's measure-level counts, computed from the probes rather
 than declared, compared against the frontend side's §4.2 table adjusted for decision D-D. D-D
 moves five measures the spec counted as implemented onto the list, because the recorded twins
-have no night-setback group, no air conditioner and no energy management system without a
+had no night-setback group, no air conditioner and no energy management system without a
 battery.
 """
 
@@ -106,6 +106,8 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: since their effect is not simulated (20 / 19 / 11 became 20 / 21 / 9).
 #: The dehumidifiers and the air conditioners got Irish cost rows and are `approximated`,
 #: since their effect is not simulated (20 / 21 / 9 became 20 / 23 / 7).
+#: The air conditioners are simulated since, and stay `approximated`: an evaporative cooler is only priced, and a unit with
+#: several indoor units is simulated as one.
 #: Hydraulic balancing, LED lighting and the small wind and hydro generators got Irish cost rows and are `approximated`,
 #: since their effect is not simulated (20 / 23 / 7 became 20 / 26 / 4).
 #: The removal of a chimney got Irish cost rows and is `approximated`,

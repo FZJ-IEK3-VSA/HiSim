@@ -19,6 +19,7 @@ import pytest
 import yaml
 
 from hisim.renovisor.apply import GeneratorRatings, InventoryHouse, MeasureRegistry, SelectsNothing, apply
+from hisim.renovisor.apply_types import RoomSetPoint
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues
 from hisim.renovisor.contract import ContractFiles
@@ -140,7 +141,8 @@ TOUCHED: Dict[str, Set[str]] = {
         "solar_thermal_system.azimuth",
         "solar_thermal_system.tilt",
     },
-    "temperature_setpoints": {"building.set_heating_temperature_in_celsius"},
+    "temperature_setpoints": {"building.set_heating_temperature_in_celsius", "building.set_cooling_temperature_in_celsius"},
+    "air_conditioners": {"air_conditioning"},
     "optimize_behaviour_for_self_consumption_of_pv": {"occupancy.pv_self_consumption_optimised"},
 }
 
@@ -149,7 +151,7 @@ def collapse(paths: Set[str]) -> Set[str]:
     """Collapse every path inside an element block or a face record to that block, for the diff comparison."""
     collapsed: Set[str] = set()
     for path in paths:
-        for block in ("building.facade", "building.floor", "building.roof", "pv_system.faces"):
+        for block in ("building.facade", "building.floor", "building.roof", "pv_system.faces", "air_conditioning"):
             if path.startswith(block):
                 collapsed.add(block)
                 break
@@ -956,8 +958,7 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
     def test_a_plan_without_a_heating_setpoint_keeps_the_houses(self) -> None:
         """The catalogue: "A plan that leaves it unset keeps the heating setpoint in place".
 
-        Nothing is written and no target is named; the line is ``defaulted`` with the setpoint the
-        house keeps, and the cooling setpoint the plan states is listed as before.
+        The line is ``defaulted`` with the setpoint the house keeps, and only the cooling setpoint the plan states is written.
         """
         before = anchor_house()
 
@@ -967,15 +968,13 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
             whitelist(),
         )
 
-        assert applied.house == before
-        assert applied.measures[0].targets == []
+        assert applied.house == {**before, "building": {**before["building"], "set_cooling_temperature_in_celsius": 25}}
+        assert applied.measures[0].targets == ["RoomThermostat.config.set_cooling_temperature_in_celsius"]
         lines = {option.name: option for option in applied.measures[0].options}
         heating = lines["heating_setpoint_in_celsius"]
         assert heating.status is ReportStatus.DEFAULTED
-        assert heating.note == MeasureRegistry.SETPOINT_KEPT_NOTE.format(
-            kept=before["building"]["set_heating_temperature_in_celsius"]
-        )
-        assert lines["cooling_setpoint_in_celsius"].status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert heating.note == RoomSetPoint.HEATING.kept_note(before["building"]["set_heating_temperature_in_celsius"])
+        assert lines["cooling_setpoint_in_celsius"].status is ReportStatus.USED
 
     def test_an_installation_year_is_recorded_and_carries_its_note(self) -> None:
         """Most measures have it and no HiSim parameter takes it."""

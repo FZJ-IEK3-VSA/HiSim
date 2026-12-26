@@ -55,8 +55,8 @@ class TestTheReplacedPart:
 
         assert [(asset.subject, asset.size, asset.size_unit) for asset in assets] == [("air_conditioners", 2.5, Units.KILOWATT)]
 
-    def test_an_old_air_conditioner_of_unstated_type_and_power_is_like_the_new_one_and_the_report_says_so(self) -> None:
-        """The inventory states only its year: 7 kW and split are assumptions, each an approximated line at its own option."""
+    def test_an_old_air_conditioner_of_unstated_type_and_power_is_the_2_kw_unit_hisim_assumes(self) -> None:
+        """The inventory states only its year: the simulation takes 2 kW, so the register does too, and the type is the new unit's."""
         _facts, assets, result = built(
             request_with(
                 {"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": self.COOLING_7000_W}},
@@ -67,10 +67,10 @@ class TestTheReplacedPart:
         inventory = "home_inventory.already_performed_measures.air_conditioners"
         lines = {path: (value, note) for path, value, note in result.approximations if path.startswith(inventory)}
 
-        assert [(asset.size, asset.installation_year) for asset in assets] == [(7.0, 2015)]
-        assert lines[f"{inventory}.cooling_rating_points"][0] == 7.0
+        assert [(asset.size, asset.installation_year) for asset in assets] == [(2.0, 2015)]
+        assert lines[f"{inventory}.cooling_rating_points"][0] == 2.0
         assert lines[f"{inventory}.type_of_system"][0] == "AIR_CONDITIONER_SPLIT"
-        assert all("like the part that replaces it" in note for _value, note in lines.values())
+        assert "like the part that replaces it" in lines[f"{inventory}.type_of_system"][1]
 
     def test_a_stated_shading_area_is_the_old_shading_s_area(self) -> None:
         """8 m2 of old blinds stay 8 m2 when 12.5 m2 of new ones replace them."""

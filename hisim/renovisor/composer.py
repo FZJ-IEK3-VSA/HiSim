@@ -1,9 +1,9 @@
 """The starting energy system of a renovated house, put together from a site template and assemblies.
 
 A site template under ``hisim/renovisor/sites/`` holds what every house of one shape has: the building, its
-thermostat, the residents, the weather and, where it has a water circuit, the heat distribution. The composer adds the imports: the heat generator
-with its fuel, hot water, photovoltaics, battery, energy manager, grid and, where the house has one, the solar
-collector.
+thermostat, the residents, the weather and, where it has a water circuit, the heat distribution. The composer adds the
+imports: the heat generator with its fuel, hot water, photovoltaics, battery, energy manager, grid and, where the house
+has them, the solar collector and the air conditioner.
 
 Example: a house with an oil boiler is ``hydronic_buffer.site.yaml`` plus ``heating/oil_boiler``, ``supply/oil_tank``
 and the imports every house gets. A new generator is one new row in :class:`GeneratorBlueprints`, not a new file.
@@ -18,7 +18,7 @@ from types import MappingProxyType
 from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.energy_system.imports_model import BindingVerbs, ImportEntry, InstanceEntry
-from hisim.energy_system.model import EnergySystemFile
+from hisim.energy_system.model import ComponentEntry, EnergySystemFile
 from hisim.renovisor.base_models import load_base_model
 from hisim.renovisor.request import SemanticChecks
 from hisim.renovisor.vocabulary import HeatGenerator
@@ -150,8 +150,11 @@ class AssemblyComposer:
     #: The import that carries the energy manager, which the generator's shifting ports bind to.
     ENERGY_MANAGER_IMPORT: ClassVar[str] = "control"
 
+    #: The import that carries the air conditioner, and the building's port that reads it.
+    COOLING_IMPORT: ClassVar[str] = "cooling"
+
     @classmethod
-    def compose(cls, generator: HeatGenerator, with_solar_thermal: bool) -> EnergySystemFile:
+    def compose(cls, generator: HeatGenerator, with_solar_thermal: bool, with_cooling: bool = False) -> EnergySystemFile:
         """Return the starting energy system of a house, before any value of the request is written into it.
 
         Photovoltaics, battery and energy manager are always in it; the translator drops what the house does not have.
@@ -159,6 +162,7 @@ class AssemblyComposer:
         Args:
             generator: The renovated house's heat generator.
             with_solar_thermal: Whether the house has a solar collector.
+            with_cooling: Whether the house has an air conditioner HiSim simulates.
 
         Returns:
             The file's model. Each call returns one of its own, so a caller may change nested values.
@@ -168,17 +172,34 @@ class AssemblyComposer:
         """
         blueprint = GeneratorBlueprints.of(generator)
         site = load_base_model(cls.SITES_DIRECTORY / blueprint.site_shape.file_name)
-        imports = cls._imports(blueprint, with_solar_thermal)
-        order = {name: place for place, name in enumerate(cls._evaluation_order(blueprint, with_solar_thermal), start=1)}
+        imports = cls._imports(blueprint, with_solar_thermal, with_cooling)
+        order = {name: place for place, name in enumerate(cls._evaluation_order(blueprint, with_solar_thermal, with_cooling), start=1)}
+        components = site.components if with_cooling else {name: cls._without_port(entry, cls.COOLING_IMPORT) for name, entry in site.components.items()}
         return site.model_copy(
             update={
-                "components": {name: entry.model_copy(update={"order": order[name]}) for name, entry in site.components.items()},
+                "components": {name: entry.model_copy(update={"order": order[name]}) for name, entry in components.items()},
                 "imports": {name: entry.model_copy(update={"order": order[name]}) for name, entry in imports.items()},
             }
         )
 
+    @staticmethod
+    def _without_port(entry: ComponentEntry, port: str) -> ComponentEntry:
+        """Return a site component without one of its ports, its place among the inputs and its binding.
+
+        Example: the ``Building`` of a house without an air conditioner has no port ``cooling``.
+        """
+        return entry.model_copy(
+            update={
+                "ports": {name: value for name, value in entry.ports.items() if name != port},
+                "placeholders": tuple(placed for placed in entry.placeholders if placed.placeholder.port != port),
+                "verbs": entry.verbs.model_copy(
+                    update={"optional_bind": {name: partner for name, partner in entry.verbs.optional_bind.items() if name != port}}
+                ),
+            }
+        )
+
     @classmethod
-    def _imports(cls, blueprint: GeneratorBlueprint, with_solar_thermal: bool) -> Dict[str, ImportEntry]:
+    def _imports(cls, blueprint: GeneratorBlueprint, with_solar_thermal: bool, with_cooling: bool) -> Dict[str, ImportEntry]:
         """Return the imports of one house by name, without their place in the evaluation order."""
         entries = [
             ImportEntry(
@@ -194,12 +215,14 @@ class AssemblyComposer:
         ]
         if with_solar_thermal:
             entries.append(ImportEntry(name="solar", assembly="heating/solar_thermal"))
+        if with_cooling:
+            entries.append(ImportEntry(name=cls.COOLING_IMPORT, assembly="cooling/simple_air_conditioner"))
         if blueprint.fuel_supply is not None:
             entries.append(ImportEntry(name=blueprint.fuel_supply.import_key, assembly=blueprint.fuel_supply.assembly))
         return {entry.name: entry for entry in entries}
 
     @classmethod
-    def _evaluation_order(cls, blueprint: GeneratorBlueprint, with_solar_thermal: bool) -> List[str]:
+    def _evaluation_order(cls, blueprint: GeneratorBlueprint, with_solar_thermal: bool, with_cooling: bool) -> List[str]:
         """Return the site's components and the imports in the order a time step evaluates them.
 
         It is the order of the files ``energy_systems/household_*_building_sizer.composed.energy_system.yaml``: the heat
@@ -212,6 +235,8 @@ class AssemblyComposer:
         else:
             order += ["HeatDistributionController", "HeatingCurveController", "heating"]
             order += ["HeatDistributionSystem", *solar, "dhw"] if with_solar_thermal else ["dhw", "HeatDistributionSystem"]
+        if with_cooling:
+            order.append(cls.COOLING_IMPORT)
         if blueprint.fuel_supply is not None:
             order.append(blueprint.fuel_supply.import_key)
         return order + ["grid", "battery", cls.ENERGY_MANAGER_IMPORT]

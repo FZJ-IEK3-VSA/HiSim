@@ -637,8 +637,8 @@ class ProbeSet:
     #: request may name (a free string in the contract), the three HiSim has weather for.
     FIELD_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {InventoryPaths.COUNTRY: ("IE", "NL", "ES")}
 
-    #: The points of the numeric leaves HiSim's bounds table leaves open at an end, by full request
-    #: path or measure item. HiSim's own choice and never published.
+    #: The points of the numeric leaves HiSim's bounds table leaves open at an end, or whose end another check refuses,
+    #: by full request path or measure item. HiSim's own choice and never published.
     OPEN_END_POINTS: ClassVar[Dict[str, Tuple[Any, Any]]] = {
         **{f"{InventoryPaths.ENVELOPE}.{block}.area_in_m2": (0, 500) for block in ("roof", "facade", "floor", "window", "door")},
         f"{InventoryPaths.GENERAL}.number_of_apartments": (1, 4),
@@ -667,11 +667,13 @@ class ProbeSet:
         "window_shading.area_in_m2": (1, 50),
         # A collector field of about 40 m2 gross at the median flat plate's 0.73 kW/m2 (the catalogue's note).
         "solar_thermal_system.faces.power_in_watt": (1, 30000),
-        "temperature_setpoints.cooling_setpoint_in_celsius": (22, 28),
         "other_electricity_generation.rated_power_wind_in_watt": (500, 10000),
         "other_electricity_generation.rated_power_hydro_in_watt": (500, 10000),
+        # An efficiency of 2 is accepted at 27 °C and not at 15 °C, so the points stay inside the bound.
         "air_conditioners.cooling_rating_points.outdoor_temperature_in_celsius": (27, 46),
         "air_conditioners.cooling_rating_points.efficiency": (2, 6),
+        # HiSim simulates a unit of 500 W and more, so a smaller only point is refused (``CoolingUnit.refusals``).
+        "air_conditioners.cooling_rating_points.capacity_in_watt": (500, 50000),
         "air_conditioners.heating_rating_points.outdoor_temperature_in_celsius": (-15, 12),
         "air_conditioners.heating_rating_points.efficiency": (2, 5),
         **{f"{measure_id}.thickness_in_mm.stage_zero": (1, 300) for measure_id in Bounds.LAYER_THICKNESS_MEASURES},
@@ -1300,21 +1302,20 @@ class ProbeSet:
 
     @classmethod
     def bound_points(cls, key: str, bound: Optional[Bound], integer: bool) -> Tuple[Any, Any]:
-        """Return the low and high point of a numeric leaf: the bound's ends, a step inside an exclusive one.
+        """Return the low and high point of a numeric leaf: those of :attr:`OPEN_END_POINTS`, else the bound's ends, a step inside an exclusive one.
 
         Args:
-            key: The leaf's request path or measure item, which :attr:`OPEN_END_POINTS` is read by
-                where the bound leaves an end open.
+            key: The leaf's request path or measure item, which :attr:`OPEN_END_POINTS` is read by.
             bound: HiSim's bound of the leaf, or ``None``.
             integer: Whether the leaf takes whole numbers, which step one inside an exclusive end.
 
         Raises:
             KeyError: When an end is open and :attr:`OPEN_END_POINTS` does not name the leaf.
         """
-        if bound is None or bound.low is None or bound.high is None:
-            if key not in cls.OPEN_END_POINTS:
-                raise KeyError(f"HiSim's bounds leave an end of {key} open; choose its points in ProbeSet.OPEN_END_POINTS")
+        if key in cls.OPEN_END_POINTS:
             return cls.OPEN_END_POINTS[key]
+        if bound is None or bound.low is None or bound.high is None:
+            raise KeyError(f"HiSim's bounds leave an end of {key} open; choose its points in ProbeSet.OPEN_END_POINTS")
         step: Any = 1 if integer else (bound.high - bound.low) / cls.INSIDE_DIVISOR
         low = bound.low + step if bound.low_exclusive else bound.low
         high = bound.high - step if bound.high_exclusive else bound.high
@@ -1496,8 +1497,8 @@ class ProbeSet:
     def option_points(cls, measure_id: str, name: str, stage_zero: bool) -> Tuple[Any, Any]:
         """Return the low and high value one numeric option (or record field, ``option.field``) is probed at.
 
-        Both ends of HiSim's bound (:meth:`Bounds.of_item`), a step inside an exclusive one, or the
-        points of :attr:`OPEN_END_POINTS` where the bound leaves an end open.
+        The points of :attr:`OPEN_END_POINTS` where it names the option, else both ends of HiSim's bound
+        (:meth:`Bounds.of_item`), a step inside an exclusive one.
         """
         item = f"{measure_id}.{name}"
         option = CatalogueTable.option(measure_id, name.split(".")[0])
@@ -2066,7 +2067,9 @@ class Conditions:
     ``heating_system`` measure. Only the planned generators are announced (:attr:`ProbeSet.PAIRS`);
     a term cannot state the absence of a ``heating_system`` measure, and a condition on the
     building's generator alone would announce the heat pump that brings the house its first water
-    circuit as refused.
+    circuit as refused. A fifth is the size and the efficiency of an air conditioner's cooling point (``CoolingUnit.refusals``):
+    450 W is refused at the point that is simulated and accepted at another one, and which one that is depends on the
+    temperatures of all points.
     """
 
     #: The prefix of a term that names an option of a package entry.

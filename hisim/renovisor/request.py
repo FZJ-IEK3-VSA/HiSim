@@ -51,6 +51,7 @@ from referencing.jsonschema import DRAFT202012
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.pv_arrays import as_float as _as_float
 from hisim.renovisor.request_bounds import (
@@ -2266,29 +2267,16 @@ class InventoryRules:
         if not isinstance(unit, Mapping):
             return []
         problems: List[Problem] = []
-        for option in ("cooling_rating_points", "heating_rating_points"):
-            seen: Dict[Any, int] = {}
+        for option in CoolingUnit.RATING_POINTS:
             for index, point in enumerate(unit.get(option) or []):
                 where = f"{InventoryPaths.occurrence_option('air_conditioners', option)}[{index}]"
                 problems.extend(
-                    Problem(
-                        path=f"{where}.{name}",
-                        code=ProblemCode.MEASURE_OPTION_MISSING,
-                        message=f"every record of '{option}' of 'air_conditioners' states '{name}'",
-                    )
+                    Problem(f"{where}.{name}", ProblemCode.MEASURE_OPTION_MISSING, f"every record of '{option}' of 'air_conditioners' states '{name}'")
                     for name in CatalogueTable.required_fields("air_conditioners", option)
                     if isinstance(point, Mapping) and name not in point
                 )
-                temperature = point.get("outdoor_temperature_in_celsius") if isinstance(point, Mapping) else None
-                if temperature is None:
-                    continue
-                path = f"{where}.outdoor_temperature_in_celsius"
-                if temperature in seen:
-                    problems.append(
-                        cls._problem(path, f"{option}[{seen[temperature]}]", f"two {option} at {temperature} °C")
-                    )
-                seen.setdefault(temperature, index)
-        return problems
+        repeated = CoolingUnit.repeated_temperatures(unit, InventoryPaths.occurrence("air_conditioners"))
+        return problems + [Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in repeated]
 
 
 def emitter_type_written_by_plan(planned_emitter: Any, house_emitter: Any) -> Any:
@@ -2461,6 +2449,8 @@ class SemanticChecks:
         problems.extend(cls._measures(measures))
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
+        problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, why) for path, why in CoolingUnit.refusals(inventory, measures))
+        problems.extend(Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in CoolingUnit.repeated_in_plan(measures))
         problems.extend(cls._cost_bands(measures))
         problems.extend(cls._set_point_below_emitter_return(inventory, measures))
         problems.extend(cls._emitters_without_water_circuit(inventory, measures))
@@ -2724,7 +2714,7 @@ class SemanticChecks:
     #: The countries HiSim has houses and weather for and still refuses, each with the reason its refusal gives.
     #: Deleting a row accepts the country: a request then has to state its region, if it has any, and the capability
     #: document lists it, provided its probe states a region (``ProbeSet.VALUE_PRELUDE``).
-    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"}
+    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim does not simulate closed roller shutters in a Spanish summer yet"}
 
     @classmethod
     def accepted_countries(cls) -> Tuple[str, ...]:

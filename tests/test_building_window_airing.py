@@ -61,6 +61,12 @@ class AiredBuilding:
         self.building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
         OneDaySnapshot.hand_over_the_synthetic_day(self.building)
         self.source_outputs = OneDaySnapshot.wire_synthetic_inputs(self.building, variant_name)
+        air_conditioner = self.building.heat_removed_by_air_conditioner_channel
+        source = ComponentID(name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME)
+        air_conditioner.source_output = cp.ComponentOutput(
+            source.name, air_conditioner.field_name, air_conditioner.loadtype, air_conditioner.unit, component_id=source
+        )
+        self.source_outputs["heat_removed_by_air_conditioner_channel"] = air_conditioner.source_output
         fft.add_global_index_of_components([*self.source_outputs.values(), self.building])
         self.stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*self.source_outputs.values(), self.building]))
         self.building.i_prepare_simulation()
@@ -455,15 +461,27 @@ def test_a_building_that_does_not_open_windows_keeps_them_shut(redirected_solar_
 
 @pytest.mark.base
 @pytest.mark.parametrize("enable_opening_windows", [True, False])
-def test_a_cooling_device_in_a_house_whose_occupants_air_is_refused(enable_opening_windows: bool, redirected_solar_gain_cache) -> None:
+@pytest.mark.parametrize(
+    "inputs_in_watt",
+    [
+        {"thermal_power_delivered_channel": -200.0},
+        {"thermal_power_delivered_channel": 500.0, "heat_removed_by_air_conditioner_channel": 200.0},
+    ],
+    ids=["a cooling distribution system", "an air conditioner beside a heater"],
+)
+def test_a_cooling_device_in_a_house_whose_occupants_air_is_refused(
+    enable_opening_windows: bool, inputs_in_watt: Dict[str, float], redirected_solar_gain_cache
+) -> None:
     """A device that takes 200 W out of the room stops the run when the occupants also open the windows, and only then.
 
     The CHP heats the room with more than that in the same step. Catches: windows that air for hours beside a cooling
-    device, so that the cooling depends on the length of the timestep, and a cooling hidden by the CHP's heat.
+    device, so that the cooling depends on the length of the timestep, and a cooling hidden by the heat of the CHP or of
+    a heater.
     """
     del redirected_solar_gain_cache
     aired = AiredBuilding(AiredBuilding.config(enable_opening_windows=enable_opening_windows), 22.0, 26.0)
-    aired.set_input("thermal_power_delivered_channel", -200.0)
+    for channel_name, value_in_watt in inputs_in_watt.items():
+        aired.set_input(channel_name, value_in_watt)
     if enable_opening_windows:
         with pytest.raises(ValueError, match="set enable_opening_windows to false"):
             aired.simulate_pass()

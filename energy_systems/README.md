@@ -497,8 +497,8 @@ battery and without one: the second car would get weight 6, the battery's. An im
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
 `simple_air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
-plus the air conditioner and the grid. The air conditioner and a heating assembly cannot stand in one file, because
-both would feed the building's one input of heat delivered.
+plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly: the building reads the
+heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`.
 
 The golden references of these twelve houses keep plain component names such as `MoreAdvancedHeatPumpHPLib`, and the
 table `hisim/energy_system/assemblies/twins.py` names the member behind each. `tests/assemblies/test_twin_gates.py` runs

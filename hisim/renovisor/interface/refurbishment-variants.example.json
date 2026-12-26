@@ -3,7 +3,7 @@
   "engine": "hisim",
   "engine_version": "hisim-0000000",
   "translator": {
-    "version": "7.4.0",
+    "version": "7.5.0",
     "commit": "0000000",
     "hisim_commit": "0000000",
     "request_schema_version": 2,
@@ -633,7 +633,7 @@
     {
       "country_code": "ES",
       "problem_code": "location.country.unsupported",
-      "note": "a dwelling in 'ES' cannot be calculated yet: HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"
+      "note": "a dwelling in 'ES' cannot be calculated yet: HiSim does not simulate closed roller shutters in a Spanish summer yet"
     }
   ]
 }

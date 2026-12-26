@@ -32,10 +32,11 @@ MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
 
 #: measure id -> the options it needs beyond its smallest package to write anything: a shading type
 #: is no required option, and only one outside the glass has a house field (contract 12da9bb); a plan
-#: that leaves the heating setpoint unset keeps it.
+#: that leaves the heating setpoint unset keeps it, and an air conditioner without options is the default unit.
 WRITES_ONLY_WITH: Dict[str, Dict[str, Any]] = {
     "window_shading": {"type_of_system": "outside_manual_exterior"},
     "temperature_setpoints": {"heating_setpoint_in_celsius": 19.5},
+    "air_conditioners": {"type_of_system": "split"},
 }
 
 
@@ -59,8 +60,7 @@ class TestListedMeasureWritesAndResolution:
     ) -> None:
         """Every measure leaves a mark on the house, or the value it wrote was already set.
 
-        A measure the table gives no field -- air conditioning since contract 12da9bb, and every
-        measure HiSim has no model for -- writes nothing at all, and neither does a measure the
+        A measure the table gives no field, which HiSim has no model for, writes nothing at all, and neither does a measure the
         whitelist matches at measure level: it acts on nothing. Only the literal set derived from
         the list may take that no-change branch, so wrongly listing an implemented measure fails.
         """

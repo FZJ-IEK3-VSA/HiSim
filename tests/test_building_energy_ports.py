@@ -45,7 +45,7 @@ class BuildingDay:
         Building.HeatingByResidents,
         Building.HeatingByDevices,
     ]
-    OUTPUTS: List[str] = [Building.HeatRemovedByCoolingInWatt]
+    OUTPUTS: List[str] = [Building.HeatRemovedByCoolingInWatt, Building.HeatRemovedByAirConditionerInWatt]
     LOSSES: List[str] = [
         Building.VentilationLossInWatt,
         Building.AiringLossInWatt,
@@ -85,8 +85,14 @@ class BuildingDay:
             **replaced_inputs,
         }
         received, removed = cls.directions_in_watt(input_vectors["thermal_power_delivered_channel"])
-        input_vectors.update({"heat_received_channel": received, "heat_removed_by_cooling_channel": removed})
-        for channel_name in ("heat_received_channel", "heat_removed_by_cooling_channel"):
+        no_unit = [0.0] * SyntheticDayProfiles.TIMESTEPS
+        input_vectors.update(
+            {
+                "heat_received_channel": received, "heat_removed_by_cooling_channel": removed,
+                "heat_removed_by_air_conditioner_channel": replaced_inputs.get("heat_removed_by_air_conditioner_channel", no_unit),
+            }
+        )
+        for channel_name in ("heat_received_channel", "heat_removed_by_cooling_channel", "heat_removed_by_air_conditioner_channel"):
             channel: cp.ComponentInput = getattr(building, channel_name)
             source_output = cp.ComponentOutput(
                 OneDaySnapshot.SYNTHETIC_SOURCE_NAME,
@@ -193,6 +199,25 @@ def test_heat_from_a_cooling_device_leaves_through_the_cooling_port(redirected_s
     assert [step[Building.HeatRemovedByCoolingInWatt] for step in steps] == [-value for value in cooling_in_watt]
     assert all(step[Building.HeatReceivedInWatt] == 0.0 for step in steps)
     assert all(abs(BuildingDay.residual_in_watt(step)) <= 1e-9 * BuildingDay.throughput_in_watt(step) for step in steps)
+
+
+@pytest.mark.base
+def test_an_air_conditioner_cools_a_building_that_is_heated_too(redirected_solar_gain_cache) -> None:
+    """Heat of 2000 W and an air conditioner of 500 W in the same step are both booked, and the building closes.
+
+    Its indoor temperature is that of a building that gets 1500 W. Catches a building that reads only one of the two devices.
+    """
+    del redirected_solar_gain_cache
+    steps = SyntheticDayProfiles.TIMESTEPS
+    both = BuildingDay.run(
+        OneDaySnapshot.DEFAULT_VARIANT_NAME,
+        {"thermal_power_delivered_channel": [2000.0] * steps, "heat_removed_by_air_conditioner_channel": [500.0] * steps},
+    )
+    less_heat = BuildingDay.run(OneDaySnapshot.DEFAULT_VARIANT_NAME, {"thermal_power_delivered_channel": [1500.0] * steps})
+    assert all(step[Building.HeatReceivedInWatt] == 2000.0 and step[Building.HeatRemovedByAirConditionerInWatt] == 500.0 for step in both)
+    assert all(abs(BuildingDay.residual_in_watt(step)) <= 1e-9 * BuildingDay.throughput_in_watt(step) for step in both)
+    temperature = Building.TemperatureIndoorAir
+    assert [step[temperature] for step in both] == pytest.approx([step[temperature] for step in less_heat])
 
 
 @pytest.mark.base
@@ -320,6 +345,7 @@ def test_the_building_tags_its_receiving_inputs_and_keeps_no_copy_outputs(buildi
         Building.ThermalPowerCHP: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         Building.HeatReceivedInWatt: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         Building.HeatRemovedByCoolingInWatt: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
+        Building.HeatRemovedByAirConditionerInWatt: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
         Building.HeatingByResidents: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
         Building.HeatingByDevices: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
     }

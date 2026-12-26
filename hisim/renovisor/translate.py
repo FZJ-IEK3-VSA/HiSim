@@ -11,7 +11,7 @@ of the imported assemblies and the config blocks of the site's components, remov
 does not have, dumps the file with the format's own canonical emitter and loads the dumped text back as a structural
 self-check.
 
-What the assemblies lack -- a night setback, an air conditioner, an energy manager without a battery, a car -- is ``not_implemented_yet`` with a note.
+What the assemblies lack -- a night setback, an energy manager without a battery, a car -- is ``not_implemented_yet`` with a note.
 
 What may be written after that is deliberately narrow: a component's configuration values, the arguments of a named
 constructor, an assembly's declared parameters within their ranges, the other type of the same boiler, and leaving out
@@ -34,8 +34,9 @@ from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION, write_provenance
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
-from hisim.renovisor.apply_types import RatingLine
+from hisim.renovisor.apply_types import RatingLine, RoomSetPoint
 from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
+from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
@@ -341,7 +342,7 @@ class Translator:
         generator = house.heating.type_of_system
         blueprint = GeneratorBlueprints.of(generator)
         base_file_name = blueprint.site_shape.file_name
-        base = AssemblyComposer.compose(generator, house.solar_thermal_system is not None)
+        base = AssemblyComposer.compose(generator, house.solar_thermal_system is not None, AirConditioning.is_simulated(raw))
         editor = SystemEditor(base)
         report = MappingReport(request.schema_version, request.country.value)
         report.base_file = base_file_name
@@ -656,18 +657,19 @@ def _envelope(state: _TranslationState) -> None:
     for element in ThermalElement:
         _element(state, element, archetype)
     _cavity_width(state)
-    _set_point(state)
+    _set_points(state)
 
 
-def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = ComposedNames.SHARED) -> Tuple[Any, bool]:
-    """Return the heating set point the twin's room thermostat runs with, in °C, and whether the twin records it.
+def _set_point_of_twin(editor: SystemEditor, point: RoomSetPoint, names: SystemNames = ComposedNames.SHARED) -> Tuple[Any, bool]:
+    """Return a set point the twin's room thermostat runs with, in °C, and whether the twin records it.
 
-    The value is the one the editor holds now: after :func:`_set_point` has run, a heating setpoint the request
+    The value is the one the editor holds now: after :func:`_set_points` has run, a setpoint the request
     states has been written there, so every later stage reads the same number. A thermostat that records none runs
     with the ``RoomThermostatConfig`` default. For example, a twin whose thermostat records 20.0 gives ``(20.0, True)``.
 
     Args:
         editor: The twin being translated.
+        point: The set point: heating or cooling.
         names: Component names of the translated document.
 
     Returns:
@@ -677,13 +679,11 @@ def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = Compos
         TranslatorError: If the twin has no ``RoomThermostat``; every base twin carries one.
     """
     if not editor.has(names.room_thermostat):
-        raise TranslatorError(
-            f"The translated twin has no {names.room_thermostat}, so nothing owns {Targets.SET_HEATING_TEMPERATURE}."
-        )
-    recorded = _config_with_constructor_args_of(editor.entry(names.room_thermostat)).get(Targets.SET_HEATING_TEMPERATURE)
+        raise TranslatorError(f"The translated twin has no {names.room_thermostat}, so nothing owns {point.field_name}.")
+    recorded = _config_with_constructor_args_of(editor.entry(names.room_thermostat)).get(point.field_name)
     if recorded is not None:
         return recorded, True
-    return next(entry.default for entry in fields(RoomThermostatConfig) if entry.name == Targets.SET_HEATING_TEMPERATURE), False
+    return next(entry.default for entry in fields(RoomThermostatConfig) if entry.name == point.field_name), False
 
 
 def _cavity_width(state: _TranslationState) -> None:
@@ -706,40 +706,33 @@ def _cavity_width(state: _TranslationState) -> None:
     )
 
 
-def _set_point(state: _TranslationState) -> None:
-    """Write the heating setpoint the house states on the room thermostat, or report the thermostat's own.
+def _set_points(state: _TranslationState) -> None:
+    """Write the heating and the cooling setpoint the house states on the room thermostat, or report the thermostat's own.
 
-    The inventory's ``temperature_setpoints`` may state no heating setpoint (``{}``): the
-    typology's heating setpoint then stands in (§3.3.6), which in HiSim is the twin's recorded
-    ``RoomThermostat`` value, left unwritten, or the ``RoomThermostatConfig`` default where the
-    twin records none. The ``defaulted`` line names whichever of the two the run simulates.
+    The inventory's ``temperature_setpoints`` may leave a setpoint out (``{}``): the twin's recorded ``RoomThermostat``
+    value, left unwritten, then stands, or the ``RoomThermostatConfig`` default where the twin records none. The
+    ``defaulted`` line names whichever of the two the run simulates.
     """
-    path = InventoryPaths.occurrence_option(*SemanticChecks.ROOM_TEMPERATURE_MEASURE)
-    target = state.writer.target_of(WriteRole.SITE_ROOM_SET_TEMPERATURE)
-    stated = state.house.building.set_heating_temperature_in_celsius
-    if stated is None:
-        kept_in_celsius, recorded = _heating_set_point_of_twin(state.editor, state.writer.names)
-        state.report.defaulted(
-            path,
-            kept_in_celsius,
-            note=(
-                "absent from the request; the room thermostat's own heating setpoint stands, the typology's in HiSim"
-                if recorded
-                else "absent from the request, and the twin records no heating setpoint; the RoomThermostatConfig "
-                "default stands"
-            ),
-            target=target,
+    for point in RoomSetPoint:
+        path = InventoryPaths.occurrence_option("temperature_setpoints", point.option)
+        target = state.writer.target_of(point.role)
+        stated = (state.raw.get(HousePaths.BUILDING) or {}).get(point.field_name)
+        if stated is None:
+            kept_in_celsius, recorded = _set_point_of_twin(state.editor, point, state.writer.names)
+            note = (
+                f"absent from the request; the room thermostat's own {point.value} setpoint stands, the typology's in HiSim" if recorded
+                else f"absent from the request, and the twin records no {point.value} setpoint; the RoomThermostatConfig default stands"
+            )
+            state.report.defaulted(path, kept_in_celsius, note=note, target=target)
+            continue
+        state.writer.write(
+            point.role, float(stated), source=path, note=f"the {point.value} set point the room thermostat owns and publishes",
+            provenance=write_provenance.room_setpoint(state.stated, path, state.planned_options("temperature_setpoints"), point),
         )
-        return
-    state.writer.write(
-        WriteRole.SITE_ROOM_SET_TEMPERATURE, stated, source=path,
-        note="the room set point the room thermostat owns and publishes",
-        provenance=write_provenance.room_setpoint(state.stated, path, state.planned_options("temperature_setpoints")),
-    )
-    if state.present(path):
-        state.report.used(path, target, value=state.stated(path) if state.stated(path) is not None else stated)
-    else:
-        state.report.defaulted(path, stated, note="absent from the request; the temperature_setpoints measure wrote it", target=target)
+        if state.present(path):
+            state.report.used(path, target, value=state.stated(path) if state.stated(path) is not None else stated)
+        else:
+            state.report.defaulted(path, stated, note="absent from the request; the temperature_setpoints measure wrote it", target=target)
 
 
 def _report_archetype(state: _TranslationState, code: BuildingCode) -> None:
@@ -959,7 +952,7 @@ def _design_condition(state: _TranslationState) -> HouseDesignCondition:
     return HouseDesignCondition.of(
         _config_with_constructor_args_of(state.editor.entry(names.building)),
         temperature,
-        room_set_temperature_in_celsius=float(_heating_set_point_of_twin(state.editor, names)[0]),
+        room_set_temperature_in_celsius=float(_set_point_of_twin(state.editor, RoomSetPoint.HEATING, names)[0]),
     )
 
 
@@ -1805,7 +1798,7 @@ def _comfort(state: _TranslationState) -> None:
 
 
 def _devices(state: _TranslationState) -> None:
-    """Write the three devices the twins carry -- the array, the battery, the collector -- and report the travel routes.
+    """Write the devices -- the array, the battery, the collector, the air conditioner -- and report the travel routes.
 
     The household's cars are the stage-0 occurrence ``vehicles`` (contract ``7df3b02``), reported
     with every other listed occurrence; the travel routes that would drive them are listed here.
@@ -1813,6 +1806,7 @@ def _devices(state: _TranslationState) -> None:
     _photovoltaics(state)
     _battery(state)
     _solar_thermal(state)
+    AirConditioning.translate(state)
     if state.present(InventoryPaths.TRAVEL_ROUTE_SET):
         state.listed(InventoryPaths.TRAVEL_ROUTE_SET, state.stated(InventoryPaths.TRAVEL_ROUTE_SET))
 
@@ -2277,7 +2271,7 @@ class UnstatedKeys:
     SENTENCES: ClassVar[Dict[str, str]] = {
         "windows": "the TABULA variant's window values stand",
         "external_doors": "the TABULA variant's door values stand (HiSim's estimated door for a row without one)",
-        "temperature_setpoints": "the Building's own heating setpoint stands, and there is no cooling setpoint",
+        "temperature_setpoints": "the room thermostat's own setpoints stand",
         "air_conditioners": "no air conditioner",
     }
 

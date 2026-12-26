@@ -37,10 +37,10 @@ class Composed:
 class OpenFile:
     """One house with a writer on it and the log of the edits made."""
 
-    def __init__(self, generator: HeatGenerator, with_solar_thermal: bool = False) -> None:
+    def __init__(self, generator: HeatGenerator, with_solar_thermal: bool = False, with_cooling: bool = False) -> None:
         """Compose the house and start a writer over it."""
         self.edits: List[Edit] = []
-        self.model = AssemblyComposer.compose(generator, with_solar_thermal)
+        self.model = AssemblyComposer.compose(generator, with_solar_thermal, with_cooling)
         self.editor = SystemEditor(self.model)
         self.writer = RoleWriter(self.editor, SystemNames(generator=GeneratorBlueprints.of(generator).generator_component), self.edits)
 
@@ -52,14 +52,15 @@ class OpenFile:
 class ReadBack:
     """Where the parameters the translator writes into an import stand once the assemblies are expanded."""
 
-    HEAT_PUMP: ClassVar[Tuple[HeatGenerator, bool]] = (HeatGenerator.AIR_SOURCE_HEAT_PUMP, False)
-    DISTRICT: ClassVar[Tuple[HeatGenerator, bool]] = (HeatGenerator.DISTRICT_HEATING, False)
-    ELECTRIC: ClassVar[Tuple[HeatGenerator, bool]] = (HeatGenerator.ELECTRIC_HEATING, False)
-    GAS: ClassVar[Tuple[HeatGenerator, bool]] = (Composed.GAS, False)
-    COLLECTOR: ClassVar[Tuple[HeatGenerator, bool]] = (Composed.GAS, True)
+    HEAT_PUMP: ClassVar[Tuple[HeatGenerator, bool, bool]] = (HeatGenerator.AIR_SOURCE_HEAT_PUMP, False, False)
+    DISTRICT: ClassVar[Tuple[HeatGenerator, bool, bool]] = (HeatGenerator.DISTRICT_HEATING, False, False)
+    ELECTRIC: ClassVar[Tuple[HeatGenerator, bool, bool]] = (HeatGenerator.ELECTRIC_HEATING, False, False)
+    GAS: ClassVar[Tuple[HeatGenerator, bool, bool]] = (Composed.GAS, False, False)
+    COLLECTOR: ClassVar[Tuple[HeatGenerator, bool, bool]] = (Composed.GAS, True, False)
+    COOLED: ClassVar[Tuple[HeatGenerator, bool, bool]] = (Composed.GAS, False, True)
 
-    #: The house as heat generator and solar collector, the component and, by role, the component's field with a value none of the houses has.
-    PLACES: ClassVar[Tuple[Tuple[Tuple[HeatGenerator, bool], str, Dict[WriteRole, Tuple[str, Any]]], ...]] = (
+    #: The house as heat generator, solar collector and air conditioner, the component and, by role, the component's field with a value none of the houses has.
+    PLACES: ClassVar[Tuple[Tuple[Tuple[HeatGenerator, bool, bool], str, Dict[WriteRole, Tuple[str, Any]]], ...]] = (
         (GAS, "heating-Boiler", {
             WriteRole.HEATING_RATED_POWER: ("maximal_thermal_power_in_watt", 15100.0), WriteRole.HEATING_INSTALLATION_YEAR: ("installation_year", 2011),
         }),
@@ -84,6 +85,9 @@ class ReadBack:
         (GAS, "battery-battery-Battery", {
             WriteRole.BATTERY_CAPACITY: ("custom_battery_capacity_generic_in_kilowatt_hour", 7.1),
             WriteRole.BATTERY_POWER: ("custom_pv_inverter_power_generic_in_watt", 3400.0),
+        }),
+        (COOLED, "cooling-SimpleAirConditioner", {
+            WriteRole.COOLING_POWER: ("nominal_cooling_power_w", 3600.0), WriteRole.COOLING_RATED_EFFICIENCY: ("rated_energy_efficiency_ratio", 3.4),
         }),
         (COLLECTOR, "solar-Collector", {
             WriteRole.SOLAR_AREA: ("area_m2", 6.1), WriteRole.SOLAR_AZIMUTH: ("azimuth", 92.0), WriteRole.SOLAR_TILT: ("tilt", 43.0),
@@ -138,7 +142,9 @@ class TestTheWriterOnAComposedFile:
             OpenFile(Composed.GAS).editor.set_import_parameter("pv", "azimuth_in_degree", 90.0, instance_key="pv_sytem")
 
     @pytest.mark.parametrize("house, component, written", ReadBack.PLACES)
-    def test_a_parameter_reaches_the_component_that_uses_it(self, house: Tuple[HeatGenerator, bool], component: str, written: Dict[WriteRole, Tuple[str, Any]]) -> None:
+    def test_a_parameter_reaches_the_component_that_uses_it(
+        self, house: Tuple[HeatGenerator, bool, bool], component: str, written: Dict[WriteRole, Tuple[str, Any]]
+    ) -> None:
         """Each parameter written into an import stands in the field of the component that reads it, once the assemblies are expanded."""
         opened = OpenFile(*house)
 

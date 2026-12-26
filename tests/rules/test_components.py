@@ -48,15 +48,7 @@ from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
-from tests.test_component_kinds import (
-    ControllerProbe,
-    DataSourceProbe,
-    DeviceProbe,
-    KindProbe,
-    KindProbeConfig,
-    probe_simulator,
-    wired_probes,
-)
+from tests.test_component_kinds import ControllerProbe, DataSourceProbe, DeviceProbe, KindProbe, KindProbeConfig, probe_simulator, wired_probes
 from tests.test_economics_declaration_gate import PricedWithoutFacts, UndeclaredDevice
 
 pytestmark = pytest.mark.base
@@ -223,7 +215,7 @@ class TestCostDeclarations:
             PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
         ):
             assert PostProcessingOptions.requests_lifecycle_costs([PostProcessingOptions.PLOT_LINE, option]), option
-        assert not PostProcessingOptions.requests_lifecycle_costs([PostProcessingOptions.COMPUTE_CAPEX])
+        assert not PostProcessingOptions.requests_lifecycle_costs([PostProcessingOptions.COMPUTE_KPIS])
         assert not PostProcessingOptions.requests_lifecycle_costs([])
 
     def test_has_cost_facts_source(self) -> None:

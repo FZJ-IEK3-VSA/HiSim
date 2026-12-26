@@ -87,7 +87,7 @@ class Season:
 
         memo: Dict[Tuple[float, float, float], bool] = {}
         window = np.zeros(len(frame), dtype=bool)
-        for index, air in enumerate(zip(weather("TemperatureOutside"), weather("RelativeHumidity"), weather("Pressure"))):
+        for index, air in enumerate(zip(weather("TemperatureOutside"), weather("RelativeHumidity"), weather("Pressure"), strict=True)):
             if air not in memo:
                 memo[air] = AirSourceDefrost.frost_conditions(DefrostAir(*air)).humidity_ratio_difference_in_kg_per_kg > 0.0
             window[index] = memo[air]

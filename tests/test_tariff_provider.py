@@ -33,8 +33,8 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.component_trace import trace
-from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.tariffs import (
@@ -49,9 +49,9 @@ from hisim.economics.tariffs import (
 )
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import ComponentTraceSettings, SimulationParameters
 from hisim.simulator import Simulator
-from hisim.setup_rules.kinds import SetupKind
 
 # The price helpers below are what the published outputs are computed from, so the tests
 # call them directly rather than re-deriving the expected numbers a second way.
@@ -142,7 +142,7 @@ def simulated_prices(provider: TariffProvider) -> list:
     with the bill, so this helper is the "simulation side" of every agreement assertion.
     """
     return [
-        provider._purchase_price(step)  # noqa: SLF001 — the published output, under test
+        provider._purchase_price(step)  # the published output, under test
         for step in range(provider.my_simulation_parameters.timesteps)
     ]
 

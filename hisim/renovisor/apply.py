@@ -42,12 +42,8 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
-from hisim.renovisor.constants import (
-    BatteryLaw,
-    LayerDefaults,
-    OpeningUValues,
-    Placement,
-)
+from hisim.renovisor.apply_types import AddedLayer, GeneratorRatings, HousePaths, MeasureLine, OptionLine, RoomSetPoint, SelectsNothing
+from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues, Placement
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.energy_management import EnergyManagement
@@ -55,36 +51,10 @@ from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.grant_thickness import GrantDoor, GrantThickness
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.pv_arrays import PvInstallation
-from hisim.renovisor.request import (
-    AccessLevel,
-    CatalogueTable,
-    FaceRecords,
-    Material,
-    Measure,
-    Request,
-    _as_float,
-    emitter_type_written_by_plan,
-)
+from hisim.renovisor.request import AccessLevel, CatalogueTable, FaceRecords, Material, Measure, Request, _as_float, emitter_type_written_by_plan
 from hisim.renovisor.roles import ComposedRoleTable, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
-from hisim.renovisor.vocabulary import (
-    HeatGenerator,
-    HotWaterSupply,
-    ReportStatus,
-    SolarThermalSupplies,
-    TemperatureControl,
-    ThermalElement,
-    VentilationType,
-)
-from hisim.renovisor.apply_types import (
-    AddedLayer,
-    GeneratorRatings,
-    HousePaths,
-    MeasureLine,
-    OptionLine,
-    RoomSetPoint,
-    SelectsNothing,
-)
+from hisim.renovisor.vocabulary import HeatGenerator, HotWaterSupply, ReportStatus, SolarThermalSupplies, ThermalElement, VentilationType
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist, WhitelistEntry
 
 
@@ -943,12 +913,10 @@ class MeasureRegistry:
     def temperature_control_system(cls, context: MeasureContext) -> None:
         """Record the heating control in the house; the composed houses have no night setback.
 
-        A type the house block has no word for (``energy_management_system``) is not written. The measure is
-        economics-only, whose handler reports the type.
+        The economics-only handler reports the measure. For an energy management system
+        :meth:`EnergyManagement.credit_the_heating_control` corrects that line once the whole package is applied.
         """
-        control = context.option("type_of_system")
-        if control in {member.value for member in TemperatureControl}:
-            context.effects.set("temperature_control.type_of_system", control)
+        context.effects.set(EnergyManagement.CONTROLS_PATH, context.option("type_of_system"))
 
     # ------------------------------------------------------------------ appliances and renewables
 
@@ -1250,7 +1218,7 @@ class MeasureRegistry:
             written["tilt"] = records[orienting]["tilt_in_degree"]
         notes: List[str] = []
         status = ReportStatus.USED
-        unknown = [cls.describe_face(record) for record, area in zip(records, areas) if area is None]
+        unknown = [cls.describe_face(record) for record, area in zip(records, areas, strict=True) if area is None]
         if "area_m2" not in written:
             status = ReportStatus.DEFAULTED
             notes.append(cls.COLLECTOR_AREA_UNKNOWN_NOTE)
@@ -1552,6 +1520,8 @@ def apply(
                 effects = Effects(working, archetype)
                 acted_on = []
                 break
+    for index, measure in acted_on:
+        EnergyManagement.credit_the_heating_control(measure, lines[index], effects.house)
     notes = {
         element: effects.note_for(element)
         for element in {layer.element for layer in effects.layers()}

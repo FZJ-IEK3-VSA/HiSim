@@ -1,15 +1,14 @@
 """Test for generic gas heater module."""
 
 import pytest
-from hisim import component as cp
+
+from hisim import component as cp, loadtypes as lt, log
 
 # import components as cps
 # import components
 from hisim.components import generic_boiler
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
-from hisim import log
 from hisim.config import ComponentID
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 

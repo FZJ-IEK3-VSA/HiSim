@@ -149,34 +149,40 @@ jobs:
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
     # Catches reads of config fields that do not exist -- e.g. 'config.lifetime' after
-    # the field was renamed to 'lifetime_in_years'. Pure AST, no deps.
+    # the field was renamed to 'lifetime_in_years'. mypy cannot see these: ConfigBase
+    # inherits dataclass_wizard.JSONWizard, which ships no py.typed, so every config
+    # class ends up with an 'Any' base and accepts any attribute. Pure AST, no deps.
+    # Every check of this job runs whatever the one before it found, so that one run reports all of them.
     - name: Check config attribute accesses
       if: needs.changes.outputs.run_quality == 'true'
       run: python scripts/check_config_attrs.py
     # Every acceptance criterion of a component record is tied to its tests by a slug, checked in both
     # directions (roadmap/templates/component_record_template.md). Pure AST, no HiSim dependencies.
     - name: Check component record criteria
-      if: needs.changes.outputs.run_quality == 'true'
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python scripts/check_criteria.py
     # Tracked Python files under hisim/, tests/ and scripts/ must stay at or under 750 code lines
     # (ratchet allowlist in .github/file_size_allowlist.txt). PyYAML comes with the test image.
     - name: Check Python file sizes
-      if: needs.changes.outputs.run_quality == 'true'
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python scripts/check_file_size.py
-    # The module graph's ratchet baseline per bead and per edge, for the job summary only.
+    # The module graph's ratchet baseline per bead and per edge, for the job summary only: the check itself is
+    # tests/test_module_graph.py.
     - name: Report the module graph baseline
-      if: always() && needs.changes.outputs.run_quality == 'true'
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python scripts/module_graph.py report >> "$GITHUB_STEP_SUMMARY"
-    # Worked-example YAML vs workbook drift check (openpyxl and PyYAML are baked into the test image).
+    # The workbooks under tests/worked_examples/ are the source, the YAML beside them is generated. This fails when a
+    # workbook was edited without converting it, and when the YAML was edited by hand. The tests with the marker
+    # worked_examples compare the examples with the cost engine. openpyxl and PyYAML come with the test image.
     - name: Check worked-example YAML matches the workbooks
-      if: needs.changes.outputs.run_worked_examples == 'true'
+      if: ${{ !cancelled() && needs.changes.outputs.run_worked_examples == 'true' }}
       run: python tools/convert_worked_examples.py --check
     # The static half of the write guard (hisim/write_guard.py is the runtime half): no new direct
     # file write in hisim/ outside sanctioned writers (.semgrep/file_writes.yml) and no print() outside
     # hisim/log.py (.semgrep/no_print.yml). Installed into an isolated venv so its wheels never touch
     # the prebuilt test image's system Python environment.
     - name: Check for direct file writes outside sanctioned writers (semgrep)
-      if: needs.changes.outputs.run_quality == 'true'
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: |
         uv venv /tmp/semgrep-venv
         uv pip install --python /tmp/semgrep-venv/bin/python semgrep
@@ -189,6 +195,10 @@ jobs:
       with:
         mode: report
 
+  # Read the Docs builds docs/ outside this repository, so without this job nobody notices here when that build breaks: a
+  # requirement that does not fit its Python version, an extension that no requirement declares, or a module of hisim that
+  # autodoc cannot import. The last is why every change under hisim/ starts this job. The build is the one of
+  # .readthedocs.yaml, on the same Python version. Sphinx's exit status decides; warnings are only counted in the summary.
   docs:
     name: build the Sphinx documentation
     needs: changes
@@ -204,14 +214,17 @@ jobs:
     - uses: actions/checkout@v7
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+    # Nearly free, as the image holds requirements.txt; it adds what a pull request put there after the image was built.
     - name: Install HiSim package
       run: uv pip install --system -e .
+    # Two extensions of Sphinx call "dot"; without it the diagrams would only become warnings.
     - name: Check the diagram toolchain
       run: |
         dot -V || {
           apt-get update && apt-get install -y --no-install-recommends graphviz
           dot -V
         }
+    # bash by name: the sh of this container does not know pipefail, which keeps Sphinx's exit code from tee's 0.
     - name: Build the HTML documentation
       shell: bash
       run: |

@@ -14,7 +14,7 @@ whose only price is one the fixture wrote.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, ClassVar, Dict
 
 import pytest
 
@@ -29,7 +29,6 @@ from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,
@@ -154,7 +153,7 @@ class TestTheSchema:
 
     #: One by_subject row edit per pairing the schema's descriptions promise, each breaking only it.
     #: ``priced`` edits a row with a lifetime, ``lifeless`` one with all four life fields null.
-    BROKEN_LIFE_PAIRINGS = [
+    BROKEN_LIFE_PAIRINGS: ClassVar = [
         ("priced", {"service_life_origin": None}),
         ("lifeless", {"service_life_origin": "cost_database"}),
         ("priced", {"installation_year": None, "installation_year_origin": None}),
@@ -231,7 +230,7 @@ class TestTheStacksAddUp:
         """Chart V3's curve and chart V1's columns are two views of one series."""
         evaluation = document[variant]
         running = 0.0
-        for annual, cumulative in zip(evaluation["annual"], evaluation["cumulative"]):
+        for annual, cumulative in zip(evaluation["annual"], evaluation["cumulative"], strict=True):
             running += annual["total_nominal_in_euro"]["best"]
             assert cumulative["nominal_in_euro"]["best"] == pytest.approx(running, abs=0.01)
 
@@ -1591,11 +1590,7 @@ class TestACostlessPartKeepsItsRow:
     def _with_controller(self, stage):
         """The stage with a kept, costless controller whose renewal falls after the horizon."""
         from hisim.economics.evaluator import SubjectCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.facts import (  # pylint: disable=import-outside-toplevel
-            ComponentCostFacts,
-            ExistingAsset,
-            ExistingAssetRegister,
-        )
+        from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         zero = UncertainValue.exact(0.0)
@@ -1657,10 +1652,7 @@ class TestACostlessPartKeepsItsRow:
     def test_the_companion_class_travels_with_the_facts(self) -> None:
         """``lifetime_of_asset_class`` survives ``economic_inputs.json``; an older file reads as none."""
         from hisim.economics.facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.serialization import (  # pylint: disable=import-outside-toplevel
-            facts_from_json,
-            facts_to_json,
-        )
+        from hisim.economics.serialization import facts_from_json, facts_to_json  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         facts = ComponentCostFacts(

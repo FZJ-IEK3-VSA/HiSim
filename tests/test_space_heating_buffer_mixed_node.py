@@ -21,8 +21,7 @@ from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.components.simple_water_storage import SimpleHotWaterStorage, SimpleHotWaterStorageConfig
 from tests.part_load_rigs import AllInputsRig, Parameters
 
@@ -136,7 +135,7 @@ def test_the_iterated_buffer_converges_pass_by_pass_as_its_contraction_predicts(
     errors = [
         abs(value - published[-1]) for value in [SimpleHotWaterStorage.INITIAL_TEMPERATURE_IN_CELSIUS] + published
     ]
-    for before, after in zip(errors[:3], errors[1:4]):
+    for before, after in zip(errors[:3], errors[1:4], strict=True):
         assert after / before == pytest.approx(contraction, abs=0.01)
 
 

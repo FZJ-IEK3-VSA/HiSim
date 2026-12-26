@@ -12,14 +12,13 @@ from __future__ import annotations
 
 from datetime import timedelta
 from types import SimpleNamespace
-from typing import Any, List
+from typing import Any, ClassVar, List
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID
 from hisim.postprocessing import chart_singleday, charts
 from hisim.postprocessing.chart_selection import ChartSelection, OutputWithoutCharts
@@ -45,14 +44,13 @@ def _output(field_name: str, unit: lt.Units, aggregation: lt.OutputAggregation |
 def test_the_unit_rule_is_the_rule_of_the_mean_units() -> None:
     """Every unit averaged by default is averaged and every other one summed, as before.
 
-    The fourteen units are written out, as in ``UNITS_USING_MEAN_AGGREGATION`` before outputs declared
-    their aggregation (plus ``WATT_PER_SQUARE_METER_PER_KELVIN`` and ``KELVIN_PER_WATT``), so a change to the set, which moves
+    The thirteen units are written out, as in ``UNITS_USING_MEAN_AGGREGATION`` before outputs declared
+    their aggregation (plus ``WATT_PER_SQUARE_METER_PER_KELVIN``), so a change to the set, which moves
     the monthly values and run totals of every output that declares none, fails here.
     """
     averaged_units = {
         lt.Units.CELSIUS,
         lt.Units.KELVIN,
-        lt.Units.KELVIN_PER_WATT,
         lt.Units.ANY,
         lt.Units.METER_PER_SECOND,
         lt.Units.DEGREES,
@@ -119,12 +117,14 @@ def test_constant_outputs_and_outputs_without_aggregate_are_not_charted() -> Non
         (PostProcessingOptions.PLOT_LINE, 1, 24, True),
         (PostProcessingOptions.PLOT_CARPET, 1, 24, True),
         (PostProcessingOptions.PLOT_SINGLE_DAYS, 1, 24, True),
-        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 365, 8760, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 360, 8640, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 359, 8616, False),
         (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 1, 24, False),
         (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 1440, True),
         (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 24, False),
         (PostProcessingOptions.MAKE_NETWORK_CHARTS, 1, 24, False),
     ],
+    ids=lambda value: value.name if isinstance(value, PostProcessingOptions) else str(value),
 )
 def test_a_run_too_short_for_its_charts_draws_no_outputs(option: PostProcessingOptions, days: int, steps: int, draws: bool) -> None:
     """Catches a log line that names some outputs without charts for a run in which no output gets one."""
@@ -154,7 +154,7 @@ def test_a_negative_zero_is_reported_as_zero() -> None:
 class _RecordingChart:
     """Stands in for a chart class and records the outputs it was asked to draw."""
 
-    drawn: List[str] = []
+    drawn: ClassVar[List[str]] = []
 
     def __init__(self, output: str, **_kwargs: Any) -> None:
         """Record the output's name."""
@@ -219,6 +219,7 @@ def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wron
     Every other output of each class must stay on the aggregation its unit rule gives it.
     """
     from hisim.components import (  # pylint: disable=import-outside-toplevel
+        controller_l1_fuel_cell,  # pylint: disable=import-outside-toplevel
         example_component,
         example_storage,
         generic_chp,
@@ -227,12 +228,7 @@ def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wron
         heating_meter,
         tariff_provider,
     )
-    from hisim.components import controller_l1_fuel_cell  # pylint: disable=import-outside-toplevel
-    from hisim.components.controller_l2_ptx_energy_management_system import (  # pylint: disable=import-outside-toplevel
-        PTXController,
-        PTXControllerConfig,
-        PtxOperationMode,
-    )
+    from hisim.components.controller_l2_ptx_energy_management_system import PTXController, PTXControllerConfig, PtxOperationMode  # pylint: disable=import-outside-toplevel
     from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel
 
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)

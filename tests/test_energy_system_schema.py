@@ -32,11 +32,7 @@ from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
 from hisim.energy_system.schema_classes import ComponentClassScan
-from hisim.energy_system.schema_export import (
-    build_schema,
-    default_schema_path,
-    schema_is_current,
-)
+from hisim.energy_system.schema_export import build_schema, default_schema_path, schema_is_current
 from tests.test_energy_system_classes import ExpectedFailures
 from tests.test_energy_system_loader import Mockups
 
@@ -245,7 +241,7 @@ def fixture_converted() -> Tuple[Tuple[str, Dict[str, Any]], ...]:
     branches = build_schema(classes)["$defs"]["entry"]["allOf"]
     return tuple(
         (ComponentClassScan.path_of(component), branch["then"]["properties"])
-        for component, branch in zip(classes, branches)
+        for component, branch in zip(classes, branches, strict=True)
     )
 
 
@@ -830,8 +826,8 @@ def test_a_schema_of_two_classes_carries_one_conditional_branch_each() -> None:
     Built over two classes rather than over the repository, so that the shape of what the
     generator produces is checked without the result depending on how far the conversion has got.
     """
-    from hisim.components.generic_boiler import GenericBoiler  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
-    from hisim.components.weather import Weather  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
+    from hisim.components.generic_boiler import GenericBoiler  # pylint: disable=import-outside-toplevel  # one test only
+    from hisim.components.weather import Weather  # pylint: disable=import-outside-toplevel  # one test only
 
     schema = build_schema([GenericBoiler, Weather])
     entry = schema["$defs"]["entry"]

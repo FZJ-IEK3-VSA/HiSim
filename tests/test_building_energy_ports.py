@@ -14,12 +14,11 @@ and what a cooling device removes are ports on the inputs that read them: the ha
 two directions of the delivered heat, as a distribution system does.
 """
 
-from typing import Dict, List, Tuple
+from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.caching import CacheSettings
 from hisim.components.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
@@ -38,7 +37,7 @@ class BuildingDay:
     """
 
     #: The channel names of the building's energy ports, input or output, by their role in its balance.
-    INPUTS: List[str] = [
+    INPUTS: ClassVar[List[str]] = [
         Building.HeatReceivedInWatt,
         Building.HeatDeliveredByAirConditionerInWatt,
         Building.ThermalPowerCHP,
@@ -46,13 +45,13 @@ class BuildingDay:
         Building.HeatingByResidents,
         Building.HeatingByDevices,
     ]
-    OUTPUTS: List[str] = [Building.HeatRemovedByCoolingInWatt, Building.HeatRemovedByAirConditionerInWatt]
+    OUTPUTS: ClassVar[List[str]] = [Building.HeatRemovedByCoolingInWatt, Building.HeatRemovedByAirConditionerInWatt]
     #: The attribute names of the two inputs of an air conditioner's heat.
     AIR_CONDITIONER_CHANNELS: Tuple[str, str] = (
         "heat_removed_by_air_conditioner_channel",
         "heat_delivered_by_air_conditioner_channel",
     )
-    LOSSES: List[str] = [
+    LOSSES: ClassVar[List[str]] = [
         Building.VentilationLossInWatt,
         Building.AiringLossInWatt,
         Building.TransmissionLossWindowsAndDoorsInWatt,

@@ -4,52 +4,47 @@ Run a normal house with heatpumps, PV and battery and compare EMS outputs with K
 Investigate total consumption, total grid consumption and grid injection.
 """
 
-import os
-import json
 import dataclasses
+import json
+import os
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Iterator, List, Optional, Tuple, cast
-import pytest
+
 import numpy as np
 import pandas as pd
+import pytest
+
 import hisim.component as cp
+import hisim.loadtypes as lt
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import lpg_household
-from hisim.components import weather
+from hisim import utils
 from hisim.components import (
+    advanced_battery_bslib,
     building,
+    controller_l2_energy_management_system,
     electricity_meter,
     generic_pv_system,
     heat_distribution_system,
-    advanced_battery_bslib,
-    controller_l2_energy_management_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
     simple_water_storage,
+    weather,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim import utils
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext, concrete
 from hisim.energy_system.schema_export import build_schema
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-import hisim.loadtypes as lt
-
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH = "../system_setups/household_for_test_ems.py"
@@ -966,7 +961,7 @@ class TestSurplusHysteresis:
     BAND_IN_WATT = controller_l2_energy_management_system.L2GenericEnergyManagementSystem.SURPLUS_HYSTERESIS_BAND_IN_WATT
 
     #: The transition table: surplus after the battery in W, the previous step's decision, the decision.
-    TRANSITIONS = [
+    TRANSITIONS: ClassVar = [
         (500.0, False, True),
         (500.0, True, True),
         (0.0, False, False),
@@ -995,7 +990,7 @@ class TestSurplusHysteresis:
         assert decision is expected
 
     #: The battery's share: the surplus offered, the maximum and minimum charging powers in W, and the share in W.
-    SHARES = [
+    SHARES: ClassVar = [
         (1000.0, 5000.0, 200.0, 1000.0),
         (8000.0, 5000.0, 200.0, 5000.0),
         (5000.0, 5000.0, 200.0, 5000.0),
@@ -1746,7 +1741,7 @@ class TestPvMode:
     MANAGER = controller_l2_energy_management_system.L2GenericEnergyManagementSystem
 
     #: The budget through the ranking: participant, budget before in W, realized change in W, own need in W, after.
-    BUDGETS = [
+    BUDGETS: ClassVar = [
         (lt.ComponentType.HEAT_PUMP_BUILDING, 3000.0, -2500.0, 500.0, 2500.0),
         (lt.ComponentType.HEAT_PUMP_BUILDING, 300.0, -2500.0, 500.0, -200.0),
         (lt.ComponentType.HEAT_PUMP_DHW, 2500.0, -2000.0, 500.0, 2500.0),
@@ -1803,7 +1798,7 @@ class TestPvMode:
             )
 
     #: PV mode's transitions: budget in W, own need in W, minimum load in W, previous step's decision, the decision.
-    TRANSITIONS = [
+    TRANSITIONS: ClassVar = [
         (700.0, 0.0, 600.0, False, True),
         (699.9, 0.0, 600.0, False, False),
         (650.0, 0.0, 600.0, True, True),

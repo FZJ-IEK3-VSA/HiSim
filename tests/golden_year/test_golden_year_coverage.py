@@ -13,14 +13,7 @@ from typing import List, Set, Tuple
 import pytest
 
 from scripts import golden_matrix
-from tests.golden_year.runner_helper import (
-    COVERAGE_MODULE_NAME,
-    GOLDEN_YEAR_DIR,
-    REPO_ROOT,
-    expected_golden_year_runs,
-    golden_year_filename,
-    parse_golden_year_module,
-)
+from tests.golden_year.runner_helper import COVERAGE_MODULE_NAME, GOLDEN_YEAR_DIR, REPO_ROOT, expected_golden_year_runs, golden_year_filename, parse_golden_year_module
 
 pytestmark = pytest.mark.base
 

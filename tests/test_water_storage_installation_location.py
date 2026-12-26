@@ -25,13 +25,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.building.building import Building
-from hisim.components.simple_water_storage import (
-    SimpleDHWStorage,
-    SimpleDHWStorageConfig,
-    SimpleHotWaterStorage,
-    SimpleHotWaterStorageConfig,
-    SimpleWaterStorageState,
-)
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig, SimpleHotWaterStorage, SimpleHotWaterStorageConfig, SimpleWaterStorageState
 from hisim.components.weather import Weather
 from hisim.config import ComponentID, ConfigSizingError, SizingContext
 from hisim.energy_port import EnergyPort

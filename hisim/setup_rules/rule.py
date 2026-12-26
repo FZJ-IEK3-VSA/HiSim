@@ -379,7 +379,7 @@ class RuleDocstring:
         ends = [match.start() for match in found[1:]] + [len(text)]
         return [
             f"its docstring's heading '{match.group(1)}' is followed by no text"
-            for match, end in zip(found, ends)
+            for match, end in zip(found, ends, strict=True)
             if not text[match.end():end].strip()
         ]
 

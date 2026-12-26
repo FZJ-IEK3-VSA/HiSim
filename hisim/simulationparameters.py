@@ -1,14 +1,14 @@
 """ Defines the simulation parameters class. This defines how the simulation will proceed. """
 from __future__ import annotations
+
+import datetime
+import enum
 import math
 import numbers
 import os
-from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
-import enum
 import urllib.parse
-
-import datetime
 from dataclasses import dataclass
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.caching.checkout import CheckoutCache
@@ -326,7 +326,7 @@ class SimulationParameters:
         if post_processing_options is None:
             post_processing_options = []
         self.post_processing_options: List[int] = list(post_processing_options)
-        self.logging_level: int = logging_level  # Info # noqa
+        self.logging_level: int = logging_level  # Info
         self.result_directory: str = result_directory
         self.skip_finished_results: bool = skip_finished_results
         self.surplus_control = surplus_control
@@ -673,7 +673,7 @@ class SimulationParameters:
         """Makes a failure of the lifecycle cost engine fail the run instead of being logged.
 
         A plain HiSim simulation treats the cost engine as an addition: when it fails, the error
-        is logged and the legacy outputs are written as always. A caller whose answer *is* the
+        is logged and every other result is written. A caller whose answer *is* the
         money -- a RenoVisor calculation, whose frontend cannot show a result without it -- calls
         this before the run, and postprocessing then re-raises the engine's error as a
         `LifecycleCostEngineError` naming it (owner decision 2026-09-27, renovisorissues #66).

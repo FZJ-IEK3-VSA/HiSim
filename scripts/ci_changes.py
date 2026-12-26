@@ -19,11 +19,11 @@ request from a fork; there ``system_docs/**`` starts the tests, because some of 
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
-import subprocess
-import sys
 from typing import Dict, Iterable, List, Optional, Tuple
 
 
@@ -206,7 +206,7 @@ WORKED_EXAMPLE_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/quality.yml",
 )
 
-#: Paths that cannot affect Python static analysis (mypy, pylint, ruff, prospector, config-attrs, semgrep).
+#: Paths that cannot affect Python static analysis (mypy, pylint, ruff, prospector, static-checks).
 NON_QUALITY_PATTERNS: Tuple[str, ...] = (
     *METADATA_ONLY_PATTERNS,
     "roadmap/*",

@@ -19,7 +19,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
@@ -38,7 +38,6 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.economics import MainSubjects, MeasureSubjects
 from hisim.renovisor.request import CatalogueTable
 from hisim.renovisor.vocabulary import HeatDistributionType
-
 from tests.economics.synthetic_stages import (
     StageReports,
     SyntheticPlan,
@@ -52,6 +51,7 @@ from tests.economics.synthetic_stages import (
     synthetic_catalog,
     write_database,
 )
+
 # `fixture_workspace` is the `workspace` fixture of the command's cases, reused as it is.
 from tests.economics.test_staged_cli import _arguments, fixture_workspace  # noqa: F401 # pylint: disable=unused-import
 
@@ -190,7 +190,7 @@ class TestTheParameterBlock:
 class TestTheQuotesAgainstTheStages:
     """What needs the stages: the stage exists, carries the measure out, and the measure costs."""
 
-    STAGES = [(), ("external_insulation", LAGGING, "temperature_setpoints"), ("heating_system",)]
+    STAGES: ClassVar = [(), ("external_insulation", LAGGING, "temperature_setpoints"), ("heating_system",)]
 
     def _check(self, *quotes: StatedQuote) -> List[str]:
         return [
@@ -751,7 +751,7 @@ class TestALaterStagesLoanAndFixedGrants:
         quoted = self._later(database, self._financed(), None, [HEATING_QUOTE])
         repaid = [
             (entry.year, entry.amount_in_euro.best_estimate)
-            for entry, stage in zip(quoted.plan.timeline.entries, quoted.stage_by_entry)
+            for entry, stage in zip(quoted.plan.timeline.entries, quoted.stage_by_entry, strict=True)
             if stage == 2 and entry.category is CostCategory.LOAN_PRINCIPAL
         ]
         assert min(year for year, _amount in repaid) == self.FROM_YEAR + 1

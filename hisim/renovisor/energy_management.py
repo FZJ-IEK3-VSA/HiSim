@@ -1,8 +1,8 @@
 """The energy manager of a RenoVisor house, which runs the heat pump on surplus solar power.
 
-A house with a battery always has one: it comes with the battery. The measure
-``optimize_behaviour_for_self_consumption_of_pv`` gives one to a house without a battery that has photovoltaics and a heat
-pump. In the houses the translator writes, a heat pump is all the energy manager can shift, so
+A house with a battery always has one: it comes with the battery. A house without a battery that has photovoltaics and a heat
+pump gets one from the measure ``optimize_behaviour_for_self_consumption_of_pv`` or from a heating control that is an energy
+management system (``temperature_control_system``), planned or in place. In the houses the translator writes, a heat pump is all the energy manager can shift, so
 ``not_implemented_yet.yaml`` lists the measure for every house without one.
 """
 
@@ -10,11 +10,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Sequence, Tuple
 
 from hisim.loadtypes import ComponentType
-from hisim.renovisor.apply_types import HousePaths
+from hisim.renovisor.apply_types import HousePaths, MeasureLine
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import InventorySchema, Measure
 from hisim.renovisor.roles import ComposedRoleTable, ProvenanceSpec, WriteOrigin, WriteRole
-from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
+from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TemperatureControl
 
 if TYPE_CHECKING:
     from hisim.renovisor.apply import MeasureContext
@@ -49,11 +49,14 @@ class EnergyManagement:
     COMPONENT_CLASS: ClassVar[str] = "L2GenericEnergyManagementSystem"
 
     #: The measures that decide whether a house has an energy manager, planned or performed already.
-    DECIDING_MEASURES: ClassVar[Tuple[str, ...]] = ("battery_system", MEASURE, "heating_system", "photovoltaic_system")
+    DECIDING_MEASURES: ClassVar[Tuple[str, ...]] = (
+        "battery_system", MEASURE, "heating_system", "photovoltaic_system", "temperature_control_system"
+    )
 
-    #: The measure that installs a control of the heating, and its type that is an energy manager.
+    #: The measure that installs a control of the heating, its type that is an energy manager, and where the house model says it.
     CONTROLS_MEASURE: ClassVar[str] = "temperature_control_system"
-    MANAGING_CONTROLS: ClassVar[str] = "energy_management_system"
+    MANAGING_CONTROLS: ClassVar[str] = TemperatureControl.ENERGY_MANAGEMENT_SYSTEM.value
+    CONTROLS_PATH: ClassVar[str] = f"{HousePaths.TEMPERATURE_CONTROL}.type_of_system"
 
     BATTERY: ClassVar[EnergyManagerOwner] = EnergyManagerOwner(
         measure_id="battery_system", house_block=HousePaths.BATTERY, asset_class=ComponentType.BATTERY,
@@ -70,12 +73,19 @@ class EnergyManagement:
         "an energy manager runs the heat pump on surplus solar power, the battery's own where the house has a battery; the "
         "household's appliances run as without the measure, and in a house without photovoltaics nothing changes and nothing is bought"
     )
+    #: The note of an energy management system as heating control, where it has a heat pump to run on solar power.
+    CONTROLS_NOTE: ClassVar[str] = (
+        "simulated as the energy manager that runs the heat pump on surplus solar power; what else such a system controls is not simulated"
+    )
     #: The notes of the written energy manager.
-    WITHOUT_BATTERY_NOTE: ClassVar[str] = "the household has the measure, a heat pump and photovoltaics, so an energy manager runs the heat pump on surplus solar power"
+    WITHOUT_BATTERY_NOTE: ClassVar[str] = (
+        "the house has a heat pump, photovoltaics and the measure optimize_behaviour_for_self_consumption_of_pv or an energy management "
+        "system as heating control, so an energy manager runs the heat pump on surplus solar power"
+    )
     WITH_BATTERY_NOTE: ClassVar[str] = "the house has a battery, and the energy manager comes with it"
     ABSENT_NOTE: ClassVar[str] = (
-        "the house has no battery, and without one an energy manager needs the measure "
-        "optimize_behaviour_for_self_consumption_of_pv, a heat pump and photovoltaics; the meter sees every device directly"
+        "the house has no battery, and without one an energy manager needs a heat pump, photovoltaics and the measure "
+        "optimize_behaviour_for_self_consumption_of_pv or an energy management system as heating control; the meter sees every device directly"
     )
 
     #: The note of the measure's own cost row where another system brings the energy manager.
@@ -104,18 +114,41 @@ class EnergyManagement:
 
     @classmethod
     def has_work(cls, house: Mapping[str, Any]) -> bool:
-        """Return whether the household has the measure and it has something to do.
+        """Return whether the house is meant to have an energy manager and the manager has something to do.
 
-        Example: a house with a heat pump, a photovoltaic system and the measure has; with a gas boiler or without photovoltaics
-        there is nothing to shift. A house without a battery then needs an energy manager of its own.
+        The house is meant to have one by the measure or by a heating control that is an energy management system. Example: with
+        a heat pump and a photovoltaic system it has something to do; with a gas boiler or without photovoltaics there is
+        nothing to shift. A house without a battery then needs an energy manager of its own.
 
         Args:
             house: The house model.
         """
         return (
             house.get(HousePaths.PV_SYSTEM) is not None and cls.has_shifted_generator(house)
-            and bool((house.get(HousePaths.OCCUPANCY) or {}).get(cls.HOUSE_FIELD))
+            and (bool((house.get(HousePaths.OCCUPANCY) or {}).get(cls.HOUSE_FIELD)) or cls.has_managing_control(house))
         )
+
+    @classmethod
+    def has_managing_control(cls, house: Mapping[str, Any]) -> bool:
+        """Return whether the heating control of the house is an energy management system."""
+        return (house.get(HousePaths.TEMPERATURE_CONTROL) or {}).get("type_of_system") == cls.MANAGING_CONTROLS
+
+    @classmethod
+    def credit_the_heating_control(cls, measure: Measure, line: MeasureLine, house: Mapping[str, Any]) -> None:
+        """Say on the line of a heating control that its effect is simulated, where the house has the energy manager it stands for.
+
+        The control's own handler cannot know it: whether there is a heat pump and an array is settled by the whole package.
+        Example: an energy management system planned with a heat pump and an array is simulated. In a house with a gas boiler, and
+        for a smart thermostat, the line stays as it is: priced, its effect not simulated.
+
+        Args:
+            measure: One acted-on measure of the package.
+            line: Its line in the report; the note, the target and whether the effect is missing are changed.
+            house: The house model with the whole package applied.
+        """
+        if measure.id == cls.CONTROLS_MEASURE and cls.has_managing_control(house) and cls.has_work(house):
+            line.note, line.energy_effect_not_simulated = cls.CONTROLS_NOTE, False
+            line.targets.append(ComposedRoleTable.composed_report_target(WriteRole.ENERGY_MANAGER_PRESENT))
 
     @classmethod
     def owner(cls, house: Mapping[str, Any], controls: Optional[Mapping[str, Any]]) -> Optional[EnergyManagerOwner]:
@@ -187,3 +220,6 @@ class EnergyManagement:
             state.report.used(path, target, value=InventorySchema.NOT_PERFORMED, note="the building has none")
         elif isinstance(stated, Mapping) and cls.has_shifted_generator(state.raw):
             state.report.approximated(path, cls.NOTE, target=target, value=stated)
+        if state.planned_options(cls.CONTROLS_MEASURE) is None and cls.has_managing_control(state.raw) and cls.has_work(state.raw):
+            control = InventoryPaths.occurrence_option(cls.CONTROLS_MEASURE, "type_of_system")
+            state.report.approximated(control, cls.CONTROLS_NOTE, target=target, value=state.stated(control))

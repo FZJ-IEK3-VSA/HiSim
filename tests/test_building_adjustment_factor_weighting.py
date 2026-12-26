@@ -17,8 +17,8 @@ from typing import Optional, Sequence, Tuple, cast
 import pandas as pd
 import pytest
 
-from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.config import ComponentID
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.roles import ComposedRoleTable
@@ -398,7 +398,7 @@ def test_a_defaulted_mixed_b_element_reports_the_weighted_factor() -> None:
         SimpleNamespace(
             house=SimpleNamespace(element=lambda name: block),
             applied=SimpleNamespace(element_note=lambda element: None),
-            report=MappingReport(2, "IE"),
+            report=MappingReport(2),
             writer=SimpleNamespace(target_of=ComposedRoleTable.composed_report_target),
         ),
     )

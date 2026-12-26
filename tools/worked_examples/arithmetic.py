@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import ast
 import operator
-from typing import Dict, List, Optional, Sequence
+from typing import ClassVar, Dict, List, Optional, Sequence
 
 from openpyxl.formula.tokenizer import Token
 
@@ -43,7 +43,7 @@ class ExcelArithmetic:
     #: Operators a formula may use and still be re-evaluated.
     PURE_OPERATORS = frozenset({"+", "-", "*", "/", POWER, PERCENT})
     #: Python equivalents of the Excel binary operators, for the tiny AST interpreter.
-    NODE_EVALUATORS = {
+    NODE_EVALUATORS: ClassVar = {
         ast.Add: operator.add,
         ast.Sub: operator.sub,
         ast.Mult: operator.mul,
@@ -239,7 +239,7 @@ def cross_check_arithmetic(
         raise ValidationError(f"{label}: re-evaluating the formula divides by zero.") from error
     except ValidationError:
         raise  # already names the row and the reason
-    except Exception as error:  # noqa: BLE001 - any failure must be reported against this row
+    except Exception as error:  # any failure must be reported against this row
         raise ValidationError(
             f"{label}: cannot re-evaluate the formula ({type(error).__name__}: {error})."
         ) from error

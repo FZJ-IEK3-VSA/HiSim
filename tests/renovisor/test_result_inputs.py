@@ -5,6 +5,7 @@ records come from two ledgers whose ids overlap, so the document numbers them it
 """
 
 from dataclasses import replace
+from typing import ClassVar
 
 import jsonschema
 import pytest
@@ -35,7 +36,7 @@ class Records:
         source_text="the request", request_pointer="/package/measures/2/options/material",
     )
     AREA = ParameterProvenance(parameter="envelope.facade.area_in_m2", value=140.0, origin=ParameterOrigin.REQUEST, unit="m2", source_text="the request")
-    INPUTS = {"emissions_in_kg_co2_per_year": (BOUGHT, FACTOR), "embodied_co2_in_kg": (FOOTPRINT, AREA)}
+    INPUTS: ClassVar = {"emissions_in_kg_co2_per_year": (BOUGHT, FACTOR), "embodied_co2_in_kg": (FOOTPRINT, AREA)}
 
 
 class TestTheSections:

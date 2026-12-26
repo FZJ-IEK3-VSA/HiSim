@@ -3,7 +3,7 @@
 The only place where `hisim.economics` meets the rest of HiSim. Opt-in via
 `PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS`, it walks a finished simulation's components, outputs and results
 frame, builds `EvaluationInputs`, merges the setup's `EconomicContext`, evaluates every applicable perspective and
-writes the export set. It decides no economics and never calls the legacy cost methods. `economic_inputs.json` is
+writes the export set. It decides no economics. `economic_inputs.json` is
 written first, so it stays a faithful extract of the simulation.
 
 A run that asked for lifecycle costs fails rather than degrading: an unresolvable subject
@@ -23,33 +23,13 @@ import pandas as pd
 from hisim import log
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter, heat_flows
-from hisim.economics.audit import build_input_audit, write_cost_audit, write_parity_report
+from hisim.economics.audit import build_input_audit, write_cost_audit
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
-from hisim.economics.input_audit import write_input_audit
 from hisim.economics.database import CostDatabase, CostDataError
-from hisim.economics.evaluator import (
-    EconomicEvaluator,
-    EvaluationInputs,
-    SubjectCostFacts,
-    UnresolvedSubject,
-    effective_price_basis_year,
-    require_resolvable_subjects,
-)
-from hisim.economics.exports import (
-    write_cash_flow_timeline,
-    write_component_costs,
-    write_lifecycle_costs_json,
-    write_lifecycle_kpis,
-    write_provenance_ledger,
-)
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    CostRelevance,
-    ExistingAssetRegister,
-    describe_undeclared_class,
-    missing_meter_column_error,
-)
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
+from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_lifecycle_kpis, write_provenance_ledger
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, CostRelevance, ExistingAssetRegister, describe_undeclared_class, missing_meter_column_error
+from hisim.economics.input_audit import write_input_audit
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
@@ -330,7 +310,7 @@ class EnergyUnitConversion:
     SECONDS_PER_HOUR = 3600.0
     #: Declared unit string (`loadtypes.Units` value) -> factor from the summed column to kWh,
     #: given the timestep length in seconds.
-    BY_UNIT: Dict[str, Callable[[int], float]] = {
+    BY_UNIT: ClassVar[Dict[str, Callable[[int], float]]] = {
         Units.WATT_HOUR.value: lambda seconds: 1.0 / EnergyUnitConversion.WATT_HOURS_PER_KWH,
         Units.KWH.value: lambda seconds: 1.0,
         Units.WATT.value: lambda seconds: seconds / (
@@ -1076,9 +1056,7 @@ def compute_lifecycle_costs(
 
     Steps: resolve the economic parameters, load the cost database, extract `EvaluationInputs`, write
     `economic_inputs.json`, load the subsidy catalog if configured, run the resolution check, select the applicable
-    perspectives, evaluate them into one `EvaluationMatrix` and write the exports. It runs before the legacy
-    COMPUTE_CAPEX block, because `get_cost_capex` mutates component configs; the parity report is a
-    separate pass (`write_parity_from_stored_inputs`).
+    perspectives, evaluate them into one `EvaluationMatrix` and write the exports.
 
     Files: `economic_inputs.json` (before any pricing), `lifecycle_costs.json`, `component_costs.json`/`.csv`,
     `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv` and `cost_audit.json`;
@@ -1165,14 +1143,13 @@ def compute_lifecycle_costs(
             audit_plots = write_audit_plots(first_result, result_directory)
             written.extend(audit_plots.paths)
             plot_skips.extend(audit_plots.skipped)
-        # The parity report is written later, after the legacy COMPUTE_OPEX/COMPUTE_CAPEX blocks
-        # produced their CSVs (see write_parity_from_stored_inputs and postprocessing_main).
         # Scenario analysis (§4.6) when the setup declared a scenario set.
         context: Optional[EconomicContext] = getattr(simulation_parameters, "economic_context", None)
         scenario_cube = None
         if context is not None and context.scenario_set is not None:
-            from hisim.economics.scenarios import evaluate_cube, export_cube_csv, export_cube_json
             import os
+
+            from hisim.economics.scenarios import evaluate_cube, export_cube_csv, export_cube_json
 
             try:
                 scenario_cube = evaluate_cube(
@@ -1200,11 +1177,7 @@ def compute_lifecycle_costs(
         if generate_report and matrix.results:
             from hisim.economics.plausibility import run_plausibility_checks
             from hisim.economics.report_plots import write_report_plots
-            from hisim.economics.reporting import (
-                render_plausibility_findings,
-                write_cost_summary,
-                write_lifecycle_report,
-            )
+            from hisim.economics.reporting import render_plausibility_findings, write_cost_summary, write_lifecycle_report
 
             # The simulated fraction goes in so the §8.5 extrapolation of a short run, and a
             # heat-cost figure that divides by the rooms' heat alone, appear in the plausibility
@@ -1268,26 +1241,3 @@ def _write_skipped_plots_note(skips: List["SkippedPlot"], result_directory: str)
     with open(path, "w", encoding="utf-8") as file:
         file.write("\n".join(skip.as_line() for skip in skips) + "\n")
     return path
-
-
-def write_parity_from_stored_inputs(simulation_parameters: Any) -> None:
-    """Write the parity report (`cost_parity_report.csv`) after the legacy cost path has written its CSVs.
-
-    A separate step because the engine must read its facts before legacy `get_cost_capex` mutates configs, while the
-    comparison needs the legacy CSVs. The facts are read back from `economic_inputs.json`, which proves they predate
-    the legacy run. Only called when COMPUTE_CAPEX is active. A missing or unreadable `economic_inputs.json` only
-    warns, since the report is diagnostic.
-    """
-    from hisim.economics.serialization import read_inputs
-
-    result_directory = simulation_parameters.result_directory
-    parameters = _resolve_economic_parameters(simulation_parameters)
-    try:
-        inputs = read_inputs(result_directory)
-    except (OSError, KeyError, ValueError) as err:
-        log.warning(f"Parity report skipped: could not read stored economic inputs: {err}")
-        return
-    database = CostDatabase(parameters.cost_database_path)
-    # The price basis year is resolved inside the engine and audit layer; the caller's parameters
-    # are not modified.
-    write_parity_report(inputs, database, parameters, result_directory)

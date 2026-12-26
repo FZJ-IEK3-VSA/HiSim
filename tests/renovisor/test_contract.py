@@ -17,7 +17,6 @@ The contract repository's ``openapi.yaml`` is not vendored (hisim-4p3n).
 import hashlib
 import subprocess
 import sys
-
 from pathlib import Path
 from typing import ClassVar, Tuple
 

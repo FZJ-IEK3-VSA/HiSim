@@ -22,14 +22,7 @@ from hisim.economics.staged_cli import StagedCli, StageMapping
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectError, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    DwellingType,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-)
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.energy_system.executor import run_energy_system
@@ -576,7 +569,7 @@ class TestTheIrishSolarGrant:
                 )
             ])
         facts = {name: ComponentCostFacts(asset_class=ComponentType.PV, size=size, size_unit=Units.KILOWATT) for name, size in sizes.items()}
-        for name, price_in_euro in zip(list(facts), quoted_prices_in_euro):
+        for name, price_in_euro in zip(list(facts), quoted_prices_in_euro, strict=False):
             if price_in_euro is not None:
                 facts[name].purchase_cost_override_in_euro = UncertainValue.exact(price_in_euro)
                 facts[name].override_source = "a quote"

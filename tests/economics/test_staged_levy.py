@@ -10,9 +10,7 @@ from typing import ClassVar, FrozenSet, List, Optional, Sequence, Tuple
 
 import pytest
 
-from hisim.economics.actors import (
-    AllocationContext, DE2024Ruleset, ModernizationLevyOutcome, ModernizationLevyParameters, OwnerOccupierRuleset, RentIncrease,
-)
+from hisim.economics.actors import AllocationContext, DE2024Ruleset, ModernizationLevyOutcome, ModernizationLevyParameters, OwnerOccupierRuleset, RentIncrease
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, SubjectCostFacts
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
@@ -24,7 +22,6 @@ from hisim.economics.staged import Stage, StagedEvaluator, StagedResult
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import brownfield_perspective, device_facts, state_inputs
 
 pytestmark = pytest.mark.base
@@ -191,7 +188,7 @@ class TestTheIncreaseStays:
         """The stage each entry came from: the insulation's until year 4, then the heat pump's."""
         plan = RentedHouse.plan((0, self.WALL), (4, self.PUMP))
         owners = [
-            stage for stage, entry in zip(plan.stage_by_entry, plan.plan.timeline.entries)
+            stage for stage, entry in zip(plan.stage_by_entry, plan.plan.timeline.entries, strict=True)
             if entry.category is CostCategory.MODERNIZATION_LEVY and entry.payer is Actor.TENANT
         ]
         assert owners == [1] * 4 + [2] * 8

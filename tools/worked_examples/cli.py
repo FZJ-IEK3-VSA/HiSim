@@ -27,7 +27,7 @@ class Cli:
 
     Class-scoped because the two suffixes and the two skipped prefixes together *are* the discovery
     convention — an example is a file, with no registry to update — and because the exit codes are a
-    contract with CI: `.github/workflows/worked-examples.yml` fails the job on any non-zero code,
+    contract with CI: `.github/workflows/quality.yml` fails the job on any non-zero code,
     and the three values distinguish "nothing to do", "a YAML drifted" and "a workbook is broken".
     """
 
@@ -149,7 +149,7 @@ def run(root: str, check: bool, list_unreviewed: bool) -> int:
             converted += 1
         except ValidationError as error:
             failures.append(f"{relative}: {error}")
-        except Exception as error:  # noqa: BLE001 - one unconvertible workbook must not hide the rest
+        except Exception as error:  # one unconvertible workbook must not hide the rest
             failures.append(f"{relative}: unexpected {type(error).__name__}: {error}")
 
     if list_unreviewed:

@@ -18,28 +18,14 @@ import pytest
 
 from hisim import hydronics
 from hisim.component import ComponentConnection
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    HeatPumpDhwState,
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    PositionHotWaterStorageInSystemSetup,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
-from hisim.components.simple_water_storage import SimpleHotWaterStorage
-from hisim.components.more_advanced_heat_pump.backup_rod import (
-    BackupHeatingRod,
-    RodAssistedHeating,
-    RodHeatingCircuit,
-)
+from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump
+from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW
 from hisim.components.more_advanced_heat_pump.cycling import PartLoadRating
-from hisim.components.more_advanced_heat_pump.seasonal_cop import (
-    ScopApplication,
-    StandardizedSeasonalCop,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
+from hisim.components.simple_water_storage import SimpleHotWaterStorage
 from hisim.config import SizingContext
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 from hisim.simulationparameters import SimulationParameters

@@ -218,7 +218,7 @@ def rows_of_round(pr_number: int, report: Report, judgements: Sequence[Judgement
     if unknown:
         raise Incomplete(f"the report has no finding {sorted(unknown)}")
     rows = [LensRow(pr_number, report.head, lens, model, 0) for lens, model in report.models.items()]
-    for judgement, lenses in zip(judgements, report.findings):
+    for judgement, lenses in zip(judgements, report.findings, strict=True):
         acted = "yes" if judgement.finding in acted_on else "no"
         rows += [
             LensRow(

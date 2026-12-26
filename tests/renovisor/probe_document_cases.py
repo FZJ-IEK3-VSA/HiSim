@@ -14,10 +14,10 @@ had no night-setback group, no air conditioner and no energy management system w
 battery.
 """
 
-from typing import Any, Dict, List, Set, Tuple
-
 import copy
 import json
+from typing import Any, Dict, List, Set, Tuple
+
 import pytest
 
 from hisim.renovisor.apply import MeasureRegistry
@@ -34,13 +34,8 @@ from hisim.renovisor.capabilities import (
     unlisted_lines,
 )
 from hisim.renovisor.costs import CostField
-
 from hisim.renovisor.kpis import KpiField
-from hisim.renovisor.request import (
-    CatalogueTable,
-    ProblemCode,
-    SemanticChecks,
-)
+from hisim.renovisor.request import CatalogueTable, ProblemCode, SemanticChecks
 from hisim.renovisor.vocabulary import Provenance, ReportStatus
 
 #: The tally of §4.2 as decision D-D leaves it. The frontend side's spec counted 16 / 9 / 7;
@@ -170,7 +165,7 @@ class TestTheDocumentProbes:
             measure_id = str(entry["measure_id"])
             options = CatalogueTable.options_of(measure_id)
             assert [option["name"] for option in entry["options"]] == [option.name for option in options]
-            for option, spec in zip(entry["options"], options):
+            for option, spec in zip(entry["options"], options, strict=True):
                 if spec.values is not None:
                     offered = [value for value in spec.values if (measure_id, spec.name, value) not in refused]
                     assert option["accepted_values"] == offered

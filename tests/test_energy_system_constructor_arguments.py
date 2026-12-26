@@ -34,26 +34,19 @@ cannot decode against.
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List
 
-from dataclasses_json import dataclass_json
-
 import pytest
+from dataclasses_json import dataclass_json
 from pylpg.lpgdata import ChargingStationSets, Households
 
 from hisim import loadtypes as lt
 from hisim.component import Component, SingleTimeStepValues
 from hisim.components.building.config import BuildingConfig
-from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
 from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerControllerConfig
-from hisim.components.controller_l2_ptx_energy_management_system import (
-    PTXControllerConfig,
-    PtxOperationMode,
-)
+from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
+from hisim.components.controller_l2_ptx_energy_management_system import PTXControllerConfig, PtxOperationMode
 from hisim.components.csvloader import CSVLoaderConfig
 from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig
-from hisim.components.lpg_household import (
-    LpgDataAcquisitionMode,
-    LpgHouseholdConfig,
-)
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.components.weather import LocationEnum, WeatherConfig, WeatherDataSourceEnum
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.energy_system import EnergySystemBindingError, EnergySystemErrorId, expand_groups
@@ -587,7 +580,7 @@ def test_a_constructor_whose_parameter_type_names_nothing_is_refused_at_declarat
 
             @constructor
             @classmethod
-            def for_mystery(cls, name: str, x: "Mystery") -> "_TakesAMystery":  # type: ignore[name-defined]  # noqa: F821,E501
+            def for_mystery(cls, name: str, x: "Mystery") -> "_TakesAMystery":  # type: ignore[name-defined]  # noqa: F821
                 """A constructor whose parameter type is under test, not its body."""
                 del x
                 return cls(component_id=ComponentID(name=name))

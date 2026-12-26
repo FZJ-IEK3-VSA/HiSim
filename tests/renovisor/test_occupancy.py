@@ -10,12 +10,7 @@ so these tests keep it working and keep the deferral visible.
 import pytest
 
 from hisim.renovisor.constants import OccupancyMode, PredefinedHousehold
-from hisim.renovisor.occupancy import (
-    HouseholdCatalogue,
-    HouseholdComposition,
-    HouseholdMatcher,
-    HouseholdNameReading,
-)
+from hisim.renovisor.occupancy import HouseholdCatalogue, HouseholdComposition, HouseholdMatcher, HouseholdNameReading
 
 
 @pytest.mark.base

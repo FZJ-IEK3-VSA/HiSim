@@ -19,20 +19,7 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.components.building import solar_gains
 from hisim.components.building.preparation import SolarGainsStep
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    FactContribution,
-    OwnFields,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingLaw,
-    constructor,
-    law,
-    preset,
-    sized_field,
-)
+from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, constructor, law, preset, sized_field
 from hisim.preparation.step import PreparationStep, PreparedKind
 
 
@@ -58,9 +45,7 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
     """
     del ctx
     # Imported here because information.py imports this module; the call is long after both are loaded.
-    from hisim.components.building.information import (  # pylint: disable=import-outside-toplevel
-        BuildingInformation,
-    )
+    from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
 
     cellar_code = BuildingInformation.cellar_code_of(own.value_of("building_code"))
     return BuildingInformation.technical_room_location_of_cellar_code(cellar_code)
@@ -82,8 +67,8 @@ class BuildingConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.building.Building"
 
-    #: How far above the heating set temperature the occupants stop airing in the heating season, in K. Assumed. At the
-    #: set temperature itself the heating would replace what the windows let out.
+    #: How far above the highest heating set temperature of the season the occupants stop airing in the heating season, in K.
+    #: Assumed. At the set temperature itself the heating would replace what the windows let out.
     AIRING_ABOVE_HEATING_IN_KELVIN: ClassVar[float] = 1.0
 
     #: Sizing law of the technical room's location: :func:`_technical_room_location_of_the_tabula_row`, the cellar
@@ -109,7 +94,7 @@ class BuildingConfig(ConfigBase):
     initial_internal_temperature_in_celsius: float = 22.0
     #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
     #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
-    #: whole step. In the heating season they stop at least 1 K above the heating set temperature. 22 °C is the
+    #: whole step. In the heating season they stop at least 1 K above the highest heating set temperature of the season. 22 °C is the
     #: default initial temperature, an estimate.
     window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
@@ -147,17 +132,6 @@ class BuildingConfig(ConfigBase):
     #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), the
     #: windows beside a cooling device and heating-season comfort KPIs still follow ``HeatingSeason``.
     both_set_points_every_step: bool = False
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the building up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     #: Outside design temperature the heating load is computed against, sized from the weather
     #: by the sizing engine. The design condition belongs to the place the building stands in
@@ -206,21 +180,22 @@ class BuildingConfig(ConfigBase):
                 f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
             )
 
-    def aired_temperature_in_celsius(self, is_heating_season: bool, set_heating_temperature_in_celsius: float) -> float:
+    def aired_temperature_in_celsius(self, is_heating_season: bool, heated_up_to_in_celsius: float) -> float:
         """Return the room air temperature the occupants air down to in this step, in °C.
 
         It is the configured closing temperature, and in the heating season at least
-        :attr:`AIRING_ABOVE_HEATING_IN_KELVIN` above the heating set temperature, so that airing never makes the heating
-        run. For example, with a 22 °C closing temperature they air to 22 °C in a house heated to 20 °C, and to 25 °C in
-        one heated to 24 °C.
+        :attr:`AIRING_ABOVE_HEATING_IN_KELVIN` above the temperature the house is heated up to, so that airing never makes
+        the heating run and leaves the heat an energy manager stored in the house. For example, with a 22 °C closing
+        temperature they air to 22 °C in a house heated to 20 °C, and to 25 °C in one heated to 24 °C.
 
         Args:
             is_heating_season: Whether this day belongs to the heating season.
-            set_heating_temperature_in_celsius: The effective heating set temperature of this step, in °C.
+            heated_up_to_in_celsius: The temperature the house is heated up to, in °C
+                (:meth:`~hisim.components.building.state.BuildingState.heated_up_to_in_celsius`).
         """
         if not is_heating_season:
             return self.window_closing_temperature_in_celsius
-        return max(self.window_closing_temperature_in_celsius, set_heating_temperature_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN)
+        return max(self.window_closing_temperature_in_celsius, heated_up_to_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN)
 
     @staticmethod
     def sizing_facts(config: "BuildingConfig", ctx: SizingContext) -> dict:
@@ -245,9 +220,7 @@ class BuildingConfig(ConfigBase):
         del ctx
         # Imported here because information.py imports this module; the call is long after both
         # are loaded.
-        from hisim.components.building.information import (  # pylint: disable=import-outside-toplevel
-            BuildingInformation,
-        )
+        from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
 
         information = BuildingInformation(config=config)
         return {

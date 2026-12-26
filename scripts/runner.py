@@ -42,12 +42,12 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
 try:  # importable both as ``scripts.runner`` (tests) and ``runner`` (CLI from scripts/)
-    from golden_kpis import golden_leaves, renamed_leaves  # type: ignore[import-not-found]
     from golden_horizons import HorizonVocabulary  # type: ignore[import-not-found]
+    from golden_kpis import golden_leaves, renamed_leaves  # type: ignore[import-not-found]
     from golden_matrix import pair_seconds  # type: ignore[import-not-found]
 except ModuleNotFoundError:
-    from scripts.golden_kpis import golden_leaves, renamed_leaves
     from scripts.golden_horizons import HorizonVocabulary
+    from scripts.golden_kpis import golden_leaves, renamed_leaves
     from scripts.golden_matrix import pair_seconds
 
 
@@ -141,10 +141,7 @@ class SetupConfig:
         if not (repo_root / self.path).exists():
             return False
         # Imported here so the pure helpers stay importable without the HiSim execution stack.
-        from hisim.components.lpg_household import (
-            LpgDataAcquisitionMode,
-            LpgHouseholdConfig,
-        )
+        from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
         from hisim.energy_system.assemblies.expansion import expand_imports
         from hisim.energy_system.assemblies.resolver import AssemblyResolver
         from hisim.energy_system.classes import validate_classes
@@ -646,7 +643,7 @@ def run_one(
             kpis=kpis,
             layout_faults=read_layout_faults(Path(result_directory)),
         )
-    except Exception:  # noqa: BLE001 - run_one must never raise
+    except Exception:  # run_one must never raise
         return RunResult(
             setup_id=setup.id,
             parameter_set_id=parameter_set.id,
@@ -701,7 +698,7 @@ def run_modes(
             result = run_one(task.setup, task.parameter_set, task.result_directory, repo_root, mode=task.mode)
             result.duration_s = round(time.monotonic() - started, 1)
             results.append(result)
-    return {mode: [r for t, r in zip(tasks, results) if t.mode == mode] for mode in subdirs}
+    return {mode: [r for t, r in zip(tasks, results, strict=True) if t.mode == mode] for mode in subdirs}
 
 
 def run_all(

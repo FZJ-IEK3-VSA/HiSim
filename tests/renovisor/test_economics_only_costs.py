@@ -7,12 +7,12 @@ parts the house has are tested in ``test_economics_only_house_parts.py``.
 
 import copy
 import math
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
-from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.bridge import EconomicContext
+from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
@@ -21,6 +21,7 @@ from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
+from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
@@ -38,7 +39,7 @@ class House:
     """The mockup house the subjects are sized on: its Building and the areas the Building simulates."""
 
     #: The Building config the translator writes for the mockup, with the facade area it states.
-    BUILDING: Dict[str, Any] = {
+    BUILDING: ClassVar[Dict[str, Any]] = {
         "building_code": "IE.N.SFH.05.Gen.ReEx.001.001",
         "absolute_conditioned_floor_area_in_m2": 140.0,
         "number_of_apartments": 1,
@@ -47,7 +48,7 @@ class House:
     DESIGN_TEMPERATURE_IN_CELSIUS = -3.0
     FLOOR_AREA_IN_M2 = 140.0
     #: A cost band of the request, in euro per m2.
-    BAND = {"min_in_euro_per_m2": 20.0, "max_in_euro_per_m2": 40.0, "source": "materials.yaml measure_costs IE, a test / a band"}
+    BAND: ClassVar = {"min_in_euro_per_m2": 20.0, "max_in_euro_per_m2": 40.0, "source": "materials.yaml measure_costs IE, a test / a band"}
 
     @classmethod
     def envelope(cls) -> SimulatedEnvelope:
@@ -220,7 +221,7 @@ class TestWhatEachMeasureBuys:
     ROOF_AREA_IN_M2 = 152.04
 
     #: Measure -> its options and what they buy: (subject, asset class, size, unit, count, bought once only).
-    PURCHASES: Dict[str, Tuple[Dict[str, Any], List[Tuple[str, ComponentType, float, Units, int, bool]]]] = {
+    PURCHASES: ClassVar[Dict[str, Tuple[Dict[str, Any], List[Tuple[str, ComponentType, float, Units, int, bool]]]]] = {
         "facade_surface": (
             {"finish": "ventilated_facade", "hydrophobic_coating": True},
             [("facade_surface", ComponentType.VENTILATED_FACADE, 173.0, Units.SQUARE_METER, 1, False),
@@ -339,6 +340,16 @@ class TestTheSizeBases:
 
         assert over_attic.size == pytest.approx(plain.size / math.cos(math.radians(30.0)))
         assert over_attic.stated_provenance["size"].origin is ParameterOrigin.CONFIG_OVERRIDE
+
+    def test_a_planned_insulation_of_the_attic_floor_makes_the_unstated_attic_a_cold_one(self) -> None:
+        """The covering is sized as over a stated unheated attic, since only such an attic has a floor to insulate."""
+        covering = {"id": "roof_covering", "options": {"type_of_system": "slate"}}
+        document = request_with(covering, general={"attic": None}).document
+        plain, _assets, _result = built(Request.parse(document))
+        document["package"]["measures"].append(ProbeSet.package("rolled_out_attic_insulation"))
+        with_attic, _assets, _result = built(Request.parse(document))
+
+        assert with_attic["roof_covering"].size == pytest.approx(plain["roof_covering"].size / math.cos(math.radians(30.0)))
 
     def test_a_floor_area_basis_is_the_conditioned_floor_area(self) -> None:
         """Air sealing is priced per m2 of conditioned floor area, the request's field."""

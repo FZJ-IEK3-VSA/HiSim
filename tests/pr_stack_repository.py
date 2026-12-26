@@ -3,11 +3,11 @@
 import json
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Sequence
+from typing import Any, ClassVar, Dict, List, Sequence
 
 from scripts.pr_stack.checkout import Checkout
 from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS
-from scripts.pr_stack.follow import Follower, FollowClient
+from scripts.pr_stack.follow import FollowClient, Follower
 
 
 def ci_checks(conclusion: str = "SUCCESS") -> List[Dict[str, Any]]:
@@ -35,7 +35,7 @@ class Stack:
     third one.
     """
 
-    LINES = [f"line {number}" for number in range(9)]
+    LINES: ClassVar[List[str]] = [f"line {number}" for number in range(9)]
 
     def __init__(self, folder: Path) -> None:
         """Create the repository, its clone and both branches."""

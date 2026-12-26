@@ -71,14 +71,13 @@ import pytest
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
-from hisim.config import ComponentID, SizingContext
 from hisim.components.building import Building, BuildingConfig
 from hisim.components.weather.preparation import WeatherYearSeries
+from hisim.config import ComponentID, SizingContext
 from hisim.preparation.step import PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
-from tests import building_golden_support as golden_support
-from tests import functions_for_testing as fft
+from tests import building_golden_support as golden_support, functions_for_testing as fft
 
 
 class SyntheticDayProfiles:
@@ -699,7 +698,7 @@ class OneDaySnapshot:
                 continue
             differing_timesteps = [
                 timestep
-                for timestep, (expected, actual) in enumerate(zip(expected_vector, actual_vector))
+                for timestep, (expected, actual) in enumerate(zip(expected_vector, actual_vector, strict=True))
                 if not cls.values_match(expected, actual)
             ]
             if not differing_timesteps:

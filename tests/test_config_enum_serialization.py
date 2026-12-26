@@ -23,23 +23,15 @@ import importlib
 import json
 import pkgutil
 import typing
-from typing import Any, Dict, List, Tuple, Type
+from typing import Any, ClassVar, Dict, List, Tuple, Type
 
 import pytest
 
 import hisim.components
-from hisim.config import ConfigBase, SizingContext
-from hisim.components import generic_boiler
-from hisim.components import generic_pv_system
-from hisim.components import heat_distribution_system
+from hisim.components import generic_boiler, generic_pv_system, heat_distribution_system, simple_heat_source, simple_water_storage, weather
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLibConfig,
-    PositionHotWaterStorageInSystemSetup,
-)
-from hisim.components import simple_heat_source
-from hisim.components import simple_water_storage
-from hisim.components import weather
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.config import ConfigBase, SizingContext
 from hisim.loadtypes import HeatDistributionSystemType
 
 
@@ -91,7 +83,7 @@ class ConfigEnumSerializationCases:
     )
 
     #: Config classes owning at least one enum-typed field, with a default factory.
-    CONFIG_FACTORIES: Dict[str, Any] = {
+    CONFIG_FACTORIES: ClassVar[Dict[str, Any]] = {
         "WeatherConfig": lambda: weather.WeatherConfig.preset_aachen("Weather"),
         "PVSystemConfig": lambda: generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem"),
         "GenericBoilerConfig": lambda: (
@@ -316,7 +308,7 @@ def test_no_config_field_is_annotated_with_an_int_valued_enum() -> None:
     for config_class in seen:
         try:
             hints = typing.get_type_hints(config_class)
-        except Exception:  # noqa: BLE001  # unresolvable forward refs are not this test's concern
+        except Exception:  # unresolvable forward refs are not this test's concern
             continue
         for field in dataclasses.fields(config_class):
             for enum_class in enums_in(hints.get(field.name, field.type)):

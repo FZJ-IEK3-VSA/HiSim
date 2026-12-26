@@ -18,10 +18,9 @@ from typing import Optional
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, NameSyntax
+from hisim import component as cp, loadtypes as lt
 from hisim.components import example_component
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, NameSyntax
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.model import NameRules
 from hisim.simulationparameters import SimulationParameters

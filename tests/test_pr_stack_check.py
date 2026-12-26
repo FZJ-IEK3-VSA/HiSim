@@ -6,13 +6,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Sequence, Set
+from typing import Any, Callable, ClassVar, Dict, List, Sequence, Set
 
 import pytest
 
 from scripts.pr_stack import check
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.check import Branch, Checks, CheckClient, PullRequestText, TextRules, Tools, check_branch
+from scripts.pr_stack.check import Branch, CheckClient, Checks, PullRequestText, TextRules, Tools, check_branch
 from scripts.pr_stack.follow import Checkout
 
 pytestmark = pytest.mark.base
@@ -114,7 +114,7 @@ class TestTheTexts:
 class TestWhichChecksRun:
     """The files a branch changes decide."""
 
-    ALWAYS = ["commit messages", "release history"]
+    ALWAYS: ClassVar = ["commit messages", "release history"]
 
     def test_a_text_change_gets_the_text_rules_only(self, tmp_path: Path) -> None:
         """No linter reads a specification."""

@@ -41,8 +41,8 @@ Execution flow
 2. **Exports** -- the result ``DataFrame`` is written to CSV and/or Pickle.
 3. **Network charts** -- system/connection diagrams showing how component outputs feed
    into inputs are produced.
-4. **Costs and KPIs** -- lifecycle costs, OPEX, CAPEX, and key-performance-indicator
-   computations run and write their exports and KPI collections.
+4. **Costs and KPIs** -- lifecycle costs and key-performance-indicator computations run
+   and write their exports and KPI collections.
 5. **Scenario evaluation** -- pyam-style output preparation for scenario evaluation.
 6. **JSON output** -- the KPIs are written to ``all_kpis.json``.
 7. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
@@ -51,21 +51,20 @@ Execution flow
    and never fail the run.
 """
 from __future__ import annotations
+
 import importlib
 import json
-
 import os
 import pickle
 import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import Any, ClassVar, FrozenSet, Optional, List, Dict, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Tuple
 
 import pandas as pd
 
-from hisim import log
-from hisim import utils
+from hisim import log, utils
 from hisim.components.weather import Weather
 from hisim.postprocessing.chart_selection import ChartSelection
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
@@ -144,7 +143,7 @@ class LifecycleCostEngineError(RuntimeError):
     """The lifecycle cost engine failed in a run that cannot finish without its answer.
 
     Raised only when the run asked for it (`SimulationParameters.require_lifecycle_costs`); a
-    plain simulation logs the engine's failure and keeps its legacy outputs. The message names the
+    plain simulation logs the engine's failure and keeps every other result. The message names the
     engine's own error by type and text, because the caller shows it as the job's error message.
     """
 
@@ -168,7 +167,7 @@ class PostProcessor:
     :class:`~hisim.postprocessingoptions.PostProcessingOptions` members; all output files
     are written into ``ppdt.simulation_parameters.result_directory``. See :meth:`run` for
     the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
-    scenario-evaluation CSVs, and KPI JSON files).
+    scenario-evaluation CSVs, KPI JSON files, lifecycle costs and the energy balance).
     """
 
     #: The options that draw charts of single outputs in every run, however long it is.
@@ -189,7 +188,7 @@ class PostProcessor:
 
     @staticmethod
     def draws_the_special_single_day(ppdt: PostProcessingDataTransfer) -> bool:
-        """Return whether the run gets the charts for debugging: they are asked for and it is one day in steps of one minute."""
+        """Return whether the run gets the charts for debugging: they are asked for and it has the 1440 steps of one day in minutes."""
         return PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY in ppdt.post_processing_options and len(ppdt.results) == 1440
 
     @classmethod
@@ -218,10 +217,10 @@ class PostProcessor:
         self.dirname = dirname
 
     def compute_lifecycle_costs(self, ppdt: PostProcessingDataTransfer, energy_balance: "EnergyBalanceReport") -> None:
-        """Runs the parallel lifecycle cost engine and decides what its failure means (roadmap/cost_spec.md §10).
+        """Runs the lifecycle cost engine and decides what its failure means (roadmap/cost_spec.md §10).
 
-        A `CostDataError` always fails postprocessing. Any other failure is logged and the legacy
-        outputs are written as always, unless the run declared that it cannot finish without the
+        A `CostDataError` always fails postprocessing. Any other failure is logged and every
+        other result is written, unless the run declared that it cannot finish without the
         engine's answer (`SimulationParameters.require_lifecycle_costs`, which a RenoVisor
         calculation does): then the failure is re-raised as a `LifecycleCostEngineError` naming it.
         The engine receives the energy of every declared port from the run's energy balance, computed
@@ -234,7 +233,7 @@ class PostProcessor:
         Raises:
             LifecycleCostEngineError: When the engine failed and the run requires its answer.
         """
-        log.information("Computing lifecycle costs (parallel cost engine).")
+        log.information("Computing lifecycle costs.")
         start = timer()
         try:
             compute_lifecycle_costs = _load_attribute("hisim.economics.bridge", "compute_lifecycle_costs")
@@ -256,7 +255,7 @@ class PostProcessor:
             # failed run rather than a log line: a CostDataError — and hence the D7
             # UnresolvableSubjectsError raised for an undeclared or otherwise undescribable
             # component (roadmap/cost_spec.md §9.2, §8) — propagates and fails postprocessing.
-            # Everything else is an accident in the parallel engine and must still not cost a
+            # Everything else is an accident in the engine and must still not cost a
             # user their simulation results, so it stays a logged error. What that leniency
             # must not do is leave a *partial* cost export set behind for a later reader to
             # take as complete, and it does not: `compute_lifecycle_costs` removes the files it
@@ -268,14 +267,14 @@ class PostProcessor:
                 # The caller's answer is the money (SimulationParameters.require_lifecycle_costs):
                 # a run without it is a failed run, and its error names the engine's own.
                 raise LifecycleCostEngineError(err) from err
-            log.error(f"Lifecycle cost engine failed (legacy outputs are unaffected): {err}")
+            log.error(f"Lifecycle cost engine failed (every other result is written): {err}")
         end = timer()
         duration = end - start
         log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
 
     @utils.measure_execution_time
     @utils.measure_memory_leak
-    def run(self, ppdt: PostProcessingDataTransfer) -> None:  # noqa: MC0001
+    def run(self, ppdt: PostProcessingDataTransfer) -> None:
         """Run every enabled post-processing step for a finished simulation.
 
         This is the primary entry point of the post-processing stage, called by
@@ -286,7 +285,8 @@ class PostProcessor:
         taken as given; no environment variable narrows it. Depending on the
         enabled options, this method writes files into
         ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports,
-        scenario-evaluation outputs, and KPI JSON files),
+        scenario-evaluation outputs, KPI JSON files, and on request the lifecycle costs and the energy balance, which
+        is judged in every run),
         generates plot images (line, carpet,
         single-day, monthly bar, and network charts), and may open the result directory in
         the system file explorer.
@@ -392,39 +392,11 @@ class PostProcessor:
             end = timer()
             duration = end - start
             log.information("Computing network charts took " + f"{duration:1.2f}s.")
-        # Parallel lifecycle cost engine (roadmap/cost_spec.md §10): strictly additive, writes only new
-        # files. It runs BEFORE the legacy COMPUTE_OPEX/COMPUTE_CAPEX blocks because the legacy
-        # get_cost_capex mutates component configs as a side effect (overwrite_config_values...)
-        # and would contaminate the facts the new engine reads (§10.0 rule 4). The parity
-        # report, which needs the legacy CSVs, is written in a second block further down.
+        # Lifecycle cost engine (roadmap/cost_spec.md): opt-in via COMPUTE_LIFECYCLE_COSTS.
         # LIFECYCLE_COST_REPORT and LIFECYCLE_COST_AUDIT_HEATMAP imply the computation and add files.
         if PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options):
             self.compute_lifecycle_costs(ppdt, energy_balance)
 
-        if PostProcessingOptions.COMPUTE_OPEX in ppdt.post_processing_options:
-            log.information(
-                "Computing operational costs and C02 emissions produced in operation."
-            )
-            start = timer()
-            self.compute_opex_costs(ppdt, building_objects_in_district_list)
-            end = timer()
-            duration = end - start
-            log.information(
-                "Computing operational costs and C02 emissions produced in operation took "
-                + f"{duration:1.2f}s."
-            )
-        if PostProcessingOptions.COMPUTE_CAPEX in ppdt.post_processing_options:
-            log.information(
-                "Computing investment costs and C02 emissions from production of devices."
-            )
-            start = timer()
-            self.compute_capex_costs(ppdt, building_objects_in_district_list)
-            end = timer()
-            duration = end - start
-            log.information(
-                "Computing investment costs and C02 emissions from production of devices took "
-                + f"{duration:1.2f}s."
-            )
         if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
             log.information("Computing KPIs.")
             start = timer()
@@ -432,21 +404,6 @@ class PostProcessor:
             end = timer()
             duration = end - start
             log.information("Computing KPIs took " + f"{duration:1.2f}s.")
-
-        # Shadow-mode parity (roadmap/cost_spec.md §9.7): compares the legacy CSVs written above
-        # (read-only) against the facts the lifecycle engine captured BEFORE the legacy path
-        # ran, so legacy config mutation cannot fake agreement.
-        if (
-            PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options)
-            and PostProcessingOptions.COMPUTE_CAPEX in ppdt.post_processing_options
-        ):
-            try:
-                write_parity_from_stored_inputs = _load_attribute(
-                    "hisim.economics.bridge", "write_parity_from_stored_inputs"
-                )
-                write_parity_from_stored_inputs(simulation_parameters=ppdt.simulation_parameters)
-            except Exception as err:  # pylint: disable=broad-except
-                log.error(f"Lifecycle cost parity report failed (legacy outputs are unaffected): {err}")
 
         if self.draws_the_special_single_day(ppdt):
             log.information("Making special single day plots for a single day calculation for testing.")
@@ -768,40 +725,6 @@ class PostProcessor:
         ppdt.kpi_collection_dict = kpi_data_class.kpi_collection_dict_sorted
         return ppdt
 
-    def compute_opex_costs(
-        self,
-        ppdt: PostProcessingDataTransfer,
-        building_objects_in_district_list: list,
-    ) -> None:
-        """Computes OPEX costs and operational CO2-emissions and writes them to CSV."""
-        opex_calculation = _load_attribute(
-            "hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation",
-            "opex_calculation",
-        )
-        opex_calculation(
-            components=ppdt.wrapped_components,
-            all_outputs=ppdt.all_outputs,
-            postprocessing_results=ppdt.results,
-            simulation_parameters=ppdt.simulation_parameters,
-            building_objects_in_district_list=building_objects_in_district_list,
-        )
-
-    def compute_capex_costs(
-        self,
-        ppdt: PostProcessingDataTransfer,
-        building_objects_in_district_list: list,
-    ) -> None:
-        """Computes CAPEX costs and CO2-emissions for production of devices and writes them to CSV."""
-        capex_calculation = _load_attribute(
-            "hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation",
-            "capex_calculation",
-        )
-        capex_calculation(
-            components=ppdt.wrapped_components,
-            simulation_parameters=ppdt.simulation_parameters,
-            building_objects_in_district_list=building_objects_in_district_list,
-        )
-
     def open_dir_in_file_explorer(self, ppdt: PostProcessingDataTransfer) -> None:
         """Opens files in given path.
 
@@ -809,7 +732,7 @@ class PostProcessor:
         xdg-open will be available on any unix client running X.
         """
         if sys.platform == "win32":
-            os.startfile(os.path.realpath(ppdt.simulation_parameters.result_directory))  # noqa: B606
+            os.startfile(os.path.realpath(ppdt.simulation_parameters.result_directory))
         else:
             log.information("Not on Windows. Can't open explorer.")
 
@@ -1121,7 +1044,7 @@ class PostProcessor:
         """Collects the building objects that results are aggregated per.
 
         Every component carries its building in its structured identity, and postprocessing
-        groups KPIs, OPEX and CAPEX per building object. Components that carry no building of
+        groups KPIs per building object. Components that carry no building of
         their own (the normal case in a single-building simulation) are grouped under
         ``ComponentID.DEFAULT_BUILDING_LABEL``, which keeps the group key identical to the
         decorative default building name that every configuration used to carry.

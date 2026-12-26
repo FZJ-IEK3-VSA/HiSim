@@ -36,13 +36,7 @@ from hisim import loadtypes as lt
 from hisim.config.contributions import declared_facts_of
 from hisim.config.presets import presets_of
 from hisim.config.sizing import declared_field_unit
-from hisim.energy_system.assemblies.model import (
-    AssemblyFile,
-    ConstraintKind,
-    MemberTemplate,
-    MonotoneDeclaration,
-    ParameterType,
-)
+from hisim.energy_system.assemblies.model import AssemblyFile, ConstraintKind, MemberTemplate, MonotoneDeclaration, ParameterType
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import ResolvedAssembly
 from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemImportsError, ImportRefusal

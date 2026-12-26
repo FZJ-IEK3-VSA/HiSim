@@ -56,11 +56,7 @@ if TYPE_CHECKING:
     # For the type checker only. It follows imports, not module-level ``__getattr__``, so without these
     # every ``weather.Weather`` in the code base would be typed ``Any`` and no annotation on it would
     # mean anything. At runtime the names below resolve through ``__getattr__``; nothing is imported here.
-    from hisim.components.weather.calculation import (
-        WeatherDataSourceEnum,
-        calculate_direct_normal_irradiance_in_watt_per_square_meter,
-        get_coordinates,
-    )
+    from hisim.components.weather.calculation import WeatherDataSourceEnum, calculate_direct_normal_irradiance_in_watt_per_square_meter, get_coordinates
     from hisim.components.weather.config import LocationEnum, WeatherConfig
     from hisim.components.weather.weather import Weather
 

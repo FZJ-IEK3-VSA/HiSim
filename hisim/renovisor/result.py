@@ -52,15 +52,15 @@ from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage
 from hisim.renovisor.costs import CostBuilder
-from hisim.renovisor.kpis import KpiBuilder, KpiDocument, LifecycleCo2
-from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
-from hisim.renovisor.request import House, Request
 from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.kpis import KpiBuilder, KpiDocument, LifecycleCo2
+from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
+from hisim.renovisor.provenance import MissingField, Period
+from hisim.renovisor.request import House, Request
+from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.translate import TranslatedSystem
-from hisim.renovisor.provenance import MissingField, Period
-from hisim.renovisor.result_inputs import ResultInputs
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -351,9 +351,7 @@ class ResultBuilder:
         """Return the country code the dwelling is in, as the request stated it.
 
         It is ``location.country``, which is what selects the cost engine's data files and the
-        subsidy catalogue. The simulation parameters' ``country`` is a different thing -- the
-        country whose legacy emission and price factors the KPI path uses -- and the two are
-        read separately on purpose.
+        subsidy catalogue.
 
         Returns:
             The country code.

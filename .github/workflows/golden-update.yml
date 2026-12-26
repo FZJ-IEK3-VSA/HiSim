@@ -189,7 +189,7 @@ jobs:
   lpg-profile-cap:
     name: lpg-profile-cap
     needs: [discover, update]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     steps:
       - uses: actions/checkout@v7

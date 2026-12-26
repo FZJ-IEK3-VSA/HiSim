@@ -7,31 +7,24 @@ hot-water controller publishes whether its charge would run without the raise. T
 hand-stepped heat pump and hand-stepped controllers.
 """
 
-from typing import Dict, List
+from typing import ClassVar, Dict, List
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.backup_rod import RodHeatingCircuit
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    PositionHotWaterStorageInSystemSetup,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.part_load import StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
-from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
 from tests.test_heat_pump_flow_booking import SingleStep
 
@@ -247,7 +240,7 @@ class SpaceHeatingControllerPasses:
     #: The inputs of a pass unless a test names others: a 35 °C supply temperature in the heating season, the buffer
     #: starting at 29 °C, 6 K below the 35 °C switch-on point, and a buffer that a whole step of the heat pump would end at
     #: 38 °C and would end at 30 °C without it.
-    VALUES: Dict[str, float] = {
+    VALUES: ClassVar[Dict[str, float]] = {
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput: 29.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SpaceHeatingSupplyTemperatureSetInCelsius: 35.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.HeatingSeason: 1.0,

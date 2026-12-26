@@ -2,34 +2,33 @@
 
 It iterates over all components in each timestep until convergence and loops over all time steps.
 """
-import os
 import datetime
 import enum
 import math
+import os
+import time
 from dataclasses import dataclass
 from typing import AbstractSet, Any, Callable, ClassVar, Dict, FrozenSet, List, Optional, Sequence, Tuple, Type, Union
-import time
+
 import numpy as np
 import pandas as pd
 
-from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.component_wrapper import ComponentWrapper
-from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
 import hisim.component as cp
 import hisim.dynamic_component as dcp
-from hisim import log
-from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-from hisim import postprocessingoptions
+from hisim import log, postprocessingoptions, utils
+from hisim.component_wrapper import ComponentWrapper
+from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
 from hisim.loadtypes import OutputAggregation
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProvider
-from hisim.write_guard import CalculationDirectories
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
+from hisim.simulationparameters import SimulationParameters
+from hisim.write_guard import CalculationDirectories
 
 
 class ProgressEvent(enum.Enum):

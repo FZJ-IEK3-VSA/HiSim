@@ -10,7 +10,7 @@ the requirement of the binding rules of the configured file, the warning of a fa
 outcome.
 """
 
-from typing import Dict, Type
+from typing import ClassVar, Dict, Type
 
 import pytest
 
@@ -65,7 +65,7 @@ class Failures:
     """Configured files whose sizing failed with a message of the kernel's phrasing, for the rules that read only the message."""
 
     #: The kernel's message of each condition that a small file does not provoke, by the rule that refuses it.
-    MESSAGES: Dict[Type[SizingRule], str] = {
+    MESSAGES: ClassVar[Dict[Type[SizingRule], str]] = {
         FactNotNull: "'maximal_thermal_power_in_watt' provided as null by 'provider' (feature off); 'consumer' cannot size from it.",
         NoFieldCycle: "_CyclicConfig: fields first and second read each other via Self",
         OneReadShape: (
@@ -93,7 +93,7 @@ class Failures:
 class Provoked:
     """The files whose sizing the real kernel refuses, by the rule that refuses it."""
 
-    FILES: Dict[Type[SizingRule], str] = {
+    FILES: ClassVar[Dict[Type[SizingRule], str]] = {
         FactProvided: Entries.BOILER,
         ProviderUnambiguous: Entries.WEATHER + Entries.building("house_a") + Entries.building("house_b") + Entries.BOILER,
         SourceIsAProvider: (

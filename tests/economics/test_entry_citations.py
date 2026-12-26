@@ -28,7 +28,6 @@ from hisim.economics.results import LifecycleCostResult
 from hisim.economics.tariffs import FeedIn, FeedInKind
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
-
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
 from tests.test_economics_stated_provenance import _flat_contract
 from tests.test_economics_unrecorded_reads import _gas_inputs, _heat_pump, _resolve
@@ -41,7 +40,7 @@ class Ids:
 
     #: One id per input: 100 for the price, 101 for the installation, and so on in `CostingInput` order; none for the share
     #: of a purchase beside another one, which a purchase at its whole price does not have.
-    OF_INPUT: Dict[CostingInput, Tuple[int, ...]] = {
+    OF_INPUT: ClassVar[Dict[CostingInput, Tuple[int, ...]]] = {
         kind: (100 + index,) for index, kind in enumerate(CostingInput) if kind is not CostingInput.PURCHASE_SHARE
     }
     #: The asset rate (investment escalation) and the general rate.

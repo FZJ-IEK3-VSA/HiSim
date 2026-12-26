@@ -9,24 +9,15 @@ import pandas as pd
 import pytest
 
 import hisim.simulator as sim
-from hisim.components import lpg_household
-from hisim.components import weather
-from hisim.components import (
-    building,
-    electricity_meter,
-    generic_pv_system,
-    idealized_electric_heater,
-)
-from hisim import utils, loadtypes
+from hisim import loadtypes, log, utils
+from hisim.components import building, electricity_meter, generic_pv_system, idealized_electric_heater, lpg_household, weather
 from hisim.config import SizingContext
-from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.simulator import SimulationParameters
-from hisim import log
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
-
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_electricity_meter.py"

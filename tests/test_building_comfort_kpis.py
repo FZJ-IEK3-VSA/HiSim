@@ -26,8 +26,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.building.building import Building, HeatingSeasonComfort, degree_hours_above, degree_hours_below
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import ComponentID

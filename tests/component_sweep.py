@@ -25,11 +25,11 @@ from pylpg.lpgdata import ChargingStationSets
 import hisim.components
 from hisim import loadtypes as lt
 from hisim.component import Component
+from hisim.components.car_driving import CarDrivingConfig
 from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
 from hisim.components.controller_l2_ptx_energy_management_system import PTXControllerConfig, PtxOperationMode
 from hisim.components.csvloader import CSVLoaderConfig
 from hisim.components.fuel_meter import FuelMeterConfig
-from hisim.components.car_driving import CarDrivingConfig
 from hisim.components.generic_boiler import GenericBoilerControllerConfig
 from hisim.components.generic_district_heating import DistrictHeatingConfig, DistrictHeatingControllerConfig
 from hisim.components.generic_electric_heating import ElectricHeatingConfig, ElectricHeatingControllerConfig
@@ -40,8 +40,8 @@ from hisim.components.tariff_provider import TariffProviderConfig
 from hisim.config import ComponentID, ConfigBase, auto_fields, presets_of
 from hisim.config.context import SizingContext
 from hisim.config.sizing import resolve_config
-from hisim.simulationparameters import SimulationParameters
 from hisim.loadtypes import HeatDistributionSystemType
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclasses.dataclass(frozen=True)

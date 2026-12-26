@@ -38,13 +38,7 @@ from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemRecordError
 from hisim.energy_system.metadata import RunMetadata
-from hisim.energy_system.model import (
-    AnySizingSource,
-    ComponentEntry,
-    EnergySystemFile,
-    Group,
-    SourceReference,
-)
+from hisim.energy_system.model import AnySizingSource, ComponentEntry, EnergySystemFile, Group, SourceReference
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
@@ -425,7 +419,7 @@ def verify_rerun(built: "BuiltEnergySystem", record: EnergySystemFile) -> None:
     Raises:
         EnergySystemRecordError: ``EF-61`` when a field was sized or the two records disagree.
     """
-    from hisim.energy_system.loader import dump_energy_system  # noqa: PLC0415
+    from hisim.energy_system.loader import dump_energy_system
 
     for name, config in built.configured.configs:
         sized = getattr(config, "sizing_record", ()) or ()
@@ -470,7 +464,7 @@ def _first_difference(before: str, after: str) -> str:
         A one-line rendering naming the line number and both sides.
     """
     given, produced = before.splitlines(), after.splitlines()
-    for number, (left, right) in enumerate(zip(given, produced), start=1):
+    for number, (left, right) in enumerate(zip(given, produced, strict=False), start=1):
         if left != right:
             return f"{number}: given {left!r}, produced {right!r}"
     longer = produced if len(produced) > len(given) else given

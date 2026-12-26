@@ -1,7 +1,6 @@
 python_sources(
     sources=["*.py", "!tariff_provider.py"],
     overrides={
-        "configuration.py": {"dependencies": ["hisim/inputs:costs_and_emissions"]},
         "generic_fuel_cell.py": {"dependencies": ["hisim/inputs:root_data"]},
         "generic_electrolyzer_h2.py": {"dependencies": ["hisim/inputs:root_data"]},
         "generic_electrolyzer_and_h2_storage.py": {"dependencies": ["hisim/inputs:root_data"]},

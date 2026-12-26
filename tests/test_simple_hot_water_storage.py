@@ -1,12 +1,12 @@
 """Test for simple hot water storage."""
 
-import pytest
 import numpy as np
-from hisim import component as cp
+import pytest
+
+from hisim import component as cp, loadtypes as lt
 from hisim.components import simple_water_storage
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, auto_fields
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 
@@ -71,11 +71,6 @@ def simulate_simple_water_storage(sec_per_timesteps: int, factor_for_water_stora
         heat_exchanger_is_present=False,
         position_hot_water_storage_in_system=simple_water_storage.PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE,
         sizing_option=simple_water_storage.HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM,
-        device_co2_footprint_in_kg=100,
-        investment_costs_in_euro=volume_heating_water_storage_in_liter * 14.51,
-        lifetime_in_years=100,
-        maintenance_costs_in_euro_per_year=0.0,
-        subsidy_as_percentage_of_investment_costs=0.0,
         installation_location=lt.InstallationLocation.UNHEATED_SPACE,
     )
     my_simple_heat_water_storage = simple_water_storage.SimpleHotWaterStorage(
@@ -358,11 +353,6 @@ def test_the_buffer_preset_pins_the_vessel_and_leaves_the_volume_open() -> None:
         config.sizing_option
         == simple_water_storage.HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM
     )
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
     assert set(auto_fields(config)) == {"volume_heating_water_storage_in_liter", "installation_location"}
 
 
@@ -419,19 +409,13 @@ def test_the_dhw_volume_law_sizes_one_apartment_for_a_building_that_reports_none
 def test_the_dhw_preset_pins_the_losses_and_leaves_the_volume_open() -> None:
     """Test that the DHW preset fixes the vessel's constants and nothing else.
 
-    What the preset states is how much heat the tank loses to its surroundings and that its
-    capex is looked up rather than stated; what it deliberately does not state is how large the
+    What the preset states is how much heat the tank loses to its surroundings; what it deliberately does not state is how large the
     tank is. The volume stays unresolved until a sizing context supplies the apartment count.
     """
     config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage")
 
     assert config.component_id == ComponentID(name="DHWStorage")
     assert config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin == 0.36
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
     assert set(auto_fields(config)) == {"volume_heating_water_storage_in_liter", "installation_location"}
 
 

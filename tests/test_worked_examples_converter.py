@@ -31,7 +31,7 @@ The tool is imported by its dotted path like any other module. It used to be loa
 `importlib.util.spec_from_file_location` because `tools/` was not a package; it is one now, which
 is what also lets `tests/test_worked_examples.py` share the tool's fingerprint protocol instead of
 re-implementing it. The dependency runs test → tool only: the tool must not import `hisim`, so it
-can run in the bare CI job of `.github/workflows/worked-examples.yml`, while a test may import
+can run in the CI job of `.github/workflows/quality.yml`, while a test may import
 anything.
 """
 
@@ -42,12 +42,7 @@ import pytest
 from openpyxl import Workbook
 from openpyxl.formula.tokenizer import Tokenizer
 
-from tools.worked_examples.arithmetic import (
-    arithmetic_expression,
-    cross_check_arithmetic,
-    evaluate_arithmetic,
-    is_pure_arithmetic,
-)
+from tools.worked_examples.arithmetic import arithmetic_expression, cross_check_arithmetic, evaluate_arithmetic, is_pure_arithmetic
 from tools.worked_examples.attestation import EnforcementMode, read_enforcement_mode
 from tools.worked_examples.cli import find_workbooks, main
 from tools.worked_examples.emitter import decimals_for_tolerance, format_tolerance
@@ -347,7 +342,7 @@ class TestEnforcementSwitch:
 class TestCommandLineModes:
     """The three run modes, on the committed library and on a deliberately broken tree.
 
-    `--check` is the exact command `.github/workflows/worked-examples.yml` runs, and
+    `--check` is the exact command `.github/workflows/quality.yml` runs, and
     `--list-unreviewed` is the tool the coming attestation round needs; neither had a test, and the
     review flagged the second as a caller-less flag. Both are read-only, so they run against the
     real fixtures.

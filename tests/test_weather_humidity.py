@@ -27,7 +27,6 @@ from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import RelativeHumidity, WeatherDataSourceEnum, WeatherSeriesInputs
 from hisim.simulationparameters import SimulationParameters
-
 from tests import functions_for_testing as fft
 from tests.test_window_offset import write_era5_file
 

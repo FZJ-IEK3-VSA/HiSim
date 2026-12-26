@@ -25,7 +25,6 @@ from hisim.economics.staged_record import EconomicsStageRecord, StageCatalogue
 from hisim.economics.subsidies import BenefitKind, PayoutKind, ShareBenefit, SubsidyCatalog
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan, always_eligible_scheme, inventory_register, state_inputs, synthetic_catalog, write_database
 
 pytestmark = pytest.mark.base
@@ -207,7 +206,7 @@ class TestTheNames:
         names = ExchangedSubjects.names_by_stage(stages)
 
         assert names == ({}, {})
-        assert all(new is old for new, old in zip(ExchangedSubjects.in_stages(stages, names), stages))
+        assert all(new is old for new, old in zip(ExchangedSubjects.in_stages(stages, names), stages, strict=True))
 
     def test_every_field_that_names_a_subject_is_renamed(self) -> None:
         """The energy, the source, a register entry bound to the boiler and a finish priced beside it all follow the new name."""

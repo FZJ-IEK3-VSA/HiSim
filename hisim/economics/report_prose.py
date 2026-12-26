@@ -11,7 +11,7 @@ and the PNG plots both print.
 import html
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import ClassVar, Dict, List, Optional, Tuple
 
 # The view layer, for the two shared captions at the foot of this module. `views` is on the
 # presentation layer's allowed surface (`tests/test_economics_import_lint.py`).
@@ -46,7 +46,7 @@ class ReportProse:
     PRIMER_SECTION_NAME = "How to read this report"
     LEDGER_HEATMAP_SECTION_NAME = "Ledger heatmap"
 
-    SECTIONS: Dict[str, SectionProse] = {
+    SECTIONS: ClassVar[Dict[str, SectionProse]] = {
         "How to read this report": SectionProse(
             shows=(
                 "This report prices a simulated building over an observation period of several decades: every "
@@ -1839,7 +1839,7 @@ class ReportProse:
     #: The one-sentence lead-in of each story chapter, keyed by the chapter names
     #: `ReportChapters` publishes. A chapter has no chart, so it gets one sentence, not the four
     #: parts of `SectionProse`.
-    CHAPTER_INTROS: Dict[str, str] = {
+    CHAPTER_INTROS: ClassVar[Dict[str, str]] = {
         "The building": (
             "What the technology costs and does, before asking whose money it is: the priced inputs, the "
             "flows over the years, the energy physics, the emissions, and where the uncertainty sits. "

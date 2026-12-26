@@ -112,7 +112,7 @@ class DesignCoolingLoad(BuildingRcNetwork):
         rise_in_kelvin_per_watt = self.indoor_air_response_in_kelvin_per_watt(ventilation_in_watt_per_kelvin)
         mass_temperature_in_celsius = set_point_in_celsius
         load_in_watt = np.zeros(len(year.temperature_outside_in_celsius))
-        hours = zip(year.temperature_outside_in_celsius.tolist(), year.solar_gains_in_watt.tolist())
+        hours = zip(year.temperature_outside_in_celsius.tolist(), year.solar_gains_in_watt.tolist(), strict=True)
         for hour, (temperature_outside_in_celsius, solar_gains_in_watt) in enumerate(hours):
             state = (internal_gains_in_watt, solar_gains_in_watt, temperature_outside_in_celsius, mass_temperature_in_celsius)
             step = self.calc_crank_nicolson(*state, 0.0, ventilation_in_watt_per_kelvin)

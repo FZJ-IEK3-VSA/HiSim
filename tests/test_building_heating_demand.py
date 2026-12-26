@@ -4,22 +4,16 @@ The aim is to compare the calculated heat demand in the building module with the
 """
 from pathlib import Path
 from typing import Optional
-import pytest
 
 import numpy as np
+import pytest
 
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import lpg_household
-from hisim.components import weather
-from hisim.components import building
-from hisim.components import idealized_electric_heater
-from hisim.components import room_thermostat
-from hisim.components import electricity_meter
-from hisim import log
-from hisim import utils
+from hisim import log, utils
+from hisim.components import building, electricity_meter, idealized_electric_heater, lpg_household, room_thermostat, weather
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
 

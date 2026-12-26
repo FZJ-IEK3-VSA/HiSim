@@ -1,10 +1,10 @@
 """Shared runner and assertions for the hot-water tank (DHW chain) twin tests."""
 
+import json
+import re
 from collections import Counter
 from functools import cache
-import json
 from pathlib import Path
-import re
 from typing import ClassVar, Dict, List, Tuple
 
 import numpy as np

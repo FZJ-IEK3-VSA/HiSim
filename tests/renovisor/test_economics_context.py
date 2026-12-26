@@ -16,30 +16,17 @@ import dataclasses
 import json
 import os
 import types
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, ClassVar, Dict, Optional, Tuple
 
 import pytest
 
 from hisim.economics import bridge
+from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.adapter import FactsExtractors
 from hisim.economics.facts import ComponentCostFacts, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.serialization import (
-    asset_from_json,
-    asset_to_json,
-    subsidy_context_from_json,
-    subsidy_context_to_json,
-)
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
-from hisim.loadtypes import ComponentType, Units
-from hisim.simulationparameters import SimulationParameters
-from hisim.renovisor.apply import MeasureRegistry, apply
-from hisim.renovisor.constants import AnywayShareByPlacement, Placement
-from hisim.renovisor.composer import GeneratorBlueprints
-from hisim.renovisor.contract import ContractFiles
+from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -52,6 +39,13 @@ from hisim.economics.subsidies import (
     SubsidyPackageContext,
     assess_schemes,
 )
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import UncertainValue
+from hisim.loadtypes import ComponentType, Units
+from hisim.renovisor.apply import MeasureRegistry, apply
+from hisim.renovisor.composer import GeneratorBlueprints
+from hisim.renovisor.constants import AnywayShareByPlacement, Placement
+from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import (
     DeviceAssets,
     DwellingTypes,
@@ -69,10 +63,10 @@ from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
-from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.translate import Targets, Translator
+from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
-
+from hisim.simulationparameters import SimulationParameters
 from tests.renovisor.test_economics_only_costs import acting_on
 
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
@@ -656,7 +650,7 @@ class TestTheEnvelopeInstallationYears:
     """
 
     #: A valid window replacement, as the catalogue requires its options.
-    WINDOW_REPLACEMENT: Dict[str, Any] = {
+    WINDOW_REPLACEMENT: ClassVar[Dict[str, Any]] = {
         "id": "windows",
         "options": {"glazing_panes": 3, "frame_material": "wood", "low_emissivity_coating": True},
     }
@@ -1745,17 +1739,11 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
         """
         # pylint: disable=import-outside-toplevel
         from hisim.economics.parameters import EconomicParameters
-        from hisim.renovisor.request import CatalogueTable
-        from hisim.economics.staged_cli import StagedCli
         from hisim.economics.staged import StagedEvaluator
+        from hisim.economics.staged_cli import StagedCli
         from hisim.economics.staged_document import StagedDocument
-        from tests.economics.synthetic_stages import (
-            SyntheticPlan,
-            baseline_stage,
-            brownfield_perspective,
-            envelope_stage,
-            write_database,
-        )
+        from hisim.renovisor.request import CatalogueTable
+        from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, write_database
 
         document = _mockup()
         del next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]
@@ -1881,7 +1869,7 @@ class FabricPlan:
     """
 
     #: One area per element, so each has a register row (the mockup itself states only the facade's).
-    AREAS: Dict[str, float] = {
+    AREAS: ClassVar[Dict[str, float]] = {
         "facade_area_in_m2": 140.0,
         "roof_area_in_m2": 90.0,
         "floor_area_in_m2": 80.0,
@@ -1890,7 +1878,7 @@ class FabricPlan:
     }
 
     #: Stated installation years for two elements; the other three are at mid-life.
-    YEARS: Dict[str, int] = {"window": 2005, "door": 2000}
+    YEARS: ClassVar[Dict[str, int]] = {"window": 2005, "door": 2000}
 
     #: The price basis year the plan is priced at; the shipped Irish device data starts there.
     BASIS_YEAR: int = 2026
@@ -2111,7 +2099,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
     #: A request's price band for the door, in euro per square metre of door. It differs from the
     #: database's Irish band (500-1500 EUR/m2 in 2026), so the priced case shows that the request's
     #: block prices the door, not the database entry.
-    DOOR_COST_BLOCK: Dict[str, Any] = {
+    DOOR_COST_BLOCK: ClassVar[Dict[str, Any]] = {
         "min_in_euro_per_m2": 600.0,
         "max_in_euro_per_m2": 1000.0,
         "source": "materials.yaml measure_costs IE, a test band / unlike the cost database's",

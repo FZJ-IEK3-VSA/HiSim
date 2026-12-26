@@ -22,15 +22,7 @@ from typing import ClassVar, Dict, Mapping
 
 import pytest
 
-from hisim.energy_system import (
-    EnergySystemBindingError,
-    EnergySystemErrorId,
-    EnergySystemFile,
-    EnergySystemFormatError,
-    PathResolver,
-    expand_groups,
-    parse_energy_system,
-)
+from hisim.energy_system import EnergySystemBindingError, EnergySystemErrorId, EnergySystemFile, EnergySystemFormatError, PathResolver, expand_groups, parse_energy_system
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.classes import ClassBinder, collect_class_failures, validate_classes
 from hisim.energy_system.document import RawDocument

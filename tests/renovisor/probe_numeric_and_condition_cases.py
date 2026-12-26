@@ -14,10 +14,10 @@ had no night-setback group, no air conditioner and no energy management system w
 battery.
 """
 
-from typing import Any, Dict, List, Optional, Set
-
 import copy
 import dataclasses
+from typing import Any, ClassVar, Dict, List, Optional, Set
+
 import pytest
 
 from hisim.renovisor.capabilities import (
@@ -36,16 +36,7 @@ from hisim.renovisor.capabilities import (
     value_key,
 )
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import (
-    Bound,
-    Bounds,
-    CatalogueTable,
-    InventorySchema,
-    ProblemCode,
-    Request,
-    RequestError,
-    ValueType,
-)
+from hisim.renovisor.request import Bound, Bounds, CatalogueTable, InventorySchema, ProblemCode, Request, RequestError, ValueType
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
 
 #: The tally of §4.2 as decision D-D leaves it. The frontend side's spec counted 16 / 9 / 7;
@@ -449,7 +440,7 @@ class TestAnUnsupportedValueIsRefusedInEveryRequestProbes:
     """``unsupported`` is a value the validation refuses whatever else a request states (owner decision 2026-12-05)."""
 
     #: The two values refused beside the anchor only, each with the change beside which it is accepted.
-    CONDITIONAL: Dict[str, Any] = {
+    CONDITIONAL: ClassVar[Dict[str, Any]] = {
         "MFH on a Dutch house": (
             "home_inventory.building_config.general.tabula_building_type", "MFH", "home_inventory.location.country_code", "NL",
         ),

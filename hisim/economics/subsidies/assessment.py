@@ -9,37 +9,15 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from typing import (
-    Any,
-    Callable,
-    Dict,
-    List,
-    Optional,
-    Tuple,
-)
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import ComponentCostFacts, InstallationYearOrigin
 from hisim.economics.provenance import StatedProvenance
+from hisim.economics.subsidies.catalog import Condition, PayoutKind, Question, SubsidyCatalog, SubsidyScheme, scheme_context_fields
+from hisim.economics.subsidies.context import ApplicantProfile, SubsidyBuildingContext, SubsidyContextFields, SubsidyDataError, SubsidyPackageContext, question_targets
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
-
-from hisim.economics.subsidies.catalog import (
-    Condition,
-    PayoutKind,
-    Question,
-    SubsidyCatalog,
-    SubsidyScheme,
-    scheme_context_fields,
-)
-from hisim.economics.subsidies.context import (
-    ApplicantProfile,
-    SubsidyBuildingContext,
-    SubsidyContextFields,
-    SubsidyDataError,
-    SubsidyPackageContext,
-    question_targets,
-)
 
 
 @dataclass

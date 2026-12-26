@@ -9,13 +9,14 @@ soft loan and granted support, so loans and subsidy rows have lists too.
 
 from dataclasses import replace
 from datetime import date
-from typing import Any, Dict, List
+from typing import Any, ClassVar, Dict, List
 
 import jsonschema
 import pytest
 
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, HumanCheck
 from hisim.economics.financing import FinancingPlan
+from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
 from hisim.economics.staged import StagedEvaluator
@@ -23,15 +24,7 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
-from hisim.economics.parameters import EconomicParameters
-from tests.economics.synthetic_stages import (
-    SyntheticPlan,
-    baseline_stage,
-    envelope_stage,
-    grant_and_soft_loan_catalog,
-    heat_pump_stage,
-    write_database,
-)
+from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, envelope_stage, grant_and_soft_loan_catalog, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base
 
@@ -39,7 +32,7 @@ pytestmark = pytest.mark.base
 class Plan:
     """The synthetic plan: baseline, envelope in year 0, heat pump in year 4, granted and financed."""
 
-    MEASURE_IDS = {SyntheticPlan.ENVELOPE_SUBJECT: "external_insulation", SyntheticPlan.HEAT_PUMP_SUBJECT: "heating_system"}
+    MEASURE_IDS: ClassVar = {SyntheticPlan.ENVELOPE_SUBJECT: "external_insulation", SyntheticPlan.HEAT_PUMP_SUBJECT: "heating_system"}
     PERSPECTIVE = Perspective(
         id="brownfield_net_soft_loan",
         installation_context=InstallationContext.BROWNFIELD,

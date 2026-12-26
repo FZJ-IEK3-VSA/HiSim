@@ -4,12 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from hisim import utils
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import simulate_energy_system
-from hisim.simulationparameters import SimulationParameters
-from hisim import utils
 from hisim.postprocessingoptions import PostProcessingOptions
-
+from hisim.simulationparameters import SimulationParameters
 
 ENERGY_SYSTEM_YAML: Path = (
     Path(__file__).resolve().parents[1] / "energy_systems" / "basic_household.energy_system.yaml"
@@ -24,7 +23,8 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
     Runs a one-day simulation of the basic household setup with a broad set of
     post-processing options enabled (CSV/PKL export, network charts, JSON exports
     for KPIs, scenario-evaluation output) and verifies
-    that the enabled options actually produce their expected result files.
+    that they produce their expected result files. The files of the network charts
+    are not checked here.
     Without these assertions the test would only check that nothing raised.
     """
     mysimpar = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)
@@ -36,8 +36,6 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
             PostProcessingOptions.EXPORT_RESULTS_IN_ONE_FILE,
             PostProcessingOptions.EXPORT_MONTHLY_RESULTS,
             PostProcessingOptions.MAKE_NETWORK_CHARTS,
-            PostProcessingOptions.COMPUTE_OPEX,
-            PostProcessingOptions.COMPUTE_CAPEX,
             PostProcessingOptions.COMPUTE_KPIS,
             PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION,
             PostProcessingOptions.WRITE_KPIS_TO_JSON,

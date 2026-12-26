@@ -23,7 +23,6 @@ than as a promise, and it runs on every translation.
 
 from dataclasses import dataclass
 from enum import Enum
-
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
@@ -35,22 +34,20 @@ from hisim.renovisor import TRANSLATOR_VERSION, write_provenance
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
 from hisim.renovisor.apply_types import RatingLine, RoomSetPoint
 from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
+from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
+from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling import AirConditioning
-from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
-from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
-from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.energy_management import EnergyManagement
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
 from hisim.renovisor.roles import ComposedNames, RoleWriter, SystemNames, Targets, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
-from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
-from hisim.renovisor.weather_regions import WeatherSite
-from hisim.renovisor.whitelist import Unmapped, Whitelist
 from hisim.renovisor.translate_editor import (
     ConstructorSwaps,
     DocumentPaths,
@@ -62,6 +59,9 @@ from hisim.renovisor.translate_editor import (
     config_with_constructor_args_of as _config_with_constructor_args_of,
     design_temperature_of as _design_temperature_of,
 )
+from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
+from hisim.renovisor.weather_regions import WeatherSite
+from hisim.renovisor.whitelist import Unmapped, Whitelist
 
 
 class BatteryCapacityLaw:
@@ -106,12 +106,13 @@ class BatteryCapacityLaw:
             The annual sum of the shipped profile divided by 365, computed once per process.
         """
         if cls._daily_kilowatt_hours is None:
+            from pylpg.lpgdata import Households
+
             from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
             from hisim.preparation.phase import PreparationPhase
             from hisim.preparation.step import PreparedKind
             from hisim.preparation.store import PreparedSeriesStore
             from hisim.simulationparameters import SimulationParameters
-            from pylpg.lpgdata import Households
 
             parameters = SimulationParameters.full_year(year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP)
             config = LpgHouseholdConfig.for_household(
@@ -244,15 +245,13 @@ class Translator:
         base_file_name = stages.base_file_name
         editor = stages.editor
         report = stages.report
-        edits = stages.edits
 
-        content_hash = request.content_hash()
-        name = self.NAME_TEMPLATE.format(hash=content_hash)
+        name = self.NAME_TEMPLATE.format(hash=request.content_hash())
         editor.set_document(
             name,
             self.DESCRIPTION_TEMPLATE.format(version=TRANSLATOR_VERSION, base=base_file_name),
         )
-        edits.append(
+        stages.edits.append(
             Edit(
                 kind=EditKind.DOCUMENT,
                 location="name",
@@ -290,6 +289,9 @@ class Translator:
         for path, value, note in built.defaults:
             if not report.has(path):
                 report.defaulted(path, value, note)
+        # The line such a leaf may already have says only that the request states nothing; this one names the value and the measure.
+        for path, value, note in HouseNeeds.assumptions(request.document):
+            report.defaulted(path, value, note)
         for path, value, note in built.approximations:
             if not report.has(path):
                 report.approximated(path, note, value=value)
@@ -303,7 +305,7 @@ class Translator:
             names=names,
             file_name=file_name,
             yaml_text=text,
-            edits=tuple(edits),
+            edits=tuple(stages.edits),
             report=report,
             economic_context=built.context,
         )
@@ -344,7 +346,7 @@ class Translator:
         base_file_name = blueprint.site_shape.file_name
         base = AssemblyComposer.compose(generator, house.solar_thermal_system is not None, AirConditioning.is_simulated(raw))
         editor = SystemEditor(base)
-        report = MappingReport(request.schema_version, request.country.value)
+        report = MappingReport(request.schema_version)
         report.base_file = base_file_name
         # The economics-only leaves are covered before the stages run: the fail-loud stage below
         # accounts for every leftover leaf, and the builder that reads these leaves needs the
@@ -835,9 +837,7 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
         )
         state.report.used(area_path, state.writer.target_of(area_role), value=block.area_in_m2)
     else:
-        state.report.defaulted(
-            area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used",
-        )
+        state.report.defaulted(area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used")
     if element in InventoryPaths.OPENING_OCCURRENCES:
         for name in ("frame_material", "glazing_panes", "low_emissivity_coating"):
             path = InventoryPaths.element_field(element, name)
@@ -1840,7 +1840,7 @@ def _write_array(state: _TranslationState, installation: PvInstallation, array: 
             provenance=write_provenance.pv_array_value(array, "installation_year"), instance=array.name,
         )
     if array.face is not None:
-        for (name, role), angle_in_degree in zip(ArrayRoles.ORIENTATION.items(), array.face):
+        for (name, role), angle_in_degree in zip(ArrayRoles.ORIENTATION.items(), array.face, strict=True):
             state.writer.write(
                 role, angle_in_degree, source=array.record_path, note="the face the array's record names",
                 provenance=write_provenance.pv_array_value(array, name), instance=array.name,

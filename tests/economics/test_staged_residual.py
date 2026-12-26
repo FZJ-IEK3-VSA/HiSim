@@ -16,7 +16,6 @@ from hisim.economics.staged import IncrementSubjects, Stage, StagedEvaluator, St
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, device_facts, state_inputs, write_database
 
 pytestmark = pytest.mark.base

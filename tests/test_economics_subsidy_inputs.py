@@ -39,7 +39,6 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 from tests.test_economics_subsidy_solver import make_catalog, make_scheme
 from tests.test_economics_unrecorded_reads import Views, _cited

@@ -14,9 +14,6 @@ calculation logs: price-basis-year warnings (such as "No device cost data valid 
 2019 for IE") are deduplicated on the active calculation's ``WriteGuard`` instance so each
 calculation emits its own warnings once. The four contract files alone carry no warn-once line, so
 they cannot detect a cross-calculation warning leak.
-
-A runtime call to ``PlaceholderCountryFactors.register`` changes process-wide legacy cost tables for every later
-calculation. This test makes no such call, so it does not catch that.
 """
 
 from __future__ import annotations

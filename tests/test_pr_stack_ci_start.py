@@ -2,15 +2,15 @@
 
 import json
 import subprocess
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, parse_pr_snapshot
 from scripts.pr_stack.checkout import Checkout, Update
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, parse_pr_snapshot
 from scripts.pr_stack.ci_start import CiClient, CiLoad, CiRule, CiStarter
 from scripts.pr_stack.panel import ChangedFile
 
@@ -406,15 +406,15 @@ def test_a_pull_request_from_before_pants_gets_only_the_pants_workflows() -> Non
 
     result = starter.start_next()
 
-    assert (result["started"], result["workflows"]) == (2, ["tests-pants.yml", "golden-year-in-pants.yml"])
-    assert repository.started == ["tests-pants.yml branch-2", "golden-year-in-pants.yml branch-2"] and not repository.label_calls
+    assert (result["started"], result["workflows"]) == (2, ["tests-pants.yml"])
+    assert repository.started == ["tests-pants.yml branch-2"] and not repository.label_calls
     assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1], CiRule.NOT_STARTED: [2]}
 
-    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", None)]}
+    repository.by_hand = {"commit-2": [("tests (pants)", None)]}
     assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1], CiRule.RUNNING: [2]}
-    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", "failure")]}
-    assert starter.start_next()["held"]["its CI failed: golden-year-in-pants"] == [2]
-    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", "success")]}
+    repository.by_hand = {"commit-2": [("tests (pants)", "failure")]}
+    assert starter.start_next()["held"]["its CI failed: tests (pants)"] == [2]
+    repository.by_hand = {"commit-2": [("tests (pants)", "success")]}
     assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1, 2]}
 
 
@@ -498,7 +498,7 @@ def test_a_cancelled_pants_run_is_started_once_more_and_then_left_to_a_person() 
     assert starter.start_next()["started"] == 1
     assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}
 
-    repository.by_hand = {"commit-1": [("tests (pants)", "cancelled"), ("golden-year-in-pants", "success")]}
+    repository.by_hand = {"commit-1": [("tests (pants)", "cancelled")]}
     result = starter.start_next()
     assert (result["started"], result["workflows"]) == (1, ["tests-pants.yml"])
     assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}, "the run it saw before does not count"

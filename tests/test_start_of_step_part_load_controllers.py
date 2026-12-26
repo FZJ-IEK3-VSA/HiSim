@@ -21,12 +21,11 @@ from typing import ClassVar, Dict, List
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import heat_distribution_system
-from hisim.loadtypes import HeatingMode
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext
+from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 

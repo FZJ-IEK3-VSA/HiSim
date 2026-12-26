@@ -27,14 +27,13 @@ from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider
 from tests.postprocessing_option_test_framework import (
-    PreparedPostProcessingCase,
     SETUP_MODULE_NAME,
+    PreparedPostProcessingCase,
     _clone_ppdt,
     _clone_simulation_parameters,
     _prepare_case,
     _result_directory_for_prefix,
 )
-
 
 #: The name this run gives itself. It is deliberately unlike the module file name, so that the
 #: fallback for an unnamed run cannot make the assertions pass.

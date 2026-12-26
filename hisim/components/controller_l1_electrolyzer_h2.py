@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
 from dataclasses import dataclass
-from dataclasses_json import dataclass_json
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
-from hisim.component import L1ControllerComponent, ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from typing import Any, ClassVar
 
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
-from hisim import log
+from dataclasses_json import dataclass_json
+
+from hisim import loadtypes as lt, log
+from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
+from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import CostRelevance
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json

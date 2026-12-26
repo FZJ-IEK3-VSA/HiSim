@@ -13,13 +13,11 @@ from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
-
-from hisim import loadtypes as lt
-from hisim import log, utils
-from hisim.config import concrete
+from hisim import loadtypes as lt, log, utils
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
+from hisim.config import concrete
 
 
 class ZeroReferenceWindowAreaError(ValueError):
@@ -574,6 +572,7 @@ class BuildingInformation:
                 frame["Code_BuildingVariant"],
                 frame[cls.DOOR_ELEMENT.area_columns[0]],
                 frame[cls.DOOR_ELEMENT.u_value_columns[0]],
+                strict=True,
             ):
                 match = cls.NATIONAL_CODE_PATTERN.match(code) if isinstance(code, str) else None
                 if match is None or not (door_area_in_m2 > 0 and door_u_value > 0):
@@ -619,7 +618,7 @@ class BuildingInformation:
                 nonperpendicular_reduction_factor=float(row["F_w"].values[0]),
                 external_shading_vertical_reduction_factor=float(row["F_sh_vert"].values[0]),
             )
-            for direction, area_in_m2 in zip(self.windows_directions, self.scaled_window_areas_in_m2)
+            for direction, area_in_m2 in zip(self.windows_directions, self.scaled_window_areas_in_m2, strict=True)
         )
 
     @classmethod
@@ -1135,7 +1134,7 @@ class BuildingInformation:
             u_value = (
                 self._left_associated_float_sum(
                     sub_u_value * sub_area_in_m2
-                    for sub_u_value, sub_area_in_m2 in zip(u_values, reference_areas_in_m2)
+                    for sub_u_value, sub_area_in_m2 in zip(u_values, reference_areas_in_m2, strict=True)
                 )
                 / total_reference_area_in_m2
             )
@@ -1151,7 +1150,7 @@ class BuildingInformation:
             (sub_u_value, sub_area_in_m2, sub_adjustment_factor)
             for sub_u_value, sub_area_in_m2, sub_adjustment_factor in zip(
                 u_values, reference_areas_in_m2, adjustment_factors
-            )
+            , strict=True)
             if sub_area_in_m2 > 0
         ]
         if not positive_area_sub_elements:

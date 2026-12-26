@@ -5,7 +5,8 @@ from typing import List
 import pytest
 
 from hisim import utils
-from hisim.components.air_conditioner import AirConditionerConfig, RatingCurve
+from hisim.components.air_conditioner import AirConditionerConfig
+from hisim.subcomponents.air_conditioner_rating import RatingCurve
 
 
 class HeatingCapacity:

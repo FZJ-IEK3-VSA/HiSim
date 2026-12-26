@@ -17,7 +17,7 @@ import copy
 import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 import pytest
 
@@ -26,23 +26,14 @@ from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
-from hisim.loadtypes import DesignSupplyClass
+from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType
+from hisim.renovisor.apply import apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import DesignTemperatures
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
-from hisim.renovisor.emitters import (
-    DesignDay,
-    DesignDaySupply,
-    EmitterDesignPoint,
-    EmitterOrigin,
-    EmitterRating,
-    GeneratorReach,
-    HouseDesignCondition,
-    RealizedDesignDay,
-)
+from hisim.renovisor.emitters import DesignDay, DesignDaySupply, EmitterDesignPoint, EmitterOrigin, EmitterRating, GeneratorReach, HouseDesignCondition, RealizedDesignDay
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.apply import apply
 from hisim.renovisor.kpis import HeatingAdequacySources, KpiField
 from hisim.renovisor.request import Request
 from hisim.renovisor.result import ResultBuilder
@@ -52,8 +43,6 @@ from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
 from hisim.renovisor.whitelist import Whitelist
 from hisim.simulationparameters import SimulationParameters
-from hisim.loadtypes import HeatDistributionSystemType
-
 
 #: The heat-pump base's generator address, the one ``flow_temperature_in_celsius`` lands on.
 HEAT_PUMP = "heating-HeatPump"
@@ -461,7 +450,7 @@ class TestDesignDay:
 class TestRealizedDesignDay:
     """The same T_dd, read from a realized heating curve, whose emitter type the record writes by name."""
 
-    CURVE: Dict[str, Any] = {
+    CURVE: ClassVar[Dict[str, Any]] = {
         "building_heating_load_in_watt": 16781.0,
         "emitter_design_load_in_watt": 16781.0,
         "set_heating_temperature_for_building_in_celsius": 20.0,

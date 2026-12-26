@@ -23,14 +23,7 @@ from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.selection import Observer, SelectionPlan
 from hisim.energy_system.channels import FeedRequest
-from hisim.energy_system.errors import (
-    CatalogueRefusal,
-    EnergySystemAssemblyError,
-    EnergySystemErrorId,
-    EnergySystemImportsError,
-    ImportRefusal,
-    WiringRefusal,
-)
+from hisim.energy_system.errors import CatalogueRefusal, EnergySystemAssemblyError, EnergySystemErrorId, EnergySystemImportsError, ImportRefusal, WiringRefusal
 from hisim.energy_system.imports_model import PortState, Selection
 from hisim.energy_system.loader import parse_energy_system
 from hisim.energy_system.wiring import WiredSystem

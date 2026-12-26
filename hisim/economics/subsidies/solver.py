@@ -9,23 +9,10 @@ admissible combination worth most to the applicant (`solve_cumulation`). It also
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import (
-    Callable,
-    ClassVar,
-    Dict,
-    FrozenSet,
-    List,
-    Mapping,
-    Optional,
-    Tuple,
-    Union,
-)
+from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
 
-from hisim.loadtypes import ComponentType, Units
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.financing import loan_principal_in_euro
-from hisim.economics.uncertainty import PerSlot, UncertainValue
-
 from hisim.economics.subsidies.assessment import (
     EligibilityStatus,
     MeasureForSubsidy,
@@ -51,7 +38,8 @@ from hisim.economics.subsidies.catalog import (
     TieredPerUnitBenefit,
 )
 from hisim.economics.subsidies.context import SubsidyDataError
-
+from hisim.economics.uncertainty import PerSlot, UncertainValue
+from hisim.loadtypes import ComponentType, Units
 
 #: The three per-slot cap ratios of :func:`_overall_cap_ratios`.
 CapRatios = PerSlot[float]
@@ -255,7 +243,7 @@ def _combination_awards(
         rate_caps = [scheme.combined_rate_cap for scheme in group_schemes if scheme.combined_rate_cap is not None]
         capped_rate = min([total_rate] + rate_caps)
         scale_down = capped_rate / total_rate if total_rate > 0 else 0.0
-        for scheme, scheme_rate in zip(group_schemes, rates):
+        for scheme, scheme_rate in zip(group_schemes, rates, strict=True):
             basis, binding = _eligible_cost_basis(scheme, measure, context)
             rate = scheme_rate * scale_down
             awards.append(

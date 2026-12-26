@@ -1,19 +1,17 @@
 """Test for simple system setups."""
 
-from pathlib import Path
 import shutil
+from pathlib import Path
 from typing import Iterator
 
 import pytest
 
+from hisim import utils
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import simulate_energy_system
 from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-
 from tests.testing_utils import TestingUtils
-
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 SIMPLE_SYSTEM_SETUP_ONE_PATH: Path = (
@@ -71,7 +69,7 @@ def test_first_system_setup(isolated_result_directory: str) -> None:
     simulation result.
 
     ``one_day_only_with_only_plots`` enables only the line/carpet/single-day/monthly plot
-    options (no CSV export, PDF report or KPI computation), so the plot files are the
+    options (no CSV export or KPI computation), so the plot files are the
     authoritative artefacts to assert on for this configuration.
     """
     path = SIMPLE_SYSTEM_SETUP_ONE_PATH

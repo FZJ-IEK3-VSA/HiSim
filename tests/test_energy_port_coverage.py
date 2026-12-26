@@ -23,13 +23,7 @@ from typing import ClassVar, Dict, List, Mapping, Optional, Tuple, Type
 
 import pytest
 
-from hisim.component import (
-    Component,
-    ComponentKinds,
-    L1ControllerComponent,
-    L2ControllerComponent,
-    MeterComponent,
-)
+from hisim.component import Component, ComponentKinds, L1ControllerComponent, L2ControllerComponent, MeterComponent
 from hisim.components.example_template import ComponentName
 from hisim.components.generic_car import Car
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleHotWaterStorage, SimpleWaterStorage

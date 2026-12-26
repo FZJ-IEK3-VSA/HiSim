@@ -2,26 +2,19 @@
 
 import datetime
 import math
-from typing import List, Tuple
+from typing import ClassVar, List, Tuple
 
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import building
-from hisim.components.heating_curve import (
-    EmitterDesign,
-    HeatingCurveController,
-    HeatingCurveControllerConfig,
-)
+from hisim.components.heating_curve import EmitterDesign, HeatingCurveController, HeatingCurveControllerConfig
 from hisim.components.weather import Weather, WeatherConfig
-from hisim.components.weather.calculation import (
-    calculate_previous_three_days_average_outside_temperature,
-)
+from hisim.components.weather.calculation import calculate_previous_three_days_average_outside_temperature
 from hisim.config import ComponentID, SizingContext
-from hisim.simulationparameters import SimulationParameters
 from hisim.loadtypes import HeatDistributionSystemType
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 
@@ -371,14 +364,14 @@ class TestThreeDayPastHeatingSeason:
         ]
         switches = sum(seasons[index] != seasons[index - 1] for index in range(1, len(seasons)))
         dates = [datetime.date(2021, 1, 1) + datetime.timedelta(days=day_index) for day_index in range(len(seasons))]
-        june_heating_days = [d.isoformat() for d, on in zip(dates, seasons) if on and d.month == 6]
+        june_heating_days = [d.isoformat() for d, on in zip(dates, seasons, strict=True) if on and d.month == 6]
 
         assert len(seasons) == 365
         assert sum(seasons) == 244
         assert switches == 22
-        assert not any(on for d, on in zip(dates, seasons) if d.month in (7, 8))
+        assert not any(on for d, on in zip(dates, seasons, strict=True) if d.month in (7, 8))
         # The golden gate's October week (SimulationParameters.one_week_october) is chosen for these two switches.
-        assert [on for d, on in zip(dates, seasons) if d.month == 10][:7] == [True, True, False, False, True, True, True]
+        assert [on for d, on in zip(dates, seasons, strict=True) if d.month == 10][:7] == [True, True, False, False, True, True, True]
         assert june_heating_days == [
             "2021-06-01",
             "2021-06-02",
@@ -598,7 +591,7 @@ class TestEmitterScale:
     #: without the sizing margin (scale L / Q_n) and with it (scale L / Q_n x 1.1), each in °C to one decimal.
     #: Radiators kept from an unrenovated house (16,270 W) in refurbished houses of 6,030 W and 3,596 W; emitters
     #: rated exactly at the load; and new emitters sized at 1.1 times the load, which reach their design supply.
-    DESIGN_DAY_TABLE = [
+    DESIGN_DAY_TABLE: ClassVar = [
         (HeatDistributionSystemType.RADIATOR, 16270.0, 6030.0, 43.3, 45.1),
         (HeatDistributionSystemType.RADIATOR, 16270.0, 3596.0, 35.7, 36.8),
         (HeatDistributionSystemType.RADIATOR, 8000.0, 8000.0, 70.0, 73.8),

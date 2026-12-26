@@ -3,12 +3,7 @@
 import pytest
 
 from hisim.components.generic_boiler import GenericBoiler
-from tests.space_heating_buffer_twins_helper import (
-    BufferTwins,
-    check_file,
-    check_modulating_boiler_target_landing,
-    check_threshold_part_load_ratios,
-)
+from tests.space_heating_buffer_twins_helper import BufferTwins, check_file, check_modulating_boiler_target_landing, check_threshold_part_load_ratios
 
 
 @pytest.mark.extendedbase2

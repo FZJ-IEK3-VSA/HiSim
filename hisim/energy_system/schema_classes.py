@@ -30,7 +30,7 @@ import sys
 import types
 import typing
 from types import NoneType
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 from hisim.config.introspection import describe_config
 from hisim.config.laws import SizingLaw
@@ -69,7 +69,7 @@ class ComponentClassScan:
             ordered by their dotted path so that two exports of the same repository state
             produce byte-identical files.
         """
-        from hisim.component import Component  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # component tree imported on demand
+        from hisim.component import Component  # pylint: disable=import-outside-toplevel  # component tree imported on demand
 
         package = importlib.import_module(cls.COMPONENTS_PACKAGE)
         found: Dict[str, type] = {}
@@ -227,7 +227,7 @@ class JsonTypes:
 
     #: The schema that accepts any value, used for everything the format hands to the
     #: configuration class's own deserializer.
-    ANY: Dict[str, Any] = {}
+    ANY: ClassVar[Dict[str, Any]] = {}
 
     @classmethod
     def of(cls, annotation: Any, *, sizable: bool) -> Dict[str, Any]:

@@ -27,11 +27,7 @@ from pylpg.lpgdata import EnergyIntensityType, Households
 
 from hisim import utils
 from hisim.caching import CacheEntry, CacheEntryMetadata
-from hisim.components.lpg_household import (
-    LpgDataAcquisitionMode,
-    LpgHousehold,
-    LpgHouseholdConfig,
-)
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHousehold, LpgHouseholdConfig
 from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHouseholdResult
@@ -368,7 +364,7 @@ def assert_bit_identical(actual: List[list], expected: List[list]) -> None:
         expected: the reference series.
     """
     assert len(actual) == len(expected)
-    for actual_series, expected_series in zip(actual, expected):
+    for actual_series, expected_series in zip(actual, expected, strict=True):
         assert actual_series == expected_series
         assert [type(value) for value in actual_series] == [type(value) for value in expected_series]
         assert [math.copysign(1.0, value) for value in actual_series] == [
@@ -570,7 +566,7 @@ def test_each_entry_records_the_calcspec_that_produced_it(tmp_path: pathlib.Path
     entries = Runs.entries(pair)
 
     assert generator.runs == 2
-    for entry, calcspec in zip(entries, Runs.calcspecs(parameters, config)):
+    for entry, calcspec in zip(entries, Runs.calcspecs(parameters, config), strict=True):
         assert entry.exists
         assert CacheEntryMetadata.describes(entry.path)
         recorded = pathlib.Path(CacheEntryMetadata.metadata_filepath(entry.path)).read_text(encoding="utf-8")

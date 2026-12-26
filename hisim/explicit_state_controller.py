@@ -15,7 +15,6 @@ from hisim import config as cfg
 from hisim.component import Component, SingleTimeStepValues
 from hisim.simulationparameters import SimulationParameters
 
-
 #: The type of a controller's state in :class:`ExplicitStateController`: a NamedTuple, so immutable and cheap to build.
 ControllerStateT = typing.TypeVar("ControllerStateT", bound=tuple)
 
@@ -32,6 +31,9 @@ class ExplicitStateController(Component, typing.Generic[ControllerStateT]):
     * :attr:`state_at_step_start`, the state every unforced pass decides from;
     * :attr:`state_of_last_free_pass`, the state the last unforced pass decided, which a forced pass republishes and
       the next step starts from.
+
+    A controller that learns from the passes of a step, such as how far its device moves a temperature, may read what the pass
+    before knew from :attr:`state_of_last_free_pass` in :meth:`decide`.
 
     A forced pass (``force_convergence``) does not decide: it publishes :attr:`state_of_last_free_pass` again, so the
     state a step commits is always the state whose outputs the controller published. Save and restore are reference

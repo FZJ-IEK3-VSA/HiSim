@@ -17,13 +17,11 @@ The run tests of the recorded twins are in ``tests/test_dhw_chain_twins.py``.
 """
 
 import dataclasses
-from typing import Any, List, Tuple
+from typing import Any, ClassVar, List, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components import simple_water_storage
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
@@ -39,7 +37,7 @@ class Tank:
     #: (start temperature in °C, primary flow in kg/s and supply in °C, secondary flow and supply, demand in kg/s):
     #: a boiler charge, a solar preheat with a gas top-up, a shower from a hot tank, a shower from a lukewarm one,
     #: standby only.
-    CASES = [
+    CASES: ClassVar = [
         (50.0, (0.2, 70.0), (0.0, 50.0), 0.0),
         (45.0, (0.05, 65.0), (0.15, 72.0), 0.02),
         (60.0, (0.0, 60.0), (0.0, 60.0), 0.15),

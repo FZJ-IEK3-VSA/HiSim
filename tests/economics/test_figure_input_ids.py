@@ -33,7 +33,6 @@ from hisim.economics.subsidies import BenefitKind, OperationalBenefit, SubsidyCa
 from hisim.economics.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
-
 from tests.economics.ledger_completeness import LedgerCompleteness
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, heat_pump_stage, write_database
 from tests.economics.test_entry_citations import Ids, _costing

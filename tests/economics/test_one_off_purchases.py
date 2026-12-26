@@ -20,7 +20,6 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.serialization import facts_from_json, facts_to_json
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
-
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, heat_pump_stage, write_database
 from tests.test_economics_unrecorded_reads import _heat_pump, _resolve
 

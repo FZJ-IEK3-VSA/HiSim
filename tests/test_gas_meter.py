@@ -1,38 +1,35 @@
 """Test for gas meter."""
 
 import dataclasses
-import os
 import json
-from typing import Dict, List, Optional, Tuple
-import pytest
+import os
+from typing import ClassVar, Dict, List, Optional, Tuple
+
 import numpy as np
+import pytest
+
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.config import ComponentID, SizingContext, concrete
-from hisim.energy_port import EnergyPort
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import lpg_household
-from hisim.components import weather
+from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components import (
     building,
     electricity_meter,
     gas_meter,
     generic_boiler,
-    simple_water_storage,
-    heat_distribution_system,
     generic_pv_system,
+    heat_distribution_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
+    simple_water_storage,
+    weather,
 )
-from hisim import utils
-
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.config import ComponentID, SizingContext, concrete
+from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim import log
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests import functions_for_testing as fft
-
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH = "../system_setups/household_for_test_gas_meter.py"
@@ -49,8 +46,7 @@ def test_house(
     heat distribution, gas boiler, hot water storage, electricity and gas
     meters) and runs all timesteps. Then asserts that the gas meter's
     total gas demand matches the gas boiler's consumption within a 5%
-    relative tolerance, and logs KPI values (total consumption, opex costs,
-    CO2 footprint).
+    relative tolerance, and logs the two consumptions.
 
     Args:
         my_simulation_parameters: Optional simulation parameters. If None,
@@ -71,8 +67,6 @@ def test_house(
     if my_simulation_parameters is None:
         my_simulation_parameters = SimulationParameters.full_year(year=year, seconds_per_timestep=seconds_per_timestep)
 
-        my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
-        my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
         my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_KPIS)
         my_simulation_parameters.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON)
         my_simulation_parameters.logging_level = 4
@@ -298,14 +292,6 @@ def test_house(
         building="BUI1", tag="Gas Boiler", name=f"Total {my_gas_heater.energy_carrier.value} consumption (energy)"
     )
 
-    opex_costs_for_gas_in_euro = finder.value(
-        building="BUI1", tag="Gas Meter", name="Opex costs of gas consumption from grid"
-    )
-
-    co2_footprint_due_to_gas_use_in_kg = finder.value(
-        building="BUI1", tag="Gas Meter", name="CO2 footprint of gas consumption from grid"
-    )
-
     # The carrier is a sizable field now, so the log lines read it through ``concrete``.
     gas_carrier = concrete(my_gas_meter_config.gas_loadtype)
     log.information(
@@ -313,8 +299,6 @@ def test_house(
     )
 
     log.information(f"Total {gas_carrier.value} consumption measured by gas meter [kWh] {gas_consumption_in_kilowatt_hour}")
-    log.information(f"Opex costs for total {gas_carrier.value} consumption [€] {opex_costs_for_gas_in_euro}")
-    log.information(f"CO2 footprint for total {gas_carrier.value} consumption [kg] {co2_footprint_due_to_gas_use_in_kg}")
 
     # test and compare with relative error of 5%
     np.testing.assert_allclose(
@@ -340,7 +324,6 @@ def test_the_preset_copies_the_carrier_from_the_generator_beside_it() -> None:
         )
         assert resolved.gas_loadtype is carrier
         assert resolved.component_id.name == "GasMeter"
-        assert resolved.investment_costs_in_euro is None
 
 
 @pytest.mark.base
@@ -360,35 +343,6 @@ def test_a_pinned_carrier_survives_a_context_that_names_another() -> None:
     assert resolved.gas_loadtype is lt.LoadTypes.GREEN_HYDROGEN
 
 
-@pytest.mark.base
-def test_the_opex_record_reports_the_gas_the_meter_actually_measured() -> None:
-    """Catches the meter's operational-cost record going back to reporting a constant zero.
-
-    ``get_cost_opex`` computes the metered kilowatt hours into a local and used to hand a
-    configuration field on to the record instead, which nothing ever wrote the running total
-    into -- so the operational-costs table showed ``0.0`` kWh for a meter whose own costs and
-    emissions on the same row were computed from the real sum. The consumption on the record
-    has to be that same sum.
-    """
-    import pandas as pd
-    from hisim.components.gas_meter import GasMeter
-
-    meter = GasMeter(
-        my_simulation_parameters=SimulationParameters.one_day_only(2021, 900),
-        config=gas_meter.GasMeterConfig.preset_standard("GasMeter").resolve(
-            SizingContext(energy_carrier=lt.LoadTypes.GAS)
-        ),
-    )
-    outputs = [meter.gas_from_grid_channel]
-    # One column per output, in watt hours: 4 000 Wh in every one of the day's 96 steps.
-    results = pd.DataFrame({0: [4_000.0] * 96})
-
-    opex = meter.get_cost_opex(all_outputs=outputs, postprocessing_results=results)
-
-    assert opex.total_consumption_in_kwh == pytest.approx(384.0)
-    assert opex.opex_energy_cost_in_euro > 0.0
-
-
 class MassFlowFixtures:
     """A hydrogen meter fed by a boiler's energy per step in Wh, a CHP's and an electrolyzer's mass flow in kg/s.
 
@@ -405,7 +359,7 @@ class MassFlowFixtures:
         ("Electrolyzer", "CurrentHydrogenFlowRate", lt.Units.KG_PER_SEC),
     )
     #: The tags of the feeds whose tags the test does not choose, by source.
-    FIXED_TAGS: Dict[str, List[lt.InandOutputType]] = {
+    FIXED_TAGS: ClassVar[Dict[str, List[lt.InandOutputType]]] = {
         "Boiler": [lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED],
         "Electrolyzer": [lt.InandOutputType.GAS_PRODUCTION, lt.InandOutputType.MASS_FLOW],
     }

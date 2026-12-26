@@ -7,32 +7,27 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from tests import functions_for_testing as fft
-from tests.test_heat_pump_flow_booking import SingleStep
-from hisim import component as cp
+
+from hisim import component as cp, loadtypes as lt
 from hisim.components import weather
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    PositionHotWaterStorageInSystemSetup,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
     MoreAdvancedHeatPumpHPLibState,
+    PositionHotWaterStorageInSystemSetup,
 )
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers
-from hisim import loadtypes as lt
+from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.executor import build_energy_system
 from hisim.energy_system.loader import load_energy_system
-from hisim.simulator import Simulator
 from hisim.simulationparameters import SimulationParameters
-from hisim.config import ComponentID, SizingContext
-
-# Heat pump configuration constants
-CO2_FOOTPRINT_COEFFICIENT: float = 165.84  # kg CO2 per kW thermal power over lifetime
-INVESTMENT_COST_COEFFICIENT: float = 1513.74  # EUR per kW thermal power
-MAINTENANCE_COST_FRACTION: float = 0.025  # Fraction of investment cost per year
+from hisim.simulator import Simulator
+from tests import functions_for_testing as fft
+from tests.test_heat_pump_flow_booking import SingleStep
 
 
 def _eight_kilowatt_heat_pump_config() -> MoreAdvancedHeatPumpHPLibConfig:
@@ -225,11 +220,6 @@ def test_heat_pump_new() -> None:
         electrical_input_power_brine_pump_in_watt=None,
         massflow_nominal_secondary_side_in_kg_per_s=0.333,
         specific_heat_capacity_of_primary_fluid=0,
-        device_co2_footprint_in_kg=p_th_set * 1e-3 * CO2_FOOTPRINT_COEFFICIENT,
-        investment_costs_in_euro=p_th_set * 1e-3 * INVESTMENT_COST_COEFFICIENT,
-        lifetime_in_years=10,
-        maintenance_costs_in_euro_per_year=MAINTENANCE_COST_FRACTION * p_th_set * 1e-3 * INVESTMENT_COST_COEFFICIENT,
-        subsidy_as_percentage_of_investment_costs=0.3,
     )
     heatpump = MoreAdvancedHeatPumpHPLib(config=heatpump_config, my_simulation_parameters=simpars)
     heatpump.state = MoreAdvancedHeatPumpHPLibState(
@@ -346,7 +336,7 @@ def test_the_start_kpis_count_every_start_and_the_space_heating_starts_whatever_
     heatpump = MoreAdvancedHeatPumpHPLib(config=_eight_kilowatt_heat_pump_config(), my_simulation_parameters=simpars)
     published_modes = [0, 1, 1, 0, 2, 2, 0, 1, 2, 1, 0, -1, 0, 1]
     counter = [0]
-    for previous, mode in zip(published_modes[:-1], published_modes[1:]):
+    for previous, mode in zip(published_modes[:-1], published_modes[1:], strict=True):
         counter.append(counter[-1] + (1 if previous == 0 and mode != 0 else 0))
     postprocessing_results = pd.DataFrame(
         {
@@ -648,7 +638,6 @@ def test_integration_setups_wire_the_hourly_outdoor_temperature(
                 module.run_cluster_house(
                     seconds_per_timestep=60 * 15,
                     yearly_result_dict={},
-                    opex_consumptions_dict={},
                     run_id="wiring",
                 )
         else:

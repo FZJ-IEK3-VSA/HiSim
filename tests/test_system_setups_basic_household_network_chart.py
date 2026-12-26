@@ -3,12 +3,11 @@ from pathlib import Path
 
 import pytest
 
+from hisim import utils
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import simulate_energy_system
-from hisim import utils
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
-
 
 ENERGY_SYSTEM_YAML: Path = (
     Path(__file__).resolve().parents[1] / "energy_systems" / "basic_household.energy_system.yaml"

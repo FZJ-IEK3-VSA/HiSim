@@ -8,12 +8,10 @@ district-heating and electric-heating tests.
 
 from typing import Any, Dict, List, Optional, Tuple
 
-
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import generic_boiler, simple_water_storage, solar_thermal_system
-from hisim.loadtypes import HeatingMode
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatingMode
 from hisim.part_load import PartLoadRule
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing
@@ -198,7 +196,7 @@ class BoilerRig:
             "return_dhw_c": (boiler.water_input_temperature_dhw_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
         }
         stsv, fakes = Rig.wire(boiler, list(names.values()))
-        return boiler, stsv, dict(zip(names, fakes))
+        return boiler, stsv, dict(zip(names, fakes, strict=True))
 
     @classmethod
     def charge(
@@ -277,7 +275,7 @@ class BoilerControllerRig:
             "heating_season": (controller.heating_season_channel, lt.LoadTypes.ANY, lt.Units.ANY),
         }
         stsv, fakes = Rig.wire(controller, list(names.values()))
-        return controller, stsv, dict(zip(names, fakes))
+        return controller, stsv, dict(zip(names, fakes, strict=True))
 
     @staticmethod
     def set_inputs(
@@ -318,7 +316,7 @@ class AllInputsRig:
         """
         channels = [(component_input, lt.LoadTypes.ANY, lt.Units.ANY) for component_input in component.inputs]
         stsv, fakes = Rig.wire(component, channels)
-        return stsv, {component_input.field_name: fake for component_input, fake in zip(component.inputs, fakes)}
+        return stsv, {component_input.field_name: fake for component_input, fake in zip(component.inputs, fakes, strict=True)}
 
     @staticmethod
     def step(

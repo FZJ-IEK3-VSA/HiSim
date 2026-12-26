@@ -4,7 +4,7 @@ from typing import Dict, Set
 
 import pytest
 
-from scripts.check_lint_rules import Example, LintRuleCheck, Linters
+from scripts.check_lint_rules import Example, Linters, LintRuleCheck
 
 pytestmark = pytest.mark.base
 

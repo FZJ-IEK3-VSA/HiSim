@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Tuple
 import pytest
 import yaml
 
+import hisim.renovisor.envelope_cost_overlay as overlay_module
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
 from hisim.economics.estimate_batches import BatchEstimate, EstimateBatch
@@ -21,7 +22,6 @@ from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.economics.validation import validate_all
-import hisim.renovisor.envelope_cost_overlay as overlay_module
 from hisim.renovisor.apply import apply
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cost_origins import RequestCostBand
@@ -30,7 +30,6 @@ from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopeP
 from hisim.renovisor.request import Request
 from hisim.renovisor.vocabulary import Country
 from hisim.renovisor.whitelist import Whitelist
-
 from tests.renovisor.test_economics_context import MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, _building, _mockup
 
 pytestmark = pytest.mark.base

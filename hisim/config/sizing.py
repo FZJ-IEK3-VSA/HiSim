@@ -34,20 +34,12 @@ from __future__ import annotations
 import dataclasses
 import enum
 from dataclasses import dataclass
-from typing import (
-    TYPE_CHECKING, Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Type, TypeVar, Union,
-)
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Type, TypeVar, Union
 
 from dataclasses_json import config as dataclasses_json_config
 
 from hisim import log
-from hisim.config.laws import (
-    ConfigSizingError,
-    NothingToSizeError,
-    OwnFieldsView,
-    SizingLaw,
-    normalize_law,
-)
+from hisim.config.laws import ConfigSizingError, NothingToSizeError, OwnFieldsView, SizingLaw, normalize_law
 from hisim.config.presets import replace_config
 
 if TYPE_CHECKING:
@@ -713,7 +705,7 @@ def _fact_inputs(fact: str, ctx: "SizingContext", fact_sources: Optional[Mapping
                 f"the many read of '{fact}' names the providers {', '.join(provider)} but carries {value!r}; a many "
                 "read carries one value per provider"
             )
-        return tuple((f"{name}.{fact}", item) for name, item in zip(provider, values))
+        return tuple((f"{name}.{fact}", item) for name, item in zip(provider, values, strict=True))
     return ((f"{provider}.{fact}" if provider else fact, value),)
 
 

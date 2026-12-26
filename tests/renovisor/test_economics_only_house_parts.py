@@ -10,7 +10,7 @@ import json
 import shutil
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Tuple
 
 import pytest
 
@@ -23,13 +23,13 @@ from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
+from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.request import Request
 from hisim.renovisor.translate import Translator
 from hisim.renovisor.whitelist import Whitelist
-
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, state_inputs
 from tests.renovisor.test_economics_only_costs import House, RowsFor, acting_on, built, request_with
 
@@ -39,8 +39,8 @@ pytestmark = pytest.mark.base
 class TestTheReplacedPart:
     """The register entry of the part a measure replaces is the house's part, not a copy of the new one."""
 
-    COOLING_2500_W = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 2500}]
-    COOLING_7000_W = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]
+    COOLING_2500_W: ClassVar = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 2500}]
+    COOLING_7000_W: ClassVar = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]
     WIND_AND_HYDRO = RowsFor(ComponentType.WINDTURBINE, ComponentType.SMALL_HYDRO_TURBINE)
 
     def test_the_old_evaporative_cooler_keeps_its_own_power(self) -> None:
@@ -111,6 +111,15 @@ class TestTheKeptPart:
             (ComponentType.ROOF_COVERING_SLATE, 1990, [])
         ]
         assert result.subjects["existing_roof_covering"] is None
+
+    def test_a_kept_roof_covering_has_one_size_with_and_without_a_package(self) -> None:
+        """Insulating the floor of an unstated attic does not enlarge the covering the house keeps, whose renewal the comparison pays as well."""
+        without, _assets, _result = built(request_with(general={"attic": None}), also_implemented=["roof_covering"])
+        beside_insulation, _assets, _result = built(
+            request_with(ProbeSet.package("rolled_out_attic_insulation"), general={"attic": None}), also_implemented=["roof_covering"],
+        )
+
+        assert beside_insulation["existing_roof_covering"].size == without["existing_roof_covering"].size
 
     def test_a_renewed_part_is_not_kept_as_well(self) -> None:
         """With a new roof covering in the package the old one is no subject: it would be paid for beside the new one."""
@@ -203,7 +212,7 @@ class TestTheKeptPart:
 class TestTheTranslation:
     """The whole translation of a request whose measures are implemented, and the lines its report carries."""
 
-    FOUNDATION: Dict[str, Any] = {
+    FOUNDATION: ClassVar[Dict[str, Any]] = {
         "material": "xps_rigid_board", "thickness_in_mm": 80, "declared_thermal_conductivity_in_w_per_m_k": 0.035, "installation_year": 1995,
     }
 
@@ -249,19 +258,22 @@ class TestTheTranslation:
 class TestOneClassForTwoParts:
     """Parts of one asset class are told apart by name."""
 
-    BOTH = (
-        {"id": "external_foundation_insulation"},
-        {"id": "basement_external_insulation", "options": {"material": "xps_rigid_board", "thickness_in_mm": 100}},
-    )
-
     def test_the_old_foundation_insulation_is_replaced_by_the_new_one_only(self) -> None:
-        """Both new parts are GROUND_EXTERNAL_INSULATION, and the engine refused two register entries for one of them."""
-        request = request_with(*self.BOTH, stage_zero={"external_foundation_insulation": {}})
+        """A planned foundation insulation replaces the one the house already has, and no other part of the same asset class."""
+        request = request_with({"id": "external_foundation_insulation"}, stage_zero={"external_foundation_insulation": {}})
         result = EconomicsOnlyPlan.context(request, acting_on("external_foundation_insulation"))
         investment = EconomicsOnlyPlan.evaluate(CostDatabase(), (0, result)).charged_subjects_by_stage[0]
 
-        assert {"external_foundation_insulation", "basement_external_insulation"} <= set(investment)
+        assert "external_foundation_insulation" in investment
         assert result.replaces_subjects["external_foundation_insulation"] == ["existing_external_foundation_insulation"]
+
+    def test_the_basement_insulation_of_the_same_class_replaces_the_floor(self) -> None:
+        """A house with a basement has no foundation insulation, so the part of the same class renews the floor instead."""
+        measure = {"id": "basement_external_insulation", "options": {"material": "xps_rigid_board", "thickness_in_mm": 100}}
+        result = EconomicsOnlyPlan.context(request_with(measure), acting_on("external_foundation_insulation"))
+        investment = EconomicsOnlyPlan.evaluate(CostDatabase(), (0, result)).charged_subjects_by_stage[0]
+
+        assert "basement_external_insulation" in investment
         assert result.replaces_subjects["basement_external_insulation"] == ["envelope_floor"]
 
     def test_an_energy_management_system_is_bought_beside_the_battery_s_controller(self) -> None:
@@ -280,9 +292,9 @@ class EconomicsOnlyPlan:
     """Translates requests into contexts and prices them as the stages of one plan."""
 
     ROOF_AREA_IN_M2 = 100.0
-    BUILDING: Dict[str, Any] = {**House.BUILDING, "roof_area_in_m2": ROOF_AREA_IN_M2}
+    BUILDING: ClassVar[Dict[str, Any]] = {**House.BUILDING, "roof_area_in_m2": ROOF_AREA_IN_M2}
     #: The invented price rows: slate at 100 EUR/m2, clay tiles at 80 EUR/m2, both with a life of 60 years.
-    ROWS_IN_EURO_PER_M2 = {"ROOF_COVERING_SLATE": 100.0, "ROOF_COVERING_CLAY_TILES": 80.0}
+    ROWS_IN_EURO_PER_M2: ClassVar = {"ROOF_COVERING_SLATE": 100.0, "ROOF_COVERING_CLAY_TILES": 80.0}
     LIFE_IN_YEARS = 60
     HORIZON_IN_YEARS = 30
     PURCHASES = (CostCategory.INVESTMENT, CostCategory.REPLACEMENT)
@@ -351,8 +363,8 @@ class EconomicsOnlyPlan:
 class TestThePlanAndTheComparison:
     """The comparison renews the old roof when it wears out; the plan buys the new roof and never renews the old one."""
 
-    INVENTORY = {"roof_covering": {"type_of_system": "slate", "installation_year": 1990}}
-    NEW_ROOF = {"id": "roof_covering", "options": {"type_of_system": "clay_tiles"}}
+    INVENTORY: ClassVar = {"roof_covering": {"type_of_system": "slate", "installation_year": 1990}}
+    NEW_ROOF: ClassVar = {"id": "roof_covering", "options": {"type_of_system": "clay_tiles"}}
 
     @pytest.fixture(name="database")
     def fixture_database(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CostDatabase:
@@ -362,12 +374,11 @@ class TestThePlanAndTheComparison:
         return database
 
     def roof_plan(self, database: CostDatabase, *planned: Sequence[Mapping[str, Any]]) -> StagedResult:
-        """Price a plan that does nothing in year 0 and carries out one of the given packages in year 4, the next in year 8."""
+        """Price a plan that does nothing in year 0 and carries out one of the given packages in year 4, the next in year 8 and so on."""
         whitelist = acting_on("roof_covering")
         requests = [EconomicsOnlyPlan.request(self.INVENTORY, *package) for package in ((), *planned)]
-        years = [0, 4, 8]
         return EconomicsOnlyPlan.evaluate(
-            database, *((year, EconomicsOnlyPlan.context(request, whitelist)) for year, request in zip(years, requests))
+            database, *((4 * stage, EconomicsOnlyPlan.context(request, whitelist)) for stage, request in enumerate(requests))
         )
 
     def test_the_comparison_renews_the_old_roof_and_the_plan_buys_the_new_one(self, database: CostDatabase) -> None:

@@ -7,24 +7,21 @@ The component with the lowest source weight is activated first.
 """
 
 import dataclasses
-from dataclasses import dataclass, field
-
-from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Tuple, Optional, cast
 from collections import OrderedDict
-from dataclasses_json import dataclass_json
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Tuple, cast
+
 import pandas as pd
-from hisim import component as cp
-from hisim import dynamic_component
-from hisim import loadtypes as lt
-from hisim import utils
+from dataclasses_json import dataclass_json
+
+from hisim import component as cp, dynamic_component, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.economics.facts import CostRelevance
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -57,17 +54,6 @@ class EMSConfig(ConfigBase):
     space_heating_water_storage_temperature_offset_value: float = field(
         default=10, metadata={"unit": lt.Units.CELSIUS, "minimum": 0.0}
     )
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the device up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Whether the manager sends set-temperature raises and heat-pump PV-mode power targets on PV surplus
     #: (owner decisions 2026-11-08 and 2026-12-10). When False, the manager still sums ports for its own balance,
     #: offers the surplus to the battery's L1 controller and the car, and publishes the grid balance and the
@@ -1353,7 +1339,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 pump.
         """
         ranked = {
-            component_type: [item for item, item_type in zip(inputs_sorted, component_types_sorted) if item_type == component_type]
+            component_type: [item for item, item_type in zip(inputs_sorted, component_types_sorted, strict=True) if item_type == component_type]
             for component_type in (lt.ComponentType.HEAT_PUMP_BUILDING, lt.ComponentType.HEAT_PUMP_DHW)
         }
         space_heating = ranked[lt.ComponentType.HEAT_PUMP_BUILDING]
@@ -1474,7 +1460,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             for key in (self.STORAGE_MAXIMUM_CHARGING_POWER_CHANNEL, self.STORAGE_MINIMUM_CHARGING_POWER_CHANNEL)
         }
         paired: Dict[str, BatteryChargingLimitInputs] = {}
-        for participant_input, component_type in zip(inputs_sorted, component_types_sorted):
+        for participant_input, component_type in zip(inputs_sorted, component_types_sorted, strict=True):
             if component_type != lt.ComponentType.BATTERY:
                 continue
             battery_name = participant_input.src_object_name
@@ -1949,44 +1935,3 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             ))
 
         return list_of_kpi_entries
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> cp.OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        # opex energy costs and co2 emissions are covered by electricity meter
-        opex_cost_data_class = cp.OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.ENERGY_MANAGEMENT_SYSTEM,
-        )
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: EMSConfig, simulation_parameters: SimulationParameters
-    ) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = lt.ComponentType.ENERGY_MANAGEMENT_SYSTEM
-        kpi_tag = KpiTagEnumClass.ENERGY_MANAGEMENT_SYSTEM
-        unit = lt.Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-
-        return capex_cost_data_class

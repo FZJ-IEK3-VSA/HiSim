@@ -1,33 +1,20 @@
 """Example Transformer."""
 from __future__ import annotations
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import ClassVar, Dict, Mapping, Optional
 
+import pandas as pd
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
-import pandas as pd
-
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.component import (
-    PhysicsComponent,
-    CapexCostDataClass,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-    StatelessComponent,
-)
 from hisim import loadtypes as lt
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues, StatelessComponent
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json
@@ -45,10 +32,6 @@ class TransformerConfig(ConfigBase):
     cost is scaled by. ``received_carrier`` states where the electricity on its input comes from:
     ``ELECTRICITY`` that a meter counts, or ``WIND_ELECTRICITY``, the output of a wind turbine the
     run does not model, read from a series.
-
-    The five cost fields are read as a set: postprocessing looks the figures up from the device
-    database for the simulated year and country and scales them by ``rated_power_in_kilowatt``
-    only while all five are ``None``; all five set are used verbatim instead, for a quoted unit.
     """
 
     MAIN_CLASS = "hisim.components.transformer_rectifier.Transformer"
@@ -74,25 +57,13 @@ class TransformerConfig(ConfigBase):
     #: Nameplate throughput of the unit in kW: the most it delivers. Input beyond what the unit
     #: can carry at this rating, ``rated_power_in_kilowatt / efficiency``, is not taken
     #: (:meth:`Transformer.i_simulate`). A transformer and rectifier are also priced per kilowatt of
-    #: rating, so it is the sizing figure :meth:`Transformer.get_cost_capex` scales by.
+    #: rating, so it is the size the cost engine scales by.
     rated_power_in_kilowatt: float = 1000.0
     #: The carrier of what the unit receives on its input, a key of
     #: :attr:`BOUNDARY_OF_RECEIVED_CARRIER`: ``ELECTRICITY`` (a meter counts it) or
     #: ``WIND_ELECTRICITY`` (a wind turbine's output read from a series, from the ``wind turbine``
     #: boundary node).
     received_carrier: lt.EnergyBalanceCarrier = lt.EnergyBalanceCarrier.ELECTRICITY
-    #: CO2 emitted producing the device, in kg, or ``None`` for the database lookup.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: Purchase cost of the device in EUR, or ``None`` for the database lookup.
-    investment_costs_in_euro: Optional[float] = None
-    #: Technical lifetime in years, over which the investment is written off, or ``None`` for
-    #: the database lookup.
-    lifetime_in_years: Optional[float] = None
-    #: Yearly maintenance cost in EUR, or ``None`` for the database lookup.
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: Share of the investment covered by a subsidy, as a fraction, or ``None`` for the
-    #: database lookup.
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     def __post_init__(self) -> None:
         """Refuses an efficiency outside the fraction range (0, 1], a non-positive rating and a carrier it cannot receive.
@@ -134,9 +105,7 @@ class TransformerConfig(ConfigBase):
         """A 95 %-efficient unit of the megawatt class, the field defaults.
 
         The rating is the megawatt class because the one setup that uses this component feeds a
-        megawatt-scale electrolyzer; the five cost fields stay ``None`` so that postprocessing
-        looks the figures up from the device database for the simulated year and country rather
-        than freezing them into every caller.
+        megawatt-scale electrolyzer.
 
         Args:
             name: Instance name of the unit in the simulation.
@@ -383,82 +352,6 @@ class Transformer(StatelessComponent, PhysicsComponent):
             )
             for field_name, name in self.ENERGY_KPIS.items()
         ]
-
-    @staticmethod
-    def get_cost_capex(
-        config: TransformerConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Return the unit's investment cost, embodied CO2, lifetime and maintenance cost.
-
-        A transformer and rectifier are bought, rated and replaced as one unit, so they are one
-        cost subject (``ComponentType.TRANSFORMER_AND_RECTIFIER``) priced per kilowatt of
-        nameplate rating, which is what the figures scale by. Where they come from is the
-        all-or-nothing rule stated on :class:`TransformerConfig`: the device database unless all
-        five cost fields carry values.
-
-        Args:
-            config: the transformer configuration, read for its rating and its cost fields.
-            simulation_parameters: the simulated year, country and duration, which decide which
-                database row applies and what share of the investment falls in the run.
-
-        Returns:
-            CapexCostDataClass: the investment cost and embodied CO2, both in total and prorated
-            over the simulated period, tagged as Transformer.
-        """
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=lt.ComponentType.TRANSFORMER_AND_RECTIFIER,
-            unit=lt.Units.KILOWATT,
-            size_of_energy_system=config.rated_power_in_kilowatt,
-            config=config,
-            kpi_tag=KpiTagEnumClass.TRANSFORMER,
-        )
-        CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: list,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Return the unit's operating cost: its conversion losses, plus maintenance.
-
-        The energy this unit consumes is exactly its conversion losses: everything else it passes
-        on, and the consumer downstream reports that share as its own. The two figures are
-        therefore disjoint and can be added, which is what the system total does -- reporting the
-        throughput here instead would count the same kilowatt-hours twice. The losses are priced
-        and carbon-accounted at the electricity factors for the simulated year and country.
-
-        Args:
-            all_outputs: every output column of the run, searched for this component's output.
-            postprocessing_results: the per-timestep values of those columns.
-
-        Returns:
-            OpexCostDataClass: the cost, CO2 and consumption of the conversion losses, plus the
-            maintenance cost for the simulated period, tagged as Transformer.
-
-        Raises:
-            ValueError: if an output column is missing, empty or carries NaN, via
-                :meth:`energies_in_kilowatt_hour`.
-        """
-        losses_in_kilowatt_hour = self.energies_in_kilowatt_hour(all_outputs, postprocessing_results)[
-            self.ConversionLossInWatt
-        ]
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=losses_in_kilowatt_hour
-            * emissions_and_cost_factors.electricity_costs_in_euro_per_kwh,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=losses_in_kilowatt_hour
-            * emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh,
-            total_consumption_in_kwh=losses_in_kilowatt_hour,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.TRANSFORMER,
-        )
 
     def write_to_report(self) -> list[str]:
         """Return report lines describing this transformer.

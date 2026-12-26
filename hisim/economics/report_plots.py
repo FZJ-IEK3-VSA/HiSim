@@ -27,40 +27,20 @@ matplotlib.use("Agg")  # postprocessing runs headless
 # The backend has to be chosen before pyplot is imported, which is exactly what both linters
 # read as a misplaced import; every import below this line is in that position on purpose.
 # pylint: disable=wrong-import-position
-import matplotlib.pyplot as plt  # noqa: E402  — backend must be set before pyplot
-from matplotlib.axes import Axes  # noqa: E402
-from matplotlib.colors import SymLogNorm  # noqa: E402
-from matplotlib.figure import Figure  # noqa: E402
-from matplotlib.patches import PathPatch, Rectangle  # noqa: E402
-from matplotlib.path import Path as MplPath  # noqa: E402
+import matplotlib.pyplot as plt  # backend must be set before pyplot
+from matplotlib.axes import Axes
+from matplotlib.colors import SymLogNorm
+from matplotlib.figure import Figure
+from matplotlib.patches import PathPatch, Rectangle
+from matplotlib.path import Path as MplPath
 
-from hisim.economics import views  # noqa: E402
-from hisim.economics.presentation_style import (  # noqa: E402
-    ChromeColors,
-    PresentationStyle,
-    SankeyLayout,
-    SequentialRamp,
-    group_name,
-    group_of,
-    sankey_node_boxes,
-    squarified_layout,
-)
-from hisim.economics.report_prose import (  # noqa: E402
-    ReportProse,
-    payback_interval_sentence,
-    treemap_disclosure,
-)
-from hisim.economics.results import (  # noqa: E402
-    EvaluationMatrix,
-    LifecycleCostResult,
-    VariantComparison,
-    compare,
-    cumulative_discounted_savings,
-    PaybackEnvelope,
-)
-from hisim.economics.timeline import CostCategory  # noqa: E402
-from hisim.economics.uncertainty import PerSlot  # noqa: E402
-from hisim.postprocessing.chartbase import SavedChartResolution  # noqa: E402
+from hisim.economics import views
+from hisim.economics.presentation_style import ChromeColors, PresentationStyle, SankeyLayout, SequentialRamp, group_name, group_of, sankey_node_boxes, squarified_layout
+from hisim.economics.report_prose import ReportProse, payback_interval_sentence, treemap_disclosure
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison, compare, cumulative_discounted_savings
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import PerSlot
+from hisim.postprocessing.chartbase import SavedChartResolution
 
 # pylint: enable=wrong-import-position
 
@@ -241,14 +221,14 @@ def _stack_positive_negative(
             draw(places, positives, label=group_name(index), color=color, linewidth=edge_width,
                  edgecolor=_Palette.SURFACE,
                  **{baseline_keyword: bottom_positive, size_keyword: bar_size})
-            bottom_positive = [base + value for base, value in zip(bottom_positive, positives)]
+            bottom_positive = [base + value for base, value in zip(bottom_positive, positives, strict=True)]
         if any(negatives):
             # A group with bars on both sides is one legend entry, not two: the second call is
             # the same colour and the same name, and a repeated legend row reads as two groups.
             draw(places, negatives, label=None if any(positives) else group_name(index),
                  color=color, linewidth=edge_width, edgecolor=_Palette.SURFACE,
                  **{baseline_keyword: bottom_negative, size_keyword: bar_size})
-            bottom_negative = [base + value for base, value in zip(bottom_negative, negatives)]
+            bottom_negative = [base + value for base, value in zip(bottom_negative, negatives, strict=True)]
     return bottom_positive, bottom_negative
 
 
@@ -342,7 +322,7 @@ def plot_investment_waterfall(
         axis.barh(positions, subsidy_values, left=net_values,
                   color=PresentationStyle.GROUP_COLORS_LIGHT[3],
                   label="covered by subsidies", edgecolor=_Palette.SURFACE, linewidth=0.6)
-        for position, (gross, net) in enumerate(zip(gross_values, net_values)):
+        for position, (gross, net) in enumerate(zip(gross_values, net_values, strict=True)):
             axis.text(gross * 1.01, position, f"{net:,.0f} net / {gross:,.0f} gross", va="center",
                       fontsize=7.5, color=_Palette.MUTED)
         axis.set_yticks(list(positions), subjects, fontsize=8, color=_Palette.INK)
@@ -385,7 +365,7 @@ def plot_perspective_costs(matrix: EvaluationMatrix, path: str) -> str:
                       color=PresentationStyle.GROUP_COLORS_LIGHT[0],
                       ecolor=PresentationStyle.GROUP_COLORS_LIGHT[0], elinewidth=2, capsize=3, markersize=7,
                       markeredgecolor=_Palette.SURFACE, markeredgewidth=1.5)
-        for position, (_label, best_estimate) in enumerate(zip(labels, best_estimates)):
+        for position, (_label, best_estimate) in enumerate(zip(labels, best_estimates, strict=True)):
             axis.text(best_estimates[position] + highs[position] + max(best_estimates) * 0.02, position,
                       f"{best_estimate:,.0f} EUR/a", va="center", fontsize=7.5, color=_Palette.MUTED)
         axis.set_yticks(list(positions), labels, fontsize=8, color=_Palette.INK)
@@ -432,7 +412,7 @@ def _component_label_geometry(
         The x each row's label starts at, the gap to leave before the text, and the widest extent any row reaches.
     """
     label_starts = [
-        max(cost_end, maximum, 0.0) for cost_end, maximum in zip(cost_ends, band_maxima)
+        max(cost_end, maximum, 0.0) for cost_end, maximum in zip(cost_ends, band_maxima, strict=True)
     ]
     span = max(label_starts + [abs(value) for value in credit_ends] + [1.0])
     return label_starts, span * _LABEL_GAP_SHARE + 1.0, span
@@ -569,7 +549,7 @@ def plot_payback_curve(
         # Named by world, not as optimistic/pessimistic: which one pays back first depends on
         # which uncertainty dominates the savings.
         styles = PerSlot(low=(":", 1.2, "LOW world"), best_estimate=("-", 2.2, "expected"), high=("--", 1.2, "HIGH world"))
-        for curve, (linestyle, linewidth, label) in zip(curves.values(), styles.values()):
+        for curve, (linestyle, linewidth, label) in zip(curves.values(), styles.values(), strict=True):
             axis.plot(years, curve, linestyle, linewidth=linewidth,
                       color=PresentationStyle.GROUP_COLORS_LIGHT[0], label=label)
         axis.axhline(0, color=_Palette.MUTED, linewidth=0.8)
@@ -1272,7 +1252,7 @@ def plot_cost_treemap(
     ) as (figure, axes):
         for axis, (basis, tiles), headline in zip(
             axes, bases, ("gross cost", "net of credits")
-        ):
+        , strict=True):
             drawable = [tile for tile in tiles.tiles if tile.area_in_euro > 0]
             drawable.sort(key=lambda tile: (tile.group, -tile.area_in_euro))
             axis.set_xlim(0, 1)
@@ -1280,7 +1260,7 @@ def plot_cost_treemap(
             axis.axis("off")
             for tile, (x, y, width, height) in zip(
                 drawable, squarified_layout([tile.area_in_euro for tile in drawable], 0.0, 0.0, 1.0, 1.0)
-            ):
+            , strict=True):
                 axis.add_patch(
                     Rectangle((x, y), width, height,
                               facecolor=PresentationStyle.GROUP_COLORS_LIGHT[tile.group],
@@ -1710,7 +1690,7 @@ def plot_monthly_burden(
         if reserve:
             # One dashed segment per bar rather than one line across the chart: the reserve is a
             # constant, but what the reader budgets is the bar *plus* the reserve, which is not.
-            for year, band in zip(years, totals):
+            for year, band in zip(years, totals, strict=True):
                 axis.hlines(
                     band.best_estimate + reserve, year - 0.41, year + 0.41, colors=_Palette.INK,
                     linestyles="dashed", linewidth=1.2,

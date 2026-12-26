@@ -56,13 +56,7 @@ from hisim import loadtypes as lt
 from hisim.component import Component, ComponentInput
 from hisim.components.building.building import Building
 from hisim.energy_system.assemblies.describe import band
-from hisim.energy_system.assemblies.model import (
-    BoundsDeclaration,
-    ExpectDeclaration,
-    MonotoneDeclaration,
-    MonotoneDirection,
-    TestContract,
-)
+from hisim.energy_system.assemblies.model import BoundsDeclaration, ExpectDeclaration, MonotoneDeclaration, MonotoneDirection, TestContract
 from hisim.energy_system.assemblies.testing.isolation import SUBJECT, IsolationRun, IsolationRunError
 from hisim.energy_system.assemblies.testing.samples import ParameterSpace, Sample, SamplerError, sweep
 from hisim.postprocessing.kpi_computation.tolerances import REL_TOL
@@ -275,7 +269,7 @@ def equal(first: float, second: float, scale: float) -> bool:
 def offending_pair(values: Sequence[float], direction: MonotoneDirection) -> Optional[Tuple[int, int]]:
     """The first pair of neighbours moving the wrong way, as indices; ``None`` when none does."""
     scale = max((abs(value) for value in values), default=0.0)
-    for index, (first, second) in enumerate(zip(values, values[1:])):
+    for index, (first, second) in enumerate(zip(values, values[1:], strict=False)):
         if equal(first, second, scale):
             continue
         if direction == MonotoneDirection.CONSTANT or (second > first) != (direction == MonotoneDirection.INCREASING):

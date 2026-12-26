@@ -206,7 +206,7 @@ class SolarGainsInputs:
                 past the end would otherwise fail deep inside the loop, with a message naming a
                 tuple rather than the weather.
         """
-        for name, series in zip(self.SERIES_NAMES, self.weather_series()):
+        for name, series in zip(self.SERIES_NAMES, self.weather_series(), strict=True):
             if len(series) < self.timesteps:
                 raise ValueError(
                     f"The weather series for the {name} has {len(series)} values, but the solar gains "

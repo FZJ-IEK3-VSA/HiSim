@@ -22,7 +22,7 @@ from typing import Any, List, Optional, Sequence
 # ``scripts.compare_lpg_profiles``.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hisim.lpg.store import LpgProfileStore  # noqa: E402  pylint: disable=wrong-import-position
+from hisim.lpg.store import LpgProfileStore  # pylint: disable=wrong-import-position
 
 
 class ProfileComparison:
@@ -52,7 +52,7 @@ class ProfileComparison:
                 found += cls.differences(value, getattr(second, name), f"{path}.{name}" if path else name)
         elif isinstance(first, list):
             found = [] if len(first) == len(second) else [f"{path} (length {len(first)} and {len(second)})"]
-            for one, other in zip(first, second):
+            for one, other in zip(first, second, strict=False):
                 # Equal numbers of one type are passed over at once, for a series has half a million of them. An equal list
                 # or record is still looked into: 1 and 1.0 are equal to Python, also inside it.
                 if one != other or type(one) is not type(other) or isinstance(one, list) or dataclasses.is_dataclass(one):

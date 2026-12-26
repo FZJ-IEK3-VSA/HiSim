@@ -16,73 +16,26 @@ from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
 from hisim.contracts.port_energies import PortEnergies
-from hisim.write_guard import WriteGuard
-from hisim.economics.actors import (
-    AllocationContext,
-    ModernizationLevyOutcome,
-    ModernizationLevySubjectBasis,
-    TenancyFact,
-    get_ruleset,
-)
-from hisim.economics.calculators.aggregation import (
-    DeliveredHeatRecords,
-    aggregate_timeline,
-    annual_energy_attribution,
-    annual_energy_quantities,
-)
+from hisim.economics import heat_flows
+from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, ModernizationLevySubjectBasis, TenancyFact, get_ruleset
+from hisim.economics.calculators.aggregation import DeliveredHeatRecords, aggregate_timeline, annual_energy_attribution, annual_energy_quantities
 from hisim.economics.calculators.annualization import annualize_optional
-from hisim.economics.calculators.context_resolution import (
-    CostingInput,
-    DeviceCosting,
-    installation_verdict,
-    resolve_device,
-    resolve_replaced_asset,
-)
-from hisim.economics.calculators.co2 import (
-    accumulate_embodied_co2,
-    accumulate_operational_emissions,
-    build_co2_damage_entries,
-    finalize_total_co2,
-)
+from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
+from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict, resolve_device, resolve_replaced_asset
 from hisim.economics.calculators.energy import build_energy_flows
-from hisim.economics.calculators.financing_application import (
-    LoanTermRecords,
-    build_financing_flows,
-    compute_year0_net_investment,
-)
-from hisim.economics.calculators.escalation import (
-    EscalationRecords,
-    resolve_carrier_escalation_rate,
-    resolve_feed_in_escalation_rate,
-    resolve_investment_escalation_rate,
-)
+from hisim.economics.calculators.escalation import EscalationRecords, resolve_carrier_escalation_rate, resolve_feed_in_escalation_rate, resolve_investment_escalation_rate
+from hisim.economics.calculators.financing_application import LoanTermRecords, build_financing_flows, compute_year0_net_investment
 from hisim.economics.calculators.investment import build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
-from hisim.economics.calculators.subsidy_application import (
-    build_subsidy_flows,
-    nominal_support_from_entries,
-    stage_purchases_of,
-)
+from hisim.economics.calculators.subsidy_application import build_subsidy_flows, nominal_support_from_entries, stage_purchases_of
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
-from hisim.economics import heat_flows
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAssetRegister,
-    QuotedPurchase,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAssetRegister, QuotedPurchase
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import (
-    Accounting,
-    ActorScope,
-    InstallationContext,
-    Perspective,
-    SubsidyModeKind,
-)
+from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyModeKind
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource, StatedProvenance
 from hisim.economics.results import (
     AnywayBasisKinds,
@@ -98,17 +51,13 @@ from hisim.economics.results import (
     ResolvedRate,
     TariffAssumption,
 )
-from hisim.economics.subsidies import (
-    SubsidyCatalog,
-    SubsidyContext,
-    SubsidyDecision,
-    SubsidyPackageContext,
-)
+from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext, SubsidyDecision, SubsidyPackageContext
 from hisim.economics.tariffs import FeedInKind, TariffContract
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.write_guard import WriteGuard
 
 
 @dataclass

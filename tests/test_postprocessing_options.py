@@ -20,18 +20,15 @@ from uuid import uuid4
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
+from hisim import component as cp, loadtypes as lt, log
+from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.config import ConfigBase, ComponentID, DisplayConfig
-from hisim.postprocessing import postprocessing_main
-from hisim.setup_rules.kinds import SetupKind
 from tests.postprocessing_option_test_framework import PostProcessingOptionTestFramework, _prepare_case
-
 
 pytestmark: pytest.MarkDecorator = pytest.mark.postprocessingoptions
 
@@ -384,22 +381,6 @@ def test_postprocessing_option_provide_detailed_iteration_logging() -> None:
                 warnings.warn(f"Could not remove test result directory {directory}: {exc}", stacklevel=2)
         ResultPathProvider.reset_ambient()
         log.current_logger().reset()
-
-
-def test_postprocessing_option_compute_opex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
-    """Test that PostProcessingOptions.COMPUTE_OPEX produces the operational costs and CO2 footprint CSV file."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_OPEX,
-        expected_files=["operational_costs_co2_footprint.csv"],
-    )
-
-
-def test_postprocessing_option_compute_capex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
-    """Test that PostProcessingOptions.COMPUTE_CAPEX produces the investment cost and CO2 footprint CSV file."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_CAPEX,
-        expected_files=["investment_cost_co2_footprint.csv"],
-    )
 
 
 def test_postprocessing_option_compute_kpis(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:

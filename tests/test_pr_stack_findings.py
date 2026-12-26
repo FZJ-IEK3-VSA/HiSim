@@ -8,8 +8,7 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
-from scripts.pr_stack import __main__ as command_line
-from scripts.pr_stack import findings
+from scripts.pr_stack import __main__ as command_line, findings
 from scripts.pr_stack.findings import Incomplete, Judgement, LensRow, Report, ReportWatch, ReviewFolder, Step, Value, Verdict, lens_summary, rows_of_round
 
 pytestmark = pytest.mark.base

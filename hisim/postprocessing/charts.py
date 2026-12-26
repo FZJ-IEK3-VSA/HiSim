@@ -1,20 +1,19 @@
 """Contains all the chart classes."""
 
 import datetime
-from dataclasses import dataclass
 import gc
 import math
+from dataclasses import dataclass
 from typing import Callable, ClassVar, List, Tuple
+
 import matplotlib as mpl
 import matplotlib.pyplot as plt
-from matplotlib import dates as mdates
 import numpy as np
 import pandas as pd
+from matplotlib import dates as mdates
 
-from hisim import log
-from hisim import loadtypes as lt
+from hisim import loadtypes as lt, log, utils
 from hisim.postprocessing.chartbase import AxisUnit, Chart, ChartFontsAndSize
-from hisim import utils
 from hisim.simulationparameters import FigureFormat
 
 mpl.rcParams["agg.path.chunksize"] = 10000
@@ -116,7 +115,7 @@ class Carpet(Chart, ChartFontsAndSize):
             ]
             return CarpetXAxis(
                 boundaries=[float(boundary) for boundary in boundaries],
-                label_positions=[(start + end) / 2 for start, end in zip(boundaries, boundaries[1:])],
+                label_positions=[(start + end) / 2 for start, end in zip(boundaries, boundaries[1:], strict=False)],
                 labels=names,
                 title="Month of the year",
             )

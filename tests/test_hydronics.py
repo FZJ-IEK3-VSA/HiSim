@@ -13,12 +13,11 @@ import dataclasses
 import math
 import random
 from decimal import Decimal, localcontext
-from typing import Iterator, List, Tuple
+from typing import ClassVar, Iterator, List, Tuple
 
 import pytest
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.components import simple_water_storage
 from hisim.components.configuration import PhysicsConfig
 from hisim.hydronics import Inflow, MixedNode, NodeStep, Water
@@ -92,7 +91,7 @@ class NodeCase:
         conductance = math.fsum(conductances + [self.ua_w_per_k])
         if conductance == 0.0:
             return self.t0_c
-        weighted = [g * inflow.temperature_c for g, inflow in zip(conductances, self.inflows)]
+        weighted = [g * inflow.temperature_c for g, inflow in zip(conductances, self.inflows, strict=True)]
         return math.fsum(weighted + [self.ua_w_per_k * self.t_amb_c]) / conductance
 
 
@@ -368,7 +367,7 @@ def test_two_half_steps_equal_one_step() -> None:
         joules = case.heat_capacity_j_per_k * scale + 1.0
         for q_whole, q_first, q_second in zip(
             whole.heat_in_j_per_inflow, first.heat_in_j_per_inflow, second.heat_in_j_per_inflow
-        ):
+        , strict=True):
             assert q_whole == pytest.approx(q_first + q_second, rel=1e-12, abs=1e-12 * joules)
         assert whole.loss_j == pytest.approx(first.loss_j + second.loss_j, rel=1e-12, abs=1e-12 * joules)
 
@@ -395,7 +394,7 @@ class Circuit:
     """Keyword arguments of one valid circuit, the base the circuit tests vary, a namespace."""
 
     #: 0.1 kg/s from 50 to 60 °C.
-    GOOD = {"mass_flow_kg_per_s": 0.1, "t_supply_c": 60.0, "t_return_c": 50.0}
+    GOOD: ClassVar = {"mass_flow_kg_per_s": 0.1, "t_supply_c": 60.0, "t_return_c": 50.0}
 
 
 def test_circuit_power_is_m_c_delta_t_and_refuses_a_negative_flow() -> None:
@@ -563,7 +562,7 @@ class Refusals:
     """The arguments of one valid node step, the base the refusal tests vary, a namespace."""
 
     #: A 300 kg node at 40 °C charged at 0.2 kg/s and 60 °C for 900 s, losing 2 W/K to 20 °C.
-    GOOD_STEP = {
+    GOOD_STEP: ClassVar = {
         "t0_c": 40.0,
         "inflows": (Inflow(0.2, 60.0),),
         "ua_w_per_k": 2.0,

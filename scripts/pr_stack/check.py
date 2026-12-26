@@ -23,7 +23,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple
 
 from scripts.ci_changes import classify_paths
 from scripts.pr_stack.client import StackClient
@@ -65,7 +65,7 @@ class TextRules:
     BEADS = ".beads/issues.jsonl"
     HISTORY = "HISTORY.rst"
     #: The sections of a pull request's text (``system_docs/coding_style.md``, section 10) and how their headings may read.
-    SECTIONS = {"Problem": "Problem", "What was done": "(?:What was )?[Dd]one", "Result": "Result"}
+    SECTIONS: ClassVar = {"Problem": "Problem", "What was done": "(?:What was )?[Dd]one", "Result": "Result"}
     SESSION_LINK = re.compile(r"Claude-Session:|claude\.ai/(?:code/)?session", re.IGNORECASE)
 
     @classmethod
@@ -98,7 +98,7 @@ class TextRules:
                 ids.append(str(json.loads(line)["id"]))
             except (ValueError, KeyError, TypeError):
                 return [f"line {number} is no bead: {line[:60]}"]
-        return [f"the bead {after} stands after {before}" for before, after in zip(ids, ids[1:]) if after <= before]
+        return [f"the bead {after} stands after {before}" for before, after in zip(ids, ids[1:], strict=False) if after <= before]
 
     @classmethod
     def release_history(cls, files: Sequence[str]) -> List[str]:
@@ -245,7 +245,7 @@ class Checks:
         """Run the selected checks, a few at a time, and return the faults of each."""
         checks = self.selected()
         with ThreadPoolExecutor(self.AT_ONCE) as pool:
-            return dict(zip(checks, pool.map(lambda check: check(), checks.values())))
+            return dict(zip(checks, pool.map(lambda check: check(), checks.values()), strict=True))
 
     def command(self, arguments: Sequence[str], packages: Optional[Path] = None) -> List[str]:
         """Run a program in the repository; return nothing if it succeeds, else the last lines it prints.

@@ -2,22 +2,19 @@
 
 import dataclasses
 import pathlib
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
+
 import pytest
+
+from hisim import hydronics, loadtypes as lt, simulator as sim
+from hisim.components import generic_boiler
+from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
+from hisim.config import ComponentID, DisplayConfig, SizingContext
+from hisim.energy_port import LoopQuantity
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.loader import load_energy_system
-from hisim import hydronics
-from hisim import loadtypes as lt
-from hisim import simulator as sim
-from hisim.components import generic_boiler
 from hisim.loadtypes import HeatingMode
-from hisim.components.generic_boiler import (
-    GenericBoilerController,
-    GenericBoilerControllerConfig,
-)
-from hisim.config import ComponentID, DisplayConfig, SizingContext
-from hisim.energy_port import LoopQuantity
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import PumpOperatingPoint
 
@@ -445,7 +442,7 @@ class BoilerStep:
             "is_modulating": 1.0,
             **inputs,
         }
-        for name, fake in zip(BoilerStep.INPUT_ORDER, fakes):
+        for name, fake in zip(BoilerStep.INPUT_ORDER, fakes, strict=False):
             stsv.set_output_value(fake, values.get(name, 0.0))
         boiler.i_simulate(0, stsv, False)
 
@@ -617,7 +614,7 @@ class PumpCase:
 
     #: Per circuit, the operating mode and the return inputs of a step: space heating on a 35 °C buffer return, hot
     #: water on a 50 °C tank return.
-    CIRCUITS: Dict[str, Tuple[HeatingMode, float, float]] = {
+    CIRCUITS: ClassVar[Dict[str, Tuple[HeatingMode, float, float]]] = {
         "space heating": (HeatingMode.SPACE_HEATING, 35.0, 50.0),
         "hot water": (HeatingMode.DOMESTIC_HOT_WATER, 35.0, 50.0),
     }
@@ -1228,7 +1225,7 @@ class BurnerSequence:
                         0.0,
                         0.0,
                         1.0 if is_modulating else 0.0,
-                    ),
+                    ), strict=True,
                 ):
                     stsv.set_output_value(fake, value)
                 boiler.i_restore_state()

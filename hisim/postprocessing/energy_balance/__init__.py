@@ -21,23 +21,10 @@ buffer with hisim-pnw7; until then they are drawn as undeclared nodes. The energ
 ``hisim/setup_rules/energy_ports.py`` refuse a wiring that breaks a rule of the ports before the run simulates.
 """
 
-from hisim.postprocessing.energy_balance.check import (
-    BalanceCheck,
-    ComponentBalance,
-    LinkBalance,
-    Tolerance,
-)
+from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance, LinkBalance, Tolerance
 from hisim.postprocessing.energy_balance.export import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.meters import MeterBalance, MeterCheck
-from hisim.postprocessing.energy_balance.ports import (
-    LoopColumns,
-    DeclaredPorts,
-    Exemptions,
-    Peer,
-    PeerKind,
-    PortSeries,
-    Wiring,
-)
+from hisim.postprocessing.energy_balance.ports import DeclaredPorts, Exemptions, LoopColumns, Peer, PeerKind, PortSeries, Wiring
 
 __all__ = [
     "BalanceCheck",

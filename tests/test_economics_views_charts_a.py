@@ -45,12 +45,7 @@ from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
-from hisim.economics.results import (
-    CashFlowTimeline,
-    LifecycleCo2Result,
-    LifecycleCostResult,
-    discounted_payback_year,
-)
+from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, discounted_payback_year
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
@@ -752,7 +747,7 @@ class TestComponentEventStrip:
         rows = views.component_event_strip(make_result(entries))
         spans = rows[0].spans
         assert [(span.start_year, span.end_year) for span in spans] == [(0, 15), (15, 20)]
-        for left, right in zip(spans, spans[1:]):
+        for left, right in zip(spans, spans[1:], strict=False):
             assert left.end_year <= right.start_year
 
     def test_rows_are_sorted_by_year_zero_investment(self):

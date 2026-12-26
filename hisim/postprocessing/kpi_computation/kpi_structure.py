@@ -1,10 +1,11 @@
 """Classes to provide the structure for the KPI generation."""
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, Mapping, Optional, Union, List, Tuple
-from enum import Enum
 from dataclasses import dataclass, field
-from dataclasses_json import dataclass_json, LetterCase, config as dataclasses_json_config
-import pandas as pd
+from enum import Enum
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
+
 import numpy as np
+import pandas as pd
+from dataclasses_json import LetterCase, config as dataclasses_json_config, dataclass_json
 
 if TYPE_CHECKING:
     from hisim.config import ComponentID, DisplayConfig
@@ -15,7 +16,6 @@ class KpiTagEnumClass(Enum):
 
     GENERAL = "General"
     COSTS = "Costs"
-    EMISSIONS = "Emissions"
     BUILDING = "Building"
     AIR_CONDITIONER = "Air Conditioner"
     BATTERY = "Battery"
@@ -48,10 +48,6 @@ class KpiTagEnumClass(Enum):
     # EMS = "Energy Management System"
     ELECTRICITY_GRID = "Electricity Grid"
     THERMAL_GRID = "Thermal Grid"
-    COSTS_DISTRICT_GRID = "Costs Of District Grid"
-    EMISSIONS_DISTRICT_GRID = "Emissions Of District Grid"
-    CONTRACTING = "Contracting"
-    GENERIC_HEAT_SOURCE = "Generic Heat Source"  # used in simple_heat_source.py
     GROUND_PROBE = "Ground Probe"
     ELECTRIC_HEATING = "Electric Heating"
     ENERGY_MANAGEMENT_SYSTEM = "Energy Management System"
@@ -369,7 +365,7 @@ class KpiEntry:
     same name, and its entry carries ``source`` (:class:`KpiSource`, an object with the fields
     ``import``, ``instance``, ``path``, ``member``, ``assembly``, ``name``, ``display_name``,
     ``label``). A
-    **derived KPI** (the General tag, the meter-derived cost totals, district totals) is keyed by
+    **derived KPI** (the General tag, district totals) is keyed by
     its bare name and carries ``"source": null``. A key's shape is fixed by its producer, never by
     who else is present, and readers filter on ``source.*`` rather than splitting keys
     (:class:`~hisim.postprocessing.kpi_computation.kpi_address.KpiFinder`). Before and after, for
@@ -420,8 +416,8 @@ class KpiEntry:
     name_of_source_component: Optional[str] = None
     # Snake_case field names inside the camelCase entry: KpiSource pins its own spelling.
     source: Optional[KpiSource] = None
-    # Optional uncertainty band (roadmap/cost_spec.md §7.3): `value` is the AVERAGE slot. Additive —
-    # legacy KPIs leave these unset during the parallel phase of the lifecycle cost engine.
+    # Optional uncertainty band (roadmap/cost_spec.md §7.3): `value` is the AVERAGE slot. Only the
+    # entries of the lifecycle cost engine have one.
     value_min: Optional[float] = None
     value_max: Optional[float] = None
 

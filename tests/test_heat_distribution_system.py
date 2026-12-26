@@ -3,17 +3,17 @@
 #  clean
 import math
 from types import SimpleNamespace
-from typing import Dict, List, Optional, Tuple
+from typing import ClassVar, Dict, List, Optional, Tuple
 
 import pandas as pd
 import pytest
 from scipy.optimize import brentq
-from hisim import component as cp
-from hisim.components import heat_distribution_system, building, heating_curve
+
+from hisim import component as cp, loadtypes as lt
+from hisim.components import building, heat_distribution_system, heating_curve
 from hisim.components.heating_curve import HeatingCurveController
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
+from hisim.simulationparameters import SimulationParameters
 from tests.part_load_rigs import AllInputsRig
 
 
@@ -107,11 +107,6 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
 
     my_heat_distribution_system_config = heat_distribution_system.HeatDistributionConfig(
         component_id=ComponentID(name="HeatDistributionSystem"),
-        device_co2_footprint_in_kg=0,
-        investment_costs_in_euro=8000,
-        lifetime_in_years=50,
-        maintenance_costs_in_euro_per_year=80,
-        subsidy_as_percentage_of_investment_costs=0,
         water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
         emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
         emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
@@ -145,28 +140,6 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
     )
 
 
-@pytest.mark.base
-def test_get_cost_capex_raises_on_unknown_heating_system() -> None:
-    """Unknown heating_system values must raise ValueError, not silently return defaults.
-
-    Regression test for the silent-default ``else`` branch in
-    ``HeatDistribution.get_cost_capex``: an invalid ``heating_system`` used to
-    return a default ``CapexCostDataClass`` (zero/default CAPEX), masking
-    configuration errors. It must now raise a ``ValueError`` naming the
-    offending value.
-    """
-    invalid_heating_system = "NOT_A_HEATING_SYSTEM"  # not a HeatDistributionSystemType member
-    config = heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
-    config.water_mass_flow_rate_in_kg_per_second = 0.1
-    config.absolute_conditioned_floor_area_in_m2 = 100.0
-    config.heating_system = invalid_heating_system  # type: ignore[assignment]  # intentionally invalid
-    simulation_parameters = SimulationParameters.one_day_only(2017, 60)
-    with pytest.raises(ValueError, match="Unknown heating_system type"):
-        heat_distribution_system.HeatDistribution.get_cost_capex(
-            config=config, simulation_parameters=simulation_parameters
-        )
-
-
 class TestHeatDistributionValve:
 
     """The heat-distribution controller's valve: its transitions on the building's demand and its published state."""
@@ -176,7 +149,7 @@ class TestHeatDistributionValve:
     #: The valve's transition table: the mode before the pass, the building's theoretical demand in W, whether cooling
     #: is enabled, the next mode. A valve open for cooling while cooling is not enabled cannot occur and is refused
     #: (:meth:`test_a_cooling_valve_without_the_cooling_option_is_refused`).
-    TRANSITIONS = [
+    TRANSITIONS: ClassVar = [
         (Mode.OFF, 300.0, True, Mode.HEATING),
         (Mode.OFF, -300.0, True, Mode.COOLING),
         (Mode.OFF, 0.0, True, Mode.OFF),
@@ -382,7 +355,7 @@ class TestEmitterLaw:
     """The emitters' law by EN 442-2: its constants, its Newton solve, and the capped delivery built on it."""
 
     #: A rating per emitter type for the tests, in W.
-    RATINGS_IN_WATT = {
+    RATINGS_IN_WATT: ClassVar = {
         lt.HeatDistributionSystemType.RADIATOR: 16270.0,
         lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR: 6030.0,
         lt.HeatDistributionSystemType.FLOORHEATING: 4475.0,
@@ -818,7 +791,7 @@ class TestEmitterSizing:
         ) == pytest.approx(expected_rating_in_watt, abs=0.005)
 
     #: The set points of the design-day table, in °C: the EN 442 room and three warmer houses.
-    SET_POINTS_IN_CELSIUS = [20.0, 21.0, 22.0, 24.0]
+    SET_POINTS_IN_CELSIUS: ClassVar = [20.0, 21.0, 22.0, 24.0]
 
     @staticmethod
     def resolved_at(

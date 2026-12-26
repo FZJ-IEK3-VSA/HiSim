@@ -1,38 +1,27 @@
 """Advanced fuel cell module."""
 
-from dataclasses import dataclass
-import math
-
-from typing import Dict, Optional, ClassVar, List, Tuple
 import copy
-from dataclasses_json import dataclass_json
+import math
+from dataclasses import dataclass
+from typing import ClassVar, Dict, List, Tuple
 
 import pandas as pd
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.component import (
-    CapexCostDataClass,
-    PhysicsComponent,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-)
-from hisim import loadtypes as lt
+from dataclasses_json import dataclass_json
 
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim import loadtypes as lt, log
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
+from hisim.components.configuration import PhysicsConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim import log
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json
 @dataclass
 class CHPConfig(ConfigBase):
-    """Configuration of the modulating fuel-cell CHP: one machine, its power band and its cost.
+    """Configuration of the modulating fuel-cell CHP: one machine and its power band.
 
     The unit is described by the band it modulates in -- a minimum and a maximum electrical and
     thermal power with an efficiency at each end -- by the fuel it runs on, by how long it must
@@ -43,13 +32,6 @@ class CHPConfig(ConfigBase):
 
     which is the 3 kW electric, 4 kW thermal hydrogen machine every caller in this repository
     builds; nothing here is sized against a building, so the configuration it returns is complete.
-
-    Besides the machine's operating parameters, the configuration carries the five cost fields
-    every costed component in the library declares. They are read as a set: while all five are
-    ``None`` -- the default, and what the preset above produces -- postprocessing looks the figures
-    up from the device database for the simulated year and country and scales them by ``p_el_max``,
-    the unit's electrical rating, which is what a micro-CHP's price is quoted per. Setting all five
-    overrides that lookup with the values given here, for a specific quoted machine.
     """
 
     MAIN_CLASS = "hisim.components.advanced_fuel_cell.CHP"
@@ -78,16 +60,6 @@ class CHPConfig(ConfigBase):
     temperature_max: float = 80
     #: Temperature rise of the water across the machine, in Kelvin.
     delta_temperature: float = 10
-    #: CO2 footprint of investment in kg
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    #: maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     def __post_init__(self) -> None:
         """Refuses a non-positive maximum electrical power.
@@ -816,96 +788,6 @@ class CHP(PhysicsComponent):
             )
             for name, unit in self.RUN_TOTALS
         ]
-
-    @staticmethod
-    def get_cost_capex(config: CHPConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Return the unit's investment cost, embodied CO2, lifetime and maintenance cost.
-
-        A fuel-cell CHP is bought, rated and replaced as one appliance and is priced per kilowatt
-        of electrical output (``ComponentType.CHP``), which is how micro-CHP costs are quoted, so
-        the figures scale by ``p_el_max`` — stated in watt on the configuration and converted here.
-        Where they come from is the all-or-nothing rule stated on :class:`CHPConfig`: the device
-        database unless all five cost fields carry values.
-
-        Args:
-            config: the CHP configuration, read for ``p_el_max`` and its cost fields.
-            simulation_parameters: the simulated year, country and duration, which decide which
-                database row applies and what share of the investment falls in the run.
-
-        Returns:
-            CapexCostDataClass: the investment cost and embodied CO2, both in total and prorated
-            over the simulated period, tagged as CHP.
-        """
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=lt.ComponentType.CHP,
-            unit=lt.Units.KILOWATT,
-            size_of_energy_system=config.p_el_max / 1e3,
-            config=config,
-            kpi_tag=KpiTagEnumClass.CHP,
-        )
-        CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Return the unit's operating cost: the fuel it burned, plus maintenance.
-
-        The fuel is the mass the unit really drew, not the mass it asked for, and it is converted
-        to energy with the same lower heating value :meth:`i_simulate` divided by to turn power
-        into that mass — so the kilowatt-hours priced here are the ones the simulation burned.
-        Which fuel it is follows the configured gas type, and so does the tariff: a hydrogen CHP
-        is priced at the green-hydrogen factors, a methane one at the gas factors. A hydrogen unit
-        therefore reports zero operating CO2, not by omission but because the fuels table gives
-        green hydrogen a zero footprint per kWh -- its emissions sit with whatever produced it.
-
-        Args:
-            all_outputs: every output column of the run, searched for this component's outputs.
-            postprocessing_results: the per-timestep values of those columns.
-
-        Returns:
-            OpexCostDataClass: the cost, CO2 and consumption of the fuel burned, plus the
-            maintenance cost for the simulated period, tagged as CHP and carrying the fuel's own
-            load type.
-
-        Raises:
-            ValueError: When one of the run totals is missing, empty or carries NaN, via
-                :meth:`read_run_totals`; or when the configured gas type is neither hydrogen nor
-                methane, via :meth:`get_fuel_load_type`.
-        """
-        fuel_load_type = self.get_fuel_load_type()
-        fuel_consumed_in_kg = self.read_run_totals(all_outputs, postprocessing_results)[self.FUEL_CONSUMED]
-        lower_heating_value_in_kwh_per_kg = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=fuel_load_type
-            ).lower_heating_value_in_joule_per_kg
-            / 3.6e6
-        )
-        fuel_consumed_in_kilowatt_hour = fuel_consumed_in_kg * lower_heating_value_in_kwh_per_kg
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        # get_fuel_load_type admits these two carriers and refuses everything else, so the
-        # alternative below is the methane one rather than an unhandled case.
-        if fuel_load_type == lt.LoadTypes.GREEN_HYDROGEN:
-            euro_per_kilowatt_hour = emissions_and_cost_factors.green_hydrogen_gas_costs_in_euro_per_kwh
-            co2_in_kg_per_kilowatt_hour = emissions_and_cost_factors.green_hydrogen_gas_footprint_in_kg_per_kwh
-        else:
-            euro_per_kilowatt_hour = emissions_and_cost_factors.gas_costs_in_euro_per_kwh
-            co2_in_kg_per_kilowatt_hour = emissions_and_cost_factors.gas_footprint_in_kg_per_kwh
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=fuel_consumed_in_kilowatt_hour * euro_per_kilowatt_hour,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=fuel_consumed_in_kilowatt_hour * co2_in_kg_per_kilowatt_hour,
-            total_consumption_in_kwh=fuel_consumed_in_kilowatt_hour,
-            loadtype=fuel_load_type,
-            kpi_tag=KpiTagEnumClass.CHP,
-        )
 
     def _checked_column(self, column: pd.Series, kpi_name: str) -> pd.Series:
         """Returns a KPI's column only when every value in it is real.

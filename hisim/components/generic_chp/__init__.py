@@ -42,11 +42,7 @@ Note on ``SimpleCHP.__module__`` and ``L1CHPController.__module__``:
 """
 
 from hisim.components.generic_chp.chp import CHPConfig, GenericCHPState, SimpleCHP
-from hisim.components.generic_chp.controller import (
-    L1CHPController,
-    L1CHPControllerConfig,
-    L1CHPControllerState,
-)
+from hisim.components.generic_chp.controller import L1CHPController, L1CHPControllerConfig, L1CHPControllerState
 
 __authors__ = "Frank Burkrad, Maximilian Hillen, Johanna Ganglbauer"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

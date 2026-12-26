@@ -4,11 +4,11 @@ import json
 import warnings
 
 import pytest
-from hisim import component as cp
+
+from hisim import component as cp, loadtypes as lt
 from hisim.components import simple_heat_source
-from hisim.simulationparameters import SimulationParameters
-from hisim import loadtypes as lt
 from hisim.config import ComponentID
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 
@@ -173,31 +173,6 @@ def test_the_near_surface_brine_preset_pins_neither_a_power_nor_a_temperature() 
     assert config.component_id.name == "HeatSourceVarBrineTemperature"
     assert config.power_th_in_watt is None
     assert config.temperature_output_in_celsius is None
-
-
-@pytest.mark.base
-def test_the_configured_maintenance_rate_reaches_the_simulated_period() -> None:
-    """Catches the configured annual upkeep never being booked anywhere.
-
-    Every configuration of this component carries a 10 EUR/a maintenance rate, and
-    ``get_cost_opex`` books maintenance through ``Component.calc_maintenance_cost``, which reads
-    ``maintenance_cost_per_simulated_period_in_euro`` off the capital cost data. While
-    ``get_cost_capex`` left both maintenance fields at their zero defaults, that configured rate
-    reached nothing at all: the opex table showed no upkeep for a heat source that has one.
-
-    Over a full simulated year the per-period figure is the annual rate itself; the annual rate
-    is reported unchanged beside it.
-    """
-    config = simple_heat_source.SimpleHeatSourceConfig.preset_constant_thermal_power("HeatSourceConstPower")
-    assert config.maintenance_costs_in_euro_per_year == 10
-
-    capex = simple_heat_source.SimpleHeatSource.get_cost_capex(
-        config=config,
-        simulation_parameters=SimulationParameters.full_year(year=2021, seconds_per_timestep=3600),
-    )
-
-    assert capex.maintenance_costs_in_euro_per_year == 10
-    assert capex.maintenance_cost_per_simulated_period_in_euro == pytest.approx(10.0)
 
 
 @pytest.mark.base

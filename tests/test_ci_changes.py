@@ -35,7 +35,6 @@ class TestGateSelection:
             "tests.yml",
             "quality.yml",
             "golden-check.yml",
-            "golden-year-in-pants.yml",
             "tests-pants.yml",
         )
         for filename in pr_workflows:
@@ -119,7 +118,7 @@ class TestGateSelection:
         assert not gates.run_goldens
 
     def test_docs_rst_runs_docs_build_only(self) -> None:
-        """A Sphinx reST edit runs ``docs-build`` without running simulations or Python linters."""
+        """A Sphinx reST edit runs the Sphinx build without running simulations or Python linters."""
         gates = ci_changes.classify_paths(["docs/installation.rst"])
         assert gates.run_docs
         assert not gates.run_tests

@@ -18,20 +18,8 @@ import pytest
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
-from hisim.economics.perspectives import (
-    InstallationContext,
-    Perspective,
-    SubsidyMode,
-    SubsidyModeKind,
-)
-from hisim.economics.staged_parameters import (
-    FinancingKindName,
-    ParameterKeys,
-    ParameterProblem,
-    PlanYearBounds,
-    StagedParameters,
-    SubsidyModeName,
-)
+from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode, SubsidyModeKind
+from hisim.economics.staged_parameters import FinancingKindName, ParameterKeys, ParameterProblem, PlanYearBounds, StagedParameters, SubsidyModeName
 from hisim.economics.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base

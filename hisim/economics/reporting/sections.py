@@ -13,27 +13,7 @@ from typing import List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics import views
 from hisim.economics.input_audit import InputAuditReport, OriginKind, ResolvedInputRow, price_basis
-from hisim.economics.presentation_style import (
-    ChromeColors,
-    PresentationStyle,
-    SequentialRamp,
-    group_of,
-)
-from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, LifecycleCostResult
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
-
-
-from hisim.economics.reporting.summary import (
-    _award_amount_str,
-    _award_arithmetic_str,
-    _band_str,
-    _decisions_by_content,
-    _fmt,
-    _perspectives_note,
-    _reference_result,
-    _value_by_kind,
-)
+from hisim.economics.presentation_style import ChromeColors, PresentationStyle, SequentialRamp, group_of
 from hisim.economics.reporting.charts import (
     _annual_flow_svg,
     _Bar,
@@ -50,12 +30,20 @@ from hisim.economics.reporting.charts import (
     _waterfall_svg,
     _whisker_svg,
 )
-from hisim.economics.reporting.scaffold import (
-    ReportSections,
-    _ChapterContext,
-    _explanation_html,
-    _section_open,
+from hisim.economics.reporting.scaffold import ReportSections, _ChapterContext, _explanation_html, _section_open
+from hisim.economics.reporting.summary import (
+    _award_amount_str,
+    _award_arithmetic_str,
+    _band_str,
+    _decisions_by_content,
+    _fmt,
+    _perspectives_note,
+    _reference_result,
+    _value_by_kind,
 )
+from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, LifecycleCostResult
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import UncertainValue
 
 # ---------------------------------------------------------------------------- HTML report
 

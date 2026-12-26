@@ -1,25 +1,20 @@
 """Tests for the solar thermal system component."""
 
 import datetime
-from typing import Any, Dict, Optional
+from typing import Any, ClassVar, Dict, Optional
+
 import numpy as np
 import pandas as pd
 import pvlib
 import pytest
 from oemof.thermal.solar_thermal_collector import calc_eta_c_flate_plate, flat_plate_precalc
-from hisim import hydronics
-from hisim import component, log, simulator as sim
-from hisim.components import (
-    generic_boiler,
-    generic_district_heating,
-    generic_electric_heating,
-    solar_thermal_system,
-    weather,
-)
+
+from hisim import component, hydronics, log, simulator as sim
+from hisim.components import generic_boiler, generic_district_heating, generic_electric_heating, solar_thermal_system, weather
 from hisim.components.controller_l2_energy_management_system import EMSConfig
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
-from hisim.loadtypes import LoadTypes, Units
 from hisim.config import AUTO, ComponentID, SizingContext
+from hisim.loadtypes import LoadTypes, Units
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
 from tests import functions_for_testing as fft
 from tests.part_load_rigs import AllInputsRig, CollectorRig, Parameters, SolarControllerRig
@@ -816,7 +811,7 @@ class PumpTransitions:
     #: Each row: whether the pump ran in the previous step, how far the collector's sensor reads above the storage's
     #: start-of-step temperature in K, whether the full-storage stop holds, whether the pump runs, and what the row
     #: checks.
-    TABLE = [
+    TABLE: ClassVar = [
         (False, 20.0, False, True, "a standing pump with a hot collector and a storage to fill switches on"),
         (False, ON_IN_KELVIN + 0.01, False, True, "a standing pump switches on just above the switch-on difference"),
         (False, ON_IN_KELVIN, False, False, "a standing pump stays off at exactly the switch-on difference"),
@@ -848,7 +843,7 @@ class FullStorageStopTransitions:
 
     #: Each row: whether the stop held in the previous step, the storage's start-of-step temperature in °C, whether
     #: the stop holds, and what the row checks.
-    TABLE = [
+    TABLE: ClassVar = [
         (False, 44.0, False, "a storage well below the maximum sets no stop"),
         (False, 60.5, False, "a storage above the backups' 60 °C warm-water aim sets no stop"),
         (False, MAXIMUM_IN_CELSIUS, False, "exactly at the maximum the stop does not set (it sets strictly above)"),

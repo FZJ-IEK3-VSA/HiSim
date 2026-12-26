@@ -17,38 +17,14 @@ from typing import ClassVar, List, NamedTuple, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
-from hisim.component import (
-    L1ControllerComponent,
-    ComponentInput,
-    ComponentOutput,
-    SingleTimeStepValues,
-    ComponentConnection,
-    OpexCostDataClass,
-    CapexCostDataClass,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    concrete,
-    preset,
-    sized_field,
-)
-from hisim.explicit_state_controller import ExplicitStateController
-from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
-from hisim.loadtypes import (
-    HeatDistributionSystemType,
-    OutputAggregation,
-    LoadTypes,
-    Units,
-)
-
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.economics.facts import CostRelevance
+from hisim.explicit_state_controller import ExplicitStateController
+from hisim.loadtypes import HeatDistributionSystemType, LoadTypes, OutputAggregation, Units
+from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -1428,19 +1404,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             )
 
         return cooling_mode
-
-    @staticmethod
-    def get_cost_capex(
-        config: MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        return CapexCostDataClass.get_default_capex_cost_data_class()
-
-    def get_cost_opex(
-        self, all_outputs: List, postprocessing_results: pd.DataFrame
-    ) -> OpexCostDataClass:  # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for Heat Distribution System."""
-        return OpexCostDataClass.get_default_opex_cost_data_class()
 
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""

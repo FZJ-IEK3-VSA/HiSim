@@ -255,7 +255,7 @@ class Candidates:
         quarter and tenth points, from the longest segment to the shortest.
         """
         result: List[Candidate] = []
-        segments = sorted(zip(points, points[1:]), key=lambda s: -(abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1])))
+        segments = sorted(zip(points, points[1:], strict=False), key=lambda s: -(abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1])))
         label_width, label_height = size
         for (x_a, y_a), (x_b, y_b) in segments:
             if abs(y_a - y_b) < 1e-9 and abs(x_a - x_b) >= label_width + 2 * gap and width >= label_height + gap:

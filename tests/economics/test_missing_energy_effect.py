@@ -28,15 +28,7 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_energy_effect import MissingEnergyEffect
 from hisim.economics.staged_inputs import StagedInputs
 from hisim.economics.staged_record import EconomicsStageRecord, StageRecordError
-
-from tests.economics.synthetic_stages import (
-    StageReports,
-    SyntheticPlan,
-    baseline_stage,
-    brownfield_perspective,
-    envelope_stage,
-    heat_pump_stage,
-)
+from tests.economics.synthetic_stages import StageReports, SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, heat_pump_stage
 
 pytestmark = pytest.mark.base
 
@@ -87,7 +79,7 @@ class LetHome:
         """
         stages = (baseline_stage(), envelope_stage(envelope_year), heat_pump_stage(4, electricity_sold_in_kwh=800.0))
         priced = []
-        for stage, factor in zip(stages, factors):
+        for stage, factor in zip(stages, factors, strict=True):
             cost_facts = [replace(subject, facts=cls.cheaper(subject.facts)) for subject in stage.inputs.cost_facts]
             inputs = replace(
                 stage.inputs, cost_facts=cost_facts, living_area_in_m2=100.0, annual_heat_demand_in_kwh=None, useful_heat_of_simulated_period_in_kwh=9000.0

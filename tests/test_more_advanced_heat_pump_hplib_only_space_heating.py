@@ -6,18 +6,18 @@ hot water preparation is disabled.
 """
 
 import pytest
-from tests import functions_for_testing as fft
-from hisim import component as cp
+
+from hisim import component as cp, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    PositionHotWaterStorageInSystemSetup,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
     MoreAdvancedHeatPumpHPLibState,
+    PositionHotWaterStorageInSystemSetup,
 )
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID
+from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 
 @pytest.mark.base
@@ -93,11 +93,6 @@ def test_heat_pump_new() -> None:
         electrical_input_power_brine_pump_in_watt=None,
         massflow_nominal_secondary_side_in_kg_per_s=0.333,
         specific_heat_capacity_of_primary_fluid=0,
-        device_co2_footprint_in_kg=p_th_set * 1e-3 * 165.84,
-        investment_costs_in_euro=p_th_set * 1e-3 * 1513.74,
-        lifetime_in_years=10,
-        maintenance_costs_in_euro_per_year=0.025 * p_th_set * 1e-3 * 1513.74,
-        subsidy_as_percentage_of_investment_costs=0.3,
     )
 
     heatpump = MoreAdvancedHeatPumpHPLib(config=heatpump_config, my_simulation_parameters=my_simulation_parameters)

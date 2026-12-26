@@ -5,19 +5,20 @@ the cost-fact contract of the adopted components, shipped data-file sanity, reso
 and price entries with their provenance, the uniform EUR/kWh basis (D26 — shipped values are
 the as-published quotes over the PhysicsConfig heating values), and located loader errors.
 Spot-series parsing, validation gaps and serialization are in
-`test_economics_data_serialization.py`; the CLI and the parity harness are in
-`test_economics_cli_and_parity.py`.
+`test_economics_data_serialization.py`; the CLI is in
+`test_economics_cli.py`.
 """
 
 import dataclasses
 import os
 import types
-from typing import Dict, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import pytest
+
 from hisim.config import SizingContext
-from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.adapter import FactsExtractors
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
@@ -307,7 +308,7 @@ class TestEuroPerKilowattHourBasis:
 
     #: The as-published 2026 DE pellet quote (recorded in the shipped row's notes) and the
     #: PhysicsConfig heating value it was divided by.
-    PELLET_QUOTE_2026_IN_EUR_PER_TON = {"minimum": 376.77, "best_estimate": 419.43, "maximum": 523.80}
+    PELLET_QUOTE_2026_IN_EUR_PER_TON: ClassVar = {"minimum": 376.77, "best_estimate": 419.43, "maximum": 523.80}
     PELLET_EMISSION_2026_IN_KG_PER_TON = 51.0
     PELLET_KWH_PER_TON = 5000.0
 
@@ -393,7 +394,7 @@ class TestEuroPerKilowattHourBasis:
         for entry in (entry for entry in rows if entry.year in years):
             assert entry.quantity_unit == "kWh"
             assert entry.notes is not None and f"as-published quote {quote_words}" in entry.notes, (country, entry.year)
-            for slot, slot_quote in zip(("minimum", "best_estimate", "maximum"), quote):
+            for slot, slot_quote in zip(("minimum", "best_estimate", "maximum"), quote, strict=True):
                 stored = getattr(entry.working_price_in_euro_per_kwh, slot)
                 assert stored == pytest.approx(slot_quote / kwh_per_ton, rel=1e-9), (country, entry.year, slot)
 
@@ -542,17 +543,12 @@ class TestEuroPerKilowattHourBasis:
         """
 
         from hisim.economics.plausibility import (
-    # pylint: disable=protected-access
+            # pylint: disable=protected-access
             PlausibilityConfig,
-    _effective_price_findings,
-)
+            _effective_price_findings,
+        )
         from hisim.economics.results import AnnualEnergyQuantities
-        from hisim.economics.timeline import (
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    SubjectKind,
-)
+        from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 
         database = CostDatabase()
         resolved = database.get_energy_price(EnergyCarrier.PELLETS, 2026, "DE")
@@ -671,9 +667,7 @@ class TestTheMigratedIndustrialEntries:
 
         These two rows exist so that `electrolyzer_with_renewables` can be priced at all; their
         figures are midpoints of published ranges for megawatt-scale industrial equipment and have
-        not been reviewed by the cost owner. Copying them one-to-one is what keeps the new engine's
-        numbers comparable with the legacy path's for the same devices — the whole point of the
-        §9.7 parity report.
+        not been reviewed by the cost owner, so a change of one of them has to be deliberate.
         """
         investment, maintenance, lifetime, embodied_co2 = LEGACY_INDUSTRIAL_ROWS[asset_class]
         entry = CostDatabase().get_device_entry(asset_class, 2024, "DE")

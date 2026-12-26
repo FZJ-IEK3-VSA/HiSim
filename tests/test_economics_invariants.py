@@ -9,20 +9,12 @@ numpy-financial cross-check are in `test_economics_invariants_allocation.py`.
 """
 
 import random
-from typing import (
-    Callable,
-    Dict,
-    List,
-    Tuple,
-)
+from typing import Callable, Dict, List, Tuple
+
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.timeline import (
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    SubjectKind,
-)
+from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base

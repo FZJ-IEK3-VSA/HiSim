@@ -216,6 +216,15 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
    two rating points at one temperature, ... (and `measure.option.missing` for a rating point without its
    temperature, efficiency or capacity). Which generator a combi sits beside is left to the feasibility
    rules since contract `7df3b02`; the translator models every combi as a cylinder its generator heats.
+   A **planned** insulation measure has to fit the stated house too (`HouseNeeds`): the insulation of a basement ceiling beside
+   `basement: none` is refused at `package.measures[i].id`, and so is the fill of a cavity wall beside `cavity_wall_exists: false`,
+   a `wall_type` without a cavity (unless `cavity_wall_exists` is true) or a `cavity_width_in_mm` of 0. A house whose roof is stated as
+   flat has no attic, so the insulation of an attic floor is refused there. Where the request says nothing
+   about the basement, the attic, the shape of the roof, the kind of ground floor or the cavity wall, or states null, HiSim assumes what
+   the measure needs, and the mapping report has a `defaulted` line that names the assumed value and the measure. Unlike for a planned
+   fill, silence is not enough for a cavity fill the house already has: its cavity wall has to be stated. Two measures that need
+   different houses are both refused, e.g. the insulation of a basement ceiling and `external_foundation_insulation`, which is for a
+   house without a basement.
 4. **HiSim's own checks** (`SemanticChecks`): its required leaves (the country, the TABULA typology, the
    construction year, the conditioned floor area, the residents and a stated heat generator with its
    `type_of_system`), its bounds
@@ -283,6 +292,11 @@ naming no face, HiSim refuses a record without it (`measure.option.missing` at t
 states `faces` (`measure.option.missing` without). A record's `used_area_in_percent` has no target (deliberately: the
 power is stated), nor has a face's `shading_losses_in_percent` (bead hisim-8ik8). `photovoltaic_system: {}` on the
 building is one array sized by HiSim's roof-area law, `approximated`.
+
+**A condition alone is no measure.** A planned measure that states only its `condition`, with or without an
+`installation_year`, is refused (`measure.option.missing` at `package.measures[i].options`): it can mean servicing the
+device or buying a new one, and HiSim does not calculate servicing. State what is installed, such as a type or a size,
+or leave the measure out. `facade_surface` is a repair itself and may state its condition alone.
 
 **The face checks.** A record names a face by `azimuth_in_degree` and `tilt_in_degree` together; HiSim refuses what
 makes that lookup fail, loses an array or leaves a collector's area unknowable (`request.FaceRecords`), on the building's
@@ -611,7 +625,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   and the efficiency follow from both, beyond them the capacity stays and the efficiency follows the Carnot process. Example:
   3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. The size of the unit, which decides its price, is the capacity of
   the point nearest 35 °C. A colder point with less capacity than that is a rating at part load, as EU data sheets state it: the
-  unit is simulated with its size there and with the stated efficiency, and the points are reported `approximated`. So are they when
+  unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
   another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
   25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share of
   a common split unit of the nearest size: 1300 W of 3500 W (37 %), 1700 W of 5000 W (34 %) or of 6000 W (28 %), and 32 % from
@@ -623,8 +637,8 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   already for the house before it. The price is that of the
   simulated component, its type and its size, in the house before the package as in the one after it. A unit without a
   type is a split unit in both. A
-  planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
-  simulated. The occupants of a house with a
+  planned unit takes nothing over from the unit it replaces. An evaporative cooler is not simulated; it is priced by the capacity
+  of its cooling point, and without one it has no price. The occupants of a house with a
   simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
   The cooling point nearest 35 °C is refused
   (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for
@@ -1047,7 +1061,8 @@ Every household is simulated as the precomputed `CHR01 Couple both at Work` prof
 image ships no LoadProfileGenerator (decision D-C). The composer
 (`hisim/renovisor/composer.py`) builds no night setback,
 and no electric vehicle, and a heat pump is all its energy manager can shift, so
-`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. With a heat pump and
-no photovoltaics it changes nothing and says so, and in a house without a heat pump it is `not_implemented_yet`. Every
+`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. So does an energy
+management system as heating control (`temperature_control_system`), planned or in place: it is the energy manager, and
+in any other house only its price counts. With a heat pump and no photovoltaics the measure changes nothing and says so, and in a house without a heat pump it is `not_implemented_yet`. Every
 one of those is an entry in the list with a note, and the capability document announces them
 before a request is ever submitted.

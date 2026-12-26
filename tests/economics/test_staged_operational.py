@@ -18,7 +18,6 @@ from hisim.economics.staged_operational import OperationalRebasing, RebasedPayme
 from hisim.economics.subsidies import BenefitKind, OperationalBenefit, PayoutKind, SubsidyCatalog
 from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType
-
 from tests.economics.synthetic_stages import SyntheticPlan, always_eligible_scheme, brownfield_perspective, synthetic_catalog
 from tests.economics.test_staged_increments import INCREMENT, PV, _parameters, _stage, fixture_database  # noqa: F401  # pylint: disable=unused-import
 

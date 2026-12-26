@@ -24,18 +24,17 @@ from typing import Iterator
 
 import pytest
 
-from hisim import log
-from hisim import result_path_provider
+from hisim import log, result_path_provider
 from hisim.caching import CacheClient, CacheSettings, CacheSettingsError
 from hisim.caching.checkout import CheckoutCache
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import run_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from hisim.write_guard import CalculationDirectories, CalculationDirectoryError, GuardMode, StrayWriteError, WriteGuard
-from hisim.setup_rules.kinds import SetupKind
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

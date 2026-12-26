@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import enum
 import typing
+from typing import ClassVar
 
 
 @enum.unique
@@ -273,9 +274,6 @@ class Units(str, enum.Enum):
     CELSIUS = "°C"
     KELVIN = "K"
 
-    # Temperature change per power
-    KELVIN_PER_WATT = "K/W"
-
     # Degrees
     DEGREES = "Degrees"
 
@@ -346,7 +344,6 @@ class OutputAggregation(str, enum.Enum):
             {
                 Units.CELSIUS,
                 Units.KELVIN,
-                Units.KELVIN_PER_WATT,
                 Units.ANY,
                 Units.METER_PER_SECOND,
                 Units.DEGREES,
@@ -607,10 +604,10 @@ class ComponentType(str, enum.Enum):
     # existing-asset register matches by asset class: the space-heating buffer goes with the heat
     # generator, the domestic-hot-water cylinder with the hot-water supply, and a measure that
     # replaces one must not look like it replaced the other. THERMAL_ENERGY_STORAGE stays for
-    # the legacy CAPEX path and for any vessel that is neither.
+    # any vessel that is neither.
     SPACE_HEATING_STORAGE = "SpaceHeatingStorage"
     DOMESTIC_HOT_WATER_STORAGE = "DomesticHotWaterStorage"
-    HEATERS = [HEAT_PUMP, GAS_HEATER]
+    HEATERS: ClassVar = [HEAT_PUMP, GAS_HEATER]
     RESIDENTS = "Residents"
     BUILDINGS = "Buildings"
     SOLAR_THERMAL_SYSTEM = "SolarThermalSystem"

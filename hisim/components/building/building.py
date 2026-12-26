@@ -2,8 +2,8 @@
 
 Part of the ``hisim.components.building`` package split (see the package ``__init__``
 for the layout and the physics references: EPISCOPE/TABULA, RC_BuildingSimulator,
-EN ISO 13790). Holds the ``Building`` component together with its ``BuildingState``,
-moved verbatim from the former single-module ``building.py``.
+EN ISO 13790). Holds the ``Building`` component; the state it carries between two time
+steps is ``BuildingState`` in ``state.py``.
 """
 
 import math
@@ -12,30 +12,22 @@ from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log, utils
+from hisim import component as cp, loadtypes as lt, log, utils
+from hisim.components.building.air_conditioner_ports import BuildingAirConditionerPorts
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.information import BuildingInformation
-from hisim.components.building.air_conditioner_ports import BuildingAirConditionerPorts
-from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.building.preparation import SolarGainSeries
+from hisim.components.building.rc_network import BuildingRcNetwork
+from hisim.components.building.state import BuildingState
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.preparation.step import PreparedKind
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass, KpiHelperClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.config import DisplayConfig
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicComponentConnection,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-)
-from hisim.energy_port import EnergyPort
+from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
-
+from hisim.energy_port import EnergyPort
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.preparation.step import PreparedKind
+from hisim.simulationparameters import SimulationParameters
 
 SECONDS_PER_HOUR = 3600
 
@@ -92,57 +84,6 @@ class HeatingSeasonComfort(NamedTuple):
     minimal_air_temperature_in_celsius: Optional[float]
     #: The 5th percentile of the air temperature over the heating-season steps, in °C; None without such a step.
     fifth_percentile_air_temperature_in_celsius: Optional[float]
-
-
-class BuildingState:
-    """BuildingState class."""
-
-    def __init__(
-        self,
-        *,
-        thermal_mass_temperature_in_celsius: float,
-        thermal_capacitance_in_joule_per_kelvin: float,
-        indoor_air_temperature_in_celsius: float,
-        windows_are_open: bool = False,
-    ) -> None:
-        """Construct all the neccessary attributes for the BuildingState object.
-
-        The two temperatures and the windows are the values the state carries from one step into the next. At the start
-        of a step they are the values the previous step ended at (on the first step the configured initial temperature
-        and shut windows); ``Building.i_simulate`` replaces them with this step's values, which the next step then
-        starts from.
-
-        Args:
-            thermal_mass_temperature_in_celsius: The thermal mass temperature the state carries into the next step,
-                in °C.
-            thermal_capacitance_in_joule_per_kelvin: The thermal mass's heat capacity, in J/K.
-            indoor_air_temperature_in_celsius: The indoor air temperature the state carries into the next step, in °C.
-            windows_are_open: Whether the occupants leave the windows open into the next step.
-        """
-        # this is labeled as t_m in the paper [1] (** Check header)
-        self.thermal_mass_temperature_in_celsius: float = thermal_mass_temperature_in_celsius
-        self.indoor_air_temperature_in_celsius: float = indoor_air_temperature_in_celsius
-        self.windows_are_open: bool = windows_are_open
-
-        # this is labeled as c_m in the paper [1] (** Check header)
-        self.thermal_capacitance_in_joule_per_kelvin: float = thermal_capacitance_in_joule_per_kelvin
-
-    def calc_stored_thermal_power_in_watt(
-        self,
-    ) -> float:
-        """Calculate the thermal power stored by the thermal mass per second."""
-        return (self.thermal_mass_temperature_in_celsius * self.thermal_capacitance_in_joule_per_kelvin) / 3600
-
-    def self_copy(
-        self,
-    ) -> "BuildingState":
-        """Copy the Building State."""
-        return BuildingState(
-            thermal_mass_temperature_in_celsius=self.thermal_mass_temperature_in_celsius,
-            thermal_capacitance_in_joule_per_kelvin=self.thermal_capacitance_in_joule_per_kelvin,
-            indoor_air_temperature_in_celsius=self.indoor_air_temperature_in_celsius,
-            windows_are_open=self.windows_are_open,
-        )
 
 
 class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, BuildingAirConditionerPorts):
@@ -389,7 +330,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         self.state: BuildingState = BuildingState(
             thermal_mass_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
-            thermal_capacitance_in_joule_per_kelvin=self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
             indoor_air_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
         )
         self.previous_state = self.state.self_copy()
@@ -709,7 +649,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             output_description="The effective heating set temperature the thermostat publishes in this step, in °C.",
         )
         self.add_energy_port_outputs()
-        self.add_air_conditioner_outputs()
 
         # =================================================================================================================================
         # Add and get default connections
@@ -1062,7 +1001,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         # calc temperatures and heat flow rates with crank nicolson method from ISO 13790, here with shut windows
         step_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin)
         air_temperature_with_shut_windows_in_celsius = step_result[2]
-        air_temperature_with_open_windows_in_celsius: Optional[float] = None  # None in a step without airing
         window_open_share_of_step = 0.0
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
@@ -1074,7 +1012,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         # The decision reads the state the step starts from and signals, never this pass's heat flows, so no device flips it
         # by reacting to the room. The share follows this pass's heat flows; it is continuous in them, so the passes settle.
-        aired_temperature_in_celsius = self.buildingconfig.aired_temperature_in_celsius(is_heating_season, set_heating_temperature_modified_in_celsius)
+        aired_temperature_in_celsius = self.buildingconfig.aired_temperature_in_celsius(
+            is_heating_season, self.state.heated_up_to_in_celsius(is_heating_season, set_heating_temperature_modified_in_celsius)
+        )
         windows_are_open = self.buildingconfig.enable_opening_windows is True and self.occupants_have_the_windows_open(
             windows_were_open=self.state.windows_are_open,
             a_device_may_cool=not is_heating_season and (self.has_air_conditioner() or self.buildingconfig.heating_device_also_cools),
@@ -1253,12 +1193,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
         stsv.set_output_value(
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
-        )
-        self.publish_what_the_air_does_without_air_conditioner(
-            stsv, net_heat_in_watt=net_heat_of_air_conditioner_in_watt,
-            air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
-            air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
-            aired_temperature_in_celsius=aired_temperature_in_celsius, outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
 
     # =================================================================================================================================
@@ -1567,63 +1501,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             f"{(self.my_building_information.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin):.2f}"
         )
         return self.buildingconfig.get_string_dict() + lines
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> cp.OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        if (
-                self.config.maintenance_costs_in_euro_per_year in [None, 0.0] or
-                self.config.investment_costs_in_euro in [None, 0.0]
-        ):
-            opex_cost_data_class = cp.OpexCostDataClass.get_default_opex_cost_data_class()
-        else:
-            opex_cost_data_class = cp.OpexCostDataClass(
-                opex_energy_cost_in_euro=0,
-                opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-                co2_footprint_in_kg=0,
-                total_consumption_in_kwh=0,
-                loadtype=lt.LoadTypes.ANY,
-                kpi_tag=KpiTagEnumClass.BUILDING,
-            )
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: BuildingConfig, simulation_parameters: SimulationParameters
-    ) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        if (
-                config.lifetime_in_years in [None, 0.0] or
-                config.investment_costs_in_euro in [None, 0.0] or
-                config.device_co2_footprint_in_kg in [None, 0.0]
-        ):
-            capex_cost_data_class = cp.CapexCostDataClass.get_default_capex_cost_data_class()
-        else:
-            assert config.lifetime_in_years is not None
-            assert config.investment_costs_in_euro is not None
-            assert config.device_co2_footprint_in_kg is not None
-            # No maintenance rate is configured for this component -- the field is optional and
-            # is None in every config today, and get_cost_opex books nothing for a building
-            # without one -- so the proration receives zero rather than a None it could not
-            # divide, and the maintenance fields keep their zero defaults.
-            prorated = prorate_to_simulated_period(
-                investment_in_euro=config.investment_costs_in_euro,
-                co2_footprint_in_kg=config.device_co2_footprint_in_kg,
-                maintenance_in_euro_per_year=0.0,
-                lifetime_in_years=config.lifetime_in_years,
-                simulation_parameters=simulation_parameters,
-            )
-            capex_cost_data_class = cp.CapexCostDataClass(
-                capex_investment_cost_in_euro=config.investment_costs_in_euro,
-                device_co2_footprint_in_kg=config.device_co2_footprint_in_kg,
-                lifetime_in_years=config.lifetime_in_years,
-                capex_investment_cost_for_simulated_period_in_euro=prorated.investment_for_simulated_period_in_euro,
-                device_co2_footprint_for_simulated_period_in_kg=prorated.co2_footprint_for_simulated_period_in_kg,
-            )
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

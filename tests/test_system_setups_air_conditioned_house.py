@@ -6,14 +6,15 @@ checks that a complete KPI collection comes out and that the air conditioner hea
 
 import json
 from pathlib import Path
+
 import pytest
+
+from hisim import utils
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import simulate_energy_system
-from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-
 
 ENERGY_SYSTEM_YAML: Path = (
     Path(__file__).resolve().parents[1] / "energy_systems" / "air_conditioned_house.energy_system.yaml"
@@ -45,8 +46,8 @@ def test_air_conditioned_house(tmp_path: Path) -> None:
     """Run the air-conditioned house for one day and check its KPIs are complete.
 
     Loads the energy system from ``energy_systems/air_conditioned_house.energy_system.yaml``
-    and executes a one-day simulation at 60-second timesteps with ``COMPUTE_KPIS``,
-    ``WRITE_KPIS_TO_JSON``, ``COMPUTE_CAPEX`` and ``COMPUTE_OPEX`` enabled.
+    and executes a one-day simulation at 60-second timesteps with ``COMPUTE_KPIS`` and
+    ``WRITE_KPIS_TO_JSON`` enabled.
 
     The post-processing options matter more than the run itself. A setup can
     complete every timestep and still fail the moment KPIs are computed -- which
@@ -60,17 +61,15 @@ def test_air_conditioned_house(tmp_path: Path) -> None:
     silent no-op, and ``all_kpis.json`` must then contain a value for every KPI
     in :class:`ExpectedKpis`.
 
-    The air conditioner is the house's only heating, and its controller decides on two values the building calculates
-    only for a reader. So a unit that heats and a room within a kelvin of its set temperature show that the wiring of
-    the run told the building of its reader; without it the unit would stay off and every KPI above would still be there.
+    The air conditioner is the house's only heating, and its controller decides on the air temperature of the building
+    and the heat of the unit. So a unit that heats and a room within a kelvin of its set temperature show that the run
+    connected the three; without that the unit would stay off and every KPI above would still be there.
     """
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     sim_params.result_directory = str(tmp_path / "results")
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_OPEX,
     ]
     with CalculationScope.open(label=str(ENERGY_SYSTEM_YAML), run_directory=sim_params.result_directory):
         built = simulate_energy_system(ENERGY_SYSTEM_YAML, sim_params)

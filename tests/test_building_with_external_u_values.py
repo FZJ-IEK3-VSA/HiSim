@@ -5,25 +5,18 @@ The aim is to compare the calculated heat demand in the building module with the
 
 import os
 from typing import NamedTuple, Optional, Tuple
+
 import pytest
 
 # import numpy as np
-
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import lpg_household
-from hisim.components import weather
-from hisim.components import building
-from hisim.components import idealized_electric_heater
-from hisim.components import room_thermostat
-from hisim.components import electricity_meter
-from hisim import log
-from hisim import utils
+from hisim import log, utils
+from hisim.components import building, electricity_meter, idealized_electric_heater, lpg_household, room_thermostat, weather
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
-
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_building_u_values.py"

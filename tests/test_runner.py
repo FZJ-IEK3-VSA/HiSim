@@ -39,12 +39,8 @@ from scripts.runner import (
     load_config,
     parse_pair,
     read_layout_faults,
-    resolve_composed_path,
     resolve_setup_path,
-    resolve_twin_path,
     run_all,
-    run_all_yaml,
-    run_modes,
     run_one,
     select_pairs,
     with_lpg_source,
@@ -172,12 +168,12 @@ def test_load_config_real_file_setups_and_params() -> None:
 
 
 def test_load_config_real_file_setups_exist_on_disk() -> None:
-    """Every entry of the shipped config resolves to an existing ``.py`` setup or energy-system file."""
+    """Every entry of the shipped config resolves to an existing energy-system file."""
     cfg = load_config(REAL_CONFIG)
     for setup in cfg.setups:
         resolved = resolve_setup_path(setup, REPO_ROOT)
         assert resolved.exists()
-        assert resolved.suffix == ".py" or setup.is_energy_system_file()
+        assert setup.is_energy_system_file()
 
 
 # --------------------------------------------------------------------------- #
@@ -262,7 +258,7 @@ def test_the_source_of_the_command_line_reaches_every_pair_and_its_child(tmp_pat
         chosen = with_lpg_source(config, parser.parse_args(["--lpg-source", kind.name]).lpg_source)
         assert len(chosen.parameter_sets) == len(config.parameter_sets) and chosen.setups == config.setups
         for parameter_set in chosen.parameter_sets:
-            ChildRuns.run_in_child(chosen.setups[0], parameter_set, str(tmp_path / "run"), REPO_ROOT, "python", tmp_path)
+            ChildRuns.run_in_child(chosen.setups[0], parameter_set, str(tmp_path / "run"), REPO_ROOT, tmp_path)
             in_the_child = ParameterSetConfig(**payloads.pop()["parameter_set"])
             assert build_simulation_parameters(in_the_child, "/tmp/rd").lpg_source is kind
 
@@ -330,13 +326,7 @@ def test_resolve_setup_path_accepts_an_energy_system_file_and_refuses_other_file
         resolve_setup_path(parameters_file, REPO_ROOT)
 
 
-def test_an_energy_system_file_is_its_own_yaml_twin() -> None:
-    """YAML mode runs the entry's own file: it has no recorded twin, and none is looked for."""
-    own_file = (REPO_ROOT / "energy_systems" / "gas_boiler_household.energy_system.yaml").resolve()
-    assert resolve_twin_path(GAS_BOILER_HOUSEHOLD, REPO_ROOT) == own_file
-
-
-def test_python_mode_runs_an_energy_system_file_through_the_declarative_executor(
+def test_run_one_runs_an_energy_system_file_through_the_declarative_executor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An energy-system entry goes to ``run_energy_system_file``, and a legacy ``.py`` path is refused.
@@ -366,20 +356,6 @@ def test_python_mode_runs_an_energy_system_file_through_the_declarative_executor
     ]
 
 
-def test_all_golden_setups_have_recorded_twins() -> None:
-    """Every setup in the shipped config has a recorded ``.energy_system.yaml`` twin for YAML mode."""
-    cfg = load_config(REAL_CONFIG)
-    for setup in cfg.setups:
-        # Must not raise: the YAML golden check depends on every twin existing.
-        resolve_twin_path(setup, REPO_ROOT)
-
-
-def test_resolve_twin_path_says_where_the_file_belongs_when_it_is_missing() -> None:
-    """A missing file fails with the reason, not a bare path."""
-    with pytest.raises(FileNotFoundError, match="names its energy-system file itself"):
-        resolve_twin_path(SetupConfig("ghost", "system_setups/nope.py"), REPO_ROOT)
-
-
 # --------------------------------------------------------------------------- #
 # environment metadata
 # --------------------------------------------------------------------------- #
@@ -407,7 +383,7 @@ def test_run_all_one_result_per_pair(tmp_path: Path, monkeypatch: pytest.MonkeyP
     """``run_all`` invokes ``run_one`` once per pair, each with its own result dir."""
     calls: list[tuple[str, str, str]] = []
 
-    def fake_run_one(setup, param, result_directory, _repo_root, mode="python"):  # pylint: disable=unused-argument
+    def fake_run_one(setup, param, result_directory, _repo_root):
         calls.append((setup.id, param.id, result_directory))
         return RunResult(setup.id, param.id, result_directory, kpis={"k": 1.0})
 
@@ -417,20 +393,6 @@ def test_run_all_one_result_per_pair(tmp_path: Path, monkeypatch: pytest.MonkeyP
     for _, _, rd in calls:
         assert Path(rd).is_dir()
     assert results[0].kpis == {"k": 1.0}
-
-
-def test_run_all_yaml_passes_yaml_mode_to_run_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``run_all_yaml`` drives every pair through ``run_one`` with ``mode='yaml'``."""
-    modes: list[str] = []
-
-    def fake_run_one(setup, param, result_directory, _repo_root, mode="python"):
-        modes.append(mode)
-        return RunResult(setup.id, param.id, result_directory, kpis={"k": 1.0})
-
-    monkeypatch.setattr("scripts.runner.run_one", fake_run_one)
-    results = run_all_yaml(_sample_config(), tmp_path, REPO_ROOT, "golden-ref-check")
-    assert len(results) == 4
-    assert set(modes) == {"yaml"}
 
 
 def test_run_one_captures_error_for_missing_setup(tmp_path: Path) -> None:
@@ -758,42 +720,6 @@ def _process_is_running(pid: int) -> bool:
     return True
 
 
-def test_run_modes_runs_each_pair_in_every_mode_side_by_side(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A pair's Python run and its YAML twin are queued next to each other, each in its mode's own directory.
-
-    Catches the pool running all Python pairs before any twin (a shard would then take its
-    longest pair twice over) and two modes sharing a result directory, where one could read the
-    other's ``all_kpis.json``.
-    """
-    calls: list[tuple[str, str, str]] = []
-
-    def fake_run_one(setup, param, result_directory, _repo_root, mode="python"):
-        calls.append((setup.id, mode, result_directory))
-        return RunResult(setup.id, param.id, result_directory, kpis={"mode": mode})
-
-    monkeypatch.setattr("scripts.runner.run_one", fake_run_one)
-    config = filter_config(_sample_config(), pairs=[("s2", "p1"), ("s1", "p1")])
-    results = run_modes(config, tmp_path, REPO_ROOT, {"python": "check", "yaml": "check-yaml"})
-
-    assert [(setup_id, mode) for setup_id, mode, _ in calls] == [
-        ("s2", "python"), ("s2", "yaml"), ("s1", "python"), ("s1", "yaml"),
-    ]
-    assert {Path(rd).parts[-3] for _, mode, rd in calls if mode == "yaml"} == {"check-yaml"}
-    assert [r.setup_id for r in results["yaml"]] == ["s2", "s1"]
-    assert all(r.kpis == {"mode": "python"} for r in results["python"])
-
-
-def test_both_modes_share_one_pool_of_children(tmp_path: Path) -> None:
-    """Two real children at once, one per mode, each result filed under its own mode."""
-    config = filter_config(_sample_config(), pairs=[("s1", "p1")])
-    results = run_modes(config, tmp_path, REPO_ROOT, {"python": "check", "yaml": "check-yaml"}, jobs=2)
-
-    assert [len(results["python"]), len(results["yaml"])] == [1, 1]
-    assert "resolve_setup_path" in (results["python"][0].error or "")
-    assert "resolve_twin_path" in (results["yaml"][0].error or "")
-    assert (tmp_path / "check-yaml" / ChildRuns.WORK_SUBDIR / "s1__p1.log").exists()
-
-
 def test_a_relative_results_root_reaches_the_child_as_an_absolute_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -808,58 +734,6 @@ def test_a_relative_results_root_reaches_the_child_as_an_absolute_path(
 
     assert "FileNotFoundError" in (results[0].error or ""), results[0].error
     assert "without reporting a result" not in (results[0].error or "")
-
-
-def test_run_modes_runs_the_composed_file_only_for_a_setup_that_has_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Catches the composed mode running a setup without a composed file, which could only fail as a run error.
-
-    The heat-pump sizer has an entry in the composed-twin table and runs in all three modes; the other setup runs
-    in Python mode only, and ``golden_check.py`` lists it as skipped in the composed report.
-    """
-    calls: list[tuple[str, str]] = []
-
-    def fake_run_one(setup, param, result_directory, _repo_root, mode="python"):
-        calls.append((setup.id, mode))
-        return RunResult(setup.id, param.id, result_directory, kpis={})
-
-    monkeypatch.setattr("scripts.runner.run_one", fake_run_one)
-    config = GoldenConfig(
-        check_subdir="check",
-        setups=[
-            SetupConfig("household_heatpump_building_sizer", "system_setups/household_heatpump_building_sizer.py"),
-            SetupConfig("s1", "a.py"),
-        ],
-        parameter_sets=[ParameterSetConfig("p1", "one_week_only", 2021, 60, ["COMPUTE_KPIS"])],
-    )
-    results = run_modes(config, tmp_path, REPO_ROOT, {"python": "check", "composed": "check-composed"})
-
-    assert calls == [
-        ("household_heatpump_building_sizer", "python"),
-        ("household_heatpump_building_sizer", "composed"),
-        ("s1", "python"),
-    ]
-    assert [r.setup_id for r in results["composed"]] == ["household_heatpump_building_sizer"]
-
-
-def test_a_setup_that_is_an_energy_system_file_runs_once_whatever_the_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches a composed house of the config simulated a second time as its own twin, minutes for the same numbers."""
-    calls: list[str] = []
-
-    def fake_run_one(setup, param, result_directory, _repo_root, mode="python"):
-        calls.append(mode)
-        return RunResult(setup.id, param.id, result_directory, kpis={})
-
-    monkeypatch.setattr("scripts.runner.run_one", fake_run_one)
-    stem = "household_heatpump_building_sizer"
-    config = GoldenConfig(
-        check_subdir="check",
-        setups=[SetupConfig(stem, f"energy_systems/{stem}.composed.energy_system.yaml")],
-        parameter_sets=[ParameterSetConfig("p1", "one_week_only", 2021, 60, ["COMPUTE_KPIS"])],
-    )
-    run_modes(config, tmp_path, REPO_ROOT, {mode: f"check-{mode}" for mode in ("python", "yaml", "composed")})
-    assert calls == ["python"]
 
 
 def test_the_kpis_of_a_composed_house_get_the_plain_names_of_its_golden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -893,16 +767,6 @@ def test_the_kpis_of_a_composed_house_get_the_plain_names_of_its_golden(tmp_path
     assert list(result.kpis) == [
         f"BUI1.{tag}.Priority for ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib (L2EMSElectricityController)"
     ]
-
-
-def test_resolve_composed_path_finds_the_heat_pump_file() -> None:
-    """The heat-pump sizer's composed file is found beside its twin, with its rename map."""
-    setup = SetupConfig("household_heatpump_building_sizer", "system_setups/household_heatpump_building_sizer.py")
-    path, twin = resolve_composed_path(setup, REPO_ROOT)
-    assert path == REPO_ROOT / "energy_systems" / "household_heatpump_building_sizer.composed.energy_system.yaml"
-    assert twin.rename["heating-HeatPump"] == "MoreAdvancedHeatPumpHPLib"
-    with pytest.raises(KeyError, match="no composed file"):
-        resolve_composed_path(SetupConfig("s1", "a.py"), REPO_ROOT)
 
 
 def test_read_layout_faults_lists_each_fault_and_each_overlap_and_nothing_without_the_file(tmp_path: Path) -> None:

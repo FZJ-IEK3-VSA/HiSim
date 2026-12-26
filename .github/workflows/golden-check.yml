@@ -20,18 +20,16 @@
 # is set by memory (PAIRS_AT_ONCE in golden_matrix.py); how the pairs are spread over the
 # shards is set by their measured durations ('seconds' in golden_config.json).
 #
-# ONE RUN PER PAIR. golden_check.py has two more modes, `yaml` and `composed`, for the files beside a Python setup.
-# No entry is a Python setup, so their reports list every pair as skipped.
+# ONE RUN PER PAIR. Every entry of golden_config.json is an energy-system file and runs once.
 #
 # THE COMPOSED HOUSES (assemblies_spec.md §13 step 4). The twelve houses for the building sizer and
 # the heat-pump house without an energy manager are composed files,
 # energy_systems/<stem>.composed.energy_system.yaml, the site plus imports of
-# energy_systems/assemblies/. golden_config.json names the file itself, so each runs once, in python
-# mode, its KPIs renamed to the plain names of its golden by the table in
+# energy_systems/assemblies/. golden_config.json names the file itself, so each runs once, its KPIs
+# renamed to the plain names of its golden by the table in
 # hisim/energy_system/assemblies/twins.py. Their "Priority for" KPIs are compared like every other.
 #
-# Gate: BLOCKING. Any KPI divergence or run error, in any mode, fails its shard and the
-# summary job.
+# Gate: BLOCKING. Any KPI divergence or run error fails its shard and the summary job.
 #
 # The heavier full-year pairs run separately, in tests-pants.yml, which starts at the same
 # time as this workflow and does not wait for it.
@@ -108,7 +106,7 @@ jobs:
           fi
           echo "horizons=$HORIZONS"
           # Unquoted on purpose: one argument per horizon.
-          matrix="$(python3 scripts/golden_matrix.py --horizon $HORIZONS --shards 4 --with-yaml --with-composed)"
+          matrix="$(python3 scripts/golden_matrix.py --horizon $HORIZONS --shards 4)"
           echo "$matrix" | python3 -m json.tool
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       # Kept on failure too: a job killed for running out of memory is the one
@@ -157,8 +155,7 @@ jobs:
         uses: ./.github/actions/hisim-cache
         with:
           mode: restore
-      # Each pair's own run, `jobs` child processes at once. The modes `yaml` and `composed` run the files beside a
-      # Python setup; no entry is one, so their reports list every pair as skipped.
+      # Each pair's own run, `jobs` child processes at once.
       # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
       - name: Check that this job can ask the pylpg service
         uses: ./.github/actions/lpg-households
@@ -170,18 +167,17 @@ jobs:
           RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: |
           # shellcheck disable=SC2086  # PAIRS is split into one argument per pair on purpose
-          python scripts/golden_check.py --lpg-source PYLPG_SERVICE --mode all --jobs "$JOBS" --pairs $PAIRS
+          python scripts/golden_check.py --lpg-source PYLPG_SERVICE --jobs "$JOBS" --pairs $PAIRS
       # Failure-only: a passing check needs no annotation, and the artifact carries the
-      # detail when it fails. It holds the reports (golden-ref-check/ is each pair's
-      # own run) and every child's log.
+      # detail when it fails. It holds the report (golden-ref-check/) and every child's log.
       - name: Upload deviation report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: golden-report-${{ matrix.name }}
           path: |
-            results/golden-ref-check*/report.*
-            results/golden-ref-check*/_children/*.log
+            results/golden-ref-check/report.*
+            results/golden-ref-check/_children/*.log
           if-no-files-found: warn
       # What the closing job lpg-profile-cap adds up.
       - name: Upload which LoadProfileGenerator households were computed for this job
@@ -266,7 +262,7 @@ jobs:
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     steps:
-      - name: Fail if any pair diverged or failed to run, in any mode
+      - name: Fail if any pair diverged or failed to run
         run: |
           if [ "${{ needs.discover.outputs.run_goldens }}" != "true" ]; then
             echo "No simulation/golden-relevant files changed; golden-check skipped."

@@ -185,9 +185,8 @@ def renamed_leaves(
 ) -> dict[str, dict[str, Any]]:
     """A leaf map with every address renamed, each leaf rebuilt from its renamed address (:func:`golden_leaf`).
 
-    Renaming works on the leaves' fields, never on their keys: a composed run's leaves get the twin's names
-    (:func:`hisim.energy_system.assemblies.twins.rename_address`), a golden's port-named KPIs the declarative port
-    names (``golden_check.py``, ``composed`` mode).
+    Renaming works on the leaves' fields, never on their keys: a composed house's leaves get the plain names
+    of its golden references (:func:`hisim.energy_system.assemblies.twins.rename_address`).
 
     Args:
         leaves: The leaf map to rename.

@@ -88,13 +88,13 @@ the wait held a runner: 28 idle minutes in a good run, an hour when it timed out
 request. Now no job waits for the full years to start: on a pull request each of the 16 jobs of
 `tests-pants.yml` runs its share of them after its other tests, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
 
-The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs, each running
-four pairs at once, one simulation each (`golden_check.py --mode all`). A shard is expected to use
+The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs per week, each running
+four pairs at once (`golden_check.py --jobs 4 --pairs ...`). A shard is expected to use
 all four cores, so "holding a runner idle" on one of them means a pair ran far past its weight
 (`"seconds"` in `scripts/golden_config.json`), and a shard near the memory limit means a pair
-outgrew its horizon's `PAIRS_AT_ONCE`. The full-year gate runs one job per run instead
-(`golden_matrix.py --runs`, about 30 jobs: every Python full-year pair, and each composed file's
-run separately), so its wall time is its slowest run; such a job uses one core of four by design,
+outgrew its horizon's `PAIRS_AT_ONCE`. The full-year gate runs one job per 60 s pair instead
+(`golden_matrix.py --runs`, 23 solo jobs plus four 900 s shards), so its wall time is its slowest run;
+such a job uses one core of four by design,
 and a long one is flagged as holding a runner idle without anything being wrong.
 
 The slow pytest shards are split over several jobs (`tests/ci_split.py`, `--ci-group k/n`):

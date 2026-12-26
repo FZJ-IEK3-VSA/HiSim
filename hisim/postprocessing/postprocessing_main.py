@@ -285,7 +285,8 @@ class PostProcessor:
         taken as given; no environment variable narrows it. Depending on the
         enabled options, this method writes files into
         ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports,
-        scenario-evaluation outputs, and KPI JSON files),
+        scenario-evaluation outputs, KPI JSON files, and on request the lifecycle costs and the energy balance, which
+        is judged in every run),
         generates plot images (line, carpet,
         single-day, monthly bar, and network charts), and may open the result directory in
         the system file explorer.

@@ -162,8 +162,8 @@ behaviour:
    controller is a prominent example.
 
 3. **Component state** — persist per-component state across iterations by
-   implementing ``save_state`` and ``restore_state`` (the base class provides
-   no-op defaults).  State is the mechanism that lets storage devices, for
+   implementing ``i_save_state`` and ``i_restore_state``, which every component
+   defines; a :py:class:`~hisim.component.StatelessComponent` inherits empty ones.  State is the mechanism that lets storage devices, for
    example, carry energy content from one iteration to the next.
 
 4. **Postprocessing plugins** — extend the

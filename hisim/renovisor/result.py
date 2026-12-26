@@ -18,11 +18,12 @@ under ``missing`` with a reason rather than being filled with a plausible zero (
       "schema_version": 1,
       "translator_version": "...", "calculation_version": {"image_digest": null},
       "contract": {"commit": "...", "files": {...}},
-      "base_file": "household_heatpump_building_sizer.grouped.energy_system.yaml",
+      "base_file": "household_heatpump_building_sizer.composed.energy_system.yaml",
       "weather_basis": {"location": "IE", "dataset": "OPEN_METEO", "year": 2019},
       "period": {"start": "...", "end": "...", "fraction_of_year": 0.0027},
       "kpis": {...},
       "missing": [{"field": "costs.grant_in_euro", "reason": "..."}],
+      "component_addresses": {"heating-HeatPump": {"import": "heating", "member": "HeatPump", "assembly": "heating/air_source_heat_pump", ...}},
       "input_values": [...], "input_sources": [...], "value_inputs": {"/kpis/embodied_co2_in_kg": [2, 3, 4, 5], ...}
     }
 
@@ -31,6 +32,9 @@ under ``missing`` with a reason rather than being filled with a plausible zero (
 ``energy_effect_not_simulated``: the package carries out a measure that changes energy use and HiSim does not simulate,
 so the figures it would change leave its effect out) and the three input sections of
 :mod:`hisim.renovisor.result_inputs`; the document stated no version before.
+
+``component_addresses`` says for every component that comes out of an imported assembly where it belongs, so a reader need
+not take the names of the KPIs and cost subjects apart; the components of the base file itself are not in it.
 
 A failure inside the builder is a crash, not a degraded payload: the run's records and its report
 are already on disk and stay there, the outcome becomes ``failed`` with reason code
@@ -44,6 +48,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 from hisim import log
+from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage
 from hisim.renovisor.costs import CostBuilder
@@ -288,7 +293,7 @@ class ResultBuilder:
         period = Period.from_parameters(self._parameters)
         country = self._country()
 
-        names = SystemNames.for_twin(self._translated.base_file_name)
+        names = SystemNames.for_base(self._translated.base_file_name)
         kpis = KpiBuilder(
             document=KpiDocument.load(results),
             period=period,
@@ -318,7 +323,28 @@ class ResultBuilder:
             "period": period.to_json(),
             "kpis": kpis.values,
             "missing": [entry.to_json() for entry in missing],
+            "component_addresses": self.component_addresses(realized),
             **ResultInputs(kpis.inputs).sections(),
+        }
+
+    @staticmethod
+    def component_addresses(realized: Optional[EnergySystemFile]) -> Dict[str, Dict[str, Any]]:
+        """Return, by component name, the parts of the address of every member of an imported assembly.
+
+        Example: ``pv-pv_system-PVSystem`` gives the import ``pv``, its instance ``pv_system``, the member ``PVSystem``
+        and the assembly ``pv/array``. A run without a readable record of what it built has none.
+        """
+        if realized is None:
+            return {}
+        return {
+            name: {
+                "import": cid.path[0].import_key,
+                "instance": cid.path[0].instance,
+                "path": [{"import": step.import_key, "instance": step.instance} for step in cid.path],
+                "member": cid.name,
+                "assembly": cid.assembly,
+            }
+            for name, cid in sorted(realized.addresses.items())
         }
 
     def _country(self) -> str:

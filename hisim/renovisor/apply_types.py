@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 from hisim.renovisor.request import Material
-from hisim.renovisor.roles import TwinNames, TwinRoleTable, WriteRole
+from hisim.renovisor.roles import ComposedRoleTable, WriteRole
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, ThermalElement
 
 
@@ -268,13 +268,10 @@ class GeneratorRatings:
     #: condition of the average climate, Regulation (EU) No 813/2013, Annex III.
     RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS: ClassVar[float] = -10.0
 
-    #: Default twin role table for static report targets before a concrete base file is selected.
-    _TARGETS: ClassVar[TwinRoleTable] = TwinRoleTable(TwinNames.SHARED)
-
-    #: The two rated-SCOP options, each with the field of the heat pump it calibrates.
+    #: The two rated-SCOP options, each with the target of the heat pump it calibrates.
     SCOPS: ClassVar[Dict[str, str]] = {
-        "scop_en14825_w35": _TARGETS.field_target(WriteRole.HEATING_SCOP_W35).report_target(),
-        "scop_en14825_w55": _TARGETS.field_target(WriteRole.HEATING_SCOP_W55).report_target(),
+        "scop_en14825_w35": ComposedRoleTable.composed_report_target(WriteRole.HEATING_SCOP_W35),
+        "scop_en14825_w55": ComposedRoleTable.composed_report_target(WriteRole.HEATING_SCOP_W55),
     }
 
     #: The rated output of a boiler: HiSim's field is the maximal burner (fuel) power, which its
@@ -301,10 +298,10 @@ class GeneratorRatings:
     NO_BACKUP_HEATER_NOTE: ClassVar[str] = "no electric backup heater, which is what the twin simulates; the value selects nothing"
 
     #: The target strings of the report, by option, for a generator that takes the value.
-    HEAT_PUMP_POWER_TARGET: ClassVar[str] = _TARGETS.field_target(WriteRole.HEATING_HEAT_PUMP_POWER).report_target()
+    HEAT_PUMP_POWER_TARGET: ClassVar[str] = ComposedRoleTable.composed_report_target(WriteRole.HEATING_HEAT_PUMP_POWER)
     GENERATOR_POWER_TARGET: ClassVar[str] = "the generator's rated thermal power, which HiSim otherwise sizes"
-    BUFFER_TARGET: ClassVar[str] = _TARGETS.field_target(WriteRole.HEATING_BUFFER_VOLUME).report_target()
-    BACKUP_ROD_TARGET: ClassVar[str] = _TARGETS.field_target(WriteRole.HEATING_BACKUP_ROD_POWER).report_target()
+    BUFFER_TARGET: ClassVar[str] = ComposedRoleTable.composed_report_target(WriteRole.HEATING_BUFFER_VOLUME)
+    BACKUP_ROD_TARGET: ClassVar[str] = ComposedRoleTable.composed_report_target(WriteRole.HEATING_BACKUP_ROD_POWER)
 
     @classmethod
     def line(cls, option: str, generator: HeatGenerator, value: Any) -> Optional[RatingLine]:

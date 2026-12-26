@@ -1,15 +1,15 @@
 """T-XLATE and T-DET: the file the translator writes, and that it writes the same one twice.
 
 For every heat generator the dumped file loads back through ``load_energy_system``, the
-generator entry is the twin's, and the diff against the twin carries nothing the rule forbids.
+generator entry is the base file's, and the diff against the base file carries nothing the rule
+forbids.
 Every target of §3 of the contract receives its value, asserted on the model rather than on the
 text. The report accounts for every leaf of the request exactly once. And two runs of the same
 request produce identical bytes, whatever order the request's keys arrived in.
 
-Decision D-D is under test here as much as the code is: the base files are the recorded grouped
-twins, "no photovoltaics" is a zero-power pin on the array every twin carries, and a house
-without a battery selects ``metered_directly`` rather than keeping the twin's default energy
-management system, whose battery would size itself from an array producing nothing.
+The base files are the composed households of ``energy_systems/``, and what a house does not have
+is left out of its file: without photovoltaics the import ``pv``, without a battery the imports
+``battery`` and ``control``, whose energy manager would otherwise run a battery nobody owns.
 """
 
 import copy
@@ -19,7 +19,9 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pytest
 
 from hisim.components.generic_boiler import BoilerType, GenericBoilerConfig
+from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.loader import load_energy_system
+from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
@@ -80,8 +82,8 @@ def constructor_of(system: TranslatedSystem, component: str) -> Optional[Mapping
 
 
 def _entry(system: TranslatedSystem, component: str) -> Any:
-    """Return one component entry from the top level, an enabled group or the selected option."""
-    model = system.model
+    """Return one component entry from the top level, expanded imports, enabled groups, or selected options."""
+    model = expand_imports(system.model, default_assembly_resolver())[0] if system.model.imports else system.model
     if component in model.components:
         return model.components[component]
     for group in model.groups.values():
@@ -221,7 +223,7 @@ class TestEveryTargetReceivesItsValue:
         expected = DesignTemperatures.BY_COUNTRY[country]
 
         assert "heating_reference_temperature_in_celsius" not in config_of(system, Targets.WEATHER)
-        for name in ("Weather", "Building", "HeatingCurveController", "MoreAdvancedHeatPumpHPLib"):
+        for name in ("Weather", "Building", "HeatingCurveController", "heating-HeatPump"):
             assert configs[name].heating_reference_temperature_in_celsius == expected, name
         line = system.report.line("house.building.heating_reference_temperature_in_celsius")
         assert line is not None and line.value == expected
@@ -359,14 +361,14 @@ class TestEveryTargetReceivesItsValue:
 
 
 @pytest.mark.base
-class TestTheSwitchesOfDecisionDD:
-    """No ``pv`` group and no third EMS option: the twins as they stand, and what that means."""
+class TestTheImportsAHouseMayBeWithout:
+    """The solar array and the battery with its energy manager: present, sized by HiSim, or left out of the file."""
 
-    def test_a_house_without_photovoltaics_pins_the_array_to_zero(self) -> None:
-        """No twin has a pv group, so absence is a zero-power array rather than a missing one."""
+    def test_a_house_without_photovoltaics_has_no_array(self) -> None:
+        """The import ``pv`` is left out, so nothing of an array is simulated or priced, not even one of 0 W."""
         system = translate(baseline())
 
-        assert config_of(system, Targets.PV)[Targets.POWER_IN_WATT] == 0
+        assert "pv" not in system.model.imports
         line = system.report.line("home_inventory.already_performed_measures.photovoltaic_system")
         assert line is not None and (line.status, line.value) == (ReportStatus.USED, "none")
         assert line.note is not None and line.note.startswith("the building has none")
@@ -384,27 +386,28 @@ class TestTheSwitchesOfDecisionDD:
         """A record of unknown face orients nothing: a pitched roof is 30 degrees and due south, both reported as defaults."""
         system = translate(baseline({"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000}]}}))
 
-        config = config_of(system, Targets.PV)
-        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH]) == (3000.0, RoofDefaults.AZIMUTH)
-        assert config[Targets.TILT] == RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"]
+        pv_params = system.model.imports["pv"].instances["pv_system"].parameters  # type: ignore[index]
+        assert (pv_params["power_in_watt"], pv_params["azimuth_in_degree"]) == (3000.0, RoofDefaults.AZIMUTH)
+        assert pv_params["tilt_in_degree"] == RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"]
         for name in ("azimuth_in_degree", "tilt_in_degree"):
             line = system.report.line(f"home_inventory.already_performed_measures.photovoltaic_system.faces[].{name}")
             assert line is not None and line.status is ReportStatus.DEFAULTED, name
 
     def test_a_house_without_a_battery_is_metered_directly(self) -> None:
-        """The fix of c02bc801: the twins' default battery sizes itself from a zero-power array."""
+        """Without a battery, both battery and control imports are dropped."""
         system = translate(baseline())
 
-        assert system.model.variants[Targets.ELECTRICITY_MANAGEMENT].selected == Targets.METERED_DIRECTLY
+        assert "battery" not in system.model.imports and "control" not in system.model.imports
 
     def test_a_house_with_a_battery_selects_the_energy_management_system(self) -> None:
         """Capacity and inverter are pinned together, because the class's C-rate ties them."""
         system = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 8}}))
 
-        assert system.model.variants[Targets.ELECTRICITY_MANAGEMENT].selected == Targets.WITH_BATTERY
-        config = config_of(system, Targets.BATTERY)
-        assert config[Targets.BATTERY_CAPACITY] == 8
-        assert config[Targets.BATTERY_INVERTER] == pytest.approx(8 * 500.0)
+        assert (
+            "battery" in system.model.imports and "control" in system.model.imports
+            and config_of(system, Targets.BATTERY)[Targets.BATTERY_CAPACITY] == 8
+            and config_of(system, Targets.BATTERY)[Targets.BATTERY_INVERTER] == pytest.approx(8 * 500.0)
+        )
 
     def test_a_battery_measures_stated_power_pins_the_inverter(self) -> None:
         """Contract 882a8c1: capacity and power map straight onto the two Battery fields."""
@@ -412,22 +415,18 @@ class TestTheSwitchesOfDecisionDD:
         document["package"]["measures"] = [{"id": "battery_system", "options": {"capacity_in_kwh": 10, "power_in_watt": 4000}}]
         system = translate(document)
 
-        assert system.model.variants[Targets.ELECTRICITY_MANAGEMENT].selected == Targets.WITH_BATTERY
-        config = config_of(system, Targets.BATTERY)
-        assert config[Targets.BATTERY_CAPACITY] == 10
-        assert config[Targets.BATTERY_INVERTER] == 4000
+        battery = config_of(system, Targets.BATTERY)
+        assert {"battery", "control"} <= set(system.model.imports) and battery[Targets.BATTERY_CAPACITY] == 10 and battery[Targets.BATTERY_INVERTER] == 4000
         assert system.report.line("home_inventory.already_performed_measures.battery_system.power_in_watt") is None
 
     def test_a_pv_measure_replaces_the_buildings_system_whole(self) -> None:
         """The plan's records are the installation after the measure: its power, its orientation, and the building's records replaced."""
-        document = baseline(
-            {"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000, "azimuth_in_degree": 180, "tilt_in_degree": 30}]}}
-        )
+        document = baseline({"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000, "azimuth_in_degree": 180, "tilt_in_degree": 30}]}})
         document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 5000}]}}]
         system = translate(document)
 
-        config = config_of(system, Targets.PV)
-        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == (5000.0, RoofDefaults.AZIMUTH, 30.0)
+        pv_params = system.model.imports["pv"].instances["pv_system"].parameters  # type: ignore[index]
+        assert (pv_params["power_in_watt"], pv_params["azimuth_in_degree"], pv_params["tilt_in_degree"]) == (5000.0, RoofDefaults.AZIMUTH, 30.0)
         faces = system.report.to_json()["measures"][0]["options"][0]
         assert (faces["name"], faces["status"]) == ("faces", ReportStatus.DEFAULTED.value)
         line = system.report.line("home_inventory.already_performed_measures.photovoltaic_system.faces[0].azimuth_in_degree")
@@ -494,7 +493,7 @@ class TestTheGeneratorRatings:
         assert config_of(system, component)["set_thermal_output_power_in_watt"] == 12000
         line = self.line(system, "power_w55_in_watt")
         assert line.status is ReportStatus.APPROXIMATED
-        assert line.target == f"{component}.config.set_thermal_output_power_in_watt"
+        assert line.target == "imports.heating.parameters.thermal_power_in_watt"
         assert "the 55 °C rating, 12000 W at -10 °C outside" in line.note
         assert f"design temperature {DesignTemperatures.BY_COUNTRY['IE']:g} °C" in line.note
 
@@ -545,7 +544,7 @@ class TestTheGeneratorRatings:
 
         assert config_of(system, component)[field_name] == 15000
         line = self.line(system, "power_in_watt")
-        assert (line.status, line.target) == (status, f"{component}.config.{field_name}")
+        assert (line.status, line.target) == (status, "imports.heating.parameters.power_in_watt")
 
     @pytest.mark.parametrize("option", ["power_w35_in_watt", "power_w55_in_watt"])
     def test_a_heat_pump_output_on_a_boiler_is_listed(self, option: str) -> None:
@@ -577,7 +576,7 @@ class TestTheGeneratorRatings:
 
         assert config_of(system, component).get(Targets.HEATING_ROD_POWER) == rod
         line = self.line(system, "electric_backup_heater")
-        assert (line.status, line.target) == (ReportStatus.USED, None if backup else f"{component}.config.{Targets.HEATING_ROD_POWER}")
+        assert (line.status, line.target) == (ReportStatus.USED, None if backup else "imports.heating.parameters.heating_rod_power_in_watt")
 
     @pytest.mark.parametrize("backup, status", [(False, ReportStatus.USED), (True, ReportStatus.NOT_IMPLEMENTED_YET)])
     def test_a_backup_heater_beside_a_boiler_is_listed_and_none_is_used(self, backup: bool, status: ReportStatus) -> None:
@@ -613,7 +612,7 @@ class TestTheGeneratorRatings:
         assert "maximal_thermal_power_in_watt" not in config_of(system, component)
         line = self.line(system, "power_in_watt")
         assert line.status is ReportStatus.APPROXIMATED and "replaced the generator this value described" in line.note
-        assert line.target == f"{component}.config.maximal_thermal_power_in_watt"
+        assert line.target == "imports.heating.parameters.power_in_watt"
         assert line.value == 24000 and "which HiSim sizes from the heating load" in line.note
 
     @pytest.mark.parametrize(
@@ -710,7 +709,7 @@ class TestTheGeneratorRatings:
         line = self.line(stated_null, "power_w55_in_watt")
         component = BaseFiles.generator_component(stated_null.base_file_name)
         realized = next(config for name, _class, config in RealizedTwin.of(stated_null.model).components if name == component)
-        assert (line.status, line.target) == (ReportStatus.DEFAULTED, f"{component}.config.set_thermal_output_power_in_watt")
+        assert (line.status, line.target) == (ReportStatus.DEFAULTED, "imports.heating.parameters.thermal_power_in_watt")
         assert line.value == pytest.approx(realized.set_thermal_output_power_in_watt) and line.value > 0
         assert line.to_json()["value"] == line.value, "the value reaches the report's JSON"
         assert [(edit.location, edit.value) for edit in stated_null.edits if edit.location != "name"] == [
@@ -951,7 +950,7 @@ class TestTheBuildingsDevices:
 
         line = system.report.line("home_inventory.already_performed_measures.battery_system.capacity_in_kwh")
         assert line is not None and (line.status, line.value) == (ReportStatus.USED, 10)
-        assert line.target == Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
+        assert line.target == "imports.battery.instances.battery.capacity_in_kwh"
         assert system.report.write_entry(line.target).value == pytest.approx(8.0)  # type: ignore[union-attr]
 
     def test_a_house_batterys_state_of_health_stated_as_null_is_a_battery_as_new(self) -> None:
@@ -1042,8 +1041,8 @@ class TestTheBuildingsDevices:
         ]
         system = translate(document)
 
-        config = config_of(system, Targets.SOLAR_THERMAL)
-        assert (config[Targets.COLLECTOR_AREA], config[Targets.AZIMUTH], config[Targets.TILT]) == (pytest.approx(7.6), 180, 30)
+        solar_params = system.model.imports["solar"].parameters
+        assert (solar_params["area_in_m2"], solar_params["azimuth_in_degree"], solar_params["tilt_in_degree"]) == (pytest.approx(7.6), 180, 30)
         for name in ("used_area_in_percent", "azimuth_in_degree", "tilt_in_degree"):
             line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.faces[0].{name}")
             assert line is not None and line.status is ReportStatus.APPROXIMATED, name
@@ -1116,9 +1115,9 @@ class TestTheBuildingsDevices:
             )
         )
 
-        config = config_of(system, Targets.SOLAR_THERMAL)
-        assert Targets.COLLECTOR_AREA not in config
-        assert (config[Targets.AZIMUTH], config[Targets.TILT]) == (RoofDefaults.AZIMUTH, RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"])
+        solar_params = system.model.imports["solar"].parameters
+        assert "area_in_m2" not in solar_params
+        assert (solar_params["azimuth_in_degree"], solar_params["tilt_in_degree"]) == (RoofDefaults.AZIMUTH, RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"])
         line = system.report.line("home_inventory.already_performed_measures.solar_thermal_system.faces[0].power_in_watt")
         assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
 
@@ -1143,7 +1142,7 @@ class TestTheBuildingsDevices:
             line = system.report.line(f"{self.ARRAY}.faces[0].{name}")
             assert line is not None and (line.status, line.value) == (ReportStatus.USED, value), name
         face = system.report.line(f"home_inventory.{self.ROOF_FACES}[1].azimuth_in_degree")
-        assert face is not None and (face.status, face.target) == (ReportStatus.USED, Targets.describe(Targets.PV, Targets.AZIMUTH))
+        assert face is not None and (face.status, face.target) == (ReportStatus.USED, "imports.pv.instances.pv_system.azimuth_in_degree")
 
     def test_several_face_records_are_one_pv_system_of_their_summed_power_oriented_as_the_largest(self) -> None:
         """Until a twin carries one PVSystem per face: every power is approximated, and every orientation but the largest's."""
@@ -1231,7 +1230,7 @@ class TestTheBuildingsDevices:
         capacity = system.report.line("home_inventory.already_performed_measures.battery_system.capacity_in_kwh")
         assert capacity is not None and capacity.value == pytest.approx(register.find(ComponentType.BATTERY).size)
         array = system.report.line(self.ARRAY)
-        assert array is not None and "economic_context.existing_assets.PVSystem" in (array.note or "")
+        assert array is not None and f"economic_context.existing_assets.{Targets.PV}" in (array.note or "")
 
     def test_a_house_pv_records_share_of_its_face_has_no_target(self) -> None:
         """The power sizes the PV system; the record's share of its face is listed, deliberately."""
@@ -1508,7 +1507,7 @@ class TestAnEmitterMeasureOnDirectElectricHeating:
         record = EconomicsStageRecords.of_report(system.report.to_json())
         assert record.measures == ("heating_system", "heat_distribution_system")
         assert record.subjects.get("HeatDistributionSystem") == "heat_distribution_system"
-        assert record.subjects.get("MoreAdvancedHeatPumpHPLib") == "heating_system"
+        assert record.subjects.get("heating-HeatPump") == "heating_system"
 
 
 @pytest.mark.base

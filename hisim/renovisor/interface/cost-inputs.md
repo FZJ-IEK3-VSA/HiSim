@@ -37,7 +37,7 @@ name tables:** [`cost-input-names.json`](./cost-input-names.json) · **A worked 
   Example: `devices_IE.PV@2026.specific_investment` = 1400 / 1750 / 2300 EUR/kW, the price of
   photovoltaics per kilowatt in the Irish table of HiSim's cost database, in the row valid
   from 2026. An input is not a figure: it is what figures are computed from.
-- **Cost item** — one thing that costs money over the horizon: a component (`PVSystem`), an
+- **Cost item** — one thing that costs money over the horizon: a component (`pv-pv_system-PVSystem`), an
   envelope measure (`external_insulation`) or an energy carrier (`ELECTRICITY`). In
   `economics_result.json` a cost item is one row of `by_subject`; the engine's word for it
   is "cost subject".
@@ -713,7 +713,7 @@ data is replaced.
 
 155 of the 444 pointers have the list `[]`; no band with a value has an empty list. The
 median non-empty list has 16 ids, the longest 127 (the comparison). Worked example, the
-photovoltaic system of the plan (`/plan/by_subject/6`): its investment is its size in kW
+photovoltaic system of the plan (`/plan/by_subject/18`): its investment is its size in kW
 times 750 / 900 / 1,150 EUR/kW; its list has 4 inputs — the price, the size, the
 fixed installation cost (0 EUR) and the planning cost (0 EUR). The plan's sunk cost lists 16
 inputs: for each of the four assets the package replaces, its price, size, service life and

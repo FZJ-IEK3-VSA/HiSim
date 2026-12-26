@@ -10,7 +10,9 @@ import pytest
 from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.economics_assets import DeviceAssets
 from hisim.renovisor.roles import (
+    ComposedNames,
     TwinNames,
+    ComposedRoleTable,
     FieldTarget,
     ProvenanceSpec,
     RoleWriter,
@@ -47,11 +49,11 @@ class TestRoleTablesAndNames:
     """TwinRoleTable and SystemNames stay complete and consistent with BaseFiles and DeviceAssets."""
 
     def test_twin_role_table_maps_every_write_role_exactly_once(self) -> None:
-        """Every WriteRole enum member is covered by TwinRoleTable with no gaps or duplicates."""
-        table = TwinRoleTable(TwinNames.SHARED)
-        mapped = table.all_roles()
-        assert len(mapped) == len(set(mapped))
-        assert set(mapped) == set(WriteRole)
+        """Every WriteRole enum member is covered by both TwinRoleTable and ComposedRoleTable."""
+        for table in (TwinRoleTable(TwinNames.SHARED), ComposedRoleTable(ComposedNames.SHARED)):
+            mapped = table.all_roles()
+            assert len(mapped) == len(set(mapped))
+            assert set(mapped) == set(WriteRole)
 
     def test_element_role_helpers_cover_every_thermal_element(self) -> None:
         """Building U-value and area helpers resolve every ThermalElement."""
@@ -64,21 +66,21 @@ class TestRoleTablesAndNames:
     def test_system_names_for_twin_matches_base_files_table(self) -> None:
         """Every base file in BaseFiles resolves to the exact same generator name via SystemNames."""
         stems = set(BaseFiles.BY_GENERATOR.values()) | set(BaseFiles.WITH_SOLAR_THERMAL.values())
-        assert stems == set(SystemNames.TWIN_GENERATOR_BY_STEM.keys())
+        assert stems == set(SystemNames.COMPOSED_GENERATOR_BY_STEM.keys())
         for stem in stems:
             file_name = stem + BaseFiles.SUFFIX
-            names = SystemNames.for_twin(file_name)
+            names = SystemNames.for_composed(file_name)
             assert names.generator == BaseFiles.generator_component(file_name)
-            assert SystemNames.for_twin(stem) == names
+            assert SystemNames.for_base(file_name) == names
         with pytest.raises(KeyError):
             SystemNames.for_twin("nonexistent_twin.grouped.energy_system.yaml")
 
     def test_system_names_device_component_matches_device_assets(self) -> None:
         """Device component lookup agrees with DeviceAssets.ALL and rejects unknown ids."""
         for device in DeviceAssets.ALL:
-            assert TwinNames.SHARED.device_component(device.measure_id) == device.component
+            assert ComposedNames.SHARED.device_component(device.measure_id) == device.component
         with pytest.raises(KeyError):
-            TwinNames.SHARED.device_component("unknown_device")
+            ComposedNames.SHARED.device_component("unknown_device")
 
     @pytest.mark.parametrize(
         ("generator_class", "expected_field"),

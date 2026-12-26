@@ -10,8 +10,8 @@ refused (decision of 2026-09-23). This test keeps it that way: a twin added to `
 such a class fails here, not in a user's cost run.
 
 It applies the rules' own statement, `CostDeclarationRule.refusal`, to every class a twin
-names -- in its components and in the options of its grouped variants alike -- so the test and the
-refusal cannot disagree about which classes are refused. What the check does not cover is whether
+names, those of its imports included, so the test and the refusal cannot disagree about which
+classes are refused. What the check does not cover is whether
 the facts a class produces can be priced against the country's cost database; that is checked by
 the end-to-end run tests, `tests/renovisor/test_run.py` and `tests/renovisor/test_staged_economics.py`.
 
@@ -24,16 +24,18 @@ here by name rather than being exempted.
 
 import importlib
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Set
+from typing import Dict, List, Set
 
 import pytest
-import yaml
 
 from hisim.component import Component
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.facts import CostRelevance
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.economics import DeviceAssets, TwinEquipment
 from hisim.renovisor.translate import BaseFiles
+from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.setup_rules.components import CostDeclarationRule
 
 pytestmark = pytest.mark.base
@@ -41,28 +43,9 @@ pytestmark = pytest.mark.base
 REPOSITORY = Path(__file__).resolve().parents[2]
 
 
-def class_paths(node: Any) -> Iterator[str]:
-    """Every ``class:`` value anywhere in a parsed energy-system file, grouped variants included."""
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "class" and isinstance(value, str):
-                yield value
-            else:
-                yield from class_paths(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from class_paths(item)
-
-
 def classes_of(file_name: str) -> Set[type]:
-    """The component classes one recorded twin wires, in its components and its variants' options."""
-    path = REPOSITORY / BaseFiles.DIRECTORY / file_name
-    document: Dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
-    classes = set()
-    for dotted in class_paths(document):
-        module, _, name = dotted.rpartition(".")
-        classes.add(getattr(importlib.import_module(module), name))
-    return classes
+    """The component classes one base file wires, expanding its imports when it has any."""
+    return set(components_of(file_name).values())
 
 
 def refused_by_the_check(classes: Set[type]) -> List[str]:
@@ -114,22 +97,15 @@ def test_the_two_unselected_twins_are_the_ones_the_check_refuses(stem: str, refu
 
 
 def components_of(file_name: str) -> Dict[str, type]:
-    """Component key -> class of one recorded twin, in its components and its variants' options."""
+    """Component key -> class of one base file (its imports expanded when it has any)."""
     path = REPOSITORY / BaseFiles.DIRECTORY / file_name
+    model = load_energy_system(path)
+    if model.imports:
+        model, _ = expand_imports(model, default_assembly_resolver())
     found: Dict[str, type] = {}
-
-    def walk(node: Any) -> None:
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if isinstance(value, dict) and isinstance(value.get("class"), str):
-                    module, _, name = value["class"].rpartition(".")
-                    found[key] = getattr(importlib.import_module(module), name)
-                walk(value)
-        elif isinstance(node, list):
-            for item in node:
-                walk(item)
-
-    walk(yaml.safe_load(path.read_text(encoding="utf-8")))
+    for entry in model.declared_entries():
+        module, _, name = entry.class_path.rpartition(".")
+        found[entry.name] = getattr(importlib.import_module(module), name)
     return found
 
 
@@ -177,4 +153,4 @@ def test_the_battery_l1_controller_of_a_selectable_twin_has_no_cost() -> None:
     from hisim.components.controller_l1_battery import BatteryController  # pylint: disable=import-outside-toplevel
 
     assert BatteryController.cost_relevance is CostRelevance.FREE_OF_COST
-    assert any("BatteryController" in components_of(file_name) for file_name in BaseFiles.file_names())
+    assert any("BatteryController" in name for file_name in BaseFiles.file_names() for name in components_of(file_name))

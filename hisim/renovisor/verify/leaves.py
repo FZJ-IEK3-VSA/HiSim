@@ -257,8 +257,13 @@ class SystemLeaves:
             for option, members in (body.get("options") or {}).items():
                 for name, entry in (members.get("components") or {}).items():
                     entries.append((f"variants.{variant}.{option}", name, entry))
+        for import_key, body in (document.get("imports") or {}).items():
+            if isinstance(body, Mapping):
+                flatten(body, f"imports.{import_key}", other)
+            else:
+                other[f"imports.{import_key}"] = body
         for key, value in document.items():
-            if key not in ("components", "groups", "variants", *cls.IGNORED_TOP_LEVEL):
+            if key not in ("components", "imports", "groups", "variants", *cls.IGNORED_TOP_LEVEL):
                 other[key] = value
         occurrences = Counter(name for _, name, _ in entries)
         components: Dict[str, Dict[str, Any]] = {}

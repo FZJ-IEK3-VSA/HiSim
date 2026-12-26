@@ -105,7 +105,7 @@ class TestTheWholeChain:
         assert run(bare_document(), tmp_path, "bare") == ExitCode.FINISHED
 
         realized = (tmp_path / "bare" / "realized.energy_system.yaml").read_text(encoding="utf-8")
-        assert "metered_directly" in realized or "ElectricityMeter" in realized
+        assert "grid-ElectricityMeter" in realized and "PVSystem" not in realized and "Battery" not in realized
 
     def test_nothing_is_written_outside_the_output_directory(self, tmp_path: Path) -> None:
         """The one documented exception is the cache directory, which this run does not use."""

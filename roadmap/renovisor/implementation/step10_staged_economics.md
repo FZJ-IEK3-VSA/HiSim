@@ -83,7 +83,9 @@ equals `EconomicEvaluator` on that stage, entry for entry" holds by construction
    `ANYWAY_COST_CREDIT`) of stage `k` are taken from stage `k`'s own year-0 entries for the
    subjects new in `k` (present in `S_k`, absent from `S_{k-1}` under the same asset class),
    moved to `from_year_k` and escalated with the investment escalation rate to that year.
-   Subjects carried over are not charged again. A subject that is larger in `S_k` than in
+   Subjects carried over are not charged again. A subject whose asset class changes in `k` is renamed
+   `<subject>#exchange_stage<k>` before anything is priced (`ExchangedSubjects`), so the new device has a row
+   of its own. A subject that is larger in `S_k` than in
    `S_{k-1}` is no longer charged a share of its year-0 figure (owner decision 2026-09-28,
    hisim-1y0m): `StagedEvaluator.split_increments` splits it, before any stage is evaluated, into
    the unit it was and one subject per enlargement, `<subject>#increment_stage<k>`

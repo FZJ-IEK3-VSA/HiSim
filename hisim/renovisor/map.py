@@ -218,7 +218,7 @@ class TranslationMap:
         """Return the whole page as one string.
 
         Args:
-            base_files_directory: Where the recorded twins live.
+            base_files_directory: Where the composed base files live.
             document: The capability document the page shows, when the caller built it already
                 for the same base files; built here when omitted.
 

@@ -2,8 +2,11 @@
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
+from functools import lru_cache
+from typing import AbstractSet, Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
 
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
+from hisim.energy_system.imports_model import ImportEntry
 from hisim.energy_system.model import (
     ComponentEntry,
     ConstructorCall,
@@ -15,19 +18,27 @@ from hisim.energy_system.model import (
 from hisim.renovisor.whitelist import TranslatorError
 
 
+@lru_cache(maxsize=1)
+def default_assembly_resolver() -> AssemblyResolver:
+    """Return a single process-cached default :class:`AssemblyResolver`."""
+    return AssemblyResolver.default()
+
+
 class EditKind(str, Enum):
     """What kind of change one :class:`Edit` is.
 
-    They are the three kinds the diff rule permits plus the document's own name and description,
-    which carry no simulated meaning. The map page groups the YAML diff by them, and the diff
-    check is written against the same list, so a fifth kind cannot appear in one without the
-    other.
+    They are the permitted kinds of change plus the document's own name and description,
+    which carry no simulated meaning.
     """
 
     VARIANT_SELECTION = "VARIANT_SELECTION"
     GROUP_FLAG = "GROUP_FLAG"
     CONSTRUCTOR_SWAP = "CONSTRUCTOR_SWAP"
     CONFIG_VALUE = "CONFIG_VALUE"
+    IMPORT_PARAMETER = "IMPORT_PARAMETER"
+    IMPORT_ASSEMBLY = "IMPORT_ASSEMBLY"
+    IMPORT_INSTALLATION_YEAR = "IMPORT_INSTALLATION_YEAR"
+    IMPORT_PRESENCE = "IMPORT_PRESENCE"
     DOCUMENT = "DOCUMENT"
 
 
@@ -71,6 +82,7 @@ class DocumentPaths:
 
     #: The top-level blocks.
     COMPONENTS: ClassVar[str] = "components"
+    IMPORTS: ClassVar[str] = "imports"
     GROUPS: ClassVar[str] = "groups"
     VARIANTS: ClassVar[str] = "variants"
 
@@ -101,6 +113,28 @@ class DocumentPaths:
     def group_flag(cls, group: str) -> str:
         """Return the dotted location of one group's flag."""
         return f"{cls.GROUPS}.{group}.enabled"
+
+    @classmethod
+    def import_parameter(cls, import_key: str, parameter: str, instance_key: Optional[str] = None) -> str:
+        """Return the dotted location of one import or instance parameter."""
+        if instance_key is not None:
+            return f"{cls.IMPORTS}.{import_key}.instances.{instance_key}.{parameter}"
+        return f"{cls.IMPORTS}.{import_key}.parameters.{parameter}"
+
+    @classmethod
+    def import_assembly(cls, import_key: str) -> str:
+        """Return the dotted location of one import's chosen assembly."""
+        return f"{cls.IMPORTS}.{import_key}.assembly"
+
+    @classmethod
+    def import_installation_year(cls, import_key: str) -> str:
+        """Return the dotted location of one import's reserved installation_year field."""
+        return f"{cls.IMPORTS}.{import_key}.installation_year"
+
+    @classmethod
+    def import_presence(cls, import_key: str) -> str:
+        """Return the dotted location of one optional import's presence."""
+        return f"{cls.IMPORTS}.{import_key}"
 
 
 @dataclass(frozen=True)
@@ -187,6 +221,7 @@ class SystemEditor:
         """Take a mutable working copy of the document's three component containers."""
         self._model = model
         self._components: Dict[str, ComponentEntry] = dict(model.components)
+        self._imports: Dict[str, ImportEntry] = dict(model.imports)
         self._groups: Dict[str, Tuple[bool, Dict[str, ComponentEntry]]] = {
             name: (group.enabled, dict(group.components)) for name, group in model.groups.items()
         }
@@ -332,6 +367,59 @@ class SystemEditor:
             ),
         )
 
+    def has_import(self, import_key: str) -> bool:
+        """Return whether the document currently carries an import of that key."""
+        return import_key in self._imports
+
+    def import_entry(self, import_key: str) -> ImportEntry:
+        """Return one import entry by key."""
+        return self._imports[import_key]
+
+    def set_import_parameter(
+        self, import_key: str, parameter: str, value: Any, *, instance_key: Optional[str] = None
+    ) -> None:
+        """Set one parameter on an import or on a named instance of an import.
+
+        Raises:
+            TranslateError: If the import has no instance of that name. A misspelled name would otherwise add a second device.
+        """
+        entry = self._imports[import_key]
+        if instance_key is not None:
+            instances = dict(entry.instances or {})
+            if instance_key not in instances:
+                raise TranslateError(f"'imports.{import_key}.instances' has no '{instance_key}'; it has {', '.join(sorted(instances)) or 'none'}")
+            instance = instances[instance_key]
+            params = dict(instance.parameters)
+            params[parameter] = value
+            instances[instance_key] = instance.model_copy(update={"parameters": params})
+            self._imports[import_key] = entry.model_copy(update={"instances": instances})
+            return
+        params = dict(entry.parameters)
+        params[parameter] = value
+        self._imports[import_key] = entry.model_copy(update={"parameters": params})
+
+    def set_import_assembly(self, import_key: str, assembly: str) -> None:
+        """Replace the library assembly selected by one import."""
+        entry = self._imports[import_key]
+        self._imports[import_key] = entry.model_copy(update={"assembly": assembly})
+
+    def set_import_installation_year(self, import_key: str, year: int) -> None:
+        """Set the reserved installation_year field on one import."""
+        entry = self._imports[import_key]
+        self._imports[import_key] = entry.model_copy(update={"installation_year": year})
+
+    def drop_imports(self, import_keys: Sequence[str]) -> None:
+        """Drop optional imports and strip every optional-bind entry pointing to them."""
+        dropped: AbstractSet[str] = frozenset(import_keys)
+        for key in dropped:
+            self._imports.pop(key, None)
+        self._imports = {
+            name: _strip_optional_binds(entry, dropped) for name, entry in self._imports.items()
+        }
+        self._components = {
+            name: _strip_optional_binds(entry, dropped) for name, entry in self._components.items()
+        }
+
     def set_document(self, name: str, description: str) -> None:
         """Set the document's name and description, which carry no simulated meaning."""
         self._name = name
@@ -349,6 +437,7 @@ class SystemEditor:
                 "name": self._name,
                 "description": self._description,
                 "components": dict(self._components),
+                "imports": dict(self._imports),
                 "groups": {
                     name: Group(name=name, enabled=enabled, components=dict(components))
                     for name, (enabled, components) in self._groups.items()
@@ -424,7 +513,7 @@ class DiffRule:
         Raises:
             TranslateError: On the first difference requirement R4 does not permit.
         """
-        cls._same_keys(base, translated, "the document's top level")
+        cls.same_keys(base, translated, "the document's top level")
         for key in base:
             if key in cls.MUTABLE_TOP_LEVEL_KEYS:
                 continue
@@ -442,7 +531,7 @@ class DiffRule:
         cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str
     ) -> None:
         """Compare two component mappings: the same names, each entry differing only where allowed."""
-        cls._same_keys(base, translated, location)
+        cls.same_keys(base, translated, location)
         for name in base:
             cls._entry(base[name], translated[name], f"{location}.{name}", name)
 
@@ -464,7 +553,7 @@ class DiffRule:
     @classmethod
     def _groups(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
         """Compare two group mappings: the same names, only the flags free to differ."""
-        cls._same_keys(base, translated, DocumentPaths.GROUPS)
+        cls.same_keys(base, translated, DocumentPaths.GROUPS)
         for name in base:
             cls._components(
                 base[name]["components"],
@@ -475,10 +564,10 @@ class DiffRule:
     @classmethod
     def _variants(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
         """Compare two variant mappings: the same names and options, only the selection free."""
-        cls._same_keys(base, translated, DocumentPaths.VARIANTS)
+        cls.same_keys(base, translated, DocumentPaths.VARIANTS)
         for name in base:
             options_location = f"{DocumentPaths.VARIANTS}.{name}.options"
-            cls._same_keys(base[name]["options"], translated[name]["options"], options_location)
+            cls.same_keys(base[name]["options"], translated[name]["options"], options_location)
             for option in base[name]["options"]:
                 cls._components(
                     base[name]["options"][option]["components"],
@@ -487,7 +576,7 @@ class DiffRule:
                 )
 
     @classmethod
-    def _same_keys(cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str) -> None:
+    def same_keys(cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str) -> None:
         """Raise when two mappings do not carry exactly the same keys."""
         added = sorted(set(translated) - set(base))
         removed = sorted(set(base) - set(translated))
@@ -495,6 +584,167 @@ class DiffRule:
             raise TranslateError(f"{location}: it adds {', '.join(added)}")
         if removed:
             raise TranslateError(f"{location}: it removes {', '.join(removed)}")
+
+
+def _strip_optional_binds(entry: Any, dropped: AbstractSet[str]) -> Any:
+    """Return a component or import entry with optional-bind entries naming dropped imports removed."""
+    verbs = entry.verbs
+    kept = {
+        port: partner
+        for port, partner in verbs.optional_bind.items()
+        if partner.split(".", 1)[0] not in dropped
+    }
+    if len(kept) == len(verbs.optional_bind):
+        return entry
+    return entry.model_copy(update={"verbs": verbs.model_copy(update={"optional_bind": kept})})
+
+
+class ImportRule:
+    """What a translated composed file may change of its base file.
+
+    Permitted are the configuration values and the three constructor swaps of the base file's own components, leaving out
+    the import ``pv`` or the imports ``battery`` and ``control`` with the ``optional-bind`` lines that name them, the
+    other type of the same boiler, the installation year of ``heating``, and other values for the parameters of the
+    assemblies and their instances within the declared ranges.
+    """
+
+    #: The imports a house may be without.
+    OPTIONAL_IMPORTS: ClassVar[AbstractSet[str]] = frozenset({"pv", "battery", "control"})
+
+    #: The heating assemblies a base file's may be exchanged for: the same boiler in both types.
+    BOILER_SIBLINGS: ClassVar[Mapping[str, AbstractSet[str]]] = {
+        "heating/gas_condensing_boiler": frozenset({"heating/gas_condensing_boiler", "heating/gas_conventional_boiler"}),
+        "heating/oil_boiler": frozenset({"heating/oil_boiler", "heating/oil_condensing_boiler"}),
+    }
+
+    @classmethod
+    def check(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
+        """Raise :class:`TranslateError` on the first difference between two rendered documents that is not permitted."""
+        DiffRule.same_keys(base, translated, "the document's top level")
+        base_imports = base.get(DocumentPaths.IMPORTS, {})
+        trans_imports = translated.get(DocumentPaths.IMPORTS, {})
+        dropped = frozenset(set(base_imports) - set(trans_imports))
+        added_imports = sorted(set(trans_imports) - set(base_imports))
+        if added_imports:
+            raise TranslateError(f"imports: it adds {', '.join(added_imports)}")
+        illegal_drops = sorted(dropped - cls.OPTIONAL_IMPORTS)
+        if illegal_drops:
+            raise TranslateError(f"imports: it removes non-optional import(s) {', '.join(illegal_drops)}")
+        if ("battery" in dropped) != ("control" in dropped):
+            raise TranslateError("imports: battery and control must be dropped or kept together")
+
+        for key in base:
+            if key in DiffRule.MUTABLE_TOP_LEVEL_KEYS:
+                continue
+            if key == DocumentPaths.COMPONENTS:
+                cls._components(base[key], translated[key], dropped)
+            elif key == DocumentPaths.IMPORTS:
+                cls._imports(base_imports, trans_imports, dropped)
+            elif base[key] != translated[key]:
+                raise TranslateError(f"the top-level key '{key}'")
+
+    @classmethod
+    def _components(
+        cls, base: Mapping[str, Any], translated: Mapping[str, Any], dropped: AbstractSet[str]
+    ) -> None:
+        """Check site components: same keys, allowed config/constructor edits, only dropped optional-binds."""
+        DiffRule.same_keys(base, translated, DocumentPaths.COMPONENTS)
+        for name in base:
+            swappable = name in ConstructorSwaps.component_keys()
+            b_entry, t_entry = base[name], translated[name]
+            for key in sorted(set(b_entry) | set(t_entry)):
+                if key == DocumentPaths.CONFIG:
+                    continue
+                if key in DiffRule.SWAPPABLE_ENTRY_KEYS and swappable:
+                    continue
+                if key == "optional-bind":
+                    cls._check_optional_bind(b_entry.get(key, {}), t_entry.get(key, {}), dropped, f"components.{name}")
+                    continue
+                if b_entry.get(key) != t_entry.get(key):
+                    raise TranslateError(f"'components.{name}.{key}'")
+
+    @classmethod
+    def _imports(
+        cls,
+        base: Mapping[str, Any],
+        translated: Mapping[str, Any],
+        dropped: AbstractSet[str],
+    ) -> None:
+        """Check surviving imports against the base file and the assembly library."""
+        for name, t_entry in translated.items():
+            b_entry = base[name]
+            base_assembly = b_entry["assembly"]
+            trans_assembly = t_entry["assembly"]
+            allowed_assemblies = cls.BOILER_SIBLINGS.get(base_assembly, frozenset({base_assembly}))
+            if trans_assembly not in allowed_assemblies:
+                raise TranslateError(f"'imports.{name}.assembly': {trans_assembly!r} not allowed for base {base_assembly!r}")
+            for key in sorted(set(b_entry) | set(t_entry)):
+                if key in ("assembly", "parameters", "instances"):
+                    continue
+                if key == "installation_year" and name == "heating":
+                    continue
+                if key == "optional-bind":
+                    cls._check_optional_bind(b_entry.get(key, {}), t_entry.get(key, {}), dropped, f"imports.{name}")
+                    continue
+                if b_entry.get(key) != t_entry.get(key):
+                    raise TranslateError(f"'imports.{name}.{key}'")
+            resolved = default_assembly_resolver().resolve(trans_assembly, f"imports.{name}")
+            declared = resolved.model.parameters
+            cls._check_parameters(b_entry.get("parameters", {}), t_entry.get("parameters", {}), declared, f"imports.{name}.parameters")
+            cls._check_instances(b_entry.get("instances") or {}, t_entry.get("instances") or {}, declared, f"imports.{name}.instances")
+
+    @classmethod
+    def _check_instances(
+        cls, base: Mapping[str, Any], translated: Mapping[str, Any], declared: Mapping[str, Any], location: str
+    ) -> None:
+        """Require the base file's instances, neither more nor fewer, each with permitted parameters and its own installation year and quote."""
+        DiffRule.same_keys(base, translated, location)
+        for name, body in translated.items():
+            for key in ImportEntry.RESERVED_KEYS:
+                if base[name].get(key) != body.get(key):
+                    raise TranslateError(f"'{location}.{name}.{key}'")
+            before, after = ({k: v for k, v in fields.items() if k not in ImportEntry.RESERVED_KEYS} for fields in (base[name], body))
+            cls._check_parameters(before, after, declared, f"{location}.{name}")
+
+    @classmethod
+    def _check_optional_bind(
+        cls,
+        base_bind: Mapping[str, Any],
+        trans_bind: Mapping[str, Any],
+        dropped: AbstractSet[str],
+        location: str,
+    ) -> None:
+        """Allow optional-bind to drop only entries whose partner names a dropped optional import."""
+        expected = {
+            port: partner
+            for port, partner in base_bind.items()
+            if str(partner).split(".", 1)[0] not in dropped
+        }
+        if dict(trans_bind) != expected:
+            raise TranslateError(f"'{location}.optional-bind'")
+
+    @classmethod
+    def _check_parameters(
+        cls, base: Mapping[str, Any], written: Mapping[str, Any], declared: Mapping[str, Any], location: str
+    ) -> None:
+        """Require every parameter of the base file, and every written one to exist on the assembly and lie within its declared range/values."""
+        lost = sorted(set(base) - set(written))
+        if lost:
+            raise TranslateError(f"'{location}': it removes {', '.join(lost)}")
+        for param_name, value in written.items():
+            if param_name not in declared:
+                raise TranslateError(f"'{location}.{param_name}': unknown assembly parameter")
+            decl = declared[param_name]
+            if decl.range is not None and isinstance(value, (int, float)) and not isinstance(value, bool):
+                low, high = decl.range
+                if not low <= value <= high:
+                    raise TranslateError(
+                        f"'{location}.{param_name}': value {value!r} outside declared range [{low}, {high}]"
+                    )
+            if decl.values is not None and value not in decl.values:
+                raise TranslateError(
+                    f"'{location}.{param_name}': value {value!r} not in declared values {decl.values!r}"
+                )
 
 
 def config_with_constructor_args_of(entry: Optional[ComponentEntry]) -> Mapping[str, Any]:

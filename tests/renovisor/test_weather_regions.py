@@ -13,7 +13,7 @@ from hisim.renovisor.request import ProblemCode, Request, RequestError, Semantic
 from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.translate_editor import TranslateError
 from hisim.renovisor.weather_regions import WeatherRegions, WeatherSite
-from tests.renovisor.test_translate import baseline, config_of, constructor_of, translate
+from tests.renovisor.test_translate import baseline, constructor_of, translate
 from tests.renovisor.test_vocabulary import inventory_enum
 
 pytestmark = pytest.mark.base
@@ -174,7 +174,7 @@ class TestSite:
     def test_the_translated_house_runs_on_its_regions_station(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The table is filled for Ireland here, whose houses HiSim has, so the whole translation runs with a region.
 
-        The weather, the panels' label, the building and the heat pump all follow the region, and the report says
+        The weather, the building and the heat pump all follow the region, and the report says
         which leaf chose it.
         """
         monkeypatch.setattr(WeatherRegions, "BY_COUNTRY", {"IE": WeatherRegions.BY_COUNTRY["ES"]})
@@ -187,9 +187,8 @@ class TestSite:
         assert constructor_of(system, Targets.WEATHER) == {
             "location": "ES_HU", "heating_reference_temperature_in_celsius": -2.5,
         }
-        assert config_of(system, Targets.PV)[Targets.LOCATION] == "ES_HU"
         configs = {name: config for name, _, config in RealizedTwin.of(system.model).components}
-        for name in ("Weather", "Building", "HeatingCurveController", "MoreAdvancedHeatPumpHPLib"):
+        for name in ("Weather", "Building", "HeatingCurveController", "heating-HeatPump"):
             assert configs[name].heating_reference_temperature_in_celsius == -2.5, name
         region_line = system.report.line(WeatherRegions.PATH)
         assert region_line is not None and region_line.value == "ES-HU"

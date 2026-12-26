@@ -11,7 +11,6 @@ from hisim.renovisor.emitters import DesignDay
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.roles import WriteOrigin
-from hisim.renovisor.translate import Targets
 from hisim.renovisor.translate_editor import EditKind
 from hisim.renovisor.vocabulary import ReportStatus
 from tests.renovisor.test_translate import baseline as _baseline, translate as _translate
@@ -22,9 +21,25 @@ pytestmark = pytest.mark.base
 class TestWriteProvenance:
     """Every written field carries origin, sources, rule, and written value; fields[] carries sent values."""
 
+    #: The kinds of edit the report explains at the very place they are written to, e.g. ``imports.heating.installation_year``.
+    REPORTED_WHERE_WRITTEN = (
+        EditKind.IMPORT_PARAMETER, EditKind.IMPORT_ASSEMBLY, EditKind.IMPORT_INSTALLATION_YEAR, EditKind.IMPORT_PRESENCE, EditKind.VARIANT_SELECTION, EditKind.GROUP_FLAG,
+    )
+
     def test_every_edit_has_a_matching_provenance_entry_in_mapping_report(self) -> None:
-        """Every config write, constructor argument, and variant selection appears in mapping_report.writes."""
-        document = _baseline()
+        """Every config value, constructor argument and value written into an import appears in mapping_report.writes.
+
+        Catches a write the report does not explain, and a new kind of edit nobody decided about here.
+        """
+        document = _baseline(
+            {
+                "already_performed_measures.heating_system": {
+                    "type_of_system": "conventional_gas_heating", "installation_year": 2008, "power_in_watt": 12000, "storage_volume_in_liter": 300,
+                },
+                "already_performed_measures.hot_water_system": {"storage_volume_in_liter": 200},
+                "already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 4000}]},
+            }
+        )
         document["package"]["measures"] = [
             {
                 "id": "external_insulation",
@@ -48,9 +63,13 @@ class TestWriteProvenance:
                 )
                 for arg in edit.value:
                     expected_fields.add(f"{component}.constructor.{constructor}.{arg}")
-            elif edit.kind is EditKind.VARIANT_SELECTION:
+            elif edit.kind in self.REPORTED_WHERE_WRITTEN:
                 expected_fields.add(edit.location)
+            else:
+                assert edit.kind is EditKind.DOCUMENT, f"{edit.kind} needs a place in the report"
 
+        assert {edit.kind for edit in system.edits} >= {kind for kind in EditKind if kind.name.startswith("IMPORT_")}
+        assert {"imports.heating.parameters.buffer_volume_in_liter", "imports.dhw.parameters.volume_in_liter", "imports.heating.installation_year"} <= expected_fields
         assert expected_fields <= set(writes_by_field)
         valid_origins = {member.value for member in WriteOrigin}
         for row in payload[MappingReport.WRITES_FIELD]:
@@ -77,23 +96,24 @@ class TestWriteProvenance:
         assert code.sources[InventoryPaths.CONSTRUCTION_YEAR] == 1975
         assert code.sources[InventoryPaths.RETROFIT_STATUS] is None
 
-        # Default: PV azimuth defaulted to 180 when house has no PV
-        azimuth = system.report.write_entry(Targets.describe(Targets.PV, Targets.AZIMUTH))
+        # Default: PV azimuth defaulted to 180 when a PV installation omits azimuth
+        with_pv = _translate(_baseline({"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 4000}]}}))
+        azimuth = with_pv.report.write_entry("imports.pv.instances.pv_system.azimuth_in_degree")
         assert azimuth is not None
         assert azimuth.origin is WriteOrigin.REQUEST_DEFAULT
         assert azimuth.value == 180.0
 
-        # Translator choice: number_of_apartments fixed to 1, and PV power pinned to 0 W when absent
+        # Translator choice: number_of_apartments fixed to 1, and pv import dropped when absent
         apartments = system.report.write_entry("Building.constructor.for_tabula_code.number_of_apartments")
         assert apartments is not None
         assert apartments.origin is WriteOrigin.TRANSLATOR_CHOICE
         assert apartments.value == 1
 
-        pv_power = system.report.write_entry(Targets.describe(Targets.PV, Targets.POWER_IN_WATT))
-        assert pv_power is not None
-        assert pv_power.origin is WriteOrigin.TRANSLATOR_CHOICE
-        assert pv_power.value == 0
-        assert pv_power.sources == {InventoryPaths.occurrence("photovoltaic_system"): "none"}
+        pv_present = system.report.write_entry("imports.pv")
+        assert pv_present is not None
+        assert pv_present.origin is WriteOrigin.TRANSLATOR_CHOICE
+        assert pv_present.value == "absent"
+        assert pv_present.sources == {InventoryPaths.occurrence("photovoltaic_system"): "none"}
 
     def test_fields_carry_sent_values_while_writes_carry_written_values(self) -> None:
         """construction_year shows the year and facade U-value shows the sent value while writes show TABULA & insulated."""
@@ -138,7 +158,7 @@ class TestWriteProvenance:
                 }
             )
         )
-        tilt_from_roof = no_face_tilt.report.write_entry(Targets.describe(Targets.PV, Targets.TILT))
+        tilt_from_roof = no_face_tilt.report.write_entry("imports.pv.instances.pv_system.tilt_in_degree")
         assert tilt_from_roof is not None
         assert tilt_from_roof.origin is WriteOrigin.REQUEST_CONVERTED
         assert tilt_from_roof.sources[InventoryPaths.ROOF_SHAPE] == "flat"
@@ -158,7 +178,7 @@ class TestWriteProvenance:
                 }
             )
         )
-        tilt_from_face = with_face_tilt.report.write_entry(Targets.describe(Targets.PV, Targets.TILT))
+        tilt_from_face = with_face_tilt.report.write_entry("imports.pv.instances.pv_system.tilt_in_degree")
         assert tilt_from_face is not None
         assert tilt_from_face.origin is WriteOrigin.REQUEST_DIRECT
         assert tilt_from_face.value == 45
@@ -178,7 +198,7 @@ class TestWriteProvenance:
                 }
             )
         )
-        power = system.report.write_entry("MoreAdvancedHeatPumpHPLib.config.set_thermal_output_power_in_watt")
+        power = system.report.write_entry("imports.heating.parameters.thermal_power_in_watt")
         assert power is not None
         assert power.origin is WriteOrigin.REQUEST_CONVERTED
         assert power.value == 8000.0
@@ -192,12 +212,21 @@ class TestWriteProvenance:
         Catches a supply written without a trace, which would leave the reader of the report guessing why the bill is LPG's.
         """
         system = _translate(_baseline({"already_performed_measures.heating_system.type_of_system": "conventional_lpg_heating"}))
-        supply = system.report.write_entry("GasMeter.config.gas_supply")
+        supply = system.report.write_entry("imports.gas.parameters.gas_supply")
         assert supply is not None and (supply.value, supply.origin) == ("LPG_TANK", WriteOrigin.REQUEST_CONVERTED)
         assert supply.sources == {
             InventoryPaths.occurrence_option("heating_system", "type_of_system"): "conventional_lpg_heating",
             InventoryPaths.COUNTRY: "IE",
         }
+
+    @pytest.mark.parametrize("battery, value, verb", [({"capacity_in_kwh": 8}, "present", "Kept"), ("none", "absent", "Dropped")])
+    def test_the_battery_import_says_whether_it_is_there(self, battery: Any, value: str, verb: str) -> None:
+        """Whether a file has the battery reads present or absent, as for the solar panels, and the import agrees."""
+        system = _translate(_baseline({"already_performed_measures.battery_system": battery}))
+        written = system.report.write_entry("imports.battery")
+
+        assert written is not None and written.value == value and ("battery" in system.model.imports) == (value == "present")
+        assert written.rule.startswith(f"{verb} the battery and control imports because the house has")
 
     def test_the_rules_state_what_the_translator_does_with_a_heat_pump_and_its_emitters(self) -> None:
         """A heat pump is rated at its emitters' supply without a floor, and low-temperature radiators are written as themselves.
@@ -213,7 +242,7 @@ class TestWriteProvenance:
                 }
             )
         )
-        flow = system.report.write_entry("MoreAdvancedHeatPumpHPLib.config.flow_temperature_in_celsius")
+        flow = system.report.write_entry("imports.heating.parameters.flow_temperature_in_celsius")
         line = system.report.line(DesignDay.REPORT_PATH)
         assert flow is not None and line is not None and flow.value == line.value
         assert flow.rule == "Rated the heat pump at the supply temperature its emitters need on the design day."
@@ -256,7 +285,7 @@ class TestWriteProvenance:
             {"id": "heating_system", "options": {"type_of_system": "conventional_gas_heating", "power_in_watt": 15000}}
         ]
 
-        power = _translate(document).report.write_entry("CondensingGasBoiler.config.maximal_thermal_power_in_watt")
+        power = _translate(document).report.write_entry("imports.heating.parameters.power_in_watt")
 
         assert power is not None and power.value == 15000
         assert ("overriding the building inventory" in power.rule) == (inventory_power_in_watt is not None)
@@ -272,8 +301,8 @@ class TestWriteProvenance:
 class TestTheBatteryInForce:
     """A planned battery takes the place of the building's, so only the one the simulation runs decides what the report says."""
 
-    CAPACITY: ClassVar[str] = "Battery.config.custom_battery_capacity_generic_in_kilowatt_hour"
-    POWER: ClassVar[str] = "Battery.config.custom_pv_inverter_power_generic_in_watt"
+    CAPACITY: ClassVar[str] = "imports.battery.instances.battery.capacity_in_kwh"
+    POWER: ClassVar[str] = "imports.battery.instances.battery.power_in_watt"
     PLANNED: ClassVar[str] = "package.measures[id=battery_system].options"
     INSTALLED: ClassVar[str] = "home_inventory.already_performed_measures.battery_system"
 
@@ -339,7 +368,7 @@ class TestValuesThatDecideNothing:
         report = _translate(
             _baseline({f"{self.MEASURES}.heating_system": {"type_of_system": "air_source_heat_pump"}, f"{self.MEASURES}.heat_distribution_system": emitters})
         ).report
-        flow = report.write_entry("MoreAdvancedHeatPumpHPLib.config.flow_temperature_in_celsius")
+        flow = report.write_entry("imports.heating.parameters.flow_temperature_in_celsius")
 
         path = InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius")
         assert flow is not None and flow.sources == ({} if stated_in_celsius is None else {path: stated_in_celsius})
@@ -362,7 +391,7 @@ class TestValuesThatDecideNothing:
         document = _baseline({f"{self.MEASURES}.hot_water_system": {"type_of_system": "from_space_heating_cylinder", "storage_volume_in_liter": 200}})
         document["package"]["measures"] = [{"id": "hot_water_system", "options": {"type_of_system": planned, "storage_volume_in_liter": 300}}]
         report = _translate(document).report
-        line, volume = report.line(f"{path}.type_of_system"), report.write_entry("DHWStorage.config.volume_heating_water_storage_in_liter")
+        line, volume = report.line(f"{path}.type_of_system"), report.write_entry("imports.dhw.parameters.volume_in_liter")
 
         assert line is not None and line.value == "from_space_heating_cylinder"
         assert volume is not None and (volume.value, volume.sources) == (200.0, {f"{path}.storage_volume_in_liter": 200})
@@ -508,8 +537,8 @@ class TestTheCollector:
         if planned is not None:
             document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"faces": planned}}]
         report = _translate(document).report
-        area = report.write_entry("SolarThermalSystem.config.area_m2")
-        azimuth = report.write_entry("SolarThermalSystem.config.azimuth")
+        area = report.write_entry("imports.solar.parameters.area_in_m2")
+        azimuth = report.write_entry("imports.solar.parameters.azimuth_in_degree")
 
         records = {self.INSTALLED: [self.SOUTH]} if planned is None else {self.PLANNED: planned}
         whose = "building inventory" if planned is None else "planned"
@@ -526,7 +555,7 @@ class TestTheCollector:
                     "already_performed_measures.solar_thermal_system": {"faces": [self.UNKNOWN, self.EAST]},
                 }
             )
-        ).report.write_entry("SolarThermalSystem.config.tilt")
+        ).report.write_entry("imports.solar.parameters.tilt_in_degree")
 
         assert tilt is not None and tilt.origin is WriteOrigin.REQUEST_CONVERTED
         assert "of the largest building inventory solar_thermal_system.faces record that names a roof face" in tilt.rule

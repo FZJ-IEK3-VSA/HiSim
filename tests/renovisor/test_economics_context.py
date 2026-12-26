@@ -596,7 +596,7 @@ class TestTheMappingReportHalf:
     def test_a_simulated_device_names_the_measure_that_installed_it(self) -> None:
         """The engine names the cost subject; only the translator knows which measure put it there."""
         built = _built(_mockup())
-        assert built.subjects.get("PVSystem") == "photovoltaic_system"
+        assert built.subjects.get("pv-pv_system-PVSystem") == "photovoltaic_system"
 
     def test_the_defaults_carry_the_value_they_applied(self) -> None:
         """A default without its value is a sentence nobody can check (the report's own rule)."""
@@ -1288,7 +1288,7 @@ class TestTheTables:
         )
 
 
-#: Where the recorded twins the translator writes into live.
+#: Where the composed base files the translator writes into live.
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
 
@@ -1373,7 +1373,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_oil_twins_buffer_is_twenty_litres_per_kilowatt_of_its_boiler(self) -> None:
         """The size is the twin's own law on the twin's own boiler, not a figure of this module."""
         translated = _translated(_oil_house())
-        boiler = _realized(translated.model, "ConventionalOilBoiler")
+        boiler = _realized(translated.model, "heating-Boiler")
 
         buffer = _registered(translated, ComponentType.SPACE_HEATING_STORAGE)
         # The design heat load of the mockup's IE.N.SFH.05 house at Ireland's -3 °C sizes the boiler at
@@ -1407,8 +1407,8 @@ class TestTheEquipmentTheHouseAlreadyHas:
         translated = _translated(_oil_house())
         lines = {line["path"]: line for line in translated.report.to_json()["fields"]}
         for component, asset_class in {
-            "SimpleHotWaterStorage": ComponentType.SPACE_HEATING_STORAGE, "DHWStorage": ComponentType.DOMESTIC_HOT_WATER_STORAGE,
-            "HeatDistributionSystem": ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR, "ElectricityMeter": ComponentType.ELECTRICITY_METER,
+            "heating-Buffer": ComponentType.SPACE_HEATING_STORAGE, "dhw-DHWStorage": ComponentType.DOMESTIC_HOT_WATER_STORAGE,
+            "HeatDistributionSystem": ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR, "grid-ElectricityMeter": ComponentType.ELECTRICITY_METER,
         }.items():
             # Ireland's price basis year is 2026. A life of 20 years gives 2016; no part is older than the house of 1975.
             expected = 2026 - round(CostDatabase().get_device_entry(asset_class, 2026, "IE").service_life_in_years / 2)
@@ -1451,16 +1451,16 @@ class TestTheEquipmentTheHouseAlreadyHas:
 
         old = _registered(package, ComponentType.SPACE_HEATING_STORAGE)
         assert old.size == pytest.approx(_registered(baseline, ComponentType.SPACE_HEATING_STORAGE).size)
-        new = _realized(package.model, "SimpleHotWaterStorage").volume_heating_water_storage_in_liter
+        new = _realized(package.model, "heating-Buffer").volume_heating_water_storage_in_liter
         assert new > 2.0 * old.size, "the heat pump's vessel is the larger one"
 
     def test_the_buffer_subject_carries_the_heating_system_measure_and_the_kept_ones_none(self) -> None:
         """``measure_id`` null means a baseline subject (E-spec §3), so only the buffer is stamped."""
         subjects = _translated(_oil_house("heating_system", "photovoltaic_system")).report.to_json()["subjects"]
 
-        assert subjects["SimpleHotWaterStorage"] == "heating_system"
-        assert subjects["MoreAdvancedHeatPumpHPLib"] == "heating_system"
-        for kept in ("DHWStorage", "HeatDistributionSystem", "ElectricityMeter"):
+        assert subjects["heating-Buffer"] == "heating_system"
+        assert subjects["heating-HeatPump"] == "heating_system"
+        for kept in ("dhw-DHWStorage", "HeatDistributionSystem", "grid-ElectricityMeter"):
             assert subjects.get(kept) is None, kept
 
     def test_a_heating_installation_replaces_the_emitters_with_the_class_it_installs(self) -> None:
@@ -1480,7 +1480,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         cylinder = _registered(translated, ComponentType.DOMESTIC_HOT_WATER_STORAGE)
         assert cylinder.replaced_by_asset_classes == [ComponentType.DOMESTIC_HOT_WATER_STORAGE]
         assert _registered(translated, ComponentType.SPACE_HEATING_STORAGE).replaced_by_asset_classes == []
-        assert translated.report.to_json()["subjects"]["DHWStorage"] == "hot_water_system"
+        assert translated.report.to_json()["subjects"]["dhw-DHWStorage"] == "hot_water_system"
 
     def test_a_part_the_package_removes_is_not_replaced_by_its_own_class(self) -> None:
         """Electric heating has no buffer: the old one is removed, not replaced by a buffer.
@@ -1494,9 +1494,9 @@ class TestTheEquipmentTheHouseAlreadyHas:
 
         assert _registered(translated, ComponentType.SPACE_HEATING_STORAGE).replaced_by_asset_classes == []
         lines = {line["path"]: line for line in translated.report.to_json()["fields"]}
-        note = lines["economic_context.existing_assets.SimpleHotWaterStorage"]["note"]
+        note = lines["economic_context.existing_assets.heating-Buffer"]["note"]
         assert "removed by heating_system without a successor" in note
-        assert "SimpleHotWaterStorage" not in translated.report.to_json()["subjects"]
+        assert "heating-Buffer" not in translated.report.to_json()["subjects"]
 
     def test_the_buffer_and_the_cylinder_are_two_asset_classes(self) -> None:
         """One class for both made a kept cylinder look like a kept buffer (first match wins)."""
@@ -1511,11 +1511,11 @@ class TestTheEquipmentTheHouseAlreadyHas:
         translated = _translated(_oil_house("heating_system"))
         lines = {line["path"]: line for line in translated.report.to_json()["fields"]}
 
-        line = lines["economic_context.existing_assets.SimpleHotWaterStorage"]
+        line = lines["economic_context.existing_assets.heating-Buffer"]
         assert line["status"] == "approximated"
         assert line["value"]["asset_class"] == "SPACE_HEATING_STORAGE"
         assert line["value"]["replaced_by_asset_classes"] == ["SPACE_HEATING_STORAGE"]
-        assert "economic_context.existing_assets.ElectricityMeter" in lines
+        assert "economic_context.existing_assets.grid-ElectricityMeter" in lines
 
     def test_every_equipment_row_names_a_class_the_cost_adapter_extracts(self) -> None:
         """The register reads sizes through the adapter's own table, so every row must be in it."""

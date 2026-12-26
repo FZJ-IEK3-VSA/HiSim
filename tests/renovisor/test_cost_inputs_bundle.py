@@ -146,7 +146,10 @@ class TestTheExcerpt:
 
     ECONOMICS: ClassVar[Dict[str, Any]] = {
         "plan": {
-            "by_subject": [{"subject": subject} for subject in ("PVSystem", "PVSystem", "external_insulation", "hot_water_tank_and_pipe_insulation", "envelope_floor")],
+            "by_subject": [
+                {"subject": subject}
+                for subject in ("pv-pv_system-PVSystem", "pv-pv_system-PVSystem", "external_insulation", "hot_water_tank_and_pipe_insulation", "envelope_floor")
+            ],
             "subsidies": [{"scheme": "OTHER"}, {"scheme": CostInputsExample.SCHEME}, {"scheme": CostInputsExample.SCHEME}],
         },
     }

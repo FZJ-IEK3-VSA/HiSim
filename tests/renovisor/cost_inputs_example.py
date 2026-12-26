@@ -22,7 +22,7 @@ class CostInputsExample:
     #: The plan's ``by_subject`` rows the example shows, by subject, with the column of each: a priced device, an
     #: envelope measure with request inputs of its stage, a reader's quote, and a kept element that books nothing.
     SUBJECT_COLUMNS: ClassVar[Tuple[Tuple[str, str], ...]] = (
-        ("PVSystem", "investment_in_euro"),
+        ("pv-pv_system-PVSystem", "investment_in_euro"),
         ("external_insulation", "investment_in_euro"),
         ("hot_water_tank_and_pipe_insulation", "investment_in_euro"),
         ("envelope_floor", "npv_in_euro"),
@@ -69,8 +69,8 @@ class CostInputsExample:
     def pointers(cls, economics: Dict[str, Any]) -> List[str]:
         """Return the pointers the example shows: the chosen subject columns and scheme row of the plan, then `POINTERS`.
 
-        Example: with ``PVSystem`` the seventh row of the plan's ``by_subject``, the first pointer is
-        ``/plan/by_subject/6/investment_in_euro``.
+        Example: with ``pv-pv_system-PVSystem`` the nineteenth row of the plan's ``by_subject``, the first pointer is
+        ``/plan/by_subject/18/investment_in_euro``.
 
         Raises:
             KeyError: If a chosen subject or the scheme has no row in the plan.

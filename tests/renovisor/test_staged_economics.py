@@ -35,7 +35,7 @@ from tests.renovisor.test_request_pointers import resolve
 
 pytestmark = pytest.mark.system_setups
 
-#: Where the recorded twins the translator writes into live.
+#: Where the base files the translator writes into live.
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
 #: The ``--parameters`` block the plan is priced with: the shape ``economics-backend-spec.md``
@@ -250,7 +250,7 @@ class TestThePlanStartYear:
         """
         assert dated_document["parameters"]["plan_start_year"] == dated_document["parameters"]["price_basis_year"]
         for variant in ("reference", "plan"):
-            row = {row["subject"]: row for row in dated_document[variant]["by_subject"]}["DHWStorage"]
+            row = {row["subject"]: row for row in dated_document[variant]["by_subject"]}["dhw-DHWStorage"]
             due = row["replacement_years"][0]
             assert due == row["installation_year"] + row["service_life_years"] - self.START == 2, variant
             calendar = dated_document[variant]["annual"][due]["calendar_year"]
@@ -276,14 +276,14 @@ class TestThePlanStartYear:
         for variant in ("reference", "plan"):
             before = {row["subject"]: row for row in document[variant]["by_subject"]}
             after = {row["subject"]: row for row in later[variant]["by_subject"]}
-            meter = after["ElectricityMeter"]
-            assert meter["replacement_years"][0] == before["ElectricityMeter"]["replacement_years"][0] - 3, variant
+            meter = after["grid-ElectricityMeter"]
+            assert meter["replacement_years"][0] == before["grid-ElectricityMeter"]["replacement_years"][0] - 3, variant
             due = meter["replacement_years"][0]
             assert later[variant]["annual"][due]["calendar_year"] == meter["installation_year"] + round(
                 meter["service_life_years"]
             ), variant
-            assert after["DHWStorage"]["replacement_years"][0] == 1, variant
-        package_heat_pump = {row["subject"]: row for row in later["plan"]["by_subject"]}["MoreAdvancedHeatPumpHPLib"]
+            assert after["dhw-DHWStorage"]["replacement_years"][0] == 1, variant
+        package_heat_pump = {row["subject"]: row for row in later["plan"]["by_subject"]}["heating-HeatPump"]
         assert package_heat_pump["installation_year"] == start
 
     def test_it_dates_the_money_and_does_not_change_it(self, dated_document, priced_document) -> None:
@@ -670,10 +670,10 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_kept_parts_are_attributed_to_no_stage(self, document) -> None:
         """The cylinder, the meter and the kept envelope: stage null, as on the reference (#65)."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        for subject in ("DHWStorage", "ElectricityMeter", "envelope_roof", "envelope_window"):
+        for subject in ("dhw-DHWStorage", "grid-ElectricityMeter", "envelope_roof", "envelope_window"):
             assert rows[subject]["investment_by_stage"] == [], subject
             assert rows[subject]["stage"] is None, subject
-        assert rows["MoreAdvancedHeatPumpHPLib"]["stage"] == 1
+        assert rows["heating-HeatPump"]["stage"] == 1
 
     def test_a_scheme_states_its_maximum_for_the_whole_measure(self, document) -> None:
         """Every heating_system row of a scheme states the sum of its subjects' maxima (#65)."""
@@ -707,7 +707,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         ]
         assert len(warmer) >= 2, warmer
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        buffer = rows["SimpleHotWaterStorage"]
+        buffer = rows["heating-Buffer"]
         assert buffer["measure_id"] == "heating_system"
         own = sorted(row["max_amount_in_euro"]["best"] for row in warmer)
         measure = warmer[0]["max_amount_for_measure_in_euro"]["best"]
@@ -721,9 +721,13 @@ class TestTheEquipmentTheHouseAlreadyHas:
         assert "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE" not in schemes
 
     def test_the_new_emitters_are_the_heating_installations_and_so_is_their_grant(self, document) -> None:
-        """The mockup's heat_distribution_system replaces the radiators; the grant follows the measure."""
+        """The mockup's low-temperature radiators replace radiators of another kind: a row of their own, which gets the grant."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        assert rows["HeatDistributionSystem"]["measure_id"] == "heat_distribution_system"
+        assert "HeatDistributionSystem" not in rows
+        emitters = rows["HeatDistributionSystem#exchange_stage1"]
+        assert emitters["measure_id"] == "heat_distribution_system"
+        assert emitters["replaces_subjects"] == ["HeatDistributionSystem"]
+        assert emitters["subsidy_in_euro"]["best"] == pytest.approx(-2000.0)
         grants = [
             row for row in document["plan"]["subsidies"] if row["scheme"] == "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE"
         ]
@@ -742,14 +746,14 @@ class TestTheEquipmentTheHouseAlreadyHas:
 
         _directory, _baseline, package = runs
         extract = json.loads((package / "results" / "economic_inputs.json").read_text(encoding="utf-8"))
-        (facts,) = [entry["facts"] for entry in extract["cost_facts"] if entry["subject"] == "SimpleHotWaterStorage"]
+        (facts,) = [entry["facts"] for entry in extract["cost_facts"] if entry["subject"] == "heating-Buffer"]
         assert facts["asset_class"] == "SPACE_HEATING_STORAGE"
         entry = CostDatabase(None).get_device_entry(
             ComponentType.SPACE_HEATING_STORAGE, document["parameters"]["price_basis_year"], "IE"
         )
         price = entry.investment_for_size(facts["size"])
 
-        row = {row["subject"]: row for row in document["plan"]["by_subject"]}["SimpleHotWaterStorage"]
+        row = {row["subject"]: row for row in document["plan"]["by_subject"]}["heating-Buffer"]
         assert row["measure_id"] == "heating_system"
         assert row["stage"] == 1
         assert [stage["stage"] for stage in row["investment_by_stage"]] == [1]
@@ -774,7 +778,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_cylinder_the_radiators_and_the_meters_are_kept(self, document) -> None:
         """Kept equipment carries no measure and no purchase in any stage."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        for subject in ("DHWStorage", "ElectricityMeter"):
+        for subject in ("dhw-DHWStorage", "grid-ElectricityMeter"):
             assert rows[subject]["measure_id"] is None, subject
             assert rows[subject]["investment_by_stage"] == [], subject
 
@@ -820,7 +824,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         the price basis year, so its replacement falls 2008 + 20 - 2026 = 2 years into the horizon.
         """
         for variant in ("reference", "plan"):
-            row = {row["subject"]: row for row in document[variant]["by_subject"]}["DHWStorage"]
+            row = {row["subject"]: row for row in document[variant]["by_subject"]}["dhw-DHWStorage"]
             assert (row["service_life_years"], row["service_life_origin"]) == (20.0, "cost_database"), variant
             assert (row["installation_year"], row["installation_year_origin"]) == (2008, "request"), variant
             basis = document["parameters"]["price_basis_year"]
@@ -833,7 +837,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         The cost database gives a meter 18 years, so a meter of unknown age counts as installed in
         2026 - 18 / 2 = 2017: literals, so a change to the life or the rule shows up here.
         """
-        row = {row["subject"]: row for row in document["reference"]["by_subject"]}["ElectricityMeter"]
+        row = {row["subject"]: row for row in document["reference"]["by_subject"]}["grid-ElectricityMeter"]
         assert row["installation_year_origin"] == "mid_life_default"
         assert (row["service_life_years"], row["service_life_origin"]) == (18.0, "cost_database")
         assert document["parameters"]["price_basis_year"] == 2026
@@ -847,7 +851,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         the engine ages everything else at.
         """
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        heat_pump = rows["MoreAdvancedHeatPumpHPLib"]
+        heat_pump = rows["heating-HeatPump"]
         assert document["parameters"]["weather_year"] != document["parameters"]["price_basis_year"]
         assert heat_pump["installation_year"] == 2026
         assert heat_pump["installation_year_origin"] == "stage"

@@ -655,6 +655,7 @@ class Simulator:
             components=tuple(wrapped.my_component for wrapped in self.wrapped_components),
             outputs=tuple(self.all_outputs),
             post_processing_options=tuple(options),
+            duration=self._simulation_parameters.duration if self._simulation_parameters is not None else datetime.timedelta(0),
         )
 
     def built_system(self) -> BuiltSystem:

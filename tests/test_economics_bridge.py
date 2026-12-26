@@ -346,6 +346,14 @@ class TestExtrapolationOfAPartialYear:
 
         assert "extrapolat" not in capsys.readouterr().out
 
+    def test_a_run_longer_than_a_year_is_refused_and_a_leap_year_is_not(self, tmp_path: Path) -> None:
+        """Catches the energy of two years booked as that of one."""
+        with pytest.raises(CostDataError, match="The run simulates 730 days"):
+            bridge.build_evaluation_inputs([], [], pd.DataFrame(), _Parameters(str(tmp_path), days=730.0), port_energies=PortEnergies())
+
+        leap_year = bridge.build_evaluation_inputs([], [], pd.DataFrame(), _Parameters(str(tmp_path), days=366.0), port_energies=PortEnergies())
+        assert leap_year.simulated_period_fraction == 1.0
+
     def test_the_panel_carries_the_same_statement(self):
         """Catches the extrapolation living only in a log the reader of the report never sees.
 

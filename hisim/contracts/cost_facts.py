@@ -12,6 +12,7 @@ import enum
 import json
 import math
 from dataclasses import dataclass, field
+from datetime import timedelta
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, Union
 
@@ -89,6 +90,37 @@ class CostRelevance(str, enum.Enum):
     PRICED = "PRICED"  # must return ComponentCostFacts
     FREE_OF_COST = "FREE_OF_COST"  # controllers, weather, idealized devices
     METER = "METER"  # must provide EnergyFlowFacts / BillingDeterminants
+
+
+class PricedPeriod:
+    """How long a run with lifecycle costs may simulate: one year at most, a leap year included."""
+
+    LONGEST: ClassVar[timedelta] = timedelta(days=366)
+
+    @classmethod
+    def refusal(cls, duration: timedelta) -> Optional[str]:
+        """Return the sentence that refuses lifecycle costs for a run of this length, or None for a run of up to a year.
+
+        The cost model takes the energy of the run as the energy of one year and scales a shorter run up to it. It has
+        no rule for a second simulated year. For example, 730 days are refused, 366 days are not. The setup rule
+        ``CB-15`` (``hisim/setup_rules/components.py``) and the bridge share the sentence.
+
+        Args:
+            duration: The time the run simulates.
+        """
+        if duration <= cls.LONGEST:
+            return None
+        return (
+            f"The run simulates {duration / timedelta(days=1):g} days and asks for lifecycle costs, which are computed from the energy of "
+            f"one year ({cls.LONGEST.days} days at most). Shorten the simulated time, or take the lifecycle cost options out of the run."
+        )
+
+    @classmethod
+    def require(cls, duration: timedelta) -> None:
+        """Refuse a run longer than a year with a ``CostDataError`` that holds the sentence of :meth:`refusal`."""
+        refusal = cls.refusal(duration)
+        if refusal is not None:
+            raise CostDataError(refusal)
 
 
 def describe_undeclared_class_name(class_name: str, module_name: str) -> str:

@@ -21,7 +21,14 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional,
 import pandas as pd
 
 from hisim import log
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, describe_undeclared_class, describe_undeclared_class_name, missing_meter_column_error
+from hisim.contracts.cost_facts import (
+    ComponentCostFacts,
+    CostRelevance,
+    PricedPeriod,
+    describe_undeclared_class,
+    describe_undeclared_class_name,
+    missing_meter_column_error,
+)
 from hisim.contracts.economics_input import ComponentEconomicsRecord, EconomicsInput
 from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
@@ -707,8 +714,8 @@ def build_evaluation_inputs(
     an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
     is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with no
     metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat
-    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; runs longer than a year are
-    clamped to one year with a warning. Finally the setup's `EconomicContext`, if any, is merged in.
+    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; a run longer than a
+    year is refused. Finally the setup's `EconomicContext`, if any, is merged in.
 
     Args:
         wrapped_components: The run's frozen `EconomicsInput`, which holds everything the other arguments name, or a list of
@@ -723,6 +730,9 @@ def build_evaluation_inputs(
 
     Returns:
         The `EvaluationInputs` that gets written to `economic_inputs.json`.
+
+    Raises:
+        CostDataError: If the run simulates more than a year.
     """
     if isinstance(wrapped_components, EconomicsInput):
         components: Sequence[Any] = wrapped_components.components
@@ -839,15 +849,10 @@ def build_evaluation_inputs(
             "Lifecycle cost engine: no meter flows found — energy costs are missing from the "
             "lifecycle results (§3.4)."
         )
+    PricedPeriod.require(run_params.end_date - run_params.start_date)
     duration_seconds = (run_params.end_date - run_params.start_date).total_seconds()
     fraction = min(1.0, duration_seconds / SECONDS_PER_YEAR)
-    if duration_seconds > SECONDS_PER_YEAR * 1.001:
-        log.warning(
-            "Simulation spans more than one year; the lifecycle cost engine uses the first "
-            "simulated year (roadmap/cost_module_issues.md #15)."
-        )
-        fraction = 1.0
-    elif fraction < 1.0:
+    if fraction < 1.0:
         # A short run: every energy quantity and bill is divided by this fraction to reach a year,
         # so a one-day run is multiplied by 365. Warned here, and the plausibility panel carries
         # the same statement into the outputs.

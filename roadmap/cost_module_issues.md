@@ -135,9 +135,8 @@ were resolved with a documented default to keep the implementation moving; they 
     carrier total, sourced from `get_component_kpi_entries()` consumption KPIs where available.
     Components without consumption KPIs simply don't appear in the attribution view.
 15. **Simulated-period fraction**: simulations shorter than a year are annualized by linear → hisim-economics-engine-cyc.13
-    extrapolation with a warning (spec §3.6 rule 5). Simulations *longer* than a year are not
-    supported by the lifecycle engine (first simulated year is used, warning emitted) — spec is
-    silent on multi-year simulations.
+    extrapolation with a warning (spec §3.6 rule 5). Simulations *longer* than a year (366 days) are
+    refused before the first timestep by the setup rule `CB-15`, and by the engine itself.
 16. **Dynamic-tariff in-simulation cost integration** (§8.4) is implemented in postprocessing from → hisim-economics-engine-cyc.14
     the meter power series and the contract's spot series (native resolution). The optional
     `simulated_cost_in_euro` hand-off from a meter that already integrated cost during simulation

@@ -184,4 +184,9 @@ the translator's own build rather than a user's request.
 #: ``7.14.0`` a heating control that is an energy management system (``temperature_control_system``), planned or in place, is
 #: simulated in a house with a heat pump and photovoltaics: it runs the heat pump on surplus solar power. Before, only its
 #: price counted. The names and the price of the measure are unchanged.
-TRANSLATOR_VERSION: str = "7.14.0"
+#: ``7.15.0`` a planned insulation measure the stated house contradicts is refused (``inventory.contradiction`` at
+#: ``package.measures[i].id``), as one already performed is: a basement stated as ``none`` beside the insulation of its ceiling.
+#: Where the request does not state the attic, the basement, the shape of the roof or the kind of ground floor, HiSim assumes what
+#: the measure needs and says so in the mapping report; two measures that need different houses are both refused. A new roof
+#: covering beside a planned insulation of the attic floor is as large as the pitched roof, also where the attic is not stated.
+TRANSLATOR_VERSION: str = "7.15.0"

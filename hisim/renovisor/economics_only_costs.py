@@ -50,6 +50,7 @@ from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement, RoofDefaults
 from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import LayerCarbon, SimulatedEnvelope, positive_number
 from hisim.renovisor.oil_tank import OilTankRemoval
@@ -874,8 +875,13 @@ class EconomicsOnlyCosts:
         return area
 
     def _is_under_unheated_attic(self) -> bool:
-        """Return whether the roof element is the ceiling under a cold, pitched roof space, as the inventory states."""
-        return self._general().get("attic") == self.UNHEATED_ATTIC and self._request.house.building.roof.shape is not RoofShape.FLAT
+        """Return whether the roof element is the ceiling under a cold, pitched roof space.
+
+        The inventory states it, or a planned insulation of that ceiling needs it (:class:`~hisim.renovisor.house_needs.HouseNeeds`).
+        """
+        document = self._request.document
+        assumed, _ = HouseNeeds.assumptions(document[InventoryPaths.ROOT], document[InventoryPaths.PACKAGE]["measures"]).get(self.ATTIC_PATH, (None, ""))
+        return (self._general().get("attic") or assumed) == self.UNHEATED_ATTIC and self._request.house.building.roof.shape is not RoofShape.FLAT
 
     def _general(self) -> Mapping[str, Any]:
         """Return the general facts of the building the request states, e.g. its attic and its storeys."""

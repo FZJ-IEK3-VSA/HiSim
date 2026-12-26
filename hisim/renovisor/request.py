@@ -52,6 +52,7 @@ from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling_unit import CoolingUnit
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.planned_condition import PlannedCondition
 from hisim.renovisor.pv_arrays import as_float as _as_float
@@ -2063,35 +2064,6 @@ class InventoryRules:
     generator heats, whatever the generator.
     """
 
-    #: An insulation measure on the building -> (the inventory path the building states, the values
-    #: that contradict it, the phrase the message uses). Contract: "A measure also has to fit the
-    #: building as stated".
-    FITS: ClassVar[Dict[str, Tuple[str, Tuple[Any, ...], str]]] = {
-        "rafter_insulation": ("building_config.envelope_details.roof.shape", ("flat",), "a roof that is not flat"),
-        "rolled_out_attic_insulation": (
-            "building_config.general.attic", ("none", "conditioned"), "an attic that is unconditioned",
-        ),
-        "top_floor_ceiling_insulation": ("building_config.general.attic", ("conditioned",), "an attic that is not conditioned"),
-        "basement_ceiling_insulation": (
-            "building_config.general.basement", ("none", "conditioned"), "a basement that is unconditioned",
-        ),
-        "basement_internal_insulation": (
-            "building_config.general.basement", ("none", "unconditioned"), "a basement that is conditioned",
-        ),
-        "basement_external_insulation": (
-            "building_config.general.basement", ("none", "unconditioned"), "a basement that is conditioned",
-        ),
-        "external_foundation_insulation": (
-            "building_config.general.basement", ("unconditioned", "conditioned"), "no basement",
-        ),
-        "suspended_ground_floor_insulation": (
-            "building_config.envelope_details.floor.suspended", (False,), "a floor that is not stated as solid",
-        ),
-        "solid_ground_floor_insulation": (
-            "building_config.envelope_details.floor.suspended", (True,), "a floor that is not stated as suspended",
-        ),
-    }
-
     #: The measures whose ``installation_year`` may not precede the construction year (contract:
     #: "of an insulation measure, of the shading and of the window covers").
     DATED_AFTER_CONSTRUCTION: ClassVar[Tuple[str, ...]] = (*Bounds.INSULATION_MEASURES, "window_shading", "window_thermal_covers")
@@ -2152,20 +2124,11 @@ class InventoryRules:
     @classmethod
     def _fits(cls, inventory: Mapping[str, Any], measures: Mapping[str, Any]) -> List[Problem]:
         """Refuse an insulation occurrence the stated building contradicts."""
-        problems: List[Problem] = []
-        for measure_id, (where, contradicting, needs) in cls.FITS.items():
-            if not isinstance(measures.get(measure_id), Mapping):
-                continue
-            stated = _read(inventory, where)
-            if stated is not None and stated in contradicting:
-                problems.append(
-                    cls._problem(
-                        InventoryPaths.occurrence(measure_id),
-                        f"{InventoryPaths.ROOT}.{where} = {stated!r}",
-                        f"{measure_id} needs {needs}",
-                    )
-                )
-        return problems
+        return [
+            Problem(InventoryPaths.occurrence(measure_id), ProblemCode.INVENTORY_CONTRADICTION, why)
+            for measure_id in HouseNeeds.BY_MEASURE
+            if isinstance(measures.get(measure_id), Mapping) and (why := HouseNeeds.contradiction(inventory, measure_id)) is not None
+        ]
 
     @classmethod
     def _cavity(cls, inventory: Mapping[str, Any], measures: Mapping[str, Any]) -> List[Problem]:
@@ -2448,6 +2411,7 @@ class SemanticChecks:
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
         problems.extend(Problem(path, ProblemCode.MEASURE_OPTION_MISSING, why) for path, why in PlannedCondition.refusals(measures))
+        problems.extend(Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in HouseNeeds.refusals(inventory, measures))
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
         problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, why) for path, why in CoolingUnit.refusals(inventory, measures))

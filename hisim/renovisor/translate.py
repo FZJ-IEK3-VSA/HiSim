@@ -41,6 +41,7 @@ from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, R
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.energy_management import EnergyManagement
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
@@ -266,6 +267,9 @@ class Translator:
         file_name = f"{name}{self.FILE_SUFFIX}"
         report.energy_system_file = file_name
         report.set_measures(applied.measures)
+        for path, (assumed, why) in HouseNeeds.assumptions(request.document[InventoryPaths.ROOT], request.document[InventoryPaths.PACKAGE]["measures"]).items():
+            if not report.has(path):
+                report.defaulted(path, assumed, why)
         # The economic context is built from the *edited* model, because its envelope subjects are
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.

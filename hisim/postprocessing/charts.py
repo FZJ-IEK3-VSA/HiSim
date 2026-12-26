@@ -275,6 +275,9 @@ class Line(Chart, ChartFontsAndSize):
                 °C, kg/s). The unit is dynamic and may be rescaled during
                 plotting. The series index is a ``DatetimeIndex`` used as the
                 time axis.
+
+        Returns:
+            The path of the figure's file.
         """
 
         mpl.use("Agg")

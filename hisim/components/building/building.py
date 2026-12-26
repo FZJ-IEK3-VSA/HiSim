@@ -727,6 +727,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         self.add_default_connections(self.get_default_connections_from_lpg_household())
         self.add_default_connections(self.get_default_connections_from_hds())
         self.add_default_connections(self.get_default_connections_from_electric_heater())
+        self.add_default_connections(self.get_default_connections_from_simple_air_conditioner())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
 
@@ -902,59 +903,31 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         )
         return connections
 
-    def get_default_connections_from_hds(
-        self,
-    ):
+    @staticmethod
+    def get_default_connections_from_hds() -> List[cp.ComponentConnection]:
         """Get heat distribution default connections."""
+        return [
+            cp.ComponentConnection(Building.ThermalPowerDelivered, "HeatDistribution", "ThermalPowerDelivered"),
+            cp.ComponentConnection(Building.HeatReceivedInWatt, "HeatDistribution", "HeatDeliveredInWatt"),
+            cp.ComponentConnection(Building.HeatRemovedByCoolingInWatt, "HeatDistribution", "HeatDrawnForCoolingInWatt"),
+        ]
 
-        connections = []
-        hds_classname = "HeatDistribution"
-        connections.append(
-            cp.ComponentConnection(
-                Building.ThermalPowerDelivered,
-                hds_classname,
-                "ThermalPowerDelivered",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                Building.HeatReceivedInWatt,
-                hds_classname,
-                "HeatDeliveredInWatt",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                Building.HeatRemovedByCoolingInWatt,
-                hds_classname,
-                "HeatDrawnForCoolingInWatt",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_electric_heater(
-        self,
-    ):
+    @staticmethod
+    def get_default_connections_from_electric_heater() -> List[cp.ComponentConnection]:
         """Get electric heating default connections."""
-
-        connections = []
-        hds_classname = "ElectricHeating"
-        connections.append(
-            cp.ComponentConnection(
-                Building.ThermalPowerDelivered,
-                hds_classname,
-                "ThermalOutputShPower",
-            )
-        )
         # the heater only heats: its heat, >= 0, is also what the building books as space heating received
-        connections.append(
-            cp.ComponentConnection(
-                Building.HeatReceivedInWatt,
-                hds_classname,
-                "ThermalOutputShPower",
-            )
-        )
-        return connections
+        return [
+            cp.ComponentConnection(Building.ThermalPowerDelivered, "ElectricHeating", "ThermalOutputShPower"),
+            cp.ComponentConnection(Building.HeatReceivedInWatt, "ElectricHeating", "ThermalOutputShPower"),
+        ]
+
+    @staticmethod
+    def get_default_connections_from_simple_air_conditioner() -> List[cp.ComponentConnection]:
+        """Get simple air conditioner default connections: the heat it draws from the room, <= 0 as delivered and >= 0 as removed."""
+        return [
+            cp.ComponentConnection(Building.ThermalPowerDelivered, "SimpleAirConditioner", "ThermalPowerDelivered"),
+            cp.ComponentConnection(Building.HeatRemovedByCoolingInWatt, "SimpleAirConditioner", "HeatDrawnForCoolingInWatt"),
+        ]
 
     @staticmethod
     def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:

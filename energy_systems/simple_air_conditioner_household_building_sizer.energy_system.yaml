@@ -13,12 +13,9 @@ components:
     inputs:
       - Weather
       - RoomThermostat
+      - SimpleAirConditioner
       - Household
       - HeatingCurveController
-      - input: HeatRemovedByCoolingInWatt
-        from: SimpleAirConditioner.HeatDrawnForCoolingInWatt
-      - input: ThermalPowerDelivered
-        from: SimpleAirConditioner.ThermalPowerDelivered
   Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work

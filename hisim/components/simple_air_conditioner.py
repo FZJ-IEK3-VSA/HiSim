@@ -819,9 +819,9 @@ class SimpleAirConditionerControllerConfig(ConfigBase):
 
     component_id: ComponentID
     #: Indoor air temperature the controller aims at, in °C; the middle of the dead band.
-    setpoint_temperature_c: float = 24.0
+    setpoint_temperature_c: float = field(default=24.0, metadata={"unit": Units.CELSIUS})
     #: Half-width of the hysteresis band around the setpoint, in kelvin; finite and positive.
-    deadband_k: float = 0.5
+    deadband_k: float = field(default=0.5, metadata={"unit": Units.KELVIN})
 
     def __post_init__(self) -> None:
         """Refuse a thermostat configuration whose band or setpoint is not finite.

@@ -1,0 +1,59 @@
+# The composed file of the simple air-conditioner household twin: the site with the twin's site values plus the
+# cooling/simple_air_conditioner and supply/electricity_grid imports reproducing
+# simple_air_conditioner_household_building_sizer.energy_system.yaml.
+
+schema_version: 5
+name: simple_air_conditioner_household_building_sizer
+setup_kind: residential
+description: Simple air-conditioner household building-sizer system setup.
+
+components:
+  Building:
+    order: 1
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    config:
+      number_of_apartments: 1.0
+    inputs:
+      - Weather
+      - RoomThermostat
+      - {$port: cooling}
+      - Household
+      - HeatingCurveController
+    ports:
+      cooling: {partner: SimpleAirConditioner}
+    observes: [{flow: HEAT_TO_BUILDING}]
+  Household:
+    order: 2
+    class: hisim.components.lpg_household.LpgHousehold
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_COMPUTED_PROFILE
+  Weather:
+    order: 3
+    class: hisim.components.weather.Weather
+    config:
+      location: Aachen
+      source_path: ${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
+      data_source: DWD_TRY
+      heating_reference_temperature_in_celsius: -7.0
+      predictive_control: false
+  RoomThermostat:
+    order: 4
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+  HeatingCurveController:
+    order: 5
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
+    inputs:
+      - Weather
+      - RoomThermostat
+
+imports:
+  cooling:
+    order: 6
+    assembly: cooling/simple_air_conditioner
+  grid:
+    order: 7
+    assembly: supply/electricity_grid

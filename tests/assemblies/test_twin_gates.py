@@ -88,6 +88,11 @@ class BufferSwap:
         return ((cylinders[0], buffers[0]),)
 
 
+def has_battery(stem: str) -> bool:
+    """Whether the composed twin ``stem`` has a home battery, and with it an energy manager."""
+    return "Battery" in COMPOSED_TWINS[stem].rename.values()
+
+
 def gate(stem: str) -> TwinGate:
     """The gate of the composed twin ``stem`` of :data:`~hisim.energy_system.assemblies.twins.COMPOSED_TWINS`.
 
@@ -107,13 +112,15 @@ def gate(stem: str) -> TwinGate:
     return TwinGate(
         entry,
         neutral_swaps=BufferSwap.of(entry),
-        g7_component="Battery",
+        g7_component="Battery" if has_battery(stem) else None,
         g7_line={
             "pv_peak_power_in_watt": ["PVSystem.pv_peak_power_in_watt"],
             "household_electricity_consumption_in_kwh_per_year": (
                 "Household.household_electricity_consumption_in_kwh_per_year"
             ),
-        },
+        }
+        if has_battery(stem)
+        else None,
     )
 
 

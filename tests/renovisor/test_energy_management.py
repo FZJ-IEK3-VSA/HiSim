@@ -8,11 +8,15 @@ import pytest
 
 from hisim.economics.bridge import CostlessPart
 from hisim.loadtypes import ComponentType, Units
+from hisim.renovisor.apply import apply
 from hisim.renovisor.capabilities import Probe, ProbeSet
 from hisim.renovisor.economics import MainSubjects, RealizedTwin
+from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.energy_management import EnergyManagement
+from hisim.renovisor.request import Request
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
+from hisim.renovisor.whitelist import Whitelist
 from tests.renovisor.test_air_conditioning import OneDay
 from tests.renovisor.test_translate import baseline, translate
 
@@ -51,6 +55,22 @@ class Houses:
         with_plan = copy.deepcopy(dict(document))
         with_plan["package"]["measures"] = [{"id": EnergyManagement.MEASURE, "options": {}}, *copy.deepcopy(list(others))]
         return with_plan
+
+    @classmethod
+    def with_control(cls, house: Mapping[str, Any], *, own: Optional[str] = None, plan: Optional[str] = None) -> Dict[str, Any]:
+        """Return the house with a heating control of the type `own` in place, and one of the type `plan` as the only planned measure."""
+        document = copy.deepcopy(dict(house))
+        if own is not None:
+            document["home_inventory"][cls.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = {"type_of_system": own}
+        document["package"]["measures"] = [] if plan is None else [{"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": plan}}]
+        return document
+
+    @classmethod
+    def control_line(cls, system: TranslatedSystem) -> Tuple[ReportStatus, Optional[str], Optional[str], Any]:
+        """Return status, note, target and value of the report's line on the heating control in place."""
+        line = system.report.line(f"home_inventory.{cls.OCCURRENCES}.{EnergyManagement.CONTROLS_MEASURE}.type_of_system")
+        assert line is not None
+        return line.status, line.note, line.target, line.value
 
     @staticmethod
     def imports(system: TranslatedSystem) -> List[str]:
@@ -104,27 +124,35 @@ class TestWhichHousesHaveOne:
 
     @pytest.mark.parametrize("in_plan", [True, False], ids=["planned", "in place"])
     def test_an_energy_management_system_as_heating_control_is_simulated(self, in_plan: bool) -> None:
-        """Without the measure too: the house gets the energy manager, the control pays for it, and its effect is not missing."""
-        control = {"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": EnergyManagement.MANAGING_CONTROLS}}
+        """The house is simulated as with the measure, the control pays for the energy manager, and its effect is not missing."""
         house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP)
-        if in_plan:
-            house["package"]["measures"] = [control]
-        else:
-            house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = control["options"]
-        system = translate(house)
+        kind = EnergyManagement.MANAGING_CONTROLS
+        system = translate(Houses.with_control(house, plan=kind) if in_plan else Houses.with_control(house, own=kind))
         report = system.report.to_json()
 
         assert Houses.imports(system) == ["pv", "control"]
+        assert system.model.components == translate(Houses.planned(house)).model.components
         assert Houses.MANAGER in report["costless_subjects"]
-        assert not report["energy_effect_not_simulated"]
         if in_plan:
-            assert len(report["measures"]) == 1
+            assert not report["energy_effect_not_simulated"] and len(report["measures"]) == 1
             line = report["measures"][0]
             assert (line["status"], line["note"]) == (ReportStatus.APPROXIMATED.value, EnergyManagement.CONTROLS_NOTE)
+            assert "imports.control" in line["targets"]
             assert report["subjects"][Houses.MANAGER] == EnergyManagement.CONTROLS_MEASURE
         else:
-            stated = system.report.line(f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.CONTROLS_MEASURE}.type_of_system")
-            assert stated is not None and (stated.status, stated.note) == (ReportStatus.APPROXIMATED, EnergyManagement.CONTROLS_NOTE)
+            assert Houses.control_line(system) == (ReportStatus.APPROXIMATED, EnergyManagement.CONTROLS_NOTE, "imports.control", kind)
+
+    @pytest.mark.parametrize("plan", ["energy_management_system", "smart_heating_control_system"])
+    def test_a_control_in_place_that_is_replaced_ran_the_house_before_the_plan(self, plan: str) -> None:
+        """Its line says that the plan takes its place, and not that an energy management system beside a heat pump is not simulated."""
+        house = Houses.with_control(Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP), own=EnergyManagement.MANAGING_CONTROLS, plan=plan)
+        assert Houses.control_line(translate(house))[:2] == (ReportStatus.APPROXIMATED, EnergyManagement.REPLACED_CONTROLS_NOTE)
+
+    def test_a_control_in_place_of_no_stated_type_is_not_in_the_house_model(self) -> None:
+        """`{}` says that the building has a heating control, and nothing of its type."""
+        house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP)
+        house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = {}
+        assert not apply(Request.parse(house), [], Whitelist.load()).house.get("temperature_control")
 
     @pytest.mark.parametrize(
         "generator, faces, kind",
@@ -138,20 +166,34 @@ class TestWhichHousesHaveOne:
     def test_a_heating_control_with_nothing_to_shift_only_costs(
         self, generator: HeatGenerator, faces: Optional[Tuple[Mapping[str, Any], ...]], kind: str
     ) -> None:
-        """The energy system is the one without the control, and the report says that its effect is missing."""
+        """The energy system is the one without the control, and the report says that its effect is missing, in a plan and in place."""
         house = Houses.house(generator, faces=faces)
-        without = translate(house)
-        house["package"]["measures"] = [{"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": kind}}]
-        planned = translate(house)
-        assert (planned.model.components, planned.model.imports) == (without.model.components, without.model.imports)
+        without, planned, own = (translate(Houses.with_control(house, **control)) for control in ({}, {"plan": kind}, {"own": kind}))
+        for system in (planned, own):
+            assert (system.model.components, system.model.imports) == (without.model.components, without.model.imports)
         assert planned.report.to_json()["energy_effect_not_simulated"] == [EnergyManagement.CONTROLS_MEASURE]
+        assert Houses.control_line(own)[0] is ReportStatus.NOT_IMPLEMENTED_YET
+
+    @pytest.mark.parametrize("generator", [HeatGenerator.AIR_SOURCE_HEAT_PUMP, HeatGenerator.CONDENSING_GAS_HEATING], ids=["heat pump", "gas"])
+    @pytest.mark.parametrize("kind", ["energy_management_system", "smart_heating_control_system"])
+    def test_the_type_of_a_planned_control_says_in_which_houses_it_is_simulated(self, kind: str, generator: HeatGenerator) -> None:
+        """The capability document publishes the note of an energy management system, so it is the same in every house."""
+        measures = translate(Houses.with_control(Houses.house(generator), plan=kind)).report.to_json()["measures"]
+        note = EnergyManagement.CONTROLS_TYPE_NOTE if kind == EnergyManagement.MANAGING_CONTROLS else EconomicsOnly.PRICED_BY_NOTE
+        assert [option["note"] for option in measures[0]["options"]] == [note]
+
+    def test_a_smart_thermostat_beside_the_measure_is_not_the_energy_manager(self) -> None:
+        """The measure brings the energy manager, so the thermostat's own effect is still missing."""
+        house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP)
+        control = {"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": "smart_heating_control_system"}}
+        report = translate(Houses.planned(house, control)).report.to_json()
+        assert report["energy_effect_not_simulated"] == [EnergyManagement.CONTROLS_MEASURE]
 
     def test_a_planned_thermostat_takes_the_energy_manager_away(self) -> None:
         """A smart thermostat in the place of the energy management system leaves nothing that runs the heat pump on solar power."""
         house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP)
-        house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = {"type_of_system": EnergyManagement.MANAGING_CONTROLS}
-        house["package"]["measures"] = [{"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": "smart_heating_control_system"}}]
-        assert Houses.imports(translate(house)) == ["pv"]
+        changed = Houses.with_control(house, own=EnergyManagement.MANAGING_CONTROLS, plan="smart_heating_control_system")
+        assert Houses.imports(translate(changed)) == ["pv"]
 
     def test_a_house_that_says_it_has_none_is_understood(self) -> None:
         """``none`` in the inventory leaves the energy manager out and is ``used``."""
@@ -229,7 +271,7 @@ class TestTheReport:
 
     @pytest.mark.parametrize(
         "battery, reason",
-        [(None, "the house has a heat pump, photovoltaics and the measure"), (Houses.BATTERY, "the house has a battery")],
+        [(None, EnergyManagement.WITHOUT_BATTERY_NOTE), (Houses.BATTERY, EnergyManagement.WITH_BATTERY_NOTE)],
         ids=["no battery", "battery"],
     )
     def test_a_present_energy_manager_is_explained_by_what_brings_it(self, battery: Optional[Mapping[str, Any]], reason: str) -> None:

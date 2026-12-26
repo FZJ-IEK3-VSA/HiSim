@@ -20,6 +20,7 @@ from hisim.postprocessing.overview_charts import (
     calendar_heatmap,
     cycling_hydronics,
     duration_duck,
+    ecdf_heat_balance,
     econ_waterfall,
     en16798_comfort,
     hp_operating_map,
@@ -64,6 +65,7 @@ CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
     ChartSpec(econ_waterfall.CHART_ID, econ_waterfall.CHART_STEM, econ_waterfall.render_econ_waterfall),
     ChartSpec(en16798_comfort.CHART_ID, en16798_comfort.CHART_STEM, en16798_comfort.render_en16798_comfort),
     ChartSpec(state_timeline.CHART_ID, state_timeline.CHART_STEM, state_timeline.render_state_timeline),
+    ChartSpec(ecdf_heat_balance.CHART_ID, ecdf_heat_balance.CHART_STEM, ecdf_heat_balance.render_ecdf_heat_balance),
 )
 
 

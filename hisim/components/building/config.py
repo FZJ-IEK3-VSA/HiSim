@@ -14,7 +14,8 @@ from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.components.building import solar_gains
-from hisim.components.building.description import BuildingDescription
+from hisim.components.building.description import BuildingDescription, require_a_number_in_range
+from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainsStep
 from hisim.components.building.tabula_derivation import HeatCapacityClass, TabulaBuildingDerivation
@@ -162,6 +163,21 @@ class BuildingConfig(ConfigBase):
         note="the TABULA row's cellar code: an unheated cellar gives an unheated space, every other code the heated zone",
     )
 
+    # The four values the absorbed radiation and the sky term of ISO 13790 11.3 compute with, on a TABULA and an explicit
+    # building alike; each is a default a stated value replaces.
+    #: The solar absorptance α of every wall and roof surface that states none, from 0 to 1; 0 switches the absorbed
+    #: radiation off.
+    opaque_solar_absorptance: float = EnvelopeRadiationParameters.opaque_solar_absorptance
+    #: The difference Δθ_er between the outdoor air and the apparent sky temperature, in K; 0 switches the sky term off.
+    sky_temperature_difference_in_kelvin: float = EnvelopeRadiationParameters.sky_temperature_difference_in_kelvin
+    #: The external surface resistance R_se, in m²K/W; R_se · U is the share of the absorbed radiation and of the
+    #: radiation to the sky that reaches the inside.
+    external_surface_resistance_in_m2_kelvin_per_watt: float = EnvelopeRadiationParameters.external_surface_resistance_in_m2_kelvin_per_watt
+    #: The external radiative heat transfer coefficient h_r, in W/(m²K).
+    external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = (
+        EnvelopeRadiationParameters.external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin
+    )
+
     def __post_init__(self) -> None:
         """Refuse a building that is not exactly one of TABULA or explicit, and a field whose value cannot be used.
 
@@ -172,13 +188,15 @@ class BuildingConfig(ConfigBase):
         refused at configuration construction.
 
         Raises:
-            TypeError: If the description is no :class:`BuildingDescription`, for example a dictionary.
+            TypeError: If the description is no :class:`BuildingDescription`, for example a dictionary, or one of the
+                four radiation values is not a number.
             ValueError: If both or neither of ``building_code`` and ``description`` are set, a field of the TABULA
                 building specification is set beside a description, the description contradicts itself
                 (:meth:`BuildingDescription.refuse_contradictions`), the heat capacity class beside a code is not
                 one of the five, the apartment override is not a whole number, ``technical_room_location`` is
-                ``OUTDOORS``, ``both_set_points_every_step`` is not a ``bool`` or
-                ``window_closing_temperature_in_celsius`` is not finite.
+                ``OUTDOORS``, ``both_set_points_every_step`` is not a ``bool``,
+                ``window_closing_temperature_in_celsius`` is not finite, or one of the four radiation values is not
+                finite or out of its range (:attr:`EnvelopeRadiationParameters.RANGES`).
         """
         name = self.component_id.name
         if (self.building_code is None) == (self.description is None):
@@ -226,6 +244,15 @@ class BuildingConfig(ConfigBase):
                 f"The building {self.component_id.name!r} has window_closing_temperature_in_celsius="
                 f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
             )
+        for field_name, allowed in EnvelopeRadiationParameters.RANGES.items():
+            value = getattr(self, field_name)
+            require_a_number_in_range(f"BuildingConfig of {name!r}", field_name, value, allowed)
+            # as a float, because a record writes 11 and 11.0 differently
+            setattr(self, field_name, float(value))
+
+    def envelope_radiation_parameters(self) -> EnvelopeRadiationParameters:
+        """Return the four values the absorbed radiation and the sky term of this building compute with."""
+        return EnvelopeRadiationParameters(**{field_name: getattr(self, field_name) for field_name in EnvelopeRadiationParameters.RANGES})
 
     def aired_temperature_in_celsius(self, is_heating_season: bool, heated_up_to_in_celsius: float) -> float:
         """Return the room air temperature the occupants air down to in this step, in °C.
@@ -289,7 +316,7 @@ class BuildingConfig(ConfigBase):
         ),
     )
 
-    #: The building's one preparation step: the solar gains through its windows
+    #: The building's one preparation step: the solar gains through its windows, walls and roof
     #: over the run's window, computed from the prepared weather, keyed by the producer's code and inputs and filed in
     #: the cache.
     PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (

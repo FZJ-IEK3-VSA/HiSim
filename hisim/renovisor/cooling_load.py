@@ -27,7 +27,7 @@ class HouseCoolingLoad:
     def in_watt(cls, editor: SystemEditor, names: SystemNames, number_of_residents: int) -> float:
         """Return the cooling power the house needs on the day with the fourth highest load, in W (:meth:`DesignCoolingLoad.in_watt`).
 
-        The weather and the sun through the windows are the series the simulation prepares, at one value per hour. They are
+        The weather and the sun's heat through the windows, the walls and the roof are the series the simulation prepares, at one value per hour. They are
         kept in the cache directories the running calculation was given, for example with ``--cache-dir``.
 
         Args:
@@ -53,7 +53,8 @@ class HouseCoolingLoad:
         limit_in_celsius = HeatingCurveControllerConfig.HEATING_LIMIT_TEMPERATURE_IN_CELSIUS
         year = CoolingLoadYear(
             temperature_outside_in_celsius=series.temperature_outside_in_celsius,
-            solar_gains_in_watt=gains.solar_gain_through_windows_in_watt,
+            solar_gains_through_windows_in_watt=gains.solar_gain_through_windows_in_watt,
+            solar_gains_through_opaque_elements_in_watt=gains.solar_gain_through_opaque_elements_in_watt,
             is_heating_season=series.previous_three_days_average_temperature_outside_in_celsius <= limit_in_celsius,
         )
         set_point_in_celsius, _is_recorded = RoomSetPoint.COOLING.of_twin(editor, names)

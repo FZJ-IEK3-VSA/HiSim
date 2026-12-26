@@ -204,12 +204,6 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         "the (country, variant) pair",
         StateKind.PURE,
     ),
-    SurveyEntry(
-        "hisim.components.building.window:_plane_of_array_global_irradiance_in_watt_per_m2",
-        "global plane-of-array irradiance on a window; moved off the instance method so no Window instances are retained",
-        "all nine weather, geometry and albedo arguments",
-        StateKind.PURE,
-    ),
     SurveyEntry("hisim.components.generic_pv_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_pv_system.calculation:DATABASE_FILE_KEYS", "pvlib database keys per enum member", "the enum member", StateKind.PURE),
     SurveyEntry("hisim.lpg.workspace:PylpgWorkspace._release", "the pylpg release read from its source", "nothing, fixed for the process", StateKind.PURE),

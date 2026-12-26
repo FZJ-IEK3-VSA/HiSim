@@ -7,7 +7,8 @@ moved verbatim from the former single-module ``building.py``.
 """
 
 import math
-from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
+from types import MappingProxyType
+from typing import Any, ClassVar, List, Mapping, NamedTuple, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -185,6 +186,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
     SetHeatingTemperatureOfStepInCelsius = "SetHeatingTemperatureOfStepInCelsius"
     TotalThermalPowerToResidence = "TotalThermalPowerToResidence"
     SolarGainThroughWindows = "SolarGainThroughWindows"
+    #: The solar radiation the walls and the roof absorb and pass inside, in W: the first term of ISO 13790 Eq. 44.
+    SolarGainThroughOpaqueElementsInWatt = "SolarGainThroughOpaqueElementsInWatt"
     InternalHeatGainsFromOccupancy = "InternalHeatGainsFromOccupancy"
     TheoreticalThermalBuildingDemand = "TheoreticalThermalBuildingDemand"
     TheoreticalThermalEnergyBuildingDemand = "TheoreticalThermalEnergyBuildingDemand"
@@ -210,6 +213,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
     TransmissionLossWindowsAndDoorsInWatt = "TransmissionLossWindowsAndDoorsInWatt"
     TransmissionLossOpaqueInWatt = "TransmissionLossOpaqueInWatt"
     GainsLostThroughWindowsInWatt = "GainsLostThroughWindowsInWatt"
+    #: The heat the walls, roof, windows and door radiate to the sky, in W: the second term of ISO 13790 Eq. 44, one
+    #: number for the run.
+    SkyRadiationLossInWatt = "SkyRadiationLossInWatt"
     ThermalMassStoredEnergyIncreaseInWattHour = "ThermalMassStoredEnergyIncreaseInWattHour"
 
     #: The indoor air temperature above which a summer hour counts as overheating: the limit of
@@ -227,6 +233,15 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
     )
     OVERHEATING_DEGREE_HOURS_KPI = (
         f"Degree-hours of building indoor air temperature above {OVERHEATING_THRESHOLD_IN_CELSIUS:.1f} Celsius"
+    )
+    #: The outputs whose energy over the run is a KPI, and its name.
+    ANNUAL_ENERGY_KPIS: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            SolarGainThroughWindows: "Solar energy gains",
+            SolarGainThroughOpaqueElementsInWatt: "Solar energy gains through opaque elements",
+            InternalHeatGainsFromOccupancy: "Internal energy gains",
+            SkyRadiationLossInWatt: "Sky radiation losses",
+        }
     )
     #: The unit the Building publishes every degree-hour KPI in.
     DEGREE_HOURS_UNIT = "°C*h"
@@ -304,8 +319,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         self.set_heating_temperature_in_celsius: float = math.nan
         self.set_cooling_temperature_in_celsius: float = math.nan
 
-        #: The solar gains through the windows over the run's window, a reference to the calculation's prepared
-        #: result. Set in :meth:`i_prepare_simulation`.
+        #: The solar gains through the windows and the opaque elements over the run's window, a reference to the
+        #: calculation's prepared result. Set in :meth:`i_prepare_simulation`.
         self.solar_gain_series: SolarGainSeries
         #: Whether the first simulated timestep has checked the internal-heat-gain inputs yet; see
         #: :meth:`warn_about_unconnected_internal_heat_gains`.
@@ -513,7 +528,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             self.TotalThermalPowerToResidence,
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
-            output_description=f"here a description for {self.TotalThermalPowerToResidence} will follow.",
+            output_description=(
+                "The heat the heated zone receives, in W: the internal gains, the net solar gains (through the windows "
+                "and the opaque elements less the heat radiated to the sky) and the thermal power delivered."
+            ),
         )
         self.solar_gain_through_windows_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -521,6 +539,19 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
             output_description="The solar heat gain through the windows, in W: the sun's heat entering the heated zone.",
+            energy_port=EnergyPort(
+                lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SOLAR, environment=lt.EnvironmentNode.SOLAR
+            ),
+        )
+        self.solar_gain_through_opaque_elements_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.SolarGainThroughOpaqueElementsInWatt,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description=(
+                "The solar radiation the walls and the roof absorb and pass into the heated zone, in W: F_sh times "
+                "alpha R_se U A times the irradiance on each sky-facing surface (ISO 13790 Eq. 44 and 46)."
+            ),
             energy_port=EnergyPort(
                 lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SOLAR, environment=lt.EnvironmentNode.SOLAR
             ),
@@ -663,6 +694,20 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
 
+    def add_loss_output(self, field_name: str, output_description: str) -> cp.ComponentOutput:
+        """Add one output that states a heat flow out of the heated zone, in W, with the energy port of a loss.
+
+        For example, :attr:`VentilationLossInWatt` enters the zone's energy balance as room heat that leaves it.
+
+        Args:
+            field_name: The name of the output.
+            output_description: What the heat flow is, for the documentation of the outputs.
+        """
+        return self.add_output(
+            self.component_name, field_name, lt.LoadTypes.HEATING, lt.Units.WATT, output_description=output_description,
+            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+        )
+
     def add_energy_port_outputs(self) -> None:
         """Add the outputs that state the heated zone's losses and stored heat, each with its energy port.
 
@@ -671,68 +716,45 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         :attr:`HeatRemovedByCoolingInWatt` and :attr:`HeatRemovedByAirConditionerInWatt`, ``COOLING``), the heat of a CHP on its input :attr:`ThermalPowerCHP`, the
         internal gains on its inputs :attr:`HeatingByResidents` and :attr:`HeatingByDevices` (``ROOM_HEAT``, from the
         occupancy) and on its dynamic inputs of the heat devices release into the heated zone (``ROOM_HEAT``) and the
-        sun's heat through the windows on its output :attr:`SolarGainThroughWindows` (``SOLAR``).
+        sun's heat through the windows and the opaque elements on its outputs :attr:`SolarGainThroughWindows` and
+        :attr:`SolarGainThroughOpaqueElementsInWatt` (``SOLAR``).
         The outputs added here are what it loses to the outside by ventilation, by transmission through windows and
-        doors and through the opaque elements, and through the share of the gains on the window surfaces, and what its
-        thermal mass stores (all ``ROOM_HEAT``). Every step of the 5R1C model closes over these ports to float
+        doors and through the opaque elements, through the share of the gains on the window surfaces and by radiation to
+        the sky, and what its thermal mass stores (all ``ROOM_HEAT``). Every step of the 5R1C model closes over these ports to float
         precision, provided :attr:`HeatReceivedInWatt` and :attr:`HeatRemovedByCoolingInWatt` read the two directions of the
         heat :attr:`ThermalPowerDelivered` reads.
         """
-        self.ventilation_loss_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.ventilation_loss_channel = self.add_loss_output(
             self.VentilationLossInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The heat the base ventilation carries from the indoor air to the outside, in W: H_ve times the indoor "
-                "air temperature of the model's solve minus the outside temperature; negative while the outside is warmer."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The heat the base ventilation carries from the indoor air to the outside, in W: H_ve times the indoor "
+            "air temperature of the model's solve minus the outside temperature; negative while the outside is warmer.",
         )
-        self.airing_loss_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.airing_loss_channel = self.add_loss_output(
             self.AiringLossInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The heat open windows carry from the indoor air to the outside, in W: the airing conductance times the "
-                "indoor air temperature of the model's solve minus the outside temperature; zero while the windows are "
-                "shut and negative while the outside is warmer."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The heat open windows carry from the indoor air to the outside, in W: the airing conductance times the "
+            "indoor air temperature of the model's solve minus the outside temperature; zero while the windows are "
+            "shut and negative while the outside is warmer.",
         )
-        self.transmission_loss_windows_and_doors_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.transmission_loss_windows_and_doors_channel = self.add_loss_output(
             self.TransmissionLossWindowsAndDoorsInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The heat that leaves through windows and doors, in W: H_tr_w times the internal surface temperature "
-                "minus the outside temperature; negative while the outside is warmer."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The heat that leaves through windows and doors, in W: H_tr_w times the internal surface temperature "
+            "minus the outside temperature; negative while the outside is warmer.",
         )
-        self.transmission_loss_opaque_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.transmission_loss_opaque_channel = self.add_loss_output(
             self.TransmissionLossOpaqueInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The heat that leaves through the opaque elements (walls, roof, floor), in W: H_tr_em times the step's "
-                "mean thermal mass temperature minus the outside temperature; negative while the outside is warmer."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The heat that leaves through the opaque elements (walls, roof, floor), in W: H_tr_em times the step's "
+            "mean thermal mass temperature minus the outside temperature; negative while the outside is warmer.",
         )
-        self.gains_lost_through_windows_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
+        self.gains_lost_through_windows_channel = self.add_loss_output(
             self.GainsLostThroughWindowsInWatt,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The share of the solar gains and of half the internal gains that ISO 13790's gain split gives to no "
-                "node, in W: the gains on the window surfaces, which leave through the windows."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+            "The share of the solar gains and of half the internal gains that ISO 13790's gain split gives to no "
+            "node, in W: the gains on the window surfaces, which leave through the windows.",
+        )
+        self.sky_radiation_loss_channel = self.add_loss_output(
+            self.SkyRadiationLossInWatt,
+            "The heat the walls, roof, windows and door radiate to a sky colder than the outside air, in W: "
+            "F_r R_se U A h_r times the sky temperature difference, summed over the elements (ISO 13790 Eq. 44 and "
+            "47); positive and constant over the run.",
         )
         self.thermal_mass_stored_energy_increase_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -978,12 +1000,14 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         # Performs calculations
         # item() gives a Python float, with which the step's arithmetic is faster than with a numpy scalar.
         solar_heat_gain_through_windows_in_watt = self.solar_gain_series.solar_gain_through_windows_in_watt.item(timestep)
+        solar_heat_gain_through_opaque_elements_in_watt = self.solar_gain_series.solar_gain_through_opaque_elements_in_watt.item(timestep)
+        solar_heat_gains_in_watt = self.net_solar_heat_gains_in_watt(
+            solar_heat_gain_through_windows_in_watt, solar_heat_gain_through_opaque_elements_in_watt
+        )
 
         # calc total thermal power to building from all heat sources
 
-        total_thermal_power_to_residence_in_watt = (
-            internal_heat_gains_in_watt + solar_heat_gain_through_windows_in_watt + thermal_power_delivered_in_watt
-        )
+        total_thermal_power_to_residence_in_watt = internal_heat_gains_in_watt + solar_heat_gains_in_watt + thermal_power_delivered_in_watt
 
         base_ventilation_conductance_in_watt_per_kelvin = self.thermal_conductance_by_ventilation_in_watt_per_kelvin
 
@@ -994,7 +1018,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             return self.calc_crank_nicolson(
                 thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
                 internal_heat_gains_in_watt=internal_heat_gains_in_watt,
-                solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
+                solar_heat_gains_in_watt=solar_heat_gains_in_watt,
                 outside_temperature_in_celsius=temperature_outside_in_celsius,
                 thermal_mass_temperature_prev_in_celsius=previous_thermal_mass_temperature_in_celsius,
                 ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
@@ -1065,7 +1089,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             thermal_mass_temperature_in_celsius=thermal_mass_average_bulk_temperature_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
             internal_heat_gains_in_watt=internal_heat_gains_in_watt,
-            solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
+            solar_heat_gains_in_watt=solar_heat_gains_in_watt,
             airing_conductance_in_watt_per_kelvin=airing_conductance_of_step_in_watt_per_kelvin,
         )
         thermal_mass_stored_energy_increase_in_watt_hour = (
@@ -1141,6 +1165,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         stsv.set_output_value(self.total_thermal_power_to_residence_channel, total_thermal_power_to_residence_in_watt)
 
         stsv.set_output_value(self.solar_gain_through_windows_channel, solar_heat_gain_through_windows_in_watt)
+        stsv.set_output_value(self.solar_gain_through_opaque_elements_channel, solar_heat_gain_through_opaque_elements_in_watt)
         stsv.set_output_value(
             self.internal_heat_gains_from_residents_and_devices_channel,
             internal_heat_gains_through_occupancy_in_watt + internal_heat_gains_through_devices_in_watt,
@@ -1193,6 +1218,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         stsv.set_output_value(self.transmission_loss_windows_and_doors_channel, heat_losses.windows_and_doors_in_watt)
         stsv.set_output_value(self.transmission_loss_opaque_channel, heat_losses.opaque_in_watt)
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
+        stsv.set_output_value(self.sky_radiation_loss_channel, self.model_parameters.sky_radiation_loss_in_watt)
         stsv.set_output_value(
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
         )
@@ -1336,7 +1362,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
     def i_prepare_simulation(
         self,
     ) -> None:
-        """Look the solar gains through the windows up in the calculation's prepared series.
+        """Look the solar gains through the windows and the opaque elements up in the calculation's prepared series.
 
         The preparation phase read or computed them before sizing (``BUILDING_SOLAR_GAIN_SERIES``,
         :class:`hisim.components.building.preparation.SolarGainsStep`). A building whose configuration did not pass the phase
@@ -1893,8 +1919,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         self, output: Any, index: int, postprocessing_results: pd.DataFrame, list_of_kpi_entries: List[KpiEntry]
     ) -> List[KpiEntry]:
         """Get KPIs for building outputs."""
-        energy_gains_from_solar_in_kilowatt_hour: Optional[float] = None
-        energy_gains_from_internal_in_kilowatt_hour: Optional[float] = None
         heating_demand_in_kilowatt_hour: Optional[float] = None
         cooling_demand_in_kilowatt_hour: Optional[float] = None
 
@@ -1925,34 +1949,18 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             )
             list_of_kpi_entries.append(cooling_demand_entry)
 
-        elif output.field_name == self.SolarGainThroughWindows:
-            solar_gains_values_in_watt = postprocessing_results.iloc[:, index]
-            # get energy from power
-            energy_gains_from_solar_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=solar_gains_values_in_watt, time_resolution_in_seconds=self.seconds_per_timestep
+        elif output.field_name in self.ANNUAL_ENERGY_KPIS:
+            energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
+                power_timeseries_in_watt=postprocessing_results.iloc[:, index], time_resolution_in_seconds=self.seconds_per_timestep
             )
-            energy_gains_from_solar_entry = KpiEntry(
-                name="Solar energy gains",
-                unit="kWh",
-                value=energy_gains_from_solar_in_kilowatt_hour,
-                tag=KpiTagEnumClass.BUILDING,
-                description=self.component_name,
+            list_of_kpi_entries.append(
+                KpiEntry(
+                    name=self.ANNUAL_ENERGY_KPIS[output.field_name],
+                    unit="kWh",
+                    value=energy_in_kilowatt_hour,
+                    tag=KpiTagEnumClass.BUILDING,
+                    description=self.component_name,
+                )
             )
-            list_of_kpi_entries.append(energy_gains_from_solar_entry)
-
-        elif output.field_name == self.InternalHeatGainsFromOccupancy:
-            internal_gains_values_in_watt = postprocessing_results.iloc[:, index]
-            # get energy from power
-            energy_gains_from_internal_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=internal_gains_values_in_watt, time_resolution_in_seconds=self.seconds_per_timestep
-            )
-            energy_gains_from_internal_entry = KpiEntry(
-                name="Internal energy gains",
-                unit="kWh",
-                value=energy_gains_from_internal_in_kilowatt_hour,
-                tag=KpiTagEnumClass.BUILDING,
-                description=self.component_name,
-            )
-            list_of_kpi_entries.append(energy_gains_from_internal_entry)
 
         return list_of_kpi_entries

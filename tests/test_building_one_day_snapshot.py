@@ -40,10 +40,10 @@ How the run is driven:
   re-simulate step is performed a second time and the outputs are required to be bit-for-bit
   identical, which is the property the simulator's convergence loop relies on and which any
   state-handling refactor must preserve.
-* Two variants are snapshotted: the default German single-family home, and a scaled variant
-  (a larger absolute conditioned floor area, plus window opening enabled and lowered set
-  temperatures) that reaches the scaling branches and the window-opening branch the default
-  configuration never takes. Between them the day covers heating, free float, overheating
+* Three variants are snapshotted: the default German single-family home, the same house without the
+  radiation terms of its walls and roof, and a scaled variant (a larger absolute conditioned floor
+  area, plus window opening enabled and lowered set temperatures) that reaches the scaling branches
+  and the window-opening branch the default configuration never takes. Between them the day covers heating, free float, overheating
   with a cooling demand, and airing through open windows.
 
 The solar-gain cache is redirected into a temporary directory for this module
@@ -354,6 +354,10 @@ class OneDaySnapshot:
     #: Variant names, used both as golden key suffixes and as test parameters.
     DEFAULT_VARIANT_NAME: str = "default_config"
     SCALED_VARIANT_NAME: str = "scaled_config"
+    #: The default building with the opaque elements' absorptance and the sky temperature difference set to 0: the
+    #: building without the opaque solar gains and the sky term of ISO 13790 11.3, whose outputs other than those two
+    #: are the default variant's from before that change, bit for bit.
+    SWITCHED_OFF_VARIANT_NAME: str = "switched_off_config"
     #: The timestep at which the restore-and-re-simulate round is performed.
     SAVE_RESTORE_TIMESTEP: int = 48
     #: Conditioned floor area of the scaled variant, roughly twice the default.
@@ -371,7 +375,7 @@ class OneDaySnapshot:
     @classmethod
     def variant_names(cls) -> List[str]:
         """Return the snapshotted configuration variants, in golden order."""
-        return [cls.DEFAULT_VARIANT_NAME, cls.SCALED_VARIANT_NAME]
+        return [cls.DEFAULT_VARIANT_NAME, cls.SCALED_VARIANT_NAME, cls.SWITCHED_OFF_VARIANT_NAME]
 
     @classmethod
     def set_point_input_section_name(cls, variant_name: str) -> str:
@@ -464,6 +468,8 @@ class OneDaySnapshot:
                 initial_internal_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
                 window_closing_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
             )
+        if variant_name == cls.SWITCHED_OFF_VARIANT_NAME:
+            config = dataclasses.replace(config, opaque_solar_absorptance=0.0, sky_temperature_difference_in_kelvin=0.0)
         # The technical room's location follows from the TABULA row; resolving sizes it, the only field left AUTO.
         return config.resolve(SizingContext())
 

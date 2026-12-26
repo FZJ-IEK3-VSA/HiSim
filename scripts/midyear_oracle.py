@@ -276,7 +276,7 @@ class ColumnTiers:
     FIXED_EXACT: ClassVar[Mapping[type, Optional[Tuple[str, ...]]]] = {
         Weather: None,
         LpgHousehold: None,
-        Building: (Building.SolarGainThroughWindows,),
+        Building: (Building.SolarGainThroughWindows, Building.SolarGainThroughOpaqueElementsInWatt),
     }
 
     @classmethod

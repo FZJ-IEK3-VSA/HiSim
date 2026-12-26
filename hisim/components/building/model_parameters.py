@@ -12,14 +12,14 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Tuple
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Tuple, Union
 
 import pandas as pd
 
 from hisim import loadtypes as lt
-from hisim.components.building.description import BuildingDescription, ElementOrigin
-from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt
-from hisim.components.building.solar_gains import WindowGeometry
+from hisim.components.building.description import BuildingDescription, ElementDescription, ElementOrigin, SkyFacingSurfaceDescription
+from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt, solar_collecting_area_in_m2
+from hisim.components.building.solar_gains import OpaqueSurfaceGeometry, WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import concrete
@@ -181,28 +181,40 @@ class BuildingModelParameters:
         """
         return self._window_geometries
 
-    @classmethod
-    def window_geometries_of(cls, config: Any) -> Tuple[WindowGeometry, ...]:
-        """Return the windows of a building whose configuration is not sized yet.
+    def opaque_surface_geometries(self) -> Tuple[OpaqueSurfaceGeometry, ...]:
+        """Return the walls and roof planes as the solar-gains producer takes them, in the description's order.
 
-        They are the solar windows of the building description, the building's own or the one derived from its TABULA
-        row, which reads no sized field. The model parameters also need
-        the outside design temperature, which the sizing takes from the weather, for the heating load; no window depends
-        on it. The preparation phase, which runs before the sizing, asks here.
+        Each geometry carries the surface's plane and its shaded collecting area F_sh · A_sol, computed with the
+        configured α and R_se, or the surface's own α where it states one.
+        """
+        return self._opaque_surface_geometries
+
+    @classmethod
+    def solar_geometries_of(cls, config: Any) -> Tuple[Tuple[WindowGeometry, ...], Tuple[OpaqueSurfaceGeometry, ...]]:
+        """Return the windows, and the walls and roof planes, of a building whose configuration is not sized yet.
+
+        They are those of the building description, the building's own or the one derived from its TABULA row, which
+        reads no sized field. The model parameters also need the outside design temperature, which the sizing takes from
+        the weather, for the heating load; no window, wall or roof depends on it. The preparation phase, which runs
+        before the sizing, asks here.
 
         Args:
             config: the building configuration, or a view of it that refuses its sized fields.
 
         Returns:
-            Tuple[WindowGeometry, ...]: the same windows :py:meth:`window_geometries` gives for the sized configuration.
+            The same geometries :py:meth:`window_geometries` and :py:meth:`opaque_surface_geometries` give for the sized
+            configuration.
 
         Raises:
             ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
             UnclearRoofError: if the TABULA row does not say how its roof lies.
-            ValueError: if the description is refused by its ranges.
+            ValueError: if the description is refused by its ranges, or an element would pass on more radiation than it
+                receives (:py:meth:`refuse_an_inward_share_above_one`).
         """
         description = config.description if config.description is not None else TabulaBuildingDerivation(config).description
-        return cls.window_geometries_of_description(description)
+        radiation = config.envelope_radiation_parameters()
+        cls.refuse_an_inward_share_above_one(description, radiation)
+        return cls.window_geometries_of_description(description), cls.opaque_surface_geometries_of_description(description, radiation)
 
     @staticmethod
     def window_geometries_of_description(description: BuildingDescription) -> Tuple[WindowGeometry, ...]:
@@ -222,6 +234,28 @@ class BuildingModelParameters:
                 external_shading_vertical_reduction_factor=window.external_shading_vertical_reduction_factor,
             )
             for window in description.solar_windows
+        )
+
+    @staticmethod
+    def opaque_surface_geometries_of_description(
+        description: BuildingDescription, radiation: EnvelopeRadiationParameters
+    ) -> Tuple[OpaqueSurfaceGeometry, ...]:
+        """Return the walls and roof planes of a building description as the numbers the solar-gains producer computes from.
+
+        For example, a south wall of 10 m² with U = 1 W/(m²K) and F_sh = 0.6 gives a vertical plane with azimuth 180° and a
+        shaded collecting area of 0.6 · 0.6 · 0.04 · 1 · 10 = 0.144 m² with the default radiation values.
+
+        Args:
+            description: The building description.
+            radiation: The building's radiation values, for α and R_se.
+        """
+        return tuple(
+            OpaqueSurfaceGeometry(
+                tilt_angle_in_degrees=surface.tilt_angle_in_degrees,
+                azimuth_angle_in_degrees=surface.azimuth_angle_in_degrees,
+                shaded_collecting_area_in_m2=surface.external_shading_reduction_factor * solar_collecting_area_in_m2(surface, radiation),
+            )
+            for surface in description.sky_facing_surfaces
         )
 
     @property
@@ -267,7 +301,7 @@ class BuildingModelParameters:
 
         The heading names where the surfaces come from: the description, or for a TABULA building the rule that puts
         the walls in four equal quarters, also for a terraced house whose two free facades TABULA does not orient.
-        The sky term is computed with the defaults and does not yet enter the simulation.
+        The sky term is computed with the configured values.
         """
         lines = [
             f"Sky-Facing Surfaces: {len(self.description.sky_facing_surfaces)} ({self._sky_facing_surfaces_origin})"
@@ -278,11 +312,10 @@ class BuildingModelParameters:
             lines.append(
                 f"  {surface.area_in_m2:.2f} m2, U {surface.u_value_in_watt_per_m2_per_kelvin:.3f} W/m2K, "
                 f"tilt {surface.tilt_angle_in_degrees:g} deg, azimuth {azimuth} deg, "
-                f"F_sh {surface.external_shading_reduction_factor:.2f}, solar absorptance {absorptance}"
+                f"F_sh {surface.external_shading_reduction_factor:.2f}, sky view {surface.sky_view_reduction_factor:.2f}, solar absorptance {absorptance}"
             )
         lines.append(
-            f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f} "
-            "(computed, not yet part of the simulation)"
+            f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f}"
         )
         return lines
 
@@ -516,13 +549,15 @@ class BuildingModelParameters:
         """Set the ISO 13790 network constants, the thermal mass, the window geometries, the apartment count and the sky term.
 
         The fixed coefficients h_ms and h_is are exposed as instance attributes (other components read them off
-        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's, and the sky term of
-        ISO 13790 11.3, which no result uses yet, follows from its surfaces, windows and door. The opaque
-        conductance is then checked against the conductance between thermal mass and internal surface. Requires
+        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's. The opaque
+        conductance is then checked against the conductance between thermal mass and internal surface, and last the
+        sky term of ISO 13790 11.3 and the surfaces as the solar-gains producer takes them follow from the
+        description's surfaces, windows and door with the configured radiation values. Requires
         :py:meth:`set_envelope_conductances` to have run.
 
         Raises:
-            ValueError: If the opaque conductance does not lie strictly between 0 and h_ms · A_m.
+            ValueError: If the opaque conductance does not lie strictly between 0 and h_ms · A_m, or R_se · U of a
+                wall, roof, window or door exceeds 1.
         """
         description = self.description
         # Heat transfer coefficient between nodes "m" and "s" (12.2.2 E64 P79); labeled as h_ms in paper [2] (*** Check header)
@@ -546,9 +581,6 @@ class BuildingModelParameters:
         self.total_internal_surface_area_in_m2 = description.total_internal_surface_area_in_m2
         self.number_of_apartments = description.number_of_apartments
         self._window_geometries: Tuple[WindowGeometry, ...] = self.window_geometries_of_description(description)
-        self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
-            description.sky_facing_surfaces, description.solar_windows, description.window, description.door, EnvelopeRadiationParameters()
-        )
         self.refuse_an_opaque_conductance_outside_the_network(
             opaque_conductance_in_watt_per_kelvin=(
                 self.heat_conductance_facade_in_watt_per_kelvin
@@ -572,6 +604,12 @@ class BuildingModelParameters:
             ),
             source=description.source,
         )
+        radiation = self.buildingconfig.envelope_radiation_parameters()
+        self.refuse_an_inward_share_above_one(description, radiation)
+        self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
+            description.sky_facing_surfaces, description.solar_windows, description.window, description.door, radiation
+        )
+        self._opaque_surface_geometries: Tuple[OpaqueSurfaceGeometry, ...] = self.opaque_surface_geometries_of_description(description, radiation)
 
     @staticmethod
     def refuse_gains_that_leave_nothing_for_the_internal_surface(
@@ -598,6 +636,36 @@ class BuildingModelParameters:
             f"doors lose {share_lost_through_windows!r}, together more than 1, so the internal surface would get a negative "
             f"share; state a smaller effective_mass_area_in_m2 or a larger total_internal_surface_area_in_m2; building: {source}"
         )
+
+    @staticmethod
+    def refuse_an_inward_share_above_one(description: BuildingDescription, radiation: EnvelopeRadiationParameters) -> None:
+        """Refuse a building with a wall, roof, window or door whose inward share R_se · U exceeds the whole.
+
+        R_se · U is the share of the radiation absorbed at the outer surface, and of the radiation to the sky, that
+        reaches the inside (ISO 13790 Eq. 46 and 47); it cannot exceed 1, which bounds U by 1 / R_se, the U-value of the
+        external surface resistance alone. For example, R_se = 0.04 m²K/W allows U up to 25 W/(m²K).
+
+        Args:
+            description: The building description, whose source names the building in the message.
+            radiation: The building's radiation values, for R_se.
+
+        Raises:
+            ValueError: If R_se · U > 1 for an element; the message states R_se, the element and the product.
+        """
+        resistance = radiation.external_surface_resistance_in_m2_kelvin_per_watt
+        elements: List[Tuple[str, Union[SkyFacingSurfaceDescription, ElementDescription]]] = [
+            *(("a wall or roof plane", surface) for surface in description.sky_facing_surfaces),
+            ("the windows", description.window),
+            ("the door", description.door),
+        ]
+        for name, element in elements:
+            share = resistance * element.u_value_in_watt_per_m2_per_kelvin
+            if share > 1.0:
+                raise ValueError(
+                    f"R_se * U = {share!r} of {name} ({element.area_in_m2!r} m2, U {element.u_value_in_watt_per_m2_per_kelvin!r} "
+                    f"W/m2K, R_se {resistance!r} m2K/W) exceeds 1: the inward share of the radiation at the outer surface cannot "
+                    f"exceed the whole, so U must not exceed 1 / R_se; building: {description.source}"
+                )
 
     @staticmethod
     def refuse_an_opaque_conductance_outside_the_network(

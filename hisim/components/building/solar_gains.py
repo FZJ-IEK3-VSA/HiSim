@@ -1,7 +1,8 @@
-"""Produces the solar heat gain through the building's windows, timestep by timestep.
+"""Produces the solar heat gain through the building's windows and opaque surfaces, timestep by timestep.
 
 What this module produces is one artifact: the series of solar heat gains entering the building
-through its windows, one value per simulated timestep, in watt. It is the third of the three
+through its windows and the series of solar radiation its walls and roof absorb and pass inside
+(ISO 13790 11.3), one value each per simulated timestep, in watt. It is the third of the three
 producers the survey of ``roadmap/cache_service_spec.md`` §12 lists -- the weather series, the PV
 series and these gains -- and, like them, a module of its own rather than a section of the
 component, so that its cache key can carry a fingerprint of exactly the code that computes it and
@@ -10,9 +11,12 @@ of nothing else.
 **The DTO contract.** :func:`produce_solar_gains` takes exactly one argument, the frozen
 :class:`SolarGainsInputs`, and is a pure function of it. The window geometry travels as plain
 numbers -- one :class:`WindowGeometry` record per window -- rather than as the ``BuildingConfig``
-it was derived from, so that two buildings whose TABULA rows differ in everything but their
-windows share one entry, and so that repricing a fuel or renaming a component cannot invalidate a
-physics result.
+it was derived from, so that two buildings that differ in everything but their windows, walls and
+roof share one entry, and so that repricing a fuel or renaming a component cannot invalidate a
+physics result. The opaque surfaces travel as their plane and their shaded collecting area
+F_sh · A_sol, one :class:`OpaqueSurfaceGeometry` each, which the building computes with
+``envelope.py``: that module imports the building description and with it the building package,
+which the layering rule keeps out of this closure.
 
 **The weather as a reference, not as key material.** The gains depend on six weather series over
 the run's window. They enter the DTO as payload fields, excluded from the key by
@@ -24,12 +28,11 @@ inputs, so naming it is enough. A changed weather file, a changed timestep or an
 calculation moves the weather's digest, and with it every gains entry computed from it, without this
 module knowing anything about how the series were made.
 
-**The layering rule.** This module may import pandas and the window model; it may not import the
+**The layering rule.** This module may import numpy, pandas and the window model; it may not import the
 component base class or the simulator (:class:`hisim.caching.keys.ProducerLayering`
 checks it and ``tests/test_building_solar_gains_producer.py`` asserts the closure as an exact set).
 ``hisim.components.building.window`` is in the closure on purpose: the window optics *are* the
-calculation, so an edit to them must move the key. Its own closure is one further module,
-``hisim.log``, so an edit to the logger makes the gains be computed anew once.
+calculation, so an edit to them must move the key. It imports nothing further from HiSim.
 
 **Computed up front.** The component looks the whole series up, or produces and files it, before the
 first timestep it needs a value for. The cache it replaces was filled in ``i_simulate`` and written
@@ -39,8 +42,10 @@ a static producer fixes it as a side effect: compute, write, then simulate.
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, List, Optional, Tuple
+from enum import Enum
+from typing import ClassVar, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+import numpy as np
 import pandas as pd
 
 from hisim.caching.keys import KeyMaterial
@@ -58,9 +63,14 @@ __maintainer__ = "Noah Pflugradt"
 #: differently named buildings with the same windows under the same weather share one entry.
 ARTIFACT_KIND: str = "building_solar_gains"
 
-#: The single column of the produced frame, and the column name in the cached CSV. The name is the
-#: one the legacy cache used, because it is also the component's output name.
-SERIES_COLUMN: str = "solar_gain_through_windows"
+
+class SeriesColumn(str, Enum):
+    """The columns of the produced frame and of the cached CSV, each a series in W."""
+
+    #: The solar heat the windows let in.
+    THROUGH_WINDOWS = "solar_gain_through_windows"
+    #: The solar radiation the walls and the roof absorb and pass inside.
+    THROUGH_OPAQUE_ELEMENTS = "solar_gain_through_opaque_elements"
 
 
 @dataclass(frozen=True)
@@ -112,11 +122,44 @@ class WindowGeometry:
 
 
 @dataclass(frozen=True)
+class OpaqueSurfaceGeometry:
+    """One sky-facing opaque surface of the building, as the producer needs it: its plane and F_sh · A_sol.
+
+    The shaded collecting area F_sh · A_sol = F_sh · α · R_se · U · A (ISO 13790 Eq. 44 and 46) is computed by the
+    building with ``envelope.py`` and is key material, so a changed surface, α, R_se or arithmetic reaches the key
+    through it.
+    """
+
+    #: Tilt against the horizontal in degrees: 90 for a wall, 0 for a flat roof.
+    tilt_angle_in_degrees: float
+
+    #: Azimuth in degrees, 180 being south; ``None`` exactly for a horizontal surface.
+    azimuth_angle_in_degrees: Optional[float]
+
+    #: The shaded collecting area F_sh · A_sol in m²: times the irradiance on the plane, the absorbed radiation that
+    #: reaches the inside.
+    shaded_collecting_area_in_m2: float
+
+
+#: A plane as its tilt and its azimuth in degrees; the azimuth of a horizontal plane is ``None``.
+Plane = Tuple[float, Optional[float]]
+
+
+class PlaneShare(NamedTuple):
+    """A window or an opaque surface as the sum over the planes needs it."""
+
+    #: The plane it lies on.
+    plane: Plane
+    #: Times the irradiance on the plane, its gain: for a window its area times its reduction factors, in m².
+    collecting_area_in_m2: float
+
+
+@dataclass(frozen=True)
 class SolarGainsInputs:
     """Everything :func:`produce_solar_gains` depends on, and nothing else.
 
     Key material: the weather artifact key, the run's window (its start and number of timesteps) and
-    the windows of the building. Payload, excluded
+    the windows and opaque surfaces of the building. Payload, excluded
     from the key: the six weather series themselves, which the artifact key already identifies
     (:class:`hisim.caching.keys.KeyMaterial`). Every payload field pairs with the one key field that
     says what it is, which is the invariant spec §3.1 asks of a chained producer.
@@ -136,10 +179,8 @@ class SolarGainsInputs:
     seconds_per_timestep: int
 
     #: How many values the series has. Unlike the weather's frame, which always covers the full year,
-    #: this series is produced for the simulated span only: it costs one pvlib call per window per
-    #: daylight timestep, which for the default five-window house is some 1.3 million calls over a
-    #: year of minutes. A one-week run and a one-year run of the same building therefore deliberately
-    #: do not share an entry -- the cheaper of the two would have to pay for the longer one.
+    #: this series is produced for the simulated span only, so a one-week run and a one-year run of the
+    #: same building do not share an entry.
     timesteps: int
 
     #: The run's first instant, ISO 8601 without a time zone, for example ``"2021-07-01T00:00:00"``.
@@ -152,25 +193,28 @@ class SolarGainsInputs:
     #: The building's windows. Order matters only in that the gains are summed in it.
     windows: Tuple[WindowGeometry, ...]
 
+    #: The building's walls and roof planes that face the sky. Order matters only in that the gains are summed in it.
+    opaque_surfaces: Tuple[OpaqueSurfaceGeometry, ...]
+
     #: Sun azimuth in degrees, one value per timestep. Payload: identified by the artifact key.
-    azimuth_in_degrees: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    azimuth_in_degrees: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Direct normal irradiance in W/m², one value per timestep. Payload.
-    direct_normal_irradiance_in_watt_per_square_meter: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    direct_normal_irradiance_in_watt_per_square_meter: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Diffuse horizontal irradiance in W/m², one value per timestep. Payload. The component and the
     #: window model have always called this one "direct horizontal", which it is not; the name is
     #: corrected here and the wiring it comes from is unchanged.
-    diffuse_horizontal_irradiance_in_watt_per_square_meter: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    diffuse_horizontal_irradiance_in_watt_per_square_meter: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Global horizontal irradiance in W/m², one value per timestep. Payload.
-    global_horizontal_irradiance_in_watt_per_square_meter: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    global_horizontal_irradiance_in_watt_per_square_meter: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Extraterrestrial direct normal irradiance in W/m², one value per timestep. Payload.
-    direct_normal_irradiance_extra_in_watt_per_square_meter: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    direct_normal_irradiance_extra_in_watt_per_square_meter: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: Apparent solar zenith in degrees, one value per timestep. Payload.
-    apparent_zenith_in_degrees: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    apparent_zenith_in_degrees: np.ndarray = field(metadata=KeyMaterial.PAYLOAD)
 
     #: The names of the six payload series, in the order :meth:`weather_series` returns them. Only
     #: an error message needs them, and an index would not say which series is too short.
@@ -183,11 +227,11 @@ class SolarGainsInputs:
         "apparent zenith",
     )
 
-    def weather_series(self) -> Tuple[Tuple[float, ...], ...]:
-        """Return the six payload series in the order :func:`produce_solar_gains` reads them.
+    def weather_series(self) -> Tuple[np.ndarray, ...]:
+        """Return the six payload series in the order :func:`irradiance_on_plane_in_watt_per_m2` reads them.
 
         Returns:
-            Tuple[Tuple[float, ...], ...]: azimuth, DNI, DHI, GHI, DNI extra, apparent zenith.
+            Tuple[np.ndarray, ...]: azimuth, DNI, DHI, GHI, DNI extra, apparent zenith.
         """
         return (
             self.azimuth_in_degrees,
@@ -202,9 +246,8 @@ class SolarGainsInputs:
         """Refuse inputs whose weather series are shorter than the span they are read over.
 
         Raises:
-            ValueError: if any of the six series has fewer values than :attr:`timesteps`. Indexing
-                past the end would otherwise fail deep inside the loop, with a message naming a
-                tuple rather than the weather.
+            ValueError: if any of the six series has fewer values than :attr:`timesteps`. The sum would
+                otherwise fail with a message about array shapes rather than the weather.
         """
         for name, series in zip(self.SERIES_NAMES, self.weather_series(), strict=True):
             if len(series) < self.timesteps:
@@ -218,72 +261,78 @@ class SolarGainsInputs:
 def produce_solar_gains(inputs: SolarGainsInputs) -> pd.DataFrame:
     """Produce the solar-gain series the building simulates from.
 
-    One value per timestep: the sum over the windows of the total plane-of-array irradiance times
-    each window's reduction factor and area. The result is a pure function of ``inputs``; it is what
-    the cache stores under the key built from them.
+    Two values per timestep: the sum over the windows of the total irradiance on the window's plane
+    times its reduction factor and area, and the sum over the walls and roof planes of the irradiance on
+    the plane times its F_sh · A_sol. The irradiance is computed once per distinct plane (tilt, azimuth)
+    and shared by every window and surface on it; a surface with F_sh · A_sol = 0 (α = 0) needs none. The
+    result is a pure function of ``inputs``; it is what the cache stores under the key built from them.
 
     Args:
         inputs: the calculation's inputs.
 
     Returns:
-        pd.DataFrame: one row per timestep, with the single column :data:`SERIES_COLUMN`.
+        pd.DataFrame: one row per timestep, with the columns of :class:`SeriesColumn`.
     """
     inputs.check_series_cover_the_span()
-    windows = [geometry.as_window() for geometry in inputs.windows]
-    (
-        azimuth,
-        direct_normal_irradiance,
-        diffuse_horizontal_irradiance,
-        global_horizontal_irradiance,
-        direct_normal_irradiance_extra,
-        apparent_zenith,
-    ) = inputs.weather_series()
-    series: List[float] = [
-        solar_heat_gain_through_windows(
-            windows=windows,
-            azimuth=azimuth[timestep],
-            direct_normal_irradiance=direct_normal_irradiance[timestep],
-            diffuse_horizontal_irradiance=diffuse_horizontal_irradiance[timestep],
-            global_horizontal_irradiance=global_horizontal_irradiance[timestep],
-            direct_normal_irradiance_extra=direct_normal_irradiance_extra[timestep],
-            apparent_zenith=apparent_zenith[timestep],
-        )
-        for timestep in range(inputs.timesteps)
+    windows = [
+        PlaneShare((geometry.tilt_angle_in_degrees, geometry.azimuth_angle_in_degrees), geometry.as_window().reduction_factor_with_area)
+        for geometry in inputs.windows
     ]
-    return pd.DataFrame(series, columns=[SERIES_COLUMN])
+    opaque_surfaces = [
+        PlaneShare((surface.tilt_angle_in_degrees, surface.azimuth_angle_in_degrees), surface.shaded_collecting_area_in_m2)
+        for surface in inputs.opaque_surfaces
+        if surface.shaded_collecting_area_in_m2 != 0.0
+    ]
+    planes = dict.fromkeys(share.plane for share in windows + opaque_surfaces)
+    irradiance_by_plane = {plane: irradiance_on_plane_in_watt_per_m2(plane, inputs) for plane in planes}
+    return pd.DataFrame(
+        {
+            SeriesColumn.THROUGH_WINDOWS.value: gains_in_watt(windows, irradiance_by_plane, inputs.timesteps),
+            SeriesColumn.THROUGH_OPAQUE_ELEMENTS.value: gains_in_watt(opaque_surfaces, irradiance_by_plane, inputs.timesteps),
+        }
+    )
 
 
-def solar_heat_gain_through_windows(
-    windows,
-    azimuth,
-    direct_normal_irradiance,
-    diffuse_horizontal_irradiance,
-    global_horizontal_irradiance,
-    direct_normal_irradiance_extra,
-    apparent_zenith,
-):
-    """Calculate the thermal solar gain passed to the building through the windows, for one timestep.
+def irradiance_on_plane_in_watt_per_m2(plane: Plane, inputs: SolarGainsInputs) -> np.ndarray:
+    """Return the irradiance on a plane in every timestep, in W/m², exactly 0 where the weather has none.
 
-    Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header).
+    Example: a south wall gets 0 W/m² at night, whatever the sun's angles are then.
 
-    Moved here from ``Building.get_solar_heat_gain_through_windows`` unchanged, the short circuit on
-    a dark timestep included: with no irradiance at all there is no gain, and skipping the pvlib call
-    is what keeps a full year of minutes affordable.
+    Args:
+        plane: the plane's tilt and azimuth.
+        inputs: the calculation's inputs, for the weather series.
+
+    Raises:
+        ValueError: if a gap in the weather makes the irradiance something else than a finite number.
     """
-    solar_heat_gains = 0.0
+    series = [np.asarray(values)[: inputs.timesteps] for values in inputs.weather_series()]
+    _azimuth, direct_normal, diffuse_horizontal, global_horizontal, _extra, _zenith = series
+    is_daylight = (direct_normal != 0) | (diffuse_horizontal != 0) | (global_horizontal != 0)
+    azimuth, direct_normal, diffuse_horizontal, global_horizontal, extra, zenith = (values[is_daylight] for values in series)
+    irradiance_in_watt_per_m2 = np.zeros(inputs.timesteps)
+    irradiance_in_watt_per_m2[is_daylight] = Window.irradiance_on_plane_in_watt_per_m2(
+        *plane,
+        sun_azimuth_in_degrees=azimuth,
+        direct_normal_irradiance_in_watt_per_m2=direct_normal,
+        diffuse_horizontal_irradiance_in_watt_per_m2=diffuse_horizontal,
+        global_horizontal_irradiance_in_watt_per_m2=global_horizontal,
+        direct_normal_irradiance_extra_in_watt_per_m2=extra,
+        apparent_zenith_in_degrees=zenith,
+    )
+    return irradiance_in_watt_per_m2
 
-    if direct_normal_irradiance != 0 or diffuse_horizontal_irradiance != 0 or global_horizontal_irradiance != 0:
-        for window in windows:
-            solar_heat_gain = window.calc_solar_heat_gains(
-                sun_azimuth=azimuth,
-                direct_normal_irradiance=direct_normal_irradiance,
-                diffuse_horizontal_irradiance=diffuse_horizontal_irradiance,
-                global_horizontal_irradiance=global_horizontal_irradiance,
-                direct_normal_irradiance_extra=direct_normal_irradiance_extra,
-                apparent_zenith=apparent_zenith,
-                window_tilt_angle=window.window_tilt_angle,
-                window_azimuth_angle=window.window_azimuth_angle,
-                reduction_factor_with_area=window.reduction_factor_with_area,
-            )
-            solar_heat_gains += solar_heat_gain
-    return solar_heat_gains
+
+def gains_in_watt(shares: Sequence[PlaneShare], irradiance_by_plane: Mapping[Plane, np.ndarray], timesteps: int) -> np.ndarray:
+    """Return the sum of the gains of windows or surfaces in every timestep, in W, added in their order; 0 for none.
+
+    Example: 100 W/m² on a plane with a collecting area of 0.12 m² and 200 W/m² on one with 0.3 m² give 72 W.
+
+    Args:
+        shares: the windows or the surfaces.
+        irradiance_by_plane: the irradiance on each of their planes, in W/m².
+        timesteps: the number of timesteps.
+    """
+    total_in_watt = np.zeros(timesteps)
+    for share in shares:
+        total_in_watt = total_in_watt + irradiance_by_plane[share.plane] * share.collecting_area_in_m2
+    return total_in_watt

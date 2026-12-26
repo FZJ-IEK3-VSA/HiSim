@@ -1,8 +1,8 @@
 # Spec: the building absorbs solar radiation on its walls and roof and radiates heat to the sky
 
-Status: draft (2026-11-26, revised 2026-11-27 after review); nothing is built. The decisions D1 to D13 are all decided
-(decided by the author of the spec, 2026-11-27, 2026-12-02 and 2026-12-09; each carries its date). The work starts now, in parallel to the building
-description spec (Q4). Author: Nicolai Gölz. Epic: hisim-opaque-solar-sky-pleq. Builds on: the TABULA building derivation
+Status: built with the two pull requests of §9; the comparison of every TABULA building on the cluster and the
+measurement with the weather's sky temperature (§6) are still to run. The decisions D1 to D13 are all decided
+(decided by the author of the spec, 2026-11-27, 2026-12-02 and 2026-12-09; each carries its date). Author: Nicolai Gölz. Epic: hisim-opaque-solar-sky-pleq. Builds on: the TABULA building derivation
 of `roadmap/building_description_spec.md` (`hisim/components/building/tabula_derivation.py`, its first pull request) for
 the TABULA rules, and its `BuildingDescription` for the field of D4.
 
@@ -46,7 +46,7 @@ decision interprets.
 | D2 | the values of R_se, h_r (ε), α, Δθ_er, F_r | 11.3.4, 11.3.5, 11.4.6, J.1.4; ISO 6946 6.8, Annex C |
 | D3 | orientation of TABULA walls: four equal quarters | 11.3.2 (I_sol,k needs an orientation) |
 | D4 | the surface list is a quantity of the building description | – |
-| D5 | tilt of a TABULA roof: 45° pitched, 0° flat; F_r by the cosine formula | 11.4.6 |
+| D5 | tilt of a TABULA roof: 35° pitched, 0° flat; F_r by the cosine formula | 11.4.6 |
 | D6 | windows and doors radiate to the sky; doors absorb nothing | 11.3.2, 7.2.2.1 |
 | D7 | shading factors of opaque surfaces; F_r keeps the unshaded value | 11.4.4, 11.4.6 |
 | D8 | elements with b < 1 and elements of unconditioned spaces are excluded | 11.2 (Eq. 42), 11.4.1 |
@@ -109,8 +109,12 @@ quantities and the configuration only, so that spec's TABULA building derivation
 with the first pull request, which builds on that spec's first (decided by the author of the spec, 2026-12-15; Q4, §9).
 
 *Amendment (Noah Pflugradt, 2026-12-26):* a description whose surfaces clearly contradict its wall and roof is refused at
-once (R9 of that spec): more area or conductance than wall and roof have, or an empty list beside a wall that faces the
-outdoor air as a whole. Surfaces of 0 m² state that neither sun nor sky counts.
+once (R9 of that spec). The surfaces are all parts of the wall and the roof, so their areas add up to those of the two
+elements, within a twentieth for rounded values; a list that is too short is refused like one that is too long. A part that
+gets no sun, for example against a neighbouring house, is listed with the shading factor 0. That alone would leave it its sky
+term, because F_sh acts on the sun only (D7), so each surface also states a `sky_view_reduction_factor`, 1 where nothing hides
+the sky and 0 where the surface sees none of it, which multiplies F_r. The derivation states both as 0 for the parts of D8 and
+for the ceiling of D12, and 1 for the sky view of every other surface, so no result of a TABULA building changes.
 
 **D5 — A TABULA pitched roof stands at 45° in four equal quarters, a flat roof is horizontal** (decided by the author of the spec, 2026-11-27).
 TABULA states the pitch through `Code_RoofType` (German rows: TR pitched 415, FR flat 108, UC upper ceiling 39, unknown
@@ -122,6 +126,11 @@ go the same way. The four quarters are D3's rule, so the two unknown orientation
 walls' do. Consequence: four more planes for the producer; F_r = 0.854 is a value neither standard prints (ISO 52016-1
 Tables B.18 and B.30 stop at horizontal and vertical) and is stated as ours; §4.7 shows the horizontal alternative.
 
+*Amendment (Noah Pflugradt, 2026-12-26):* a pitched roof whose slope the row does not state stands at 35°, the mean of the
+houses of the whole catalogue that state one for their solar panels: of the 289 houses with `Code_RoofType` TR, 34 have an
+`Inclination_SolarPotential_1` or `_2` between 0° and 90° (France 14, Norway 13, Germany 4), 34.7° in the mean and 30° in the
+median. F_r is 0.910 there. The roof's area stays the row's, so only the direction to sun and sky changes.
+
 **D6 — Windows and doors radiate to the sky as well; a door absorbs no solar radiation** (decided by the author of the spec, 2026-12-02).
 Eq. 44 subtracts F_r,k · Φ_r,k for every element k, and Φ_r of 11.3.5 is written for a building envelope element,
 not for opaque ones; the NOTE of 7.2.2.1 counts doors in the window part of the network; ISO 52016-1 writes the sky
@@ -129,7 +138,7 @@ term into its window equation (Eq. 123) and treats doors with the windows (6.5.7
 Eq. 45 as computed today; ISO 52016-1 6.5.7.4 sets the solar absorption coefficient of a window, door or curtain
 wall to 0, the absorption being part of g: that is α_k = 0 of §4.2. For an opaque door this is a simplification, a
 door having no g in HiSim: by Eq. 46 the door of the default house would absorb 16 to 33 kWh a year, facing north to
-south (α 0.6, F_sh 0.6), beside the 1549 kWh of §4.7. Consequence: each window radiates at its own tilt (F_r 0.5
+south (α 0.6, F_sh 0.6), beside the 1610 kWh of §4.7. Consequence: each window radiates at its own tilt (F_r 0.5
 vertical, 1 horizontal) with the window U-value; the door is vertical with the door U-value.
 
 *Amendment (decided by the author of the spec, 2026-12-09):* a window radiates with its area per direction, `scaled_window_areas_in_m2` of a TABULA
@@ -290,7 +299,8 @@ For a TABULA row, after the floor-area scaling the transmission uses
 | Surface | Counts when | Area, U-value | Tilt β, azimuth | F_r | F_sh | α_k |
 |---|---|---|---|---|---|---|
 | Wall sub-area `A_Wall_i` | `b_Transmission_Wall_i` = 1 and area > 0 (D8) | scaled sub-area, `U_Actual_Wall_i` | 90°; a quarter each at 180, 90, 0, 270 (D3) | 0.5 | `F_sh_vert` | α |
-| Roof sub-areas `A_Roof_1`, `A_Roof_2` | `b_Transmission_Roof_i` = 1 (D8) and share of D12 > 0 with `Code_RoofType` TR or FR; any other code beside a share > 0, and a roof area without an estimate, is refused by row name (D12) | scaled sub-areas times the share, `U_Actual_Roof_i` | TR: 45°, four quarters (D5); FR: 0°, no azimuth | 0.854 / 1 | `F_sh_hor` | α |
+| Roof sub-areas `A_Roof_1`, `A_Roof_2` | `b_Transmission_Roof_i` = 1 (D8) and share of D12 > 0 with `Code_RoofType` TR or FR; any other code beside a share > 0, and a roof area without an estimate, is refused by row name (D12) | scaled sub-areas times the share, `U_Actual_Roof_i` | TR: 35°, four quarters (D5); FR: 0°, no azimuth | 0.910 / 1 | `F_sh_hor` | α |
+| The rest of wall and roof: sub-areas with b < 1 (D8), the ceiling's share of D12 | area > 0; listed so that the areas add up (D4) | scaled sub-area, its U-value | wall 90° in four quarters, roof 0° | 0 by the sky view | 0 | α |
 | Window per direction | always | `scaled_window_areas_in_m2`, window U-value | 90° at the direction's azimuth; horizontal 0° | 0.5 / 1 | – (its solar part is Eq. 45 as today) | 0 |
 | Door | always | door area, door U-value | 90°, no irradiance needed | 0.5 | – | 0 |
 | Floor | never | | | | | |
@@ -302,7 +312,7 @@ quarters of its own with its own U-value (decided by the author of the spec, 202
 surfaces.
 
 For an explicit building (D4) the list is used as written; each entry is one surface of the table with its own tilt,
-azimuth, shading factor and α_k. The solar windows and the door of the description give the sky term of the last two
+azimuth, shading factor, sky view and α_k. The solar windows and the door of the description give the sky term of the last two
 rows.
 
 ### 4.3 The per-surface terms
@@ -316,7 +326,7 @@ roof surface and 0 for a window or the door; a surface of an explicit building s
 A_sol,k  = α_k · R_se · U_k · A_k                        [m²]   Eq. 46; α_k by D13, 0 for a window or door
 Φ_abs,k  = F_sh,k · A_sol,k · I_k(t)                     [W]    Eq. 44, first term
 Φ_r,k    = R_se · U_k · A_k · h_r · Δθ_er                [W]    Eq. 47, every surface, windows and door included
-Φ_sky,k  = F_r(β_k) · Φ_r,k                              [W]    Eq. 44, second term
+Φ_sky,k  = F_r(β_k) · v_k · Φ_r,k                        [W]    Eq. 44, second term; v_k the sky view of D4, 1 for a window or door
 F_r(β)   = (1 + cos β) / 2                                [–]
 ```
 
@@ -327,29 +337,34 @@ computes the plane irradiance: a pure function of the same weather and of the su
 discipline (`roadmap/cache_service_spec.md` §3.1). The sky term depends on nothing that changes within a run, so it
 is one number computed with the building. The timestep loop gains two additions and no calculation.
 
+*Amendment (Noah Pflugradt, 2026-12-26):* the terms take effect at once for every house. They do not wait for the
+simulation of roller shutters, although a Spanish house shows too much cooling demand without them. Both calculations
+that size a cooling device count the terms as well, so that the device fits the house that is simulated.
+
 | Quantity | Module, function | When | Cached |
 |---|---|---|---|
 | The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_sky_facing_surfaces`, reached through `BuildingDescription.from_tabula`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (decided by the author of the spec, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle with the field of D4) | with the building | – |
 | A_sol,k, Φ_r,k and Φ_sky,k of one surface, F_r(β) | `building/envelope.py`, pure functions of the surface and the configured values | with the building | – |
 | Φ_sky = Σ_k Φ_sky,k = Σ_k F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function of the description's surfaces, solar windows, window and door; called by `BuildingModelParameters.set_constants`, for a TABULA and an explicit building alike | with the building | – |
-| I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py`: the plane irradiance now inside `window.Window.calc_solar_heat_gains`, computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |
-| Φ_opaque(t) = Σ_k F_sh,k · A_sol,k · I_k(t) | `building/solar_gains.py`, `produce_solar_gains`: second column `solar_gain_through_opaque_elements` beside `solar_gain_through_windows`; the surfaces, each with its α_k, and R_se are key material of `SolarGainsInputs`; a surface with α_k = 0 is skipped | before the first timestep | yes, in the same entry as the window gains |
-| Φ_sol(t) = Φ_windows(t) + Φ_opaque(t) − Φ_sky | `building/building.py`, `i_simulate`, in place of today's `solar_heat_gain_through_windows[timestep]` | every timestep | – |
-| The node split C.2 and C.3, the Crank–Nicolson step, the theoretical demand C.4, the losses of the energy balance | the unchanged functions of `building.py`, called with Φ_sol instead of the window gain | every timestep | – |
+| I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py` with `window.Window.irradiance_on_plane_in_watt_per_m2`, which replaces the window's own `calc_solar_heat_gains`: computed once per plane, for the whole run at a time, and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | in the preparation phase, before the devices are sized | yes |
+| Φ_opaque(t) = Σ_k F_sh,k · A_sol,k · I_k(t) | `building/solar_gains.py`, `produce_solar_gains`: second column `solar_gain_through_opaque_elements` beside `solar_gain_through_windows`; each surface's plane and shaded collecting area F_sh,k · A_sol,k, computed with the building by `envelope.py` (`BuildingModelParameters.opaque_surface_geometries`), are key material of `SolarGainsInputs`, so a changed surface, α_k, R_se or arithmetic moves the key through that number (decided by the author of the spec, 2026-12-15); a surface with F_sh,k · A_sol,k = 0 (α_k = 0) is skipped | in the preparation phase (`SolarGainsStep` of `building/preparation.py`), before the devices are sized | yes, in the same entry as the window gains |
+| Φ_sol(t) = Φ_windows(t) + Φ_opaque(t) − Φ_sky | `building/rc_network.py`, `BuildingRcNetwork.net_solar_heat_gains_in_watt`, called by `Building.i_simulate` and by the design cooling load | every timestep | – |
+| The design cooling load that sizes an air conditioner | `building/design_cooling_load.py`, for RenoVisor through `renovisor/cooling_load.py`: the same Φ_sol over an hourly year | when the device is sized | – |
+| The node split C.2 and C.3, the Crank–Nicolson step, the theoretical demand C.4, the losses of the energy balance | the unchanged functions of `building/rc_network.py`, called with Φ_sol instead of the window gain | every timestep | – |
 
-The producer's shortcut for a dark timestep (no irradiance, no pvlib call) applies to both columns; Φ_sky needs no
-timestep. The sharing of planes is new: today each window is one pvlib call per daylight timestep, and with four wall
-planes that coincide with the window planes and up to four roof planes the producer evaluates at most nine planes
-instead of up to thirteen surfaces. The layering rule of `solar_gains.py` (no component, no simulator, no repository)
-holds; `envelope.py` joins its import closure as `window.py` does, so an edit to the surface arithmetic moves the
-cache key.
+A dark timestep (no irradiance) is 0 in both columns; Φ_sky needs no timestep. With four wall planes that coincide with
+the window planes and up to four roof planes the producer evaluates at most nine planes instead of up to thirteen
+surfaces. It calls pvlib once per plane with the whole run's series, 0.1 s for a year of minutes, because every change of a
+U-value needs new series. The layering rule of `solar_gains.py` (no component, no simulator, no repository)
+holds and its import closure stays as it is: `envelope.py` cannot join it, because it imports the building description
+and with it the building package (decided by the author of the spec, 2026-12-15).
 
 ### 4.5 How Φ_sol enters the network and the energy balance
 
 C.1 to C.3 split Φ_int and Φ_sol onto the nodes: Φ_ia = 0.5 · Φ_int to the air, Φ_m = (A_m / A_t) · (0.5 · Φ_int +
 Φ_sol) to the mass, Φ_st = (1 − A_m / A_t − H_tr,w / (9.1 · A_t)) · (0.5 · Φ_int + Φ_sol) to the surface, and the
 remainder H_tr,w / (9.1 · A_t) reaches no node (`GainsLostThroughWindowsInWatt`). With the new Φ_sol nothing changes
-in these expressions (`Building.calc_internal_heat_flows_from_internal_gains_and_solar_gains`); at night the two
+in these expressions (`BuildingRcNetwork.calc_internal_heat_flows_from_internal_gains_and_solar_gains`); at night the two
 inner nodes receive a negative input. The heated zone's balance (`Building.heat_losses_to_outside_in_watt`,
 `tests/test_building_energy_ports.py`) reads
 
@@ -368,16 +383,18 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
   `opaque_solar_absorptance: float = 0.6` (α), `sky_temperature_difference_in_kelvin: float = 11.0` (Δθ_er, D11),
   `external_surface_resistance_in_m2_kelvin_per_watt: float = 0.04` (R_se) and
   `external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = 4.5` (h_r). Each is refused unless
-  finite and ≥ 0, the absorptance also unless ≤ 1, and R_se unless R_se · U_k ≤ 1 for every surface, the inward share
-  of §4.1 being no more than the whole. All four act on a TABULA building and on an explicit one; the absorptance is
+  finite and ≥ 0, the absorptance also unless ≤ 1, and R_se unless R_se · U_k ≤ 1 for every surface, the windows and the
+  door included, the inward share of §4.1 being no more than the whole. All four act on a TABULA building and on an explicit one; the absorptance is
   the default of every surface that states none (D13).
 - `BuildingDescription.sky_facing_surfaces` (D4): a tuple of surfaces, mandatory, may be empty; each with
   `area_in_m2`, `u_value_in_watt_per_m2_per_kelvin`, `tilt_angle_in_degrees` (0 to 90), `azimuth_angle_in_degrees`
-  (`null` exactly at tilt 0), `external_shading_reduction_factor` (0 to 1) and `solar_absorptance` (0 to 1, or `null`
+  (`null` exactly at tilt 0), `external_shading_reduction_factor` (0 to 1), `sky_view_reduction_factor` (0 to 1) and `solar_absorptance` (0 to 1, or `null`
   for the building's α, D13), validated like the windows of that spec.
 - Outputs of `Building`: `SolarGainThroughOpaqueElementsInWatt` (energy port `CONSUMPTION`, `SOLAR`, environment
   `SOLAR`, like the window gain) and `SkyRadiationLossInWatt` (energy port `LOSS`, `ROOM_HEAT`; positive, a loss of
-  room heat, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI.
+  room heat, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI. The two new
+  outputs get a KPI each beside it, the absorbed radiation and the sky loss of the year in kWh, which the comparison
+  of §6 reads, and `TotalThermalPowerToResidence` adds the net Φ_sol, what enters the network (decided by the author of the spec, 2026-12-15).
 - α = 0 makes the second column zero and Δθ_er = 0 the sky term zero; Φ_sol = Φ_windows + 0.0 − 0.0 is bit-identical
   to today's gain, so a run with both reproduces today's results exactly.
 
@@ -385,31 +402,30 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
 
 `DE.N.SFH.05.Gen.ReEx.001.002`, scaling factor 1, Aachen 1995–2012 (`aachen_center.dat`). The annual plane
 irradiances are pvlib's isotropic sums of that file: horizontal 1067 kWh/m²; vertical S 840, E 650, N 418, W 688;
-45° S 1174, E 934, N 663, W 962. 1.98 W per W/K is R_se · h_r · Δθ_er = 0.04 · 4.5 · 11; 0.024 is α · R_se.
+35° S 1188, E 976, N 748, W 1001. 1.98 W per W/K is R_se · h_r · Δθ_er = 0.04 · 4.5 · 11; 0.024 is α · R_se.
 
 | Surface | U · A (W/K) | Rule | Φ_sky,k = F_r · Φ_r (W) | F_sh · A_sol (m²) | Absorbed per year (kWh) |
 |---|---|---|---|---|---|
 | Wall 1: 141.2 m², U 0.234, b 1 | 33.0 | four quarters at 90° | 0.5 · 1.98 · 33.0 = 32.7 | 0.119 per quarter (α 0.6, F_sh 0.6) | 0.119 · 2597 = 309 |
 | Wall 2: 8.7 m², U 0.213, b 0 | – | excluded (D8) | 0 | 0 | 0 |
-| Roof: 168.9 m², U 0.41, TR, share 1 | 69.2 | 45°, four quarters (D5) | 0.854 · 1.98 · 69.2 = 117.0 | 0.332 per quarter (F_sh 0.8) | 0.332 · 3732 = 1240 |
+| Roof: 168.9 m², U 0.41, TR, share 1 | 69.2 | 35°, four quarters (D5) | 0.910 · 1.98 · 69.2 = 124.7 | 0.332 per quarter (F_sh 0.8) | 0.332 · 3913 = 1301 |
 | the same roof horizontal (Q3) | 69.2 | 0° | 1 · 1.98 · 69.2 = 137.1 | 1.330 | 1.330 · 1067 = 1418 |
 | Windows: 25.0 m² per direction (S 6.3, E 5.7, N 4.1, W 8.9), U 1.3 | 32.5 | vertical | 0.5 · 1.98 · 32.5 = 32.2 | – | – |
 | Door: 2.1 m², U 1.3 | 2.7 | vertical | 2.7 | – | – |
 | Floor: 115.8 m² | – | never | 0 | 0 | 0 |
-| **Sum, roof at 45°** | | | **184.6 W = 1617 kWh/a** | | **1549** |
+| **Sum, roof at 35°** | | | **192.3 W = 1685 kWh/a** | | **1610** |
 | Sum, roof horizontal | | | 204.7 W = 1793 kWh/a | | 1727 |
 
-Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022 W/m² 340 W, the horizontal roof under
+Peaks: a wall quarter under 836 W/m² gains 99 W, a 35° roof quarter under 1040 W/m² 346 W, the horizontal roof under
 916 W/m² 1218 W.
 
 ## 5. What changes and what does not
 
 - **Results:** every building moves, because every TABULA row has exposed walls. The sky term raises the heating
   demand in every hour of the heating season; the absorbed radiation lowers it in sunny hours and raises the indoor
-  temperature and the cooling demand in summer. The default house gets about 185 W of sky loss and 1.5 MWh/a of
-  absorbed radiation (§4.7); the KPI deltas of the twins and of every TABULA building are measured when the change is
-  built (§6, §7). 60 s results are not bit-identical; with α = 0 and Δθ_er = 0 they are.
-- **Public interfaces:** two outputs and four configuration fields on `BuildingConfig`, one field on
+  temperature and the cooling demand in summer. The default house gets about 192 W of sky loss and 1.6 MWh/a of
+  absorbed radiation (§4.7); §7 holds the first yearly results. 60 s results are not bit-identical; with α = 0 and Δθ_er = 0 they are.
+- **Public interfaces:** two outputs with a KPI each and four configuration fields on `BuildingConfig`, one field on
   `BuildingDescription` (D4), one more column of the TABULA row read (`F_sh_hor`, D7), a second column in the
   solar-gains cache entry, a new module `building/envelope.py`. Nothing is renamed. RenoVisor gets the heads-up for
   a result change (`system_docs/results_and_interfaces.md` §2, step 5); the building's report (`Building.__str__`)
@@ -425,7 +441,12 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
   orientation, an air-to-air U-value and the α of the case (0.1, 0.6 or 0.9 in the ASHRAE 140 series), and the
   suite's irradiance per orientation feeds the surfaces as it feeds the windows.
 - **Unchanged:** the window optics and their gain, the conductances including the thermal bridges (D9), the thermal
-  mass, the weather producer (D11), the node split and the solver.
+  mass, the weather producer (D11), the node split and the solver. The design heat load
+  (`BuildingModelParameters.get_max_thermal_building_demand`) stays transmission plus ventilation as in EN 12831,
+  without Φ_sky (decided by the author of the spec, 2026-12-15), so every heat generator and heating curve sized from it is unchanged. An air conditioner sized from the design cooling
+  load gets larger (§7). The sized
+  generators meet the sky loss from their margin, and the heat-pump household's heating-season underheating at 900 s
+  rises from 1.25 h to 1.75 h.
 
 ## 6. Verification
 
@@ -444,9 +465,9 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 - The quarter rule: the four wall quarters sum to Σ U_i · A_i of the exposed sub-areas, the roof quarters to the
   roof's share.
 - The producer: the second column is zero in a dark timestep; a surface on a window's plane uses the window's
-  irradiance (one evaluation per plane, asserted by a counting fake); the cache key moves when a surface, α, R_se or
-  the surface arithmetic changes and stays when the building's name changes; the layering closure of
-  `tests/test_building_solar_gains_producer.py` lists `envelope.py`.
+  irradiance (one evaluation per plane, asserted by a counting fake); the cache key moves when a surface's plane or
+  F_sh · A_sol changes, α and R_se reach F_sh · A_sol and the building's name does not; the layering closure of
+  `tests/test_building_solar_gains_producer.py` stays without `envelope.py`.
 - With α = 0 and Δθ_er = 0 the one-day snapshot (`tests/test_building_one_day_snapshot.py`) and a household twin
   reproduce today's results bit for bit.
 - The heated zone's energy balance closes with the two new ports in every step (`tests/test_building_energy_ports.py`,
@@ -475,11 +496,26 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 
 ## 7. Measured results
 
-None yet. To be reported here when built: the KPI deltas of the household twins (heating demand, cooling demand,
-hours above the cooling set point) at 60 s and 15 min; the ASHRAE 140 base cases and the in-depth cases with
-α 0.1 and 0.9 of the verification suite before and after, against their reference ranges; the comparison of every
-TABULA building before and after as the distribution of each change over the catalogue, with the table per code
-attached to the pull request; and the runs with the weather's sky temperature against the constant (§6).
+Whole years at 900 s, the commit before the second pull request against its head (2026-12-26). The first three houses are
+the gas-boiler household with another building and weather and without cooling; there the cooling demand is the theoretical one
+that would hold 25 °C. The fourth is the air-conditioned household with its fixed unit at 24 °C; a run at 60 s gives the same
+changes to within a percent.
+
+| House | Weather | Heat delivered (kWh) | Cooling demand (kWh) | Degree hours above 26 °C | Absorbed / to the sky (kWh) |
+|---|---|---|---|---|---|
+| Default German house, DE.N.SFH.05…001.002 | Aachen | 10 915 → 11 279 (+3.3 %) | 1 990 → 2 558 (+29 %) | 1 137 → 1 529 | 1 610 / 1 685 |
+| Irish detached house as built, IE.N.SFH.06…001.001 | Dublin | 23 174 → 23 806 (+2.7 %) | 10 → 16 | 1 → 2 | 1 608 / 2 374 |
+| Dutch terraced house as built, NL.N.TH.04…001.001 | Amsterdam | 9 150 → 9 500 (+3.8 %) | 2 357 → 2 515 (+6.7 %) | 1 299 → 1 395 | 689 / 1 033 |
+| Air-conditioned house, ES.ME.SFH.04…001.003 | Seville | 5 917 → 5 789 (−2.2 %) | delivered 5 671 → 6 262 (+10 %), theoretical 5 392 → 6 496 (+20 %) | 3 → 29 | 2 921 / 1 892 |
+
+The design cooling load at 25 °C, which sizes an air conditioner: 0 W before and after for a detached house as built in Dublin,
+3 430 → 3 887 W for a terraced house as built in Amsterdam, 3 240 → 4 087 W for a detached one in Aachen, 2 781 → 4 566 W in
+Barcelona and 1 723 → 2 085 W there after a refurbishment. Badly insulated roofs gain most.
+
+Still to be reported here: the ASHRAE 140 base cases and the in-depth cases with α 0.1 and 0.9 of the verification suite
+before and after, against their reference ranges; the comparison of every TABULA building before and after as the
+distribution of each change over the catalogue, with the table per code attached to the pull request; and the runs with the
+weather's sky temperature against the constant (§6).
 
 ## 8. Open questions
 
@@ -489,7 +525,7 @@ Q1 to Q4 are decided; nothing is open.
 - **Q2. The value set.** *Decided (by the author of the spec, 2026-11-27):* ISO 13790 with the R_se and ε of ISO 6946, D2: R_se 0.04 m²K/W,
   h_r 4.5 W/(m²K). The set of ISO 52016-1 Table 25, R_se 0.0414 m²K/W and h_r 4.14 W/(m²K), is ruled out by
   h_r = 4.5.
-- **Q3. The tilt of a TABULA pitched roof.** *Decided (by the author of the spec, 2026-11-27):* 45° in four quarters, D5.
+- **Q3. The tilt of a TABULA pitched roof.** *Decided (by the author of the spec, 2026-11-27):* 45° in four quarters, D5; since its amendment 35°.
 - **Q4. The build order against the building description spec.** *Decided (by the author of the spec, 2026-11-27):* the work starts
   now, in parallel; D4 and §9.
 
@@ -509,5 +545,5 @@ code to the package.
 | Bead | Content | PR |
 |---|---|---|
 | hisim-opaque-solar-sky-pleq.1 (P2) | the first pull request: `envelope.py` with its tests; `sky_facing_surfaces` on `BuildingDescription` (D4), derived by the TABULA building derivation, with tests on named rows and the refusals (§6); the sky term in the model parameters; the report lines; the golden's regeneration (the sky term, the 21 refusals); the explicit building specification's examples and records with the field | – |
-| hisim-opaque-solar-sky-pleq.2 (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
+| hisim-opaque-solar-sky-pleq.2 (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports with their KPIs; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
 | hisim-opaque-solar-sky-pleq.4 (P2) | the measurement with the weather's sky temperature against the constant (§6): the measurement script with its tests, the runs and their numbers in §7; after the second pull request | – |

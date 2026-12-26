@@ -10,8 +10,9 @@ Symbols: α the solar absorptance, R_se the external surface resistance, U and A
 external radiative heat transfer coefficient, Δθ_er the difference between the outdoor air and the apparent sky
 temperature, β the tilt, F_sh the shading reduction factor for external obstacles, I the irradiance on the plane.
 
-Every function is pure: it reads the surfaces and the parameters and nothing else, so the solar-gains producer can take
-this module into its cache key as it takes ``window.py``.
+Every function is pure: it reads the surfaces and the parameters and nothing else. The solar-gains producer does not
+import this module, which imports the building description and with it the building package; the building passes each
+surface's F_sh · A_sol to it as a number.
 """
 
 import math
@@ -116,7 +117,7 @@ def building_sky_radiation_loss_in_watt(
 ) -> float:
     """Return the building's sky term Φ_sky = Σ_k F_r,k · Φ_r,k over its sky-facing surfaces, windows and door, in W.
 
-    Each surface radiates at its own tilt with its own U-value. Each solar window radiates with its own area and tilt
+    Each surface radiates at its own tilt with its own U-value, reduced by what hides the sky from it. Each solar window radiates with its own area and tilt
     and the window element's U-value: the area per direction, not the window element's area. The door radiates
     vertically with its own area and U-value.
 
@@ -131,7 +132,8 @@ def building_sky_radiation_loss_in_watt(
         The heat the building loses to the sky, positive and constant over the run.
     """
     surfaces_loss = left_associated_float_sum(
-        sky_radiation_loss_in_watt(surface.area_in_m2, surface.u_value_in_watt_per_m2_per_kelvin, surface.tilt_angle_in_degrees, parameters)
+        surface.sky_view_reduction_factor
+        * sky_radiation_loss_in_watt(surface.area_in_m2, surface.u_value_in_watt_per_m2_per_kelvin, surface.tilt_angle_in_degrees, parameters)
         for surface in surfaces
     )
     windows_loss = left_associated_float_sum(

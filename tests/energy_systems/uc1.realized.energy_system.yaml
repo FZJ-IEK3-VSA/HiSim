@@ -107,48 +107,84 @@ components:
             tilt_angle_in_degrees: 90.0
             azimuth_angle_in_degrees: 180.0
             external_shading_reduction_factor: 0.6
+            sky_view_reduction_factor: 1.0
             solar_absorptance: null
           - area_in_m2: 35.3
             u_value_in_watt_per_m2_per_kelvin: 0.234
             tilt_angle_in_degrees: 90.0
             azimuth_angle_in_degrees: 90.0
             external_shading_reduction_factor: 0.6
+            sky_view_reduction_factor: 1.0
             solar_absorptance: null
           - area_in_m2: 35.3
             u_value_in_watt_per_m2_per_kelvin: 0.234
             tilt_angle_in_degrees: 90.0
             azimuth_angle_in_degrees: 0.0
             external_shading_reduction_factor: 0.6
+            sky_view_reduction_factor: 1.0
             solar_absorptance: null
           - area_in_m2: 35.3
             u_value_in_watt_per_m2_per_kelvin: 0.234
             tilt_angle_in_degrees: 90.0
             azimuth_angle_in_degrees: 270.0
             external_shading_reduction_factor: 0.6
+            sky_view_reduction_factor: 1.0
             solar_absorptance: null
           - area_in_m2: 42.225
             u_value_in_watt_per_m2_per_kelvin: 0.41
-            tilt_angle_in_degrees: 45.0
+            tilt_angle_in_degrees: 35.0
             azimuth_angle_in_degrees: 180.0
             external_shading_reduction_factor: 0.8
+            sky_view_reduction_factor: 1.0
             solar_absorptance: null
           - area_in_m2: 42.225
             u_value_in_watt_per_m2_per_kelvin: 0.41
-            tilt_angle_in_degrees: 45.0
+            tilt_angle_in_degrees: 35.0
             azimuth_angle_in_degrees: 90.0
             external_shading_reduction_factor: 0.8
+            sky_view_reduction_factor: 1.0
             solar_absorptance: null
           - area_in_m2: 42.225
             u_value_in_watt_per_m2_per_kelvin: 0.41
-            tilt_angle_in_degrees: 45.0
+            tilt_angle_in_degrees: 35.0
             azimuth_angle_in_degrees: 0.0
             external_shading_reduction_factor: 0.8
+            sky_view_reduction_factor: 1.0
             solar_absorptance: null
           - area_in_m2: 42.225
             u_value_in_watt_per_m2_per_kelvin: 0.41
-            tilt_angle_in_degrees: 45.0
+            tilt_angle_in_degrees: 35.0
             azimuth_angle_in_degrees: 270.0
             external_shading_reduction_factor: 0.8
+            sky_view_reduction_factor: 1.0
+            solar_absorptance: null
+          - area_in_m2: 2.175
+            u_value_in_watt_per_m2_per_kelvin: 0.213
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 180.0
+            external_shading_reduction_factor: 0.0
+            sky_view_reduction_factor: 0.0
+            solar_absorptance: null
+          - area_in_m2: 2.175
+            u_value_in_watt_per_m2_per_kelvin: 0.213
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 90.0
+            external_shading_reduction_factor: 0.0
+            sky_view_reduction_factor: 0.0
+            solar_absorptance: null
+          - area_in_m2: 2.175
+            u_value_in_watt_per_m2_per_kelvin: 0.213
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 0.0
+            external_shading_reduction_factor: 0.0
+            sky_view_reduction_factor: 0.0
+            solar_absorptance: null
+          - area_in_m2: 2.175
+            u_value_in_watt_per_m2_per_kelvin: 0.213
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 270.0
+            external_shading_reduction_factor: 0.0
+            sky_view_reduction_factor: 0.0
             solar_absorptance: null
         use_air_change_rate_per_hour: 0.4
         infiltration_air_change_rate_per_hour: 0.2
@@ -180,6 +216,10 @@ components:
       both_set_points_every_step: false
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
       technical_room_location: UNHEATED_SPACE # sized from self.building_code=DE.N.SFH.05.Gen.ReEx.001.002
+      opaque_solar_absorptance: 0.6
+      sky_temperature_difference_in_kelvin: 11.0
+      external_surface_resistance_in_m2_kelvin_per_watt: 0.04
+      external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: 4.5
     inputs:
       - weather
       - room_thermostat

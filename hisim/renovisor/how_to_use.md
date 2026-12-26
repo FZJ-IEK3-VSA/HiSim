@@ -629,7 +629,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
   house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
   7.1 kW, above that to the next 0.5 kW up to 50 kW, with an efficiency of 3.75 at 35 °C. Example: a Dutch terraced house of 110 m2 as
-  built needs 3430 W at 25 °C and gets 3.5 kW. A planned unit is sized for the house after the package, one the house has
+  built needs 3887 W at 25 °C and gets 5.0 kW. A planned unit is sized for the house after the package, one the house has
   already for the house before it. The price is that of the
   simulated component, its type and its size, in the house before the package as in the one after it. A unit without a
   type is a split unit in both. A

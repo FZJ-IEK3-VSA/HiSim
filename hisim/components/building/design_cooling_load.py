@@ -20,12 +20,14 @@ class CoolingLoadYear:
 
     Args:
         temperature_outside_in_celsius: The outside temperature.
-        solar_gains_in_watt: The heat the sun brings in through all windows.
+        solar_gains_through_windows_in_watt: The heat the sun brings in through all windows.
+        solar_gains_through_opaque_elements_in_watt: The solar radiation the walls and the roof absorb and pass inside.
         is_heating_season: Whether the hour belongs to the heating season, in which nothing is cooled.
     """
 
     temperature_outside_in_celsius: np.ndarray
-    solar_gains_in_watt: np.ndarray
+    solar_gains_through_windows_in_watt: np.ndarray
+    solar_gains_through_opaque_elements_in_watt: np.ndarray
     is_heating_season: np.ndarray
 
 
@@ -74,7 +76,7 @@ class DesignCoolingLoad(BuildingRcNetwork):
 
         The days are ranked by their load, not by the outside temperature: a cooler day with more sun can need more cooling.
         Days in the heating season count as days without a load. Example: a Dutch terraced house of 110 m2 as built needs
-        3430 W at 25 °C, and a detached house in Dublin as built 0 W, because it never gets that warm.
+        3887 W at 25 °C, and a detached house in Dublin as built 0 W, because it never gets that warm.
 
         Args:
             model_parameters: The house.
@@ -100,7 +102,8 @@ class DesignCoolingLoad(BuildingRcNetwork):
     def hourly_load_in_watt(self, year: CoolingLoadYear, internal_gains_in_watt: float, set_point_in_celsius: float) -> np.ndarray:
         """Return the cooling power that keeps the room at the set point in every hour, in W, 0 where it stays below.
 
-        The room is held on days of the heating season too. Otherwise the first hour after such a day would cool down a house
+        The sun's heat is that of the simulated building: through the windows, the walls and the roof, less the heat the
+        envelope radiates to the sky. The room is held on days of the heating season too. Otherwise the first hour after such a day would cool down a house
         that warmed up for days, and that one hour would size the unit.
 
         Args:
@@ -112,8 +115,14 @@ class DesignCoolingLoad(BuildingRcNetwork):
         rise_in_kelvin_per_watt = self.indoor_air_response_in_kelvin_per_watt(ventilation_in_watt_per_kelvin)
         mass_temperature_in_celsius = set_point_in_celsius
         load_in_watt = np.zeros(len(year.temperature_outside_in_celsius))
-        hours = zip(year.temperature_outside_in_celsius.tolist(), year.solar_gains_in_watt.tolist(), strict=True)
-        for hour, (temperature_outside_in_celsius, solar_gains_in_watt) in enumerate(hours):
+        hours = zip(
+            year.temperature_outside_in_celsius.tolist(),
+            year.solar_gains_through_windows_in_watt.tolist(),
+            year.solar_gains_through_opaque_elements_in_watt.tolist(),
+            strict=True,
+        )
+        for hour, (temperature_outside_in_celsius, through_windows_in_watt, through_opaque_elements_in_watt) in enumerate(hours):
+            solar_gains_in_watt = self.net_solar_heat_gains_in_watt(through_windows_in_watt, through_opaque_elements_in_watt)
             state = (internal_gains_in_watt, solar_gains_in_watt, temperature_outside_in_celsius, mass_temperature_in_celsius)
             step = self.calc_crank_nicolson(*state, 0.0, ventilation_in_watt_per_kelvin)
             if step[self.AIR] > set_point_in_celsius:

@@ -396,9 +396,12 @@ class SkyFacingSurfaceDescription:
     sky term follows from :attr:`BuildingDescription.solar_windows`, the window element and the door, and they absorb
     nothing. A horizontal surface (tilt 0) has no azimuth and states ``None``; a tilted one states its azimuth.
 
+    A part of the wall or the roof without sun and sky is a surface too, with both reduction factors 0: a wall against a
+    neighbouring house or an unheated space, or the ceiling under an unheated attic.
+
     Example: a south quarter of the walls of the default German single-family home is ``area_in_m2=35.3,
     u_value_in_watt_per_m2_per_kelvin=0.234, tilt_angle_in_degrees=90, azimuth_angle_in_degrees=180,
-    external_shading_reduction_factor=0.6, solar_absorptance=None``.
+    external_shading_reduction_factor=0.6, sky_view_reduction_factor=1, solar_absorptance=None``.
     """
 
     #: The surface's area, in m².
@@ -409,8 +412,12 @@ class SkyFacingSurfaceDescription:
     tilt_angle_in_degrees: float
     #: The azimuth in degrees, 180 being south; ``None`` exactly when the tilt is 0.
     azimuth_angle_in_degrees: Optional[float]
-    #: The shading reduction factor for external obstacles F_sh,ob of ISO 13790 11.4.4, dimensionless; 1 means none.
+    #: The shading reduction factor for external obstacles F_sh,ob of ISO 13790 11.4.4, dimensionless; 1 means none, 0
+    #: that no sun reaches the surface. It acts on the sun only.
     external_shading_reduction_factor: float
+    #: The share of the radiation to the sky that obstacles leave to a surface of this tilt, dimensionless; 1 means that
+    #: nothing hides the sky, 0 that the surface sees none of it. It multiplies the form factor F_r of ISO 13790 11.4.6.
+    sky_view_reduction_factor: float
     #: The solar absorptance α of the outer surface, dimensionless; ``None`` for the building's.
     solar_absorptance: Optional[float]
 
@@ -422,6 +429,7 @@ class SkyFacingSurfaceDescription:
             "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
             "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
             "external_shading_reduction_factor": Ranges.UNIT_INTERVAL,
+            "sky_view_reduction_factor": Ranges.UNIT_INTERVAL,
         }
     )
 
@@ -471,7 +479,8 @@ class BuildingDescription:
     and A_tot are the thermal capacity, the effective mass area and the total internal surface area of ISO 13790.
 
     Example: the TABULA row ``DE.N.SFH.05.Gen.ReEx.001.002`` at 121.2 m² gives a description with five solar windows
-    (south, east, north, west, horizontal), eight sky-facing surfaces (four wall and four roof quarters) and the source
+    (south, east, north, west, horizontal), twelve sky-facing surfaces (four quarters each of the
+    outer wall, the roof and the wall against an unheated space) and the source
     ``TABULA DE.N.SFH.05.Gen.ReEx.001.002, heat capacity class medium, absolute_conditioned_floor_area_in_m2 = 121.2``.
     """
 
@@ -492,8 +501,7 @@ class BuildingDescription:
     door: ElementDescription
     #: The windows that receive solar gains, possibly none. Their areas need not add up to the window element's area.
     solar_windows: Tuple[WindowDescription, ...]
-    #: The wall and roof planes that absorb solar radiation and radiate heat to the sky, possibly none; the windows
-    #: and the door are none of them.
+    #: All planes of the wall and the roof, those without sun and sky included; the windows and the door are none of them.
     sky_facing_surfaces: Tuple[SkyFacingSurfaceDescription, ...]
     #: The air change rate of use, in 1/h.
     use_air_change_rate_per_hour: float
@@ -530,10 +538,12 @@ class BuildingDescription:
     #: columns of a TABULA row and differ there by a factor of 2 at most (the Swedish rows), so only more than that is
     #: a mistake.
     MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA: ClassVar[float] = 2.5
-    #: How many times the area and the conductance U · A of the wall and the roof together the sky-facing surfaces may have.
-    #: They are parts of the wall and the roof, so in every TABULA row the factor is 1 at most; a tenth more leaves room for
-    #: rounded values.
-    MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF: ClassVar[float] = 1.1
+    #: How many times the area of the wall and the roof together the sky-facing surfaces may have. They are all parts of the
+    #: wall and the roof, so in every TABULA row the factor is 1; a twentieth less or more leaves room for rounded areas.
+    SKY_FACING_AREA_PER_WALL_AND_ROOF_AREA: ClassVar[Range] = Range(0.95, 1.05)
+    #: How many times the conductance U · A of the wall and the roof together the sky-facing surfaces may have. In every
+    #: TABULA row the factor is 1; a tenth more leaves room for rounded U-values.
+    MAXIMUM_SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE: ClassVar[float] = 1.1
     #: The room heights an air volume per floor area can mean, in m: lower than 1.8 m nobody can stand in, and above 6 m
     #: is no home. Every TABULA row has 2.5 m.
     ROOM_HEIGHTS_IN_M: ClassVar[Range] = Range(1.8, 6.0)
@@ -600,10 +610,10 @@ class BuildingDescription:
         a word. A house that really gets none states its windows with 0 m², as the Norwegian rows of TABULA do, which name no
         orientation.
 
-        The sky-facing surfaces are the parts of the wall and the roof that see sun and sky. They may be less, because a roof
-        element can be the ceiling under an attic, but not more. An empty list beside a wall that faces the outdoor air
-        as a whole (adjustment factor 1) is refused like an empty list of windows; surfaces of 0 m² state that neither sun
-        nor sky counts.
+        The sky-facing surfaces are all parts of the wall and the roof, so their areas add up to those of the two elements. A
+        list that is too short is refused as well as one that is too long, because the house would lose sun and sky without
+        a word. For example, 100 m² of roof alone beside 150 m² of wall is refused. A part that gets neither, such as a wall
+        against a neighbouring house, is listed with the reduction factors 0.
 
         Args:
             building: The name of the building, for the message.
@@ -611,10 +621,10 @@ class BuildingDescription:
         Raises:
             ValueError: If solar windows have an area and the window element has none, the window element has an area
                 and no solar window is stated, the solar windows are much larger than the window element
-                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), no sky-facing surface is stated beside a wall that faces
-                the outdoor air, the surfaces have more area or conductance than the wall and the roof
-                (:attr:`MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF`), or the air volume over the floor area is no room
-                height (:attr:`ROOM_HEIGHTS_IN_M`). The message names both values.
+                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), the sky-facing surfaces have less or more area than the
+                wall and the roof (:attr:`SKY_FACING_AREA_PER_WALL_AND_ROOF_AREA`) or more conductance
+                (:attr:`MAXIMUM_SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE`), or the air volume over the floor area
+                is no room height (:attr:`ROOM_HEIGHTS_IN_M`). The message names both values.
         """
         start = f"The description of the building {building!r} contradicts itself:"
         window_area_in_m2 = self.window.area_in_m2
@@ -630,28 +640,25 @@ class BuildingDescription:
                 f"{window_area_in_m2:g}. Both state the windows of the same house, so the sum may be at most "
                 f"{self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA:g} times as large."
             )
-        if self.wall.area_in_m2 > 0 and self.wall.adjustment_factor == 1 and not self.sky_facing_surfaces:
-            raise ValueError(
-                f"{start} wall.area_in_m2 is {self.wall.area_in_m2:g} with the adjustment_factor 1, so the wall faces the outdoor "
-                "air, but sky_facing_surfaces is empty. State the walls and the roof by orientation; surfaces that get neither "
-                "sun nor sky have 0 m2 there."
-            )
         elements, surfaces = (self.wall, self.roof), self.sky_facing_surfaces
-        for quantity, unit, of_elements, of_surfaces in (
-            ("areas", "m2", sum(element.area_in_m2 for element in elements), sum(surface.area_in_m2 for surface in surfaces)),
-            (
-                "conductances (area times U-value)",
-                "W/K",
-                sum(element.area_in_m2 * element.u_value_in_watt_per_m2_per_kelvin for element in elements),
-                sum(surface.area_in_m2 * surface.u_value_in_watt_per_m2_per_kelvin for surface in surfaces),
-            ),
-        ):
-            if of_surfaces > self.MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF * of_elements:
-                raise ValueError(
-                    f"{start} the {quantity} of sky_facing_surfaces add up to {of_surfaces:g} {unit}, but those of wall and roof "
-                    f"to {of_elements:g} {unit}. The surfaces are parts of the wall and the roof, so the sum may be at most "
-                    f"{self.MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF:g} times as large."
-                )
+        element_area_in_m2 = sum(element.area_in_m2 for element in elements)
+        surface_area_in_m2 = sum(surface.area_in_m2 for surface in surfaces)
+        least, most = self.SKY_FACING_AREA_PER_WALL_AND_ROOF_AREA.minimum, self.SKY_FACING_AREA_PER_WALL_AND_ROOF_AREA.maximum
+        if not least * element_area_in_m2 <= surface_area_in_m2 <= most * element_area_in_m2:
+            raise ValueError(
+                f"{start} the areas of sky_facing_surfaces add up to {surface_area_in_m2:g} m2, but those of wall and roof to "
+                f"{element_area_in_m2:g} m2. The surfaces are all parts of the wall and the roof, so the sum must be {least:g} to "
+                f"{most:g} times as large. A part without sun and sky, such as a wall against a neighbouring house, is listed with "
+                "external_shading_reduction_factor 0 and sky_view_reduction_factor 0."
+            )
+        element_conductance_in_watt_per_kelvin = sum(element.area_in_m2 * element.u_value_in_watt_per_m2_per_kelvin for element in elements)
+        surface_conductance_in_watt_per_kelvin = sum(surface.area_in_m2 * surface.u_value_in_watt_per_m2_per_kelvin for surface in surfaces)
+        if surface_conductance_in_watt_per_kelvin > self.MAXIMUM_SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE * element_conductance_in_watt_per_kelvin:
+            raise ValueError(
+                f"{start} the conductances (area times U-value) of sky_facing_surfaces add up to {surface_conductance_in_watt_per_kelvin:g} W/K, but those "
+                f"of wall and roof to {element_conductance_in_watt_per_kelvin:g} W/K. The surfaces are parts of the wall and the roof, so the sum may be at "
+                f"most {self.MAXIMUM_SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE:g} times as large."
+            )
         room_height_in_m = self.conditioned_air_volume_in_m3 / self.conditioned_floor_area_in_m2
         lowest_in_m, highest_in_m = self.ROOM_HEIGHTS_IN_M.minimum, self.ROOM_HEIGHTS_IN_M.maximum
         if not self.ROOM_HEIGHTS_IN_M.contains(room_height_in_m):

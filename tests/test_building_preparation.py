@@ -12,7 +12,7 @@ from hisim import loadtypes as lt
 from hisim.caching.keys import CanonicalJson
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
-from hisim.components.building.solar_gains import SolarGainsInputs, WindowGeometry
+from hisim.components.building.solar_gains import SolarGainsInputs
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig
 from hisim.components.weather.preparation import WeatherSeriesStep
 from hisim.preparation.phase import PreparationPhase
@@ -87,8 +87,18 @@ def test_the_prepared_key_is_the_key_the_solar_gains_always_had() -> None:
         f'"tilt_angle_in_degrees":{tilt}}}'
         for area, azimuth, tilt in (("6.3", "180.0", "90.0"), ("5.7", "90.0", "90.0"), ("4.1", "0.0", "90.0"), ("8.9", "270.0", "90.0"), ("0.0", "null", "0.0"))
     )
+    planes = [
+        (tilt, azimuth, shading * (0.6 * 0.04 * u_value * area_in_m2))
+        for tilt, shading, u_value, area_in_m2 in (
+            ("90.0", 0.6, 0.234, 35.3), ("35.0", 0.8, 0.41, 42.225), ("90.0", 0.0, 0.213, 2.175),
+        )
+        for azimuth in ("180.0", "90.0", "0.0", "270.0")
+    ]
+    surfaces = ",".join(
+        f'{{"azimuth_angle_in_degrees":{azimuth},"shaded_collecting_area_in_m2":{area!r},"tilt_angle_in_degrees":{tilt}}}' for tilt, azimuth, area in planes
+    )
     assert CanonicalJson.dumps(request) == (
-        f'{{"seconds_per_timestep":3600,"timesteps":24,"weather_artifact_key":"{request.weather_artifact_key}",'
+        f'{{"opaque_surfaces":[{surfaces}],"seconds_per_timestep":3600,"timesteps":24,"weather_artifact_key":"{request.weather_artifact_key}",'
         f'"window_start":"2021-01-01T00:00:00","windows":[{windows}],"year":2021}}'
     )
 
@@ -120,14 +130,15 @@ def test_the_gains_do_not_depend_on_anything_the_sizing_decides() -> None:
         {"building_code": "IE.N.SFH.02.Gen.ReEx.001.001", "absolute_conditioned_floor_area_in_m2": None},
     ],
 )
-def test_the_windows_before_the_sizing_are_the_windows_after_it(fields: Mapping[str, Any]) -> None:
-    """Catches the two ways to the windows drifting apart: the phase's short one and the building's whole pipeline."""
+def test_the_windows_walls_and_roof_before_the_sizing_are_those_after_it(fields: Mapping[str, Any]) -> None:
+    """Catches the two ways to the geometry drifting apart: the phase's short one and the building's whole pipeline."""
     config = Given.house(**fields)
 
-    windows = BuildingModelParameters.window_geometries_of(UnsizedConfigView(config, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))
+    windows, opaque_surfaces = BuildingModelParameters.solar_geometries_of(UnsizedConfigView(config, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))
 
     information = BuildingModelParameters(config)
     assert windows == information.window_geometries()
+    assert opaque_surfaces == information.opaque_surface_geometries() and len(opaque_surfaces) == len(information.description.sky_facing_surfaces) > 0
     assert [window.area_in_m2 for window in windows] == information.scaled_window_areas_in_m2
     assert [(window.tilt_angle_in_degrees, window.azimuth_angle_in_degrees) for window in windows] == [
         (90.0, 180.0), (90.0, 90.0), (90.0, 0.0), (90.0, 270.0), (0.0, None),
@@ -142,22 +153,30 @@ def test_two_stages_with_different_windows_have_two_series_and_equal_windows_sha
     """Catches a renovation stage that keeps the solar gains of the old windows, or one that computes equal gains again.
 
     The stages are separate calculations over one cache directory. More window area and another TABULA row's glass change
-    the gains; a better U-value, an insulated wall and another boiler room do not.
+    the gains through the windows, and an insulated or a brighter wall those through the walls; a better U-value of the
+    windows and another boiler room change neither.
     """
     parameters = Given.parameters(tmp_path)
     stages: Dict[str, Dict[str, Any]] = {
         "as built": {},
         "better panes": {"window_u_value_in_watt_per_m2_per_kelvin": 0.7},
-        "insulated walls": {"facade_u_value_in_watt_per_m2_per_kelvin": 0.2, "technical_room_location": lt.InstallationLocation.HEATED_ZONE},
+        "other boiler room": {"technical_room_location": lt.InstallationLocation.HEATED_ZONE},
+        "insulated walls": {"facade_u_value_in_watt_per_m2_per_kelvin": 0.1},
+        "white walls and roof": {"opaque_solar_absorptance": 0.3},
         "larger windows": {"window_area_in_m2": 50.0},
     }
     gains = {}
     for name, fields in stages.items():
-        gains[name] = SolarGainsStep.series_of(Given.request(Given.house(**fields)), parameters).solar_gain_through_windows_in_watt
+        gains[name] = SolarGainsStep.series_of(Given.request(Given.house(**fields)), parameters)
 
-    assert len(list(tmp_path.glob("building_solar_gains_*.cache"))) == 2
-    assert gains["as built"].tobytes() == gains["better panes"].tobytes() == gains["insulated walls"].tobytes()
-    assert gains["larger windows"].sum() > 1.5 * gains["as built"].sum() > 0.0
+    assert len(list(tmp_path.glob("building_solar_gains_*.cache"))) == 4
+    windows = {name: series.solar_gain_through_windows_in_watt for name, series in gains.items()}
+    opaque = {name: series.solar_gain_through_opaque_elements_in_watt for name, series in gains.items()}
+    assert len({windows[name].tobytes() for name in stages if name != "larger windows"}) == 1
+    assert opaque["as built"].tobytes() == opaque["better panes"].tobytes() == opaque["other boiler room"].tobytes()
+    assert windows["larger windows"].sum() > 1.5 * windows["as built"].sum() > 0.0
+    assert opaque["as built"].sum() > opaque["insulated walls"].sum() > 0.0
+    assert opaque["white walls and roof"].sum() == pytest.approx(0.5 * opaque["as built"].sum())
     other_glass = dataclasses.replace(Given.request(Given.house()).windows[0], glass_solar_transmittance=0.5)
     request = Given.request(Given.house())
     [step] = PreparationStep.steps_of(BuildingConfig)
@@ -178,42 +197,43 @@ def test_the_plan_prepares_the_weather_first_and_refuses_a_building_without_one_
         PreparationPlan([Given.house(), WeatherConfig.preset_aachen("Aachen"), WeatherConfig.preset_aachen("Again")])
 
 
-def test_buildings_with_equal_windows_share_one_series(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """Catches one series per building: two of three houses have equal windows, so the producer is asked twice."""
-    asked: List[Tuple[WindowGeometry, ...]] = []
+def test_buildings_with_equal_windows_walls_and_roof_share_one_series(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """Catches one series per building: two of four houses differ in nothing the sun sees, so the producer is asked three times."""
+    asked: List[SolarGainsInputs] = []
 
     def series_of(request: SolarGainsInputs, _parameters: SimulationParameters) -> SolarGainSeries:
         """Answer each request with a series of its own."""
-        asked.append(request.windows)
-        return SolarGainSeries(np.zeros(24))
+        asked.append(request)
+        return SolarGainSeries(np.zeros(24), np.zeros(24))
 
     monkeypatch.setattr(SolarGainsStep, "series_of", series_of)
     monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda _request, _parameters: fft.synthetic_weather_year(24))
-    houses = [Given.house("One"), Given.house("Large", window_area_in_m2=60.0), Given.house("Two", roof_u_value_in_watt_per_m2_per_kelvin=0.1)]
+    houses = [
+        Given.house("One"),
+        Given.house("Large", window_area_in_m2=60.0),
+        Given.house("Two", window_u_value_in_watt_per_m2_per_kelvin=0.7, sky_temperature_difference_in_kelvin=13.0),
+        Given.house("Insulated", roof_u_value_in_watt_per_m2_per_kelvin=0.1),
+    ]
     store = PreparedSeriesStore()
 
     PreparationPhase.run([*houses, WeatherConfig.preset_aachen("Weather")], Given.parameters(tmp_path), store)
 
-    one, large, two = (store.result_for(name, PreparedKind.BUILDING_SOLAR_GAIN_SERIES) for name in ("One", "Large", "Two"))
-    assert len(asked) == 2 and one is two and one is not large
+    one, large, two, insulated = (store.result_for(house.component_id.name, PreparedKind.BUILDING_SOLAR_GAIN_SERIES) for house in houses)
+    assert len(asked) == 3 and one is two and len({id(one), id(large), id(insulated)}) == 3
 
 
-def test_the_request_carries_views_of_the_runs_window_and_the_producer_gets_python_floats() -> None:
-    """Catches the weather copied into every request, a window read from the start of the year, or numpy scalars in the optics."""
+def test_the_request_carries_views_of_the_runs_window() -> None:
+    """Catches the weather copied into every request, or a window read from the start of the year."""
     upstream = Given.upstream(72)
     year = upstream[PreparedKind.WEATHER_SERIES][0].result
     second_day = SimulationParameters(pd.Timestamp("2021-01-02").to_pydatetime(), pd.Timestamp("2021-01-03").to_pydatetime(), 3600)
 
     [request] = SolarGainsStep.requests_of(Given.house(), second_day, upstream)
-    for_the_producer = SolarGainsStep.with_python_floats(request)
 
     assert request.window_start == "2021-01-02T00:00:00" and request.timesteps == 24
     for name in SolarGainsStep.WEATHER_SERIES:
-        view, floats = getattr(request, name), getattr(for_the_producer, name)
-        assert np.shares_memory(view, getattr(year, name)), name
-        assert floats == tuple(getattr(year, name)[24:48]) and {type(value) for value in floats} == {float}, name
-    [step] = PreparationStep.steps_of(BuildingConfig)
-    assert step.key_of(for_the_producer) == step.key_of(request)
+        view = getattr(request, name)
+        assert np.shares_memory(view, getattr(year, name)) and view.tolist() == getattr(year, name)[24:48].tolist(), name
     payload = [field.name for field in dataclasses.fields(SolarGainsInputs) if field.metadata]
     assert sorted(payload) == sorted(SolarGainsStep.WEATHER_SERIES)
 
@@ -227,17 +247,19 @@ def test_a_miss_is_computed_and_filed_once_and_a_hit_gives_the_same_values(monke
     monkeypatch.delattr(solar_gains, "produce_solar_gains")
     [warm] = SolarGainsStep.produce_missing([request], parameters)
 
-    assert cold.solar_gain_through_windows_in_watt.max() > 100.0
-    assert list(warm.solar_gain_through_windows_in_watt) == pytest.approx(list(cold.solar_gain_through_windows_in_watt), rel=1e-15)
+    assert cold.solar_gain_through_windows_in_watt.max() > 100.0 and cold.solar_gain_through_opaque_elements_in_watt.max() > 10.0
+    for name in ("solar_gain_through_windows_in_watt", "solar_gain_through_opaque_elements_in_watt"):
+        assert list(getattr(warm, name)) == pytest.approx(list(getattr(cold, name)), rel=1e-15), name
 
 
 def test_the_series_is_read_only_and_a_frame_of_another_length_is_refused() -> None:
     """Catches a reader that could change a series two buildings share, or a truncated cache entry read as if whole."""
-    frame = pd.DataFrame({solar_gains.SERIES_COLUMN: [1.5, 2.5]})
+    frame = pd.DataFrame({"solar_gain_through_opaque_elements": [0.5, 0.25], "solar_gain_through_windows": [1.5, 2.5]})
 
-    series = SolarGainSeries.of_frame(frame, 2, "here").solar_gain_through_windows_in_watt
+    series = SolarGainSeries.of_frame(frame, 2, "here")
 
-    assert list(series) == [1.5, 2.5] and not series.flags.writeable
+    assert list(series.solar_gain_through_windows_in_watt) == [1.5, 2.5] and not series.solar_gain_through_windows_in_watt.flags.writeable
+    assert list(series.solar_gain_through_opaque_elements_in_watt) == [0.5, 0.25] and not series.solar_gain_through_opaque_elements_in_watt.flags.writeable
     with pytest.raises(ValueError, match="from here have 2 rows, but the run has 3 timesteps"):
         SolarGainSeries.of_frame(frame, 3, "here")
 

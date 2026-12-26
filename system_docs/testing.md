@@ -51,7 +51,7 @@ runs the same markers on demand only, one job per marker and none split, and has
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
 | `verification` | The building-model verification suite under `tests/verification/`: full-year runs of the ANSI/ASHRAE 140 cases at three step lengths, compared with reference ranges that stay outside the repository. Each test skips unless `HISIM_VERIFICATION_DATA` names that private folder. The unit tests of the suite's own helpers (schema, parameter derivation, aggregation) carry the base marker instead. | `pytest (others)`, where every test skips: the data is private; the suite runs where the folder is mounted |
 | `golden_year` | One full-year golden KPI regression check per file under `tests/golden_year/` (60 s and 900 s, `python` and `composed` modes), matching the matrix of `golden-year.yml` so Pants can parallelize, dependency-track, and cache each run individually. The coverage guard (`tests/golden_year/test_golden_year_coverage.py`) carries `base` instead. | `golden-year.yml` / `tests (pants)` |
-| `golden_week` | One weekly golden KPI regression check per file under `tests/golden_week/` (January, July, and October weeks at 60 s and 900 s), matching the matrix of `golden-check.yml` so Pants can parallelize, dependency-track, and cache each run individually. The coverage guard (`tests/golden_week/test_golden_week_coverage.py`) carries `base` instead. | `golden-check.yml` / `golden-week-in-pants.yml` |
+| `golden_week` | One weekly golden KPI regression check per file under `tests/golden_week/` (January, July, and October weeks at 60 s and 900 s), matching the matrix of `golden-check.yml` so Pants can parallelize, dependency-track, and cache each run individually. The coverage guard (`tests/golden_week/test_golden_week_coverage.py`) carries `base` instead. | `golden-check.yml` / `tests (pants)` |
 
 Three markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
 module's hand-computed examples, inside `base`), `xdist_group` (pytest-xdist's grouping) and `criterion`.
@@ -87,10 +87,10 @@ Rules:
   Two tests of the LoadProfileGenerator carry the tag too (`tests/test_lpg_local_smoke.py`,
   `tests/test_lpg_households_of_the_service.py`): one needs the program of the job's image, the other asks the real
   service, and a result from Pants' cache would prove nothing about either.
-- **Every run of `tests (pants)` proves that all tests ran.** Its closing job `all tests ran`
-  (`scripts/ci_all_tests_ran.py`) compares pytest's list of all tests with the reports of the jobs, which Pants writes
-  for cached results too. It fails for a test that is in no report, and for one that skipped itself unless the script
-  names the file and the reason. Not in the list are the tests marked `nightly`, `verification`, `golden_year` and `golden_week`.
+- **Every run of `tests (pants)` proves that all tests ran**, the weekly and full-year golden runs included. Its last job
+  `closing checks` (`scripts/ci_all_tests_ran.py`) compares pytest's list of all tests with the reports of the jobs, which
+  Pants writes for cached results too. It fails for a test that is in no report, and for one that skipped itself unless the script
+  names the file and the reason. Not in the list are the tests marked `nightly` and `verification`.
 - **`system_setups` is only for the demonstration houses.** Any other test that runs an energy-system file or a rig
   of a few components is `extendedbase` or `extendedbase2`. Some older modules carry `system_setups` for other
   runs (for example `tests/test_water_storage_temperature_check.py`, which runs an energy-system file, and
@@ -123,7 +123,8 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session
 - **When the service cannot be reached**, a test whose household is not cached fails after the client's repeats. It is
   neither skipped nor computed locally.
 - **A workflow run fails when more than 5 households were computed anew for it**, 10 in the nightly ones. The job
-  `lpg-profile-cap` adds up what the jobs report and names each household, the jobs and, where it ran in one, the test.
+  `lpg-profile-cap`, in `tests (pants)` the job `closing checks`, adds up what the jobs report and names each household, the
+  jobs and, where it ran in one, the test.
   The limit is a one-time alarm and prevents no computation: if a change is meant to alter more, run the workflow again.
   The service keeps what it computed, so the next run has nothing new and is green.
 

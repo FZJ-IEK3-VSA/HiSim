@@ -211,7 +211,9 @@ components:
 
 
 @pytest.mark.assemblies
-@pytest.mark.parametrize("points", [[], [35.0], {"outdoor_temperature_in_celsius": 35.0}, "none stated", 35.0])
+@pytest.mark.parametrize(
+    "points", [[], [35.0], [{"outdoor_temperature_in_celsius": 35.0}, 35.0], {"outdoor_temperature_in_celsius": 35.0}, "none stated", 35.0]
+)
 def test_a_records_parameter_refuses_what_is_no_list_of_mappings(points: Any) -> None:
     """The air conditioner's cooling points are a list with at least one mapping; every other value is refused by name."""
     assembly = AssemblyResolver([LIBRARY]).resolve("cooling/air_conditioner", "test")

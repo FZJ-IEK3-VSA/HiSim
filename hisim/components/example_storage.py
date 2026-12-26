@@ -55,21 +55,24 @@ class ExampleStorageState:
         raise ValueError("forgotten case")
 
     def withdraw(self, val_in_kwh: float) -> float:
-        """Returns how much is taken out of the storage."""
+        """Return how much is taken out of the storage, leaving its floor in place.
 
-        if self.fill_in_kwh > val_in_kwh:
-            # has enough
-            self.fill_in_kwh -= val_in_kwh
-            return val_in_kwh
-        if self.fill_in_kwh <= self.min_val_in_kwh:
-            # empty
-            return 0
-        if self.fill_in_kwh < val_in_kwh:
-            # fits partially
-            amount = self.fill_in_kwh
-            self.fill_in_kwh = 0
-            return amount
-        raise ValueError("forgotten case")
+        Args:
+            val_in_kwh: The requested withdrawal, in kWh.
+
+        Returns:
+            The amount actually withdrawn, in kWh; requests above the fill above the floor withdraw only what is
+            available and leave the fill at min_val_in_kwh.
+
+        Raises:
+            ValueError: If the requested withdrawal is negative. NaN and infinity are caught by the check after the run.
+        """
+        if val_in_kwh < 0:
+            raise ValueError(f"Withdrawal must be a non-negative amount in kWh, not {val_in_kwh}.")
+        available_in_kwh = max(0.0, self.fill_in_kwh - self.min_val_in_kwh)
+        amount_in_kwh = min(val_in_kwh, available_in_kwh)
+        self.fill_in_kwh -= amount_in_kwh
+        return amount_in_kwh
 
 
 @dataclass_json

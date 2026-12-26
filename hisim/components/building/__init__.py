@@ -43,8 +43,8 @@ Another paper using the 5R1C model from EN ISO 13790:
 Note on the package layout:
     This module was split mechanically (zero behavior change) from a single 3,000-line
     ``building.py`` into a package: ``config.py`` holds ``BuildingConfig``,
-    ``model_parameters.py`` holds ``BuildingModelParameters``, ``window.py`` holds ``Window`` and
-    ``building.py`` holds ``Building`` together with its ``BuildingState``.
+    ``model_parameters.py`` holds ``BuildingModelParameters``, ``window.py`` holds ``Window``,
+    ``state.py`` holds ``BuildingState`` and ``building.py`` holds ``Building``.
     ``description.py`` holds the building description and ``tabula_derivation.py`` the TABULA
     building derivation, which turns a TABULA code and its overrides into a description.
     ``envelope.py`` computes the solar radiation the opaque envelope absorbs and the heat the
@@ -69,10 +69,11 @@ import importlib
 from typing import TYPE_CHECKING, Any, Dict, List
 
 if TYPE_CHECKING:
-    from hisim.components.building.building import Building, BuildingState
+    from hisim.components.building.building import Building
     from hisim.components.building.config import BuildingConfig
     from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
     from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
+    from hisim.components.building.state import BuildingState
     from hisim.components.building.tabula_derivation import UnclearRoofError, ZeroReferenceWindowAreaError
     from hisim.components.building.window import Window
 
@@ -82,7 +83,7 @@ _MODULE_PER_NAME: Dict[str, str] = {
     "BuildingConfig": "hisim.components.building.config",
     "BuildingDescription": "hisim.components.building.description",
     "BuildingModelParameters": "hisim.components.building.model_parameters",
-    "BuildingState": "hisim.components.building.building",
+    "BuildingState": "hisim.components.building.state",
     "CellarCondition": "hisim.components.building.model_parameters",
     "ElementDescription": "hisim.components.building.description",
     "OpaqueElementDescription": "hisim.components.building.description",

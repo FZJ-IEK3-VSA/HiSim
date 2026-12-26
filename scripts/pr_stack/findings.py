@@ -16,10 +16,11 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, fields
 from enum import Enum, unique
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Sequence, Set, Tuple
 
 from scripts.pr_stack.checks import PullRequestSnapshot
 from scripts.pr_stack.client import StackClient
@@ -288,6 +289,39 @@ def state_of(pull_request: PullRequestSnapshot, reviews: ReviewFolder) -> Dict[s
     except Incomplete as missing:
         return {**state, "next": Step.CHECK.value, "because": str(missing)}
     return {**state, "next": Step.SETTLE.value}
+
+
+class ReportWatch:
+    """Finds the reports of the panel that nobody has judged, and names each once.
+
+    ``follow`` asks it while it waits for a merge. Otherwise a finished report is noticed only when somebody runs
+    ``findings``, and until then its pull request gets no CI.
+    """
+
+    #: How many reports are fetched at the same time.
+    FETCHES_AT_ONCE: ClassVar[int] = 5
+
+    def __init__(self, reviews: ReviewFolder) -> None:
+        """Hold the folder with the reports; nothing is named yet."""
+        self.reviews = reviews
+        self._named: Set[int] = set()
+
+    def new_reports(self, pull_requests: Sequence[PullRequestSnapshot]) -> List[Dict[str, Any]]:
+        """Return the state of every pull request whose report waits for verdicts and was not named before.
+
+        One that was named is not fetched again while it carries the panel's label. When the label goes and comes back,
+        the panel looks a second time, and the new report is named too.
+
+        Args:
+            pull_requests: The pull requests to look at; those without the panel's label are passed over.
+        """
+        with_panel = [item for item in pull_requests if PanelRule.LABEL in item.labels]
+        self._named &= {item.number for item in with_panel}
+        with ThreadPoolExecutor(self.FETCHES_AT_ONCE) as pool:
+            states = list(pool.map(lambda item: state_of(item, self.reviews), [item for item in with_panel if item.number not in self._named]))
+        found = [state for state in states if Step(state["next"]).ends_the_wait]
+        self._named |= {state["pr"] for state in found}
+        return found
 
 
 def run_findings(args: argparse.Namespace) -> int:

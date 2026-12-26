@@ -215,7 +215,7 @@ class ChartSingleDay(Chart, ChartFontsAndSize):
             close: If truthy, persist the figure via :meth:`close` after drawing.
 
         Returns:
-            The file path the figure was written to.
+            The path of the figure's file, which exists only when ``close`` is truthy.
         """
         self.ensure_output_dir()
         single_day_data_with_units = self.get_day_data()

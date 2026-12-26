@@ -10,7 +10,6 @@ The Generic boiler controller can be set as modulating controller (which is ofte
 and as non-modulating on_off controller (which is used especially for pellet and wood chip heating).
 """
 
-# Owned
 import math
 from dataclasses import dataclass, field
 from enum import Enum, unique
@@ -226,7 +225,6 @@ class GenericBoilerConfig(ConfigBase):
     #: through ``WaterInputMassFlowSh`` and passes it on. The build refuses a loop with no or two pump owners, so a
     #: wrong value is named there.
     pumps_space_heating_loop: bool = True
-    consumption_in_kilowatt_hour: float = 0.0
 
     def __post_init__(self) -> None:
         """Refuse an impossible seasonal efficiency or installation year, and an unusable maximum flow or lift.
@@ -2711,7 +2709,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         return [
             ComponentConnection(GenericBoilerController.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
-            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
+            ComponentConnection(
+                GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius,
+                storage_classname,
+                "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
+            ),
         ]
 
     def get_default_connections_from_generic_boiler(self) -> List[ComponentConnection]:

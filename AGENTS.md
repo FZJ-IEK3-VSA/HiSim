@@ -2,7 +2,7 @@
 
 ## What HiSim is
 
-ETHOS.HiSim (Household Infrastructure and Building Simulator) is a Python package for time-step simulation of household energy systems — it models electricity consumption, heating demand, PV generation, heat pumps, batteries, EVs, hydrogen systems, and more. A simulation is a set of components wired together, iterated over every time step until each step's outputs converge, followed by post-processing (KPIs, plots, CSV/JSON/PDF reports). The top-level layout is: `hisim/` (the package — simulator core, the `Component` model, `components/`, `postprocessing/`, input data under `hisim/inputs/`); `energy_systems/` (the houses and test rigs, one `*.energy_system.yaml` each); `simulation_parameters/` (period, time step and results of a run, `*.simulation.yaml`; JSON files of the same kind in `energy_systems/parameters/`); `examples/economics/` (two worked cost calculations in Python); `tests/` (pytest suite, organized by marker); and `hisim/hisim_main.py` (the CLI entrypoint).
+ETHOS.HiSim (Household Infrastructure and Building Simulator) is a Python package for time-step simulation of household energy systems — it models electricity consumption, heating demand, PV generation, heat pumps, batteries, EVs, hydrogen systems, and more. A simulation is a set of components wired together, iterated over every time step until each step's outputs converge, followed by post-processing (KPIs, plots, CSV/JSON files, network charts). The top-level layout is: `hisim/` (the package — simulator core, the `Component` model, `components/`, `postprocessing/`, input data under `hisim/inputs/`); `energy_systems/` (the houses and test rigs, one `*.energy_system.yaml` each); `simulation_parameters/` (period, time step and results of a run, `*.simulation.yaml`; JSON files of the same kind in `energy_systems/parameters/`); `examples/economics/` (two worked cost calculations in Python); `tests/` (pytest suite, organized by marker); and `hisim/hisim_main.py` (the CLI entrypoint).
 
 Where each document belongs -- the root, the binding guidelines in `system_docs/`, the specs and plans in `roadmap/` -- is `system_docs/documentation_map.md`.
 
@@ -280,8 +280,8 @@ git push                # Push to remote
   issues at https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues. Each issue carries
   one `to:<owner>` label per addressee and one `from:<owner>`, the owners being `contract-owner`,
   `hisim`, `renovisorbackend`, `RenoSFHFrontend`, `openstack-deploy` (the deployment host),
-  `packagegenerator-owner` (the package generator) and `github_runners` (the self-hosted GitHub Actions runners
-  of HiSim's CI), as the project's README lists them, plus exactly one kind out of `bug`, `request`,
+  `packagegenerator-owner` (the package generator), `github_runners` (the self-hosted GitHub Actions runners
+  of HiSim's CI) and `hisim-rust` (the Rust twin of HiSim), as the project's README lists them, plus exactly one kind out of `bug`, `request`,
   `question`, `decision`, `heads-up` (GitLab labels, not the `br` Types listed below). The
   convention itself is that project's README.md; `/home/renovisorissues/readme.md` on the agent
   host says how an agent reaches the project and its token. The shared `specs/todos.md` was retired
@@ -295,6 +295,11 @@ git push                # Push to remote
   never counts. Until then: read it, ask in comments, record the `br` issue. That `br` issue says
   in its description that it waits for human approval, so `br ready` does not read as permission
   to start. HiSim's own beads, whoever created them, follow the normal bead workflow.
+- The Rust engine is a repository of its own, `hisim-rust`, with beads of its own; the epic
+  `hisim-renovisor-rust-engine-4fhq` here is closed. A change its twins must follow (a cache entry's layout, a field of
+  `result.json`, a rule of the cost engine) is a `heads-up` on renovisorissues labelled `to:hisim-rust`, never a note in
+  a bead here: nobody there reads it. What the conversion finds wrong in the Python is a bead here, under
+  `hisim-rust-related-cleanup-9ks`.
 - Labels name the area: `renovisor`, `economics`, `energy-systems`, `components`, `postprocessing`,
   `ci`, `docs`, `rust`, `cleanup`, `data`, `spec-text`. Types: `bug`, `task`, `feature`, `docs`,
   `question` (a decision the owner has to take), `epic`. Priority as `br` defines it; an item that

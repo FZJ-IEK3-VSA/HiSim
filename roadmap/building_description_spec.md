@@ -158,6 +158,9 @@ pull request (bead hisim-declarative-systems-b3b.37) is closed: the run reads a 
 one (R5) without it. Consequences: the schema does not describe the fields of `description`, so an editor offers no
 completion and no check inside the block; b3b.37 is no dependency of PR 2.
 
+*Superseded:* the export was changed after all (b3b.37, a pull request of its own that merged before this one). The schema
+describes every field of `description`, so an editor completes and checks them; the run refuses a wrong block itself (R5).
+
 ## 3. Terms
 
 - **Building description**: a `BuildingDescription`, every quantity the model parameters need, in final form, with units
@@ -281,14 +284,14 @@ Mapping to `BuildingModelParameters` (both specifications set these attributes):
 
 In `__post_init__` of each class, refusing with the field name and the value:
 
-- A number is an `int` or a `float` and finite; `type(value) is bool`, a string and `null` are refused, nothing is
-  coerced. `number_of_apartments` must be an `int`.
+- A number is an `int` or a `float` and finite; `type(value) is bool`, a string and `null` are refused, not
+  converted. `number_of_apartments` must be an `int`.
 - The ranges of §4.2. `azimuth_angle_in_degrees` is `null` exactly when the tilt is 0.
 - The same validation runs on what the TABULA building derivation returns for a TABULA row, so a row outside the ranges
   is refused like a written description; the sweep of PR 1 reports every such code (§7, D13).
 - No rule of the class ties `solar_windows[*].area_in_m2` to `window.area_in_m2` (D12); the configuration of an explicit
   building refuses a clear contradiction (R9).
-- Every number is stored as a `float`, so that a record says 1.0 also where the code or a caller gave the integer 1.
+- Every number except `number_of_apartments` is stored as a `float`, so that a record says 1.0 also where the code or a caller gave the integer 1.
 - `effective_mass_area_in_m2` must not exceed `total_internal_surface_area_in_m2` (owner, 2026-12-21). The model
   sends the share A_m / A_tot of the internal and solar gains to the thermal mass and the share
   1 − A_m / A_tot − (share lost through the windows) to the internal surfaces; with A_m above A_tot the second
@@ -467,7 +470,7 @@ The realized record states the building of every run as a description (D15):
 - **Public interfaces**: `building_code` and `building_heat_capacity_class` become `Optional` with the refusals of §4.6;
   `description` is a new nested block; `for_description` a second constructor; `description.py` a new module;
   `BuildingModelParameters.description`, `conditioned_air_volume_in_m3` new attributes; the schema is regenerated and
-  does not describe the fields of `description` (D18); the `tabula_ref` KPI is absent for an explicit
+  describes the fields of `description`; the `tabula_ref` KPI is absent for an explicit
   building. The eleven override fields, `ConfiguredWindow`, `ValueOrigin` and `value_origins()` of branch
   `verification/step2-building-overrides` never reach `main`. The realized record of a TABULA building states a
   description where it stated the code (D15, §4.8); `ConfigBase` gains the method the record writer asks; RenoVisor's

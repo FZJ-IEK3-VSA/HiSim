@@ -926,8 +926,8 @@ twin's option under the gate's rename map, apart from the gates' known buffer-be
 *Amended (2026-12-25; D17's amendment).* The translator no longer starts from the composed files. It puts each house
 together itself (`hisim/renovisor/composer.py`): one of three site templates in `hisim/renovisor/sites/`, for the three
 shapes above (`hydronic_buffer`, `hydronic_direct`, `direct_electric`), plus the imports of the house's heat generator,
-which `GeneratorBlueprints` lists. `BaseFiles` is deleted. The composed files stay as the houses of the golden
-references.
+which `GeneratorBlueprints` lists. `heating/solar_thermal` can stand beside every heat generator. `BaseFiles` is
+deleted. The composed files stay as the houses of the golden references.
 
 ### 10.2 Coverage
 

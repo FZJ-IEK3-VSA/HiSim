@@ -530,11 +530,6 @@
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
-- measure: solar_thermal_system
-  when: heating.type_of_system not in [conventional_gas_heating, condensing_gas_heating, air_source_heat_pump]
-  note: No recorded solar-thermal wiring for this generator; the collector is left out.
-  tracked: hisim-component-physics-4g9.7
-
 # The house path's twin, for the measure's own option (hisim-l56w).
 - measure: solar_thermal_system.supplies=dhw_and_space_heating
   note: The collector is wired to the hot-water storage only; modelled as dhw_only.

@@ -11,8 +11,7 @@ of the imported assemblies and the config blocks of the site's components, remov
 does not have, dumps the file with the format's own canonical emitter and loads the dumped text back as a structural
 self-check.
 
-What the assemblies lack -- a night setback, an air conditioner, an energy manager without a battery, solar thermal
-beside a third generator, a car -- is ``not_implemented_yet`` with a note.
+What the assemblies lack -- a night setback, an air conditioner, an energy manager without a battery, a car -- is ``not_implemented_yet`` with a note.
 
 What may be written after that is deliberately narrow: a component's configuration values, the arguments of a named
 constructor, an assembly's declared parameters within their ranges, the other type of the same boiler, and leaving out
@@ -342,7 +341,7 @@ class Translator:
         generator = house.heating.type_of_system
         blueprint = GeneratorBlueprints.of(generator)
         base_file_name = blueprint.site_shape.file_name
-        base = AssemblyComposer.compose(generator, house.solar_thermal_system is not None and blueprint.supports_solar_thermal)
+        base = AssemblyComposer.compose(generator, house.solar_thermal_system is not None)
         editor = SystemEditor(base)
         report = MappingReport(request.schema_version, request.country.value)
         report.base_file = base_file_name
@@ -895,7 +894,7 @@ def _roof_shape_target(state: _TranslationState) -> Optional[str]:
     if unknown is not None:
         return state.writer.target_of(WriteRole.PV_TILT, instance=unknown.name)
     collector = state.house.solar_thermal_system
-    takes_shape = collector is not None and collector.tilt is None and GeneratorBlueprints.of(state.house.heating.type_of_system).supports_solar_thermal
+    takes_shape = collector is not None and collector.tilt is None
     return state.writer.target_of(WriteRole.SOLAR_TILT) if takes_shape else None
 
 
@@ -2104,10 +2103,9 @@ FLAT_PLATE_NOTE = (
 
 
 def _solar_thermal(state: _TranslationState) -> None:
-    """Write the collector when the twin wires one, and report it when the twin does not.
+    """Write the collector's area and orientation, and report a house without one.
 
-    Both solar-thermal twins wire the collector into the hot-water storage, with the flat-plate
-    preset, and no twin has a variant that feeds the space-heating buffer (hisim-l56w). So
+    The collector heats the hot-water cylinder and no assembly feeds the space-heating buffer. So
     ``supplies`` selects nothing: ``dhw_only`` is ``approximated``, the other value is on the list.
     The collector's store is the hot-water system's.
     """
@@ -2115,9 +2113,6 @@ def _solar_thermal(state: _TranslationState) -> None:
     key = InventoryPaths.occurrence("solar_thermal_system")
     if collector is None:
         _absent_device(state, key, InventorySchema.NOT_PERFORMED, DocumentPaths.import_presence("solar"), "no solar thermal collector")
-        return
-    if not GeneratorBlueprints.of(state.house.heating.type_of_system).supports_solar_thermal:
-        state.listed(key, None)
         return
     faces = f"{key}.faces"
     planned_st = state.planned_options("solar_thermal_system")

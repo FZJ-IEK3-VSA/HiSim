@@ -15,7 +15,7 @@ one per enum value of every option, one per boundary of every free numeric optio
 value of every settable leaf of the request schema -- the inventory, the location, the applicant
 and a measure's cost band, each enum value, both booleans and both ends of a range -- plus the
 two-change probes, the pairs: the hand-written ones the conditional entries of
-``not_implemented_yet.yaml`` need (a solar thermal collector on an oil boiler cannot be reached by
+``not_implemented_yet.yaml`` need (a hot-water heat pump beside a space-heating heat pump cannot be reached by
 changing one thing), each field that needs a prelude beside every other value of the prelude's leaf
 (:meth:`ProbeSet.prelude_pairs`: a rated SCOP or output beside each other generator), and each rating
 option of ``heating_system`` beside every generator whose line differs from the probed one's
@@ -721,15 +721,6 @@ class ProbeSet:
     #: and reports differently from its unconditional status gets a ``conditions`` entry whose terms
     #: are the pair's other leaves (:class:`Conditions`).
     PAIRS: ClassVar[Dict[str, Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]]] = {
-        "pair:solar_thermal_on_oil": (
-            {"already_performed_measures.heating_system.type_of_system": "conventional_oil_heating",
-             "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}},
-            None,
-        ),
-        "pair:solar_thermal_measure_on_oil": (
-            {"already_performed_measures.heating_system.type_of_system": "conventional_oil_heating"},
-            [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}],
-        ),
         # A building's collector that states its supplies beside a planned collector (hisim-planned-collector-beside-stated-supplies-c566).
         "pair:solar_thermal_measure_beside_a_building_collector": (
             {"already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}},
@@ -2502,9 +2493,9 @@ class Aggregation:
         """Return the ``measures`` array of the document, one entry per catalogue measure, unconditioned.
 
         Two probe kinds are deliberately left out of the statuses. A ``PAIR`` probe constructs a
-        combination on purpose -- a solar thermal collector on an oil boiler -- and a measure's
+        combination on purpose -- a new hot-water heat pump beside a space-heating heat pump -- and a measure's
         unconditional status is about the measure, not about a combination, so letting a pair probe
-        set it would announce that the collector is never modelled; what a pair reports differently
+        set it would announce that every hot-water heat pump is simulated; what a pair reports differently
         becomes a ``conditions`` entry instead (:meth:`entries`). And an ``OPTION`` probe of a valued
         option carries one value's own status, which belongs in ``values`` and, by the openapi
         schema's own wording, never changes the option's. Neither kind contributes a note

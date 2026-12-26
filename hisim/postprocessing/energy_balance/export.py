@@ -28,7 +28,10 @@ lists every resolved fluid loop's flow-weighted temperatures and the hours above
 one filter per carrier, every edge of each, and, when the run has cooling, the explicit multi-carrier
 ``cooling_subsystem`` view of :meth:`~.sankey.SankeyDiagram.cooling_links`, which keeps the cooling electricity and
 ambient-heat rejections of every cooling device beside the ``COOLING`` links while the ``cooling`` key stays the
-pure ``COOLING`` filter) and one plotly HTML per per-carrier view with a flow to draw, which share one
+pure ``COOLING`` filter, and, when the run has hydrogen or CHP devices, the explicit multi-carrier
+``hydrogen_subsystem`` view of :meth:`~.sankey.SankeyDiagram.hydrogen_links`, which keeps electricity, fuel, hydrogen
+storage, heat and conversion losses of those devices while the ``hydrogen`` key stays the pure ``HYDROGEN`` filter)
+and one plotly HTML per per-carrier or subsystem view with a flow to draw, which share one
 ``plotly.min.js``. The ``overall`` view is drawn as a matplotlib figure (``overall.png``, ``overall.pdf``,
 ``overall.svg``, ``overall.layout.json``) under ``PLOT_SANKEY`` (owner decision D13 of
 ``roadmap/sankey_matplotlib_layout_spec.md``), so no plotly ``overall.html`` is written; ``energy_sankey.json`` keeps
@@ -425,7 +428,7 @@ class EnergyBalanceReport:
         return PortEnergies(ports=ports, loop_tags=tuple(loop_tags), meters=meters)
 
     def sankeys(self) -> Dict[str, Dict[str, Any]]:
-        """Every view of the run's Sankey graph: ``overall``, one filter per carrier, then ``cooling_subsystem`` if any."""
+        """Every view of the run's Sankey graph: ``overall``, one filter per carrier, then subsystem views if any."""
         builder = SankeyBuilder(self.declared, self.balances, self.meter_check.balances, self.links)
         links = builder.build()
         return SankeyDiagram.views(links, builder.kinds)

@@ -30,7 +30,11 @@ keeps the edges of that carrier only, so a converting node there shows one side,
 has no carrier, appears only in ``overall``. ``cooling`` stays the pure ``COOLING``-carrier filter; beside it, a run
 with cooling gets ``cooling_subsystem`` (owner decision of 2026-12-17, bead hisim-i7yq): all ``COOLING`` links plus
 the ambient-heat rejection links and the explicitly marked cooling electricity of every cooling device, so the
-device's seasonal EER is readable from the flow widths without repurposing a carrier key. Links are coloured by
+device's seasonal EER is readable from the flow widths without repurposing a carrier key. Likewise, ``hydrogen``
+stays the pure ``HYDROGEN``-carrier filter, and a run with hydrogen or combined heat and power (CHP) devices gets
+``hydrogen_subsystem`` (bead hisim-svh4): all ``HYDROGEN`` links plus every link incident to hydrogen and CHP
+devices (electricity in, hydrogen storage, fuel in, electricity and heat out, and conversion/storage losses), so
+stage and round-trip efficiencies are readable from the flow widths. Links are coloured by
 carrier with the colour-blind-safe Okabe-Ito palette; the renderer is plotly (D4).
 
 ``energy_sankey.json`` keeps every edge of every view. :class:`SankeyDrawing` decides what a view's HTML draws
@@ -343,6 +347,19 @@ class SankeyDiagram:
     OVERALL: ClassVar[str] = "overall"
     #: The name of the explicit multi-carrier cooling-subsystem view, beside the pure ``cooling`` carrier filter.
     COOLING_SUBSYSTEM: ClassVar[str] = "cooling_subsystem"
+    #: The name of the explicit multi-carrier hydrogen/CHP-subsystem view, beside the pure ``hydrogen`` carrier filter.
+    HYDROGEN_SUBSYSTEM: ClassVar[str] = "hydrogen_subsystem"
+    #: Fuel carriers that a combined heat and power unit may consume to generate electricity and heat.
+    CHP_FUEL_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
+        {
+            lt.EnergyBalanceCarrier.HYDROGEN.value,
+            lt.EnergyBalanceCarrier.NATURAL_GAS.value,
+            lt.EnergyBalanceCarrier.HEATING_OIL.value,
+            lt.EnergyBalanceCarrier.PELLETS.value,
+            lt.EnergyBalanceCarrier.WOOD_CHIPS.value,
+            lt.EnergyBalanceCarrier.DIESEL.value,
+        }
+    )
 
     @classmethod
     def link_colour(cls, carrier: Optional[str]) -> str:
@@ -453,13 +470,122 @@ class SankeyDiagram:
         return selected_links
 
     @classmethod
+    def hydrogen_links(
+        cls, links: Sequence[SankeyLink], kinds: Optional[Mapping[str, NodeKind]] = None
+    ) -> List[SankeyLink]:
+        """The edges of the hydrogen/CHP subsystem: electricity, fuel, hydrogen, heat and conversion losses.
+
+        Keeps every ``HYDROGEN`` link and every link incident to a hydrogen or combined heat and power (CHP) device,
+        together with both hops of each such device's loss nodes. A hydrogen device is any component node incident to
+        a ``HYDROGEN`` link (electrolyzer, hydrogen storage, fuel cell, hydrogen CHP); a CHP device is any component
+        node that consumes a fuel (:attr:`CHP_FUEL_CARRIERS`) and produces ``ELECTRICITY`` (covering natural-gas CHPs
+        as well as hydrogen CHPs and fuel cells, while excluding boilers, heat pumps, batteries, PV and household
+        loads). Keeping every link incident to those devices — electricity in, hydrogen transfers, storage changes,
+        compression demand, electricity and heat out, conversion and storage losses (both hops to their boundary
+        nodes), and any residual — makes the conversion efficiency of each stage and the round-trip efficiency
+        ``electricity -> hydrogen -> electricity & heat`` readable from the flow widths while every included device
+        closes its balance.
+
+        Args:
+            links: Every edge of the run, in view order.
+            kinds: The kind of every node, so that meters, loss nodes, storage nodes and boundaries are never taken
+                for hydrogen or CHP devices; without it, non-device nodes are inferred from edge kinds and boundary
+                names.
+
+        Returns:
+            The selected edges in the order of ``links``; empty when the run has neither a ``HYDROGEN`` link nor a
+            CHP device.
+        """
+        hydrogen = lt.EnergyBalanceCarrier.HYDROGEN.value
+        electricity = lt.EnergyBalanceCarrier.ELECTRICITY.value
+        selected = {index for index, link in enumerate(links) if link.carrier == hydrogen}
+
+        if kinds is not None:
+            device_kinds = (NodeKind.COMPONENT, NodeKind.UNDECLARED)
+
+            def is_device(node: str) -> bool:
+                return kinds.get(node) in device_kinds
+
+        else:
+            non_devices: Set[str] = {SankeyNodes.UNACCOUNTED, Peer.unlinked().name}
+            non_devices.update(boundary.value for boundary in lt.EnvironmentNode)
+            for link in links:
+                if link.kind == EdgeKind.METER_BOUNDARY:
+                    non_devices.add(link.source)
+                    non_devices.add(link.target)
+                elif link.kind == EdgeKind.LOSS:
+                    if Peer.NODE_SEPARATOR in link.source:
+                        non_devices.add(link.source)
+                        non_devices.add(link.target)
+                    elif Peer.NODE_SEPARATOR in link.target:
+                        non_devices.add(link.target)
+                elif link.kind == EdgeKind.STORAGE:
+                    if Peer.NODE_SEPARATOR in link.source:
+                        non_devices.add(link.source)
+                    if Peer.NODE_SEPARATOR in link.target:
+                        non_devices.add(link.target)
+
+            def is_device(node: str) -> bool:
+                return (
+                    node not in non_devices
+                    and Peer.NODE_SEPARATOR not in node
+                    and not node.endswith((" supply", " export"))
+                )
+
+        devices: Set[str] = set()
+        for index in selected:
+            link = links[index]
+            if is_device(link.source):
+                devices.add(link.source)
+            if is_device(link.target):
+                devices.add(link.target)
+
+        non_transfer_kinds = (EdgeKind.LOSS, EdgeKind.STORAGE, EdgeKind.RESIDUAL)
+        fuel_consumers = {
+            link.target
+            for link in links
+            if link.carrier in cls.CHP_FUEL_CARRIERS
+            and link.kind not in non_transfer_kinds
+            and is_device(link.target)
+        }
+        electricity_producers = {
+            link.source
+            for link in links
+            if link.carrier == electricity
+            and link.kind not in non_transfer_kinds
+            and is_device(link.source)
+        }
+        devices.update(fuel_consumers & electricity_producers)
+
+        if not selected and not devices:
+            return []
+
+        loss_nodes: Set[str] = set()
+        for index, link in enumerate(links):
+            if link.source in devices or link.target in devices:
+                selected.add(index)
+                if link.kind == EdgeKind.LOSS:
+                    if link.source in devices:
+                        loss_nodes.add(link.target)
+                    if link.target in devices:
+                        loss_nodes.add(link.source)
+
+        for index, link in enumerate(links):
+            if link.kind == EdgeKind.LOSS and (link.source in loss_nodes or link.target in loss_nodes):
+                selected.add(index)
+
+        return [link for index, link in enumerate(links) if index in selected]
+
+    @classmethod
     def views(cls, links: Sequence[SankeyLink], kinds: Mapping[str, NodeKind]) -> Dict[str, Dict[str, Any]]:
-        """``overall``, the one connected graph (D2), one filter per carrier, then the cooling subsystem if any.
+        """``overall``, the one connected graph (D2), one filter per carrier, then subsystem views if any.
 
         A carrier's view keeps the edges of that carrier; a converter's residual, which has no carrier, is only in
-        ``overall``. The ``cooling`` key stays that pure carrier filter; the explicit multi-carrier cooling-subsystem
-        view is emitted beside it as ``cooling_subsystem`` by :meth:`cooling_links` when the run has a ``COOLING``
-        link (owner decision of 2026-12-17, bead hisim-i7yq).
+        ``overall`` (and in a subsystem view that includes the converter). The ``cooling`` key stays that pure carrier
+        filter; the explicit multi-carrier cooling-subsystem view is emitted beside it as ``cooling_subsystem`` by
+        :meth:`cooling_links` when the run has a ``COOLING`` link (owner decision of 2026-12-17, bead hisim-i7yq).
+        Likewise, the ``hydrogen`` key stays the pure ``HYDROGEN`` carrier filter, while ``hydrogen_subsystem`` is
+        emitted by :meth:`hydrogen_links` whenever the run has hydrogen or CHP links (bead hisim-svh4).
 
         Args:
             links: Every edge of the run.
@@ -472,6 +598,9 @@ class SankeyDiagram:
             diagrams[carrier] = cls.data([link for link in links if link.carrier == carrier], kinds)
         if cooling in carriers:
             diagrams[cls.COOLING_SUBSYSTEM] = cls.data(cls.cooling_links(links, kinds), kinds)
+        hydrogen_subsystem_links = cls.hydrogen_links(links, kinds)
+        if hydrogen_subsystem_links:
+            diagrams[cls.HYDROGEN_SUBSYSTEM] = cls.data(hydrogen_subsystem_links, kinds)
         return diagrams
 
     @classmethod

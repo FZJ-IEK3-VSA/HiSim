@@ -15,7 +15,7 @@ ratios with, and the cost and KPI declarations.
 
 import datetime
 import math
-from typing import Any, List, Tuple
+from typing import Any, List, Optional, Tuple
 
 import pandas as pd
 
@@ -26,7 +26,7 @@ from hisim.components.generic_pv_system.config import PVSystemConfig
 
 # The package's ``__init__`` offers the two codec functions as names of this module. It is part of every PV cache key, so
 # the names stay here until a change that moves the keys anyway.
-from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
+from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
 from hisim.config import DisplayConfig, concrete
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.energy_port import EnergyPort, StatisticTag
@@ -235,18 +235,6 @@ class PVSystem(cp.PhysicsComponent):
             True,
         )
 
-        pv_power_w = float(concrete(config.power_in_watt))
-        pv_module = PVSystemConfig.MODULES.get((config.module_name, config.module_database))
-        pv_area_m2 = pv_power_w * pv_module.area_in_m2 / pv_module.power_in_watt if pv_module is not None else None
-        pv_stat = (
-            StatisticTag(
-                lt.StatisticRole.ELECTRIC_OUTPUT_POWER,
-                rated_in_watt=pv_power_w,
-                module_area_in_square_metre=pv_area_m2,
-            )
-            if math.isfinite(pv_power_w) and pv_power_w > 0.0
-            else None
-        )
         self.electricity_output_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.ElectricityOutput,
@@ -258,7 +246,7 @@ class PVSystem(cp.PhysicsComponent):
             ],
             output_description="Electricity output of the PV system.",
             energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY),
-            statistic=pv_stat,
+            statistic=self.statistic_tag(),
         )
 
         self.electricity_energy_output_channel: cp.ComponentOutput = self.add_output(
@@ -339,6 +327,28 @@ class PVSystem(cp.PhysicsComponent):
         )
 
         self.add_default_connections(self.get_default_connections_from_weather())
+
+    def statistic_tag(self) -> Optional[StatisticTag]:
+        """Return the statistic tag of the electricity output: the array's peak power and the area of its modules.
+
+        The area is the one the solar power on the modules is computed for, so the report's irradiation is the
+        simulated one: 10 kW of the CEC module "Trina Solar TSM-435NE09RC.05" (435.16 W, 1.98 m²) have 45.5 m².
+
+        Returns:
+            The tag, or ``None`` for an array of 0 W, which has no yield per kW and no modules.
+
+        Raises:
+            ValueError: If the peak power is not finite or is negative.
+            KeyError: If the module is not in its database.
+        """
+        peak_power_in_watt = self.require_valid_peak_power_in_watt()
+        if peak_power_in_watt == 0.0:
+            return None
+        return StatisticTag(
+            lt.StatisticRole.ELECTRIC_OUTPUT_POWER,
+            rated_in_watt=peak_power_in_watt,
+            module_area_in_square_metre=PvSeriesStep.module_area_in_square_metre(self.pvconfig, peak_power_in_watt),
+        )
 
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts for the lifecycle cost engine (roadmap/cost_spec.md §3.3, §9.1).

@@ -230,16 +230,6 @@ class HeatDistributionConfig(ConfigBase):
     #: on the flow its heat generator pumps. It must agree with ``position_hot_water_storage_in_system`` until that
     #: field goes (stage 3 of the spec): ``PARALLEL`` and ``NO_STORAGE_MASS_FLOW_FIX`` pump, the other positions do not.
     pumps_the_distribution_loop: bool = True
-    #: CO2 footprint of investment in kg; None means postprocessing looks it up.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro; None means postprocessing looks it up.
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years; None means postprocessing looks it up.
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year; None means postprocessing looks it up.
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs; None means postprocessing looks it up.
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     @preset
     @classmethod

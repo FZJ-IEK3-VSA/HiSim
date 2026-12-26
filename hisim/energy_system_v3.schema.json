@@ -311,65 +311,6 @@
                   "system_id": {
                     "type": "string"
                   },
-                  "charge_in_kwh": {
-                    "type": "number"
-                  },
-                  "discharge_in_kwh": {
-                    "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_cycles": {
-                    "type": "number"
-                  },
                   "custom_pv_inverter_power_generic_in_watt": {
                     "anyOf": [
                       {
@@ -539,56 +480,6 @@
                   },
                   "delta_temperature": {
                     "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 }
               },
@@ -1040,56 +931,6 @@
                   },
                   "both_set_points_every_step": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "heating_reference_temperature_in_celsius": {
                     "anyOf": [
@@ -1575,21 +1416,6 @@
                   },
                   "battery_set_soc": {
                     "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "type": "number"
-                  },
-                  "investment_costs_in_euro": {
-                    "type": "number"
-                  },
-                  "lifetime_in_years": {
-                    "type": "number"
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "type": "number"
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "type": "number"
                   }
                 }
               },
@@ -1643,56 +1469,6 @@
                   "space_heating_water_storage_temperature_offset_value": {
                     "type": "number",
                     "minimum": 0.0
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "incentive_signals_are_on": {
                     "type": "boolean"
@@ -2124,58 +1900,7 @@
               "config": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
+                "properties": {}
               },
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
@@ -2775,56 +2500,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "gas_loadtype": {
                     "anyOf": [
                       {
@@ -2995,59 +2670,6 @@
                   },
                   "pumps_space_heating_loop": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "consumption_in_kilowatt_hour": {
-                    "type": "number"
                   }
                 }
               },
@@ -3218,21 +2840,6 @@
                     ]
                   },
                   "consumption_per_km": {
-                    "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "type": "number"
-                  },
-                  "investment_costs_in_euro": {
-                    "type": "number"
-                  },
-                  "lifetime_in_years": {
-                    "type": "number"
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "type": "number"
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
                     "type": "number"
                   }
                 }
@@ -3468,56 +3075,6 @@
                   "pumps_space_heating_loop": {
                     "type": "boolean"
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "connected_load_in_w": {
                     "anyOf": [
                       {
@@ -3613,56 +3170,6 @@
                 "properties": {
                   "with_domestic_hot_water_preparation": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "maximum_electric_power_w": {
                     "anyOf": [
@@ -3923,56 +3430,6 @@
                   },
                   "ramp_down_rate": {
                     "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 }
               },
@@ -4242,56 +3699,6 @@
                   "load_module_data": {
                     "type": "boolean"
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "power_in_watt": {
                     "anyOf": [
                       {
@@ -4439,56 +3846,6 @@
                   },
                   "pumps_the_distribution_loop": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 }
               },
@@ -5548,56 +4905,6 @@
                       }
                     ]
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "heating_reference_temperature_in_celsius": {
                     "anyOf": [
                       {
@@ -5994,18 +5301,6 @@
                   },
                   "pumps_the_brine_loop": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "type": "number"
-                  },
-                  "investment_costs_in_euro": {
-                    "type": "number"
-                  },
-                  "lifetime_in_years": {
-                    "type": "number"
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "type": "number"
                   }
                 }
               },
@@ -6045,56 +5340,6 @@
                 "properties": {
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
                     "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "volume_heating_water_storage_in_liter": {
                     "anyOf": [
@@ -6180,56 +5425,6 @@
                       "SIZE_ACCORDING_TO_WOOD_CHIP_HEATING"
                     ]
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "volume_heating_water_storage_in_liter": {
                     "anyOf": [
                       {
@@ -6310,56 +5505,6 @@
                   },
                   "old_solar_pump": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "source_weight": {
                     "type": "integer"
@@ -6793,56 +5938,6 @@
                       "DRIVING",
                       "VEHICLE_ELECTRICITY",
                       "WIND_ELECTRICITY"
-                    ]
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
                     ]
                   }
                 }

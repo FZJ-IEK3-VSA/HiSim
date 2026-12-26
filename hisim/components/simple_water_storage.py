@@ -234,17 +234,6 @@ class SimpleHotWaterStorageConfig(ConfigBase):
     #: sizable one: nothing in the system contributes it, the author states it beside the
     #: generator they installed.
     sizing_option: HotWaterStorageSizingEnum = HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the vessel up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Volume of the vessel. Sizable: left ``AUTO`` it is computed by :data:`VOLUME_LAW` from the
     #: generator's maximal thermal power.
     volume_heating_water_storage_in_liter: Sizable[float] = sized_field(
@@ -361,17 +350,6 @@ class SimpleDHWStorageConfig(ConfigBase):
     heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
         default=0.36, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
     )
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the vessel up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Volume of the vessel. Sizable: left ``AUTO`` it is computed by :data:`VOLUME_LAW` from
     #: the apartment count the building contributes.
     volume_heating_water_storage_in_liter: Sizable[float] = sized_field(rule=VOLUME_LAW, unit=lt.Units.LITER)

@@ -11,40 +11,14 @@ import pytest
 
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig, ElectricityMeterState
 
-_OPTIONAL_FIELDS: tuple[str, ...] = (
-    "device_co2_footprint_in_kg",
-    "investment_costs_in_euro",
-    "lifetime_in_years",
-    "maintenance_costs_in_euro_per_year",
-    "subsidy_as_percentage_of_investment_costs",
-)
-
-
-def _assert_all_optional_fields_are_none(config: ElectricityMeterConfig) -> None:
-    """Assert every Optional cost/emission field on ``config`` is ``None``.
-
-    These are deliberately left unset by the preset because the cost
-    engine takes a price a configuration does not state from its database.
-    """
-    for field_name in _OPTIONAL_FIELDS:
-        assert getattr(config, field_name) is None, (
-            f"Expected {field_name} to be None, got {getattr(config, field_name)!r}"
-        )
-
 
 @pytest.mark.base
 def test_preset_standard_names_the_instance() -> None:
-    """The preset passes the caller's name through and leaves everything else unset.
-
-    Pins the whole of ``preset_standard``: the name is the caller's rather than a
-    built-in default, ``building`` stays ``None``, and every optional cost/emission
-    field stays ``None``.
-    """
+    """The preset passes the caller's name through and leaves building unset."""
     config: ElectricityMeterConfig = ElectricityMeterConfig.preset_standard("X")
     assert isinstance(config, ElectricityMeterConfig)
     assert config.component_id.name == "X"
     assert config.component_id.building is None
-    _assert_all_optional_fields_are_none(config)
 
 
 @pytest.mark.base

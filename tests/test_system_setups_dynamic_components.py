@@ -24,9 +24,6 @@ from tests.testing_utils import TestingUtils
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 DYNAMIC_COMPONENTS_SETUP_PATH: Path = REPO_ROOT / "energy_systems" / "dynamic_components.energy_system.yaml"
-#: The runtime names the setup gives its two CHPs, which are also how they are written into the
-#: "Component" column of both cost tables.
-CHP_COMPONENT_NAMES: tuple[str, ...] = ("CHP1", "CHP2")
 
 
 @pytest.fixture(name="isolated_result_directory")
@@ -71,30 +68,6 @@ def _result_column(table: pd.DataFrame, component_name: str, field_name: str) ->
 def _energy_in_kilowatt_hour(power_series: pd.Series, seconds_per_timestep: int) -> float:
     """Integrate a power series in W over the run into energy in kWh."""
     return float(power_series.sum()) * seconds_per_timestep / 3_600_000.0
-
-
-def _cost_row(table: pd.DataFrame, component_name: str, table_name: str) -> pd.Series:
-    """Return the one row of a cost table that belongs to ``component_name``.
-
-    The cost tables carry the component's runtime name -- and nothing else -- in their leading
-    "Component" column, so the row is matched on equality rather than on a substring: the two CHPs
-    are named CHP1 and CHP2, and a substring match on "CHP" would accept either of them for the
-    other. The separator and total rows the writer appends carry no component name and simply do
-    not match.
-
-    Args:
-        table: the parsed cost table.
-        component_name: the runtime component name whose row is wanted.
-        table_name: the file the table was read from, for the failure message.
-
-    Returns:
-        pd.Series: the single matching row, indexed by the table's column headers.
-    """
-    matching = table[table["Component"].astype(str).str.strip() == component_name]
-    assert len(matching) == 1, (
-        f"Expected exactly one {component_name} row in {table_name}, found {len(matching)}"
-    )
-    return matching.iloc[0]
 
 
 @pytest.mark.extendedbase

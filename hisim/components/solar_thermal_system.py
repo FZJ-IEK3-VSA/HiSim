@@ -287,18 +287,6 @@ class SolarThermalSystemConfig(ConfigBase):
     #: SolarThermalSystem.PUMP_POWER_IN_WATT).
     old_solar_pump: bool = False
 
-    #: CO2 footprint of investment in kg. Left None, so that the capex computation derives it
-    #: from the collector area.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: Cost for investment in Euro. Left None, as the footprint above.
-    investment_costs_in_euro: Optional[float] = None
-    #: Lifetime in years. Left None, as the footprint above.
-    lifetime_in_years: Optional[float] = None
-    #: Maintenance cost in Euro per year. Left None, as the footprint above.
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: Subsidies as a percentage of the investment costs. Left None, as the footprint above.
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
-
     #: Weight of the component, which defines its place in the control hierarchy. Source: an
     #: implementation convention, not a physical quantity -- 1 is the default rank of
     #: ``SolarThermalSystemConfig`` and the recorded fleet.

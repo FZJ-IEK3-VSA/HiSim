@@ -344,7 +344,7 @@ class Translator:
         base_file_name = blueprint.site_shape.file_name
         base = AssemblyComposer.compose(generator, house.solar_thermal_system is not None, AirConditioning.is_simulated(raw))
         editor = SystemEditor(base)
-        report = MappingReport(request.schema_version, request.country.value)
+        report = MappingReport(request.schema_version)
         report.base_file = base_file_name
         # The economics-only leaves are covered before the stages run: the fail-loud stage below
         # accounts for every leftover leaf, and the builder that reads these leaves needs the

@@ -7,7 +7,7 @@ controller needs, the controller reads from there too.
 from dataclasses import dataclass
 
 # -*- coding: utf-8 -*-
-from typing import ClassVar, List, Tuple
+from typing import ClassVar, List
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -32,7 +32,7 @@ __status__ = "development"
 @dataclass_json
 @dataclass
 class CarConfig(ConfigBase):
-    """What a car is: its fuel, its consumption per kilometre and its costs.
+    """What a car is: its fuel and its consumption per kilometre.
 
     Which car of which household drives it is not part of it: that is the configuration of the
     :class:`hisim.components.car_driving.CarDriving` the car reads its distance from.
@@ -40,18 +40,11 @@ class CarConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.generic_car.Car"
 
-    #: Consumption per kilometre in kWh/km, CO2 footprint of manufacture in kg and investment cost
-    #: in Euro of the electric vehicle :meth:`preset_electric` configures.
-    ELECTRIC_VEHICLE: ClassVar[Tuple[float, float, float]] = (0.15, 8899.4, 44498.0)
+    #: Consumption per kilometre in kWh/km of the electric vehicle :meth:`preset_electric` configures.
+    ELECTRIC_VEHICLE_CONSUMPTION_PER_KM: ClassVar[float] = 0.15
 
-    #: The same three numbers for a diesel car, where the consumption is litres per kilometre.
-    DIESEL_VEHICLE: ClassVar[Tuple[float, float, float]] = (0.06, 9139.3, 32035.0)
-
-    #: Share of the investment cost assumed to be spent on maintenance every year.
-    MAINTENANCE_SHARE_OF_INVESTMENT: ClassVar[float] = 0.02
-
-    #: Assumed service life of a car in years, the same for both fuels.
-    SERVICE_LIFE_IN_YEARS: ClassVar[float] = 18.0
+    #: Consumption per kilometre in l/km of the diesel car :meth:`preset_diesel` configures.
+    DIESEL_VEHICLE_CONSUMPTION_PER_KM: ClassVar[float] = 0.06
 
     component_id: ComponentID
     #: priority of the component in hierachy: the higher the number the lower the priority
@@ -60,21 +53,11 @@ class CarConfig(ConfigBase):
     fuel: lt.LoadTypes
     #: consumption per kilometer driven, either in kWh/km or l/km
     consumption_per_km: float
-    #: CO2 footprint of investment in kg
-    device_co2_footprint_in_kg: float
-    #: cost for investment in Euro
-    investment_costs_in_euro: float
-    #: lifetime of car in years
-    lifetime_in_years: float
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: float
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: float
 
-    @preset(note="an electric car: 0.15 kWh/km, 44,498 EUR")
+    @preset(note="an electric car: 0.15 kWh/km")
     @classmethod
     def preset_electric(cls, name: str) -> "CarConfig":
-        """The electric vehicle of the HiSim cost database.
+        """The default electric vehicle configuration.
 
         Args:
             name: Instance name of the car.
@@ -82,12 +65,12 @@ class CarConfig(ConfigBase):
         Returns:
             The configuration.
         """
-        return cls.of_vehicle(name, lt.LoadTypes.ELECTRICITY, cls.ELECTRIC_VEHICLE)
+        return cls.of_vehicle(name, lt.LoadTypes.ELECTRICITY, cls.ELECTRIC_VEHICLE_CONSUMPTION_PER_KM)
 
-    @preset(note="a diesel car: 0.06 l/km, 32,035 EUR")
+    @preset(note="a diesel car: 0.06 l/km")
     @classmethod
     def preset_diesel(cls, name: str) -> "CarConfig":
-        """The diesel car of the HiSim cost database.
+        """The default diesel car configuration.
 
         Args:
             name: Instance name of the car.
@@ -95,33 +78,25 @@ class CarConfig(ConfigBase):
         Returns:
             The configuration.
         """
-        return cls.of_vehicle(name, lt.LoadTypes.DIESEL, cls.DIESEL_VEHICLE)
+        return cls.of_vehicle(name, lt.LoadTypes.DIESEL, cls.DIESEL_VEHICLE_CONSUMPTION_PER_KM)
 
     @classmethod
-    def of_vehicle(cls, name: str, fuel: lt.LoadTypes, vehicle: Tuple[float, float, float]) -> "CarConfig":
-        """Return the configuration of one of the two vehicles, its maintenance derived from the investment cost.
-
-        Example: the electric vehicle at 44,498 EUR costs 889.96 EUR a year to maintain.
+    def of_vehicle(cls, name: str, fuel: lt.LoadTypes, consumption_per_km: float) -> "CarConfig":
+        """Return the configuration of a vehicle for the given fuel and consumption per km.
 
         Args:
             name: Instance name of the car.
             fuel: What the car runs on.
-            vehicle: Its consumption per km, CO2 footprint in kg and investment cost in Euro.
+            consumption_per_km: Consumption per km (kWh/km for electricity, l/km for diesel).
 
         Returns:
             The configuration, with the source weight 1.
         """
-        consumption_per_km, device_co2_footprint_in_kg, investment_costs_in_euro = vehicle
         return cls(
             component_id=ComponentID(name=name),
             source_weight=1,
             fuel=fuel,
             consumption_per_km=consumption_per_km,
-            device_co2_footprint_in_kg=device_co2_footprint_in_kg,
-            investment_costs_in_euro=investment_costs_in_euro,
-            lifetime_in_years=cls.SERVICE_LIFE_IN_YEARS,
-            maintenance_costs_in_euro_per_year=cls.MAINTENANCE_SHARE_OF_INVESTMENT * investment_costs_in_euro,
-            subsidy_as_percentage_of_investment_costs=0,
         )
 
 

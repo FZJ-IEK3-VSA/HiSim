@@ -209,11 +209,6 @@ class CharacterizationConfigs:
             door_u_value_in_watt_per_m2_per_kelvin=None,
             door_area_in_m2=None,
             enable_opening_windows=False,
-            device_co2_footprint_in_kg=None,
-            investment_costs_in_euro=None,
-            lifetime_in_years=None,
-            maintenance_costs_in_euro_per_year=None,
-            subsidy_as_percentage_of_investment_costs=None,
         )
 
     @classmethod

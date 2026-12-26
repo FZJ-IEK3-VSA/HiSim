@@ -347,17 +347,6 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     )
     #: Specific heat capacity of the primary fluid, needed only where that fluid is not air.
     specific_heat_capacity_of_primary_fluid: Optional[float] = 0.0
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the machine up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Outside temperature the machine is rated at, in °C. Sizable:
     #: left ``AUTO`` it is the building's own heating reference temperature, so the machine is
     #: rated at the same design condition the heating load was computed for.

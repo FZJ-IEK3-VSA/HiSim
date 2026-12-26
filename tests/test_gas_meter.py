@@ -46,8 +46,7 @@ def test_house(
     heat distribution, gas boiler, hot water storage, electricity and gas
     meters) and runs all timesteps. Then asserts that the gas meter's
     total gas demand matches the gas boiler's consumption within a 5%
-    relative tolerance, and logs KPI values (total consumption, opex costs,
-    CO2 footprint).
+    relative tolerance, and logs the two consumptions.
 
     Args:
         my_simulation_parameters: Optional simulation parameters. If None,
@@ -325,7 +324,6 @@ def test_the_preset_copies_the_carrier_from_the_generator_beside_it() -> None:
         )
         assert resolved.gas_loadtype is carrier
         assert resolved.component_id.name == "GasMeter"
-        assert resolved.investment_costs_in_euro is None
 
 
 @pytest.mark.base

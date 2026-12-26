@@ -143,7 +143,7 @@ class LifecycleCostEngineError(RuntimeError):
     """The lifecycle cost engine failed in a run that cannot finish without its answer.
 
     Raised only when the run asked for it (`SimulationParameters.require_lifecycle_costs`); a
-    plain simulation logs the engine's failure and keeps its legacy outputs. The message names the
+    plain simulation logs the engine's failure and keeps every other result. The message names the
     engine's own error by type and text, because the caller shows it as the job's error message.
     """
 
@@ -167,7 +167,7 @@ class PostProcessor:
     :class:`~hisim.postprocessingoptions.PostProcessingOptions` members; all output files
     are written into ``ppdt.simulation_parameters.result_directory``. See :meth:`run` for
     the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
-    scenario-evaluation CSVs, and KPI JSON files).
+    scenario-evaluation CSVs, KPI JSON files, lifecycle costs and the energy balance).
     """
 
     #: The options that draw charts of single outputs in every run, however long it is.
@@ -188,7 +188,7 @@ class PostProcessor:
 
     @staticmethod
     def draws_the_special_single_day(ppdt: PostProcessingDataTransfer) -> bool:
-        """Return whether the run gets the charts for debugging: they are asked for and it is one day in steps of one minute."""
+        """Return whether the run gets the charts for debugging: they are asked for and it has the 1440 steps of one day in minutes."""
         return PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY in ppdt.post_processing_options and len(ppdt.results) == 1440
 
     @classmethod
@@ -217,10 +217,10 @@ class PostProcessor:
         self.dirname = dirname
 
     def compute_lifecycle_costs(self, ppdt: PostProcessingDataTransfer, energy_balance: "EnergyBalanceReport") -> None:
-        """Runs the parallel lifecycle cost engine and decides what its failure means (roadmap/cost_spec.md §10).
+        """Runs the lifecycle cost engine and decides what its failure means (roadmap/cost_spec.md §10).
 
-        A `CostDataError` always fails postprocessing. Any other failure is logged and the legacy
-        outputs are written as always, unless the run declared that it cannot finish without the
+        A `CostDataError` always fails postprocessing. Any other failure is logged and every
+        other result is written, unless the run declared that it cannot finish without the
         engine's answer (`SimulationParameters.require_lifecycle_costs`, which a RenoVisor
         calculation does): then the failure is re-raised as a `LifecycleCostEngineError` naming it.
         The engine receives the energy of every declared port from the run's energy balance, computed
@@ -233,7 +233,7 @@ class PostProcessor:
         Raises:
             LifecycleCostEngineError: When the engine failed and the run requires its answer.
         """
-        log.information("Computing lifecycle costs (parallel cost engine).")
+        log.information("Computing lifecycle costs.")
         start = timer()
         try:
             compute_lifecycle_costs = _load_attribute("hisim.economics.bridge", "compute_lifecycle_costs")
@@ -255,7 +255,7 @@ class PostProcessor:
             # failed run rather than a log line: a CostDataError — and hence the D7
             # UnresolvableSubjectsError raised for an undeclared or otherwise undescribable
             # component (roadmap/cost_spec.md §9.2, §8) — propagates and fails postprocessing.
-            # Everything else is an accident in the parallel engine and must still not cost a
+            # Everything else is an accident in the engine and must still not cost a
             # user their simulation results, so it stays a logged error. What that leniency
             # must not do is leave a *partial* cost export set behind for a later reader to
             # take as complete, and it does not: `compute_lifecycle_costs` removes the files it
@@ -267,7 +267,7 @@ class PostProcessor:
                 # The caller's answer is the money (SimulationParameters.require_lifecycle_costs):
                 # a run without it is a failed run, and its error names the engine's own.
                 raise LifecycleCostEngineError(err) from err
-            log.error(f"Lifecycle cost engine failed (legacy outputs are unaffected): {err}")
+            log.error(f"Lifecycle cost engine failed (every other result is written): {err}")
         end = timer()
         duration = end - start
         log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
@@ -285,7 +285,8 @@ class PostProcessor:
         taken as given; no environment variable narrows it. Depending on the
         enabled options, this method writes files into
         ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports,
-        scenario-evaluation outputs, and KPI JSON files),
+        scenario-evaluation outputs, KPI JSON files, and on request the lifecycle costs and the energy balance, which
+        is judged in every run),
         generates plot images (line, carpet,
         single-day, monthly bar, and network charts), and may open the result directory in
         the system file explorer.

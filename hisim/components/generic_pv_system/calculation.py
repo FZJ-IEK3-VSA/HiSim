@@ -30,7 +30,7 @@ were keyed on configuration JSON, which says nothing about the code that produce
 and nothing else is. The module and inverter databases are identified by the hash of their contents
 rather than by their paths, so editing a bundled database changes the key and moving a checkout does not;
 the paths travel as payload fields beside the hashes (spec §3.1, "Input data files by content hash"). The
-array's peak power, the share of the rooftop potential it was sized with, its cost, CO2, display and
+array's peak power, the share of the rooftop potential it was sized with, its display and
 identity fields are not fields here: the series is a *ratio*, which the component multiplies by the peak
 power in ``i_simulate``, so repricing a fuel or renaming a component no longer invalidates a physics
 result.
@@ -506,7 +506,7 @@ class PvSeriesInputs:
 
     What is deliberately *not* here, although ``PVSystemConfig`` carries it: the peak power and the
     share of the rooftop potential (the series is a ratio, and the component multiplies), the ``time``
-    field, every cost, CO2, lifetime and subsidy field, the component identity -- and
+    field, the component identity -- and
     ``weather_identity``, whose whole purpose was to get the weather into the old configuration-JSON key
     and which :attr:`weather_artifact_key` now does properly.
 

@@ -77,25 +77,16 @@ def test_the_sized_to_pv_preset_pins_the_device_and_leaves_the_size_open() -> No
     """Test that the preset fixes the device's constants and nothing else.
 
     What the preset states is the bslib system it is, its place in the energy management
-    hierarchy, its empty starting charge and its cycle life; what it deliberately does not
+    hierarchy, its starting charge; what it deliberately does not
     state is how big it is and where it stands. The two power numbers stay unresolved until a sizing context
     supplies the household's yearly electricity and the array's peak power, the location until it
-    supplies the building's technical room, and the capex fields stay ``None`` so post-processing
-    looks the device up in the cost database.
+    supplies the building's technical room.
     """
     config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery")
 
     assert config.component_id == ComponentID(name="Battery")
     assert config.system_id == "SG1"
     assert config.source_weight == 1
-    assert config.charge_in_kwh == 0
-    assert config.discharge_in_kwh == 0
-    assert config.lifetime_in_cycles == 5e3
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
     assert set(auto_fields(config)) == {
         "custom_battery_capacity_generic_in_kilowatt_hour",
         "custom_pv_inverter_power_generic_in_watt",

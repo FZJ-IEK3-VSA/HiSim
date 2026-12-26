@@ -32,10 +32,6 @@ class TransformerConfig(ConfigBase):
     cost is scaled by. ``received_carrier`` states where the electricity on its input comes from:
     ``ELECTRICITY`` that a meter counts, or ``WIND_ELECTRICITY``, the output of a wind turbine the
     run does not model, read from a series.
-
-    The five cost fields are read as a set: postprocessing looks the figures up from the device
-    database for the simulated year and country and scales them by ``rated_power_in_kilowatt``
-    only while all five are ``None``; all five set are used verbatim instead, for a quoted unit.
     """
 
     MAIN_CLASS = "hisim.components.transformer_rectifier.Transformer"
@@ -68,18 +64,6 @@ class TransformerConfig(ConfigBase):
     #: ``WIND_ELECTRICITY`` (a wind turbine's output read from a series, from the ``wind turbine``
     #: boundary node).
     received_carrier: lt.EnergyBalanceCarrier = lt.EnergyBalanceCarrier.ELECTRICITY
-    #: CO2 emitted producing the device, in kg, or ``None`` for the database lookup.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: Purchase cost of the device in EUR, or ``None`` for the database lookup.
-    investment_costs_in_euro: Optional[float] = None
-    #: Technical lifetime in years, over which the investment is written off, or ``None`` for
-    #: the database lookup.
-    lifetime_in_years: Optional[float] = None
-    #: Yearly maintenance cost in EUR, or ``None`` for the database lookup.
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: Share of the investment covered by a subsidy, as a fraction, or ``None`` for the
-    #: database lookup.
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     def __post_init__(self) -> None:
         """Refuses an efficiency outside the fraction range (0, 1], a non-positive rating and a carrier it cannot receive.
@@ -121,9 +105,7 @@ class TransformerConfig(ConfigBase):
         """A 95 %-efficient unit of the megawatt class, the field defaults.
 
         The rating is the megawatt class because the one setup that uses this component feeds a
-        megawatt-scale electrolyzer; the five cost fields stay ``None`` so that postprocessing
-        looks the figures up from the device database for the simulated year and country rather
-        than freezing them into every caller.
+        megawatt-scale electrolyzer.
 
         Args:
             name: Instance name of the unit in the simulation.

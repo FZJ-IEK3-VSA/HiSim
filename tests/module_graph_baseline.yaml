@@ -14,7 +14,6 @@ imports:
 - {importer: "hisim.component", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiSource", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.advanced_battery_bslib", imported: "hisim.economics.facts", name: "ComponentCostFacts", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.advanced_battery_bslib", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.components.advanced_battery_bslib", imported: "hisim.economics.uncertainty", name: "UncertainValue", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.advanced_battery_bslib", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.advanced_battery_bslib", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiHelperClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.advanced_battery_bslib", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}

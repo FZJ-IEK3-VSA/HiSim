@@ -103,7 +103,6 @@ class MappingReport:
 
     Args:
         request_schema_version: The schema version the request declared.
-        country: The dwelling's country.
     """
 
     #: The file this report is written to.
@@ -145,10 +144,9 @@ class MappingReport:
     #: stage record lists (``hisim.renovisor.economics.EconomicsStageRecords``) both use it.
     ACTED_ON_STATUSES: ClassVar[Tuple[ReportStatus, ...]] = (ReportStatus.USED, ReportStatus.APPROXIMATED)
 
-    def __init__(self, request_schema_version: int = 2, country: str = "DE") -> None:
+    def __init__(self, request_schema_version: int = 2) -> None:
         """Create an empty report for one request."""
         self._schema_version = request_schema_version
-        self._country = country
         self._fields: Dict[str, FieldLine] = {}
         self._measures: List[Dict[str, Any]] = []
         self._subjects: Dict[str, Optional[str]] = {}

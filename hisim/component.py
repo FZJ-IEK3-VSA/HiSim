@@ -900,7 +900,7 @@ class Component:
         returning None while declaring `PRICED` is a hard failure rather than a free device.
 
         Called once per component after the simulation, via
-        `hisim.economics.adapter.get_cost_facts` (which falls back to a compatibility table for
+        `hisim.economics.adapter.extract_cost_facts` (which falls back to a compatibility table for
         components that have not adopted this hook); the returned facts become one priced subject
         of every perspective. An overriding component states what it *is* (asset class, size and unit,
         technical attributes) and at most a per-field override where it genuinely knows better

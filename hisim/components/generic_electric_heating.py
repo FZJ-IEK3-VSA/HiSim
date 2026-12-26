@@ -67,17 +67,6 @@ class ElectricHeatingConfig(ConfigBase):
     #: Whether the appliance also heats domestic hot water, in which case it declares the DHW
     #: inputs and outputs and prioritises that demand over space heating.
     with_domestic_hot_water_preparation: bool = False
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the appliance up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Largest electric power the appliance draws, and therefore also the largest thermal power
     #: it delivers. Sizable: left ``AUTO`` it is the building's heating load exactly, the
     #: appliance covering the design load with no reserve.
@@ -128,8 +117,8 @@ class ElectricHeatingConfig(ConfigBase):
     def preset_resistive(cls, name: str) -> "ElectricHeatingConfig":
         """Resistive electric heating, scaled to the building it heats.
 
-        The field defaults are that appliance: every watt drawn becomes a watt of heat, space
-        heating only, and the investment costs left to the cost database. What the preset does
+        The field defaults are that appliance: every watt drawn becomes a watt of heat, for space
+        heating only. What the preset does
         not fix is how large the appliance is: ``maximum_electric_power_w`` stays ``AUTO`` so
         that it is copied from the building's heating load.
 

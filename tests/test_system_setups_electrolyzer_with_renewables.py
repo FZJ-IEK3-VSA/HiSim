@@ -21,34 +21,6 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 ELECTROLYZER_SETUP_PATH: Path = (
     REPO_ROOT / "energy_systems" / "electrolyzer_with_renewables.energy_system.yaml"
 )
-#: The runtime names the setup gives its two costed devices, which are also how they are written
-#: into the "Component" column of both cost tables.
-TRANSFORMER_COMPONENT_NAME: str = "StandardTransformerAndRectifier"
-ELECTROLYZER_COMPONENT_NAME: str = "Electrolyzer"
-
-
-def _cost_row(table: pd.DataFrame, component_name: str, table_name: str) -> pd.Series:
-    """Return the one row of a cost table that belongs to ``component_name``.
-
-    The cost tables carry the component's runtime name -- and nothing else -- in their leading
-    "Component" column, so the row is matched on equality rather than on a substring: this setup
-    also runs an ``L1ElectrolyzerController``, whose name contains "Electrolyzer", and a substring
-    match would accept its row instead. The separator and total rows the writer appends carry no
-    component name and simply do not match.
-
-    Args:
-        table: the parsed cost table.
-        component_name: the runtime component name whose row is wanted.
-        table_name: the file the table was read from, for the failure message.
-
-    Returns:
-        pd.Series: the single matching row, indexed by the table's column headers.
-    """
-    matching = table[table["Component"].astype(str).str.strip() == component_name]
-    assert len(matching) == 1, (
-        f"Expected exactly one {component_name} row in {table_name}, found {len(matching)}"
-    )
-    return matching.iloc[0]
 
 
 @pytest.fixture(name="isolated_result_directory")

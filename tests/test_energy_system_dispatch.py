@@ -121,11 +121,6 @@ components:
       tilt: 30
       share_of_maximum_pv_potential: 1.0
       load_module_data: false
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
     inputs:
       - weather
   battery:
@@ -135,14 +130,6 @@ components:
       system_id: SG1
       custom_pv_inverter_power_generic_in_watt: 5000.0
       custom_battery_capacity_generic_in_kilowatt_hour: 10
-      charge_in_kwh: 0
-      discharge_in_kwh: 0
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
-      lifetime_in_cycles: 5000.0
       installation_location: OUTDOORS
 {battery_inputs}  ems:
     class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem

@@ -64,11 +64,6 @@ components:
       enable_opening_windows: false
       heating_device_also_cools: false
       both_set_points_every_step: false
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
       technical_room_location: UNHEATED_SPACE # sized from self.building_code=DE.N.SFH.05.Gen.ReEx.001.002
     inputs:
@@ -129,11 +124,6 @@ components:
       cooling_enabled: false # sized from hds_controller.heat_distribution_cooling_enabled=False
       position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX # overrides preset default PARALLEL
       pumps_the_distribution_loop: true
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
     inputs:
       - building
       - hds_controller
@@ -162,12 +152,6 @@ components:
       maximal_flow_temperature_in_celsius: 80.0
       minimal_lift_at_maximal_power_in_kelvin: 5.0
       pumps_space_heating_loop: false # overrides preset default True
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
-      consumption_in_kilowatt_hour: 0.0
     inputs:
       - boiler_controller
       - input: WaterInputTemperatureSh
@@ -202,11 +186,6 @@ components:
   gas_meter:
     class: hisim.components.gas_meter.GasMeter
     config: # built from preset: standard
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
       gas_loadtype: GAS # sized from boiler.energy_carrier=GAS
       gas_supply: NETWORK
     inputs:
@@ -222,12 +201,7 @@ components:
       energy_carrier: boiler.energy_carrier # unique provider, written for re-execution
   meter:
     class: hisim.components.electricity_meter.ElectricityMeter
-    config: # built from preset: standard
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
+    config: {} # built from preset: standard
     inputs:
       - from: occupancy
         tags:

@@ -27,14 +27,6 @@ def test_advanced_battery_bslib() -> None:
     e_bat_custom = 10  # kWh
     name = "Battery"
     source_weight = 1
-    charge_in_kwh = 0
-    discharge_in_kwh = 0
-    co2_footprint = e_bat_custom * 130.7
-    cost = e_bat_custom * 535.81
-    lifetime = 10
-    lifetime_in_cycles = 5e3
-    maintenance_costs_in_euro_per_year = 0.02 * cost
-    subsidy_as_percentage_of_investment_costs = 0.0
 
     my_advanced_battery_config = advanced_battery_bslib.BatteryConfig(
         installation_location=lt.InstallationLocation.UNHEATED_SPACE,
@@ -43,14 +35,6 @@ def test_advanced_battery_bslib() -> None:
         custom_battery_capacity_generic_in_kilowatt_hour=e_bat_custom,
         component_id=ComponentID(name=name),
         source_weight=source_weight,
-        charge_in_kwh=charge_in_kwh,
-        discharge_in_kwh=discharge_in_kwh,
-        device_co2_footprint_in_kg=co2_footprint,
-        investment_costs_in_euro=cost,
-        lifetime_in_years=lifetime,
-        lifetime_in_cycles=lifetime_in_cycles,
-        maintenance_costs_in_euro_per_year=maintenance_costs_in_euro_per_year,
-        subsidy_as_percentage_of_investment_costs=subsidy_as_percentage_of_investment_costs,
     )
     my_advanced_battery = advanced_battery_bslib.Battery(
         config=my_advanced_battery_config,

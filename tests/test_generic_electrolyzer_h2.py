@@ -112,15 +112,13 @@ def test_electrolyzer() -> None:
 def _build_config(nom_load: float = 987.0) -> generic_electrolyzer_h2.ElectrolyzerConfig:
     """Build the PEM configuration of the tests above, optionally at another rating.
 
-    The rating is a parameter because the capex tests below assert that the cost scales with it,
-    and everything else about the machine is held fixed so that the rating is the only thing that
-    can explain a difference.
+    Everything else about the machine is held fixed.
 
     Args:
-        nom_load: nominal electrical load in kW, which is also what the investment cost scales by.
+        nom_load: nominal electrical load in kW.
 
     Returns:
-        ElectrolyzerConfig: the HTecME450 PEM configuration at that rating, cost fields unset.
+        ElectrolyzerConfig: the HTecME450 PEM configuration at that rating.
     """
     return generic_electrolyzer_h2.ElectrolyzerConfig(
         component_id=ComponentID(name="HTecME450"),
@@ -211,22 +209,6 @@ def test_electrolyzer_kpi_entries_refuse_nan_instead_of_misreading() -> None:
 
     with pytest.raises(ValueError, match="Hydrogen produced"):
         electrolyzer.component_kpi_entries(outputs, frame)
-
-
-@pytest.mark.base
-def test_electrolyzer_config_leaves_the_cost_fields_unset_by_default() -> None:
-    """The five cost fields default to ``None``, which is what selects the database lookup.
-
-    They are read as a set: postprocessing looks the figures up from the device database for the
-    simulated year and country only while all five are ``None``. A default that accidentally
-    carried a number would silently pin every electrolyzer in the fleet to it.
-    """
-    config = _build_config()
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
 
 
 @pytest.mark.base

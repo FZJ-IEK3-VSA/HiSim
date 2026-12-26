@@ -1,7 +1,7 @@
 """End-to-end test: a real simulation with COMPUTE_LIFECYCLE_COSTS on (roadmap/cost_spec.md §10).
 
-Modeled on tests/test_electricity_meter.py. Verifies the parallel engine runs in shadow mode
-next to the legacy COMPUTE_OPEX/COMPUTE_CAPEX path and writes only new files.
+Modeled on tests/test_electricity_meter.py. Verifies that the engine runs after a simulation
+and writes its files.
 
 **Surface.** `hisim/economics/bridge.py` — the postprocessing entry point that turns a *finished*
 simulation into `EvaluationInputs` and writes the export set. It is the upstream half of seam 1
@@ -12,8 +12,7 @@ carries the "does it survive contact with HiSim" risk alone.
 **How it covers it.** One day at hourly resolution with weather, PV, a building, an occupancy
 profile, an electricity meter and an idealized heater — small enough to run in CI, wired richly
 enough that the adapter has to recognize a meter, a priced device and a carrier. The assertions
-are deliberately structural rather than numeric: the legacy CSVs still exist (§10 rule 1 — the old
-path is untouched), every new export file was written (§10 rule 3), the per-subject NPVs
+are deliberately structural rather than numeric: every export file was written (§10 rule 3), the per-subject NPVs
 reconcile to the perspective total (§7.4), the PV system and the ELECTRICITY carrier both show up
 as subjects, and the KPI file carries namespaced names with bands (§7.3). Exact euro figures are
 the job of `test_economics_engine.py`; pinning them here would only make this test break whenever
@@ -82,7 +81,7 @@ def test_the_bridge_setup_path_is_absolute() -> None:
 
 @utils.measure_execution_time
 @pytest.mark.extendedbase
-def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
+def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     """One-day simulation; the lifecycle engine writes its complete export set."""
     my_simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 60)
     # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports;

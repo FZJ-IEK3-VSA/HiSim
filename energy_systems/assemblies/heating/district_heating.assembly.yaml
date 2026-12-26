@@ -42,7 +42,7 @@ components:
       with_domestic_hot_water_preparation: true             # it charges the cylinder of the dhw circuit
       connected_load_in_w: {$param: power_in_watt}
     inputs:
-      - Controller                                          # HeatingMode, DeltaTemperatureNeededForSH and ForDHW
+      - Controller                                          # HeatingMode, SupplyTemperatureSetForSHInCelsius, DeltaTemperatureNeededForDHW
       - {$port: space_heating}                              # the distribution's return temperature and mass flow
       - {$port: dhw}                                        # WaterInputTemperatureDhw, the cylinder's return leg
 
@@ -73,10 +73,8 @@ tests:
     - {output: Generator.ThermalOutputDhwPower, unit: WATT, min: 0, max: 50000}
     - {output: Generator.ThermalOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 12500}
     - {output: Generator.DistrictHeatDrawn, unit: WATT_HOUR, min: 0, max: 12500}               # SH plus DHW of the step
-    - {output: Controller.DeltaTemperatureNeededForSH, unit: CELSIUS, min: 0, max: 80}
-      # the lift the distribution asks for, at most its flow temperature over a cold return (measured 0 to 17 K)
     - {output: Controller.SupplyTemperatureSetForSHInCelsius, unit: CELSIUS, min: 0, max: 80}
-      # the heating curve's supply temperature while space heating runs, 0 while it does not
+      # the heating curve's supply temperature, which the substation heats to while space heating runs
     - {output: Controller.DeltaTemperatureNeededForDHW, unit: CELSIUS, min: 0, max: 80}
       # the lift the cylinder asks for: from a cold cylinder to the 60 °C aim plus the hysteresis (measured 0 to 33 K)
     - {output: Controller.SupplyTemperatureSetForDHWInCelsius, unit: CELSIUS, min: 0, max: 110}

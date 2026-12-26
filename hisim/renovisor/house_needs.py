@@ -2,7 +2,8 @@
 
 The insulation of a basement ceiling needs a basement that nobody heats, rafter insulation a roof that is not flat. A
 request may state the opposite, and then it is refused. It may also state nothing: whoever insulates a basement ceiling
-has a basement, so HiSim assumes one and the mapping report says so. Two measures that need different houses are refused.
+has a basement, so HiSim assumes one and the mapping report says so. A planned measure is also refused when another one,
+planned or already performed, needs a different house.
 """
 
 from dataclasses import dataclass
@@ -80,16 +81,28 @@ class HouseNeeds:
 
         Args:
             inventory: The home inventory of the request.
-            measure_id: The catalogue's name of the measure, planned or already performed.
+            measure_id: A measure of :attr:`BY_MEASURE`, planned or already performed; any other one fits.
 
         Returns:
             The sentence, or `None`.
         """
         need = cls.BY_MEASURE.get(measure_id)
-        stated = cls.stated(inventory, need.path) if need is not None else None
-        if need is None or stated is None or stated in need.fitting:
+        value, beside = cls._known(inventory, need.path) if need is not None else (None, "")
+        if need is None or value is None or value in need.fitting:
             return None
-        return f"{measure_id} needs {need.phrase} (beside {need.path} = {stated!r})"
+        return f"{measure_id} needs {need.phrase} (beside {beside})"
+
+    @classmethod
+    def _known(cls, inventory: Mapping[str, Any], path: str) -> Tuple[Any, str]:
+        """Return what the request says about a part of the house, and the statement that says it.
+
+        A house whose roof is stated as flat has no attic, also where the attic itself is not stated. The value is `None` when
+        the request says nothing.
+        """
+        value = cls.stated(inventory, path)
+        if value is None and path == cls.ATTIC and cls.stated(inventory, InventoryPaths.ROOF_SHAPE) == "flat":
+            return "none", f"{InventoryPaths.ROOF_SHAPE} = 'flat'"
+        return value, f"{path} = {value!r}"
 
     @classmethod
     def refusals(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Tuple[str, str]]:
@@ -140,7 +153,7 @@ class HouseNeeds:
             need = cls.BY_MEASURE.get(measure_id)
             if measure_id == cls.CAVITY_FILL and cls.stated(inventory, cls.WALL_TYPE) is None:
                 need = cls.CAVITY_WALL
-            if need is None or cls.stated(inventory, need.path) is not None or need.path in assumed:
+            if need is None or cls._known(inventory, need.path)[0] is not None or need.path in assumed:
                 continue
             others: List[Set[Any]] = [set(other.fitting) for name in everything if (other := cls.BY_MEASURE.get(name)) and other.path == need.path]
             value = next(value for value in need.fitting if all(value in fitting for fitting in others))
@@ -149,7 +162,7 @@ class HouseNeeds:
 
     @classmethod
     def _performed(cls, inventory: Mapping[str, Any]) -> List[str]:
-        """Return the insulation measures the house already has."""
+        """Return the measures of :attr:`BY_MEASURE` the house already has."""
         performed = inventory.get("already_performed_measures") or {}
         return [measure_id for measure_id in cls.BY_MEASURE if isinstance(performed.get(measure_id), Mapping)]
 
@@ -178,7 +191,7 @@ class HouseNeeds:
         Only where the request states nothing: a stated house is judged by :meth:`contradiction`.
         """
         need = cls.BY_MEASURE.get(measure_id)
-        if need is None or cls.stated(inventory, need.path) is not None:
+        if need is None or cls._known(inventory, need.path)[0] is not None:
             return None
         for name in everything:
             other = cls.BY_MEASURE.get(name)

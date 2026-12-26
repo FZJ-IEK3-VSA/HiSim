@@ -54,7 +54,7 @@ class TestTheHouseAMeasureNeeds:
 
     @pytest.mark.parametrize("measure_id", HouseNeeds.BY_MEASURE)
     def test_a_stated_house_that_does_not_fit_is_refused(self, measure_id: str) -> None:
-        """Every value the contract allows is refused unless the measure fits it."""
+        """Every value the contract allows, except null, is refused unless the measure fits it."""
         need = HouseNeeds.BY_MEASURE[measure_id]
         values = {InventoryPaths.ROOF_SHAPE: ("pitched", "flat"), HouseNeeds.SUSPENDED_FLOOR: (True, False)}.get(need.path, ("none", "unconditioned", "conditioned"))
         assert set(need.fitting) < set(values)
@@ -89,6 +89,16 @@ class TestTheHouseAMeasureNeeds:
             "HiSim does not change the simulated building for it",
         )]
 
+    def test_a_house_with_a_flat_roof_has_no_attic(self) -> None:
+        """Insulation rolled out in an attic is refused beside a flat roof; that of the top ceiling fits and assumes nothing."""
+        inventory = inventory_with(InventoryPaths.ROOF_SHAPE, "flat")
+        assert HouseNeeds.refusals(inventory, plan("rolled_out_attic_insulation")) == [(
+            "package.measures[0].id",
+            "rolled_out_attic_insulation needs an attic that is unconditioned (beside home_inventory.building_config.envelope_details.roof.shape = 'flat')",
+        )]
+        assert not HouseNeeds.refusals(inventory, plan("top_floor_ceiling_insulation"))
+        assert not HouseNeeds.assumptions(whole(inventory, "top_floor_ceiling_insulation"))
+
     def test_a_stated_house_and_a_plan_without_such_a_measure_assume_nothing(self) -> None:
         """What is stated is not assumed, and a heating system needs no basement."""
         assert not HouseNeeds.assumptions(whole(inventory_with(HouseNeeds.BASEMENT, "unconditioned"), "basement_ceiling_insulation"))
@@ -121,7 +131,7 @@ class TestARequest:
     """The same rule in a whole request."""
 
     def test_a_plan_the_stated_house_contradicts_is_refused(self) -> None:
-        """No basement is stated and its ceiling is to be insulated: a contradiction at the measure."""
+        """The house is stated to have no basement, and its ceiling is to be insulated: a contradiction at the measure."""
         with pytest.raises(RequestError) as error:
             Request.parse(request_document({HouseNeeds.BASEMENT: "none"}, "basement_ceiling_insulation"))
         assert [(problem.path, problem.code) for problem in error.value.problems] == [("package.measures[0].id", ProblemCode.INVENTORY_CONTRADICTION)]
@@ -153,3 +163,10 @@ class TestARequest:
         [line] = [line for line in report["fields"] if line["path"] == path]
         assert (line["status"], line["value"]) == ("defaulted", assumed)
         assert f"'{measure_id}'" in line["note"]
+
+    def test_the_report_names_every_assumption_of_a_plan(self) -> None:
+        """A plan for the attic and the basement assumes two values, and each has its line."""
+        request = Request.parse(request_document({}, "rolled_out_attic_insulation", "basement_ceiling_insulation"))
+        report = Translator().translate(request, apply(request, request.measures, Whitelist.load())).report.to_json()
+        lines = {line["path"]: (line["status"], line["value"]) for line in report["fields"]}
+        assert lines[HouseNeeds.ATTIC] == lines[HouseNeeds.BASEMENT] == ("defaulted", "unconditioned")

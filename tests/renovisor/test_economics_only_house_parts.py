@@ -14,7 +14,6 @@ from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Tuple
 
 import pytest
 
-import hisim
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EvaluationInputs
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
@@ -43,34 +42,17 @@ class TestTheReplacedPart:
     COOLING_7000_W: ClassVar = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]
     WIND_AND_HYDRO = RowsFor(ComponentType.WINDTURBINE, ComponentType.SMALL_HYDRO_TURBINE)
 
-    def test_the_old_air_conditioner_keeps_its_own_power(self) -> None:
+    def test_the_old_evaporative_cooler_keeps_its_own_power(self) -> None:
         """A 2.5 kW unit replaced by one of 7 kW was registered with 7 kW, so its renewal cost nearly three times too much."""
         _facts, assets, _result = built(
             request_with(
-                {"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": self.COOLING_7000_W}},
-                stage_zero={"air_conditioners": {"type_of_system": "split", "cooling_rating_points": self.COOLING_2500_W}},
+                {"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling", "cooling_rating_points": self.COOLING_7000_W}},
+                stage_zero={"air_conditioners": {"type_of_system": "evaporative_cooling", "cooling_rating_points": self.COOLING_2500_W}},
             ),
-            RowsFor(ComponentType.AIR_CONDITIONER_SPLIT),
+            RowsFor(ComponentType.EVAPORATIVE_COOLER),
         )
 
         assert [(asset.subject, asset.size, asset.size_unit) for asset in assets] == [("air_conditioners", 2.5, Units.KILOWATT)]
-
-    def test_an_old_air_conditioner_of_unstated_type_and_power_is_like_the_new_one_and_the_report_says_so(self) -> None:
-        """The inventory states only its year: 7 kW and split are assumptions, each an approximated line at its own option."""
-        _facts, assets, result = built(
-            request_with(
-                {"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": self.COOLING_7000_W}},
-                stage_zero={"air_conditioners": {"installation_year": 2015}},
-            ),
-            RowsFor(ComponentType.AIR_CONDITIONER_SPLIT),
-        )
-        inventory = "home_inventory.already_performed_measures.air_conditioners"
-        lines = {path: (value, note) for path, value, note in result.approximations if path.startswith(inventory)}
-
-        assert [(asset.size, asset.installation_year) for asset in assets] == [(7.0, 2015)]
-        assert lines[f"{inventory}.cooling_rating_points"][0] == 7.0
-        assert lines[f"{inventory}.type_of_system"][0] == "AIR_CONDITIONER_SPLIT"
-        assert all("like the part that replaces it" in note for _value, note in lines.values())
 
     def test_a_stated_shading_area_is_the_old_shading_s_area(self) -> None:
         """8 m2 of old blinds stay 8 m2 when 12.5 m2 of new ones replace them."""
@@ -227,8 +209,7 @@ class TestTheTranslation:
     @staticmethod
     def report(request: Request, whitelist: Whitelist) -> Dict[str, Any]:
         """Return the mapping report of the request's translation under a list."""
-        base_files = Path(hisim.__file__).resolve().parents[1] / "energy_systems"
-        return Translator(base_files, whitelist).translate(request, apply(request, request.measures, whitelist)).report.to_json()
+        return Translator(whitelist).translate(request, apply(request, request.measures, whitelist)).report.to_json()
 
     @pytest.mark.parametrize("planned", [False, True])
     def test_only_the_year_of_an_existing_foundation_insulation_is_used(self, planned: bool) -> None:

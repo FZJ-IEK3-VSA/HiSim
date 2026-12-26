@@ -18,7 +18,9 @@ Note on the package layout:
       whose ``hisim.config`` import reaches the component machinery a producer may not.
     - ``config.py`` -- :class:`PVSystemConfig`, its factories and the ``pv_peak_power_in_watt`` sizing
       fact.
-    - ``pv_system.py`` -- the :class:`PVSystem` component: inputs and outputs, the cache lookup and
+    - ``preparation.py`` -- the array's step of the preparation phase: it looks the series up in the cache
+      or has it computed, and holds the finished :class:`PvPowerRatioSeries`.
+    - ``pv_system.py`` -- the :class:`PVSystem` component: inputs and outputs, the prepared series and
       the cost and KPI declarations.
 
     This ``__init__`` re-exports every public name, so ``hisim.components.generic_pv_system.PVSystem``

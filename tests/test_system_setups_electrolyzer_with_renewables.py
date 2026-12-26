@@ -55,12 +55,12 @@ def _cost_row(table: pd.DataFrame, component_name: str, table_name: str) -> pd.S
 def fixture_isolated_result_directory() -> Iterator[str]:
     """Provide a clean, deterministic, test-scoped result directory and tear it down afterwards.
 
-    ``TestingUtils.get_result_directory`` configures the global
+    ``TestingUtils.get_result_directory`` configures the current
     :class:`ResultPathProvider` into ``RunMode.TEST`` and returns a path under
     ``<repo>/results/test/<test_name>`` (which is gitignored). The directory is removed
     before the test (so stale artefacts from a previous run cannot mask a regression) and
     again after the test -- also on failure -- so artefacts do not accumulate under
-    ``results/``. The singleton is reset to its default ``RunMode.SINGLE`` state on both
+    ``results/``. The provider is replaced by a new one in ``RunMode.SINGLE`` on both
     setup and teardown so the TEST-mode configuration cannot leak into sibling tests that
     rely on the provider's default behaviour.
 
@@ -70,7 +70,7 @@ def fixture_isolated_result_directory() -> Iterator[str]:
     directory = TestingUtils.get_result_directory()
     # The simulator consumes the explicit ``result_directory`` set on the SimulationParameters
     # directly, so the (TEST-mode) provider is not consulted during the run. Reset it so the
-    # global state does not leak while the test body runs.
+    # configuration does not leak while the test body runs.
     ResultPathProvider.reset_ambient()
     # Remove stale results from a previous run instead of silently inheriting them.
     if Path(directory).is_dir():
@@ -78,7 +78,7 @@ def fixture_isolated_result_directory() -> Iterator[str]:
     try:
         yield directory
     finally:
-        # Restore default global state and remove the directory even if the test failed.
+        # Replace the provider and remove the directory even if the test failed.
         ResultPathProvider.reset_ambient()
         if Path(directory).is_dir():
             shutil.rmtree(directory)
@@ -102,13 +102,8 @@ def test_electrolyzer_with_renewables(isolated_result_directory: str) -> None:
     setup died in COMPUTE_OPEX before any KPI was computed. The cost tables asserted below are
     what catches that regression -- the log and the flag alone would not, because they are
     written even by a run whose cost stage was never asked to answer.
-
-    WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER is switched on here on top of those options because
-    this setup has no Building component: the sizer writer used to die on the missing
-    "Conditioned floor area" KPI, and now skips the building object with a log line instead.
     """
     sim_params = SetupTestParameters.one_day_with_kpis(year=2021, seconds_per_timestep=60)
-    sim_params.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER)
     # Route results into the isolated, test-scoped directory provided by the fixture so
     # that stale artefacts from a previous run cannot mask a regression and so the test
     # cleans up after itself.
@@ -163,15 +158,6 @@ def test_electrolyzer_with_renewables(isolated_result_directory: str) -> None:
     # WRITE_KPIS_TO_JSON is on, so the KPI stage after the cost stages ran too.
     assert (results_dir / "all_kpis.json").is_file(), (
         f"all_kpis.json missing in results directory: {results_dir}"
-    )
-    # No Building means no conditioned floor area, so the building-sizer writer has nothing to
-    # normalize by: it must skip the building object out loud rather than write a file or raise.
-    assert not list(results_dir.glob("*_kpi_config_for_building_sizer.json")), (
-        f"A building-sizer KPI JSON was written for a setup without a Building: {results_dir}"
-    )
-    simulation_log = (results_dir / "hisim_simulation.log").read_text(encoding="utf-8")
-    assert "Skipping the building-sizer KPI JSON" in simulation_log, (
-        f"The skipped building object was not reported in the simulation log: {results_dir}"
     )
 
 

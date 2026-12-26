@@ -123,6 +123,9 @@ class ComponentOutput:
         self.load_type: lt.LoadTypes = load_type
         self.unit: lt.Units = unit
         self.global_index: int = -1
+        #: Whether an input of the run reads this output; the wiring sets it before the first step. A component may skip
+        #: the calculation of an output nobody reads.
+        self.is_read: bool = False
         self.postprocessing_flag: Optional[List[Any]] = postprocessing_flag
         self.energy_port: Optional[EnergyPort] = energy_port
         #: The fluid loop this output is a leg of, and which quantity, or None.

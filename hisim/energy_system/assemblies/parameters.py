@@ -62,6 +62,10 @@ class ParameterChecks:
             return f"{value!r} is not true or false"
         elif kind in (ParameterType.ENUM, ParameterType.STRING) and not isinstance(value, str):
             return f"{value!r} is not a string"
+        elif kind == ParameterType.RECORDS and not (
+            isinstance(value, (list, tuple)) and value and all(isinstance(record, Mapping) for record in value)
+        ):
+            return f"{value!r} is not a list of at least one mapping"
         if declaration.values is not None and value not in declaration.values:
             return f"{value!r} is not one of {', '.join(repr(item) for item in declaration.values)}"
         return None

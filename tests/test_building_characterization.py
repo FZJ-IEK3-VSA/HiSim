@@ -56,7 +56,7 @@ added attribute), never a changed number.
 """
 
 import dataclasses
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import ClassVar, Any, Dict, List, Optional, Tuple, Union
 
 import pandas
 import pytest
@@ -80,7 +80,7 @@ class TabulaHousingCatalogue:
     #: Column of the housing CSV holding the TABULA building variant codes.
     BUILDING_CODE_COLUMN: str = "Code_BuildingVariant"
     #: CSV dialect of the housing file, mirroring the production read in ``building.py``.
-    CSV_READ_OPTIONS: Dict[str, Any] = {
+    CSV_READ_OPTIONS: ClassVar[Dict[str, Any]] = {
         "decimal": ",",
         "sep": ";",
         "encoding": "cp1252",
@@ -139,7 +139,7 @@ class CharacterizationConfigs:
         "DE.DistrictMZLerch.G.EFH.SyAv.001.011",
     )
     #: Config field overrides per variant name, applied on top of the minimal config.
-    OVERRIDE_VARIANTS: Dict[str, Dict[str, Any]] = {
+    OVERRIDE_VARIANTS: ClassVar[Dict[str, Dict[str, Any]]] = {
         "explicit_envelope_u_values_and_areas": {
             "floor_u_value_in_watt_per_m2_per_kelvin": 0.25,
             "floor_area_in_m2": 100.0,

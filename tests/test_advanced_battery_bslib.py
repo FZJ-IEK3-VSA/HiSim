@@ -1,7 +1,7 @@
 """Test for the advanced battery lib."""
 
 import dataclasses
-from typing import List, Tuple
+from typing import ClassVar, List, Tuple
 
 import pandas as pd
 import pytest
@@ -192,7 +192,7 @@ class TestTheChargingLimits:
     )
 
     #: State of charge, whether the recharge hysteresis blocks, step length in s, and the maximum in W.
-    MAXIMA = [
+    MAXIMA: ClassVar = [
         (0.0, False, 60, 11100.0),
         (0.5, False, 60, 11100.0),
         (0.999, False, 60, 666.0),

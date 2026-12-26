@@ -36,7 +36,7 @@ import time
 from datetime import datetime, UTC
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import ClassVar, Any, Dict, List, Optional, Tuple
 
 
 class ProbeMode(str, Enum):
@@ -362,7 +362,7 @@ class JobContext:
     of these are set -- and missing values are simply absent from the record.
     """
 
-    ENVIRONMENT_FIELDS = {
+    ENVIRONMENT_FIELDS: ClassVar = {
         "repository": "GITHUB_REPOSITORY",
         "workflow": "GITHUB_WORKFLOW",
         "job": "GITHUB_JOB",

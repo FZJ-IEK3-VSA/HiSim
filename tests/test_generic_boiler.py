@@ -2,7 +2,7 @@
 
 import dataclasses
 import pathlib
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import ClassVar, Any, Callable, Dict, List, Optional, Tuple
 import pytest
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
@@ -617,7 +617,7 @@ class PumpCase:
 
     #: Per circuit, the operating mode and the return inputs of a step: space heating on a 35 °C buffer return, hot
     #: water on a 50 °C tank return.
-    CIRCUITS: Dict[str, Tuple[HeatingMode, float, float]] = {
+    CIRCUITS: ClassVar[Dict[str, Tuple[HeatingMode, float, float]]] = {
         "space heating": (HeatingMode.SPACE_HEATING, 35.0, 50.0),
         "hot water": (HeatingMode.DOMESTIC_HOT_WATER, 35.0, 50.0),
     }

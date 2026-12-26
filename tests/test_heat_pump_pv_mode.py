@@ -7,7 +7,7 @@ hot-water controller publishes whether its charge would run without the raise. T
 hand-stepped heat pump and hand-stepped controllers.
 """
 
-from typing import Dict, List
+from typing import ClassVar, Dict, List
 
 import pytest
 
@@ -247,7 +247,7 @@ class SpaceHeatingControllerPasses:
     #: The inputs of a pass unless a test names others: a 35 °C supply temperature in the heating season, the buffer
     #: starting at 29 °C, 6 K below the 35 °C switch-on point, and a buffer that a whole step of the heat pump would end at
     #: 38 °C and would end at 30 °C without it.
-    VALUES: Dict[str, float] = {
+    VALUES: ClassVar[Dict[str, float]] = {
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput: 29.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SpaceHeatingSupplyTemperatureSetInCelsius: 35.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.HeatingSeason: 1.0,

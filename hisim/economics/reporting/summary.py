@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import ClassVar, Dict, List, Optional, Tuple
 
 from hisim.economics import views
 from hisim.economics.plausibility import CheckIds, CheckStatus, PlausibilityFinding, PlausibilityReport
@@ -200,7 +200,7 @@ class _CheckHints:
     empty note cell.
     """
 
-    BY_CHECK_ID: Dict[str, str] = {
+    BY_CHECK_ID: ClassVar[Dict[str, str]] = {
         CheckIds.CHECK_MAINTENANCE_RATIO: "a huge ratio usually means an absolute fee stored as a rate (issues #1)",
         CheckIds.CHECK_FLEXIBILITY_VALUE: (
             "the load was timed worse than a flat profile; the projection used 0 instead "

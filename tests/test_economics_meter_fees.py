@@ -9,7 +9,7 @@ column.
 
 from __future__ import annotations
 
-from typing import Dict, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import pytest
 
@@ -38,11 +38,11 @@ class GasTwinMeterFees:
     HORIZON_IN_YEARS = 20
     ELECTRICITY_FEE_IN_EURO_PER_YEAR = 240.0
     GAS_FEE_IN_EURO_PER_YEAR = 360.0
-    FEES_BY_SUBJECT: Dict[str, float] = {
+    FEES_BY_SUBJECT: ClassVar[Dict[str, float]] = {
         "ElectricityMeter": ELECTRICITY_FEE_IN_EURO_PER_YEAR,
         "GasMeter": GAS_FEE_IN_EURO_PER_YEAR,
     }
-    ASSET_CLASSES_BY_SUBJECT: Dict[str, ComponentType] = {
+    ASSET_CLASSES_BY_SUBJECT: ClassVar[Dict[str, ComponentType]] = {
         "ElectricityMeter": ComponentType.ELECTRICITY_METER,
         "GasMeter": ComponentType.GAS_METER,
     }

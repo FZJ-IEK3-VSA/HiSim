@@ -4,7 +4,7 @@ The boiler, the electric heater and the district-heating substation, and their c
 instead of keeping a copy each; the tests pin the rules once for all of them.
 """
 
-from typing import Optional
+from typing import ClassVar, Optional
 
 import pytest
 
@@ -73,7 +73,7 @@ class TestDiverterValve:
 
     #: The hot-water transition table: the mode at the start of the step, the tank temperature in °C, and whether a
     #: charge runs in this step. The switch-on point is 60 - 15 = 45 °C.
-    CHARGE_TRANSITIONS = [
+    CHARGE_TRANSITIONS: ClassVar = [
         (HeatingMode.OFF, 44.9, True),  # below the switch-on point: a charge starts
         (HeatingMode.OFF, 45.0, False),  # exactly at the switch-on point: no charge starts
         (HeatingMode.OFF, 50.0, False),
@@ -110,7 +110,7 @@ class TestDiverterValve:
     #: The mode transitions with the parallel option on a heating day: the mode at the start of the step, the tank
     #: temperature in °C, the space-heating water temperature in °C (set 30 °C, so space heating is needed below 45 °C),
     #: and the mode of the step.
-    MODE_TRANSITIONS_WITH_PARALLEL_OPTION = [
+    MODE_TRANSITIONS_WITH_PARALLEL_OPTION: ClassVar = [
         (HeatingMode.SPACE_HEATING, 44.0, 25.0, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
         (HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, 50.0, 25.0, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
         (HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, 60.0, 25.0, HeatingMode.SPACE_HEATING),

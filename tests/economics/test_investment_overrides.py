@@ -19,7 +19,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import ClassVar, Any, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
@@ -190,7 +190,7 @@ class TestTheParameterBlock:
 class TestTheQuotesAgainstTheStages:
     """What needs the stages: the stage exists, carries the measure out, and the measure costs."""
 
-    STAGES = [(), ("external_insulation", LAGGING, "temperature_setpoints"), ("heating_system",)]
+    STAGES: ClassVar = [(), ("external_insulation", LAGGING, "temperature_setpoints"), ("heating_system",)]
 
     def _check(self, *quotes: StatedQuote) -> List[str]:
         return [

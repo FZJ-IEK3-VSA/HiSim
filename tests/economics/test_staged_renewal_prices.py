@@ -7,7 +7,7 @@ in plan year 5.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import ClassVar, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
@@ -38,7 +38,7 @@ class Windows:
     OLD = "envelope_window"
     NEW = "windows"
     CLASS = ComponentType.WINDOWS_TRIPLE_GLAZED
-    REPLACES = {NEW: [OLD]}
+    REPLACES: ClassVar = {NEW: [OLD]}
     ORIGIN = StatedProvenance(ParameterOrigin.REQUEST, source_text="the request's cost block", request_pointer="/package/measures/0/cost")
     #: Why the old windows have no price, as their cost facts and their note say.
     REASON = "HiSim holds no price for them"

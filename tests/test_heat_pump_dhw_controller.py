@@ -3,7 +3,7 @@
 Split out from ``tests/test_heat_pump_flow_booking.py`` to keep both test modules focused and within the file-size cap.
 """
 
-from typing import Dict, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import pytest
 
@@ -33,7 +33,7 @@ class DhwControllerTable:
     MAXIMAL_OUTLET_IN_CELSIUS = 75.0
     OFF = HeatPumpDhwState.OFF
     ON = HeatPumpDhwState.ON
-    ROWS = [
+    ROWS: ClassVar = [
         (OFF, 39.99, 0.0, ON),  # cold tank: on
         (OFF, 40.0, 0.0, OFF),  # at the minimum: no switch-on (strict)
         (OFF, 50.0, 0.0, OFF),  # inside the band: keeps off

@@ -11,7 +11,7 @@ import json
 import os
 import shutil
 from datetime import date
-from typing import Any, Dict, List
+from typing import ClassVar, Any, Dict, List
 
 import pytest
 
@@ -257,7 +257,7 @@ class TestBands:
 class TestRowEvidence:
     """The one statement of a row whose values share it, and the band-basis rule."""
 
-    BANDED_PRICE: Dict[str, Any] = {"value": {"min": 1100, "best_estimate": 1500, "max": 2100}, "per_unit": "kW"}
+    BANDED_PRICE: ClassVar[Dict[str, Any]] = {"value": {"min": 1100, "best_estimate": 1500, "max": 2100}, "per_unit": "kW"}
 
     def test_the_row_states_one_statement(self):
         """A CO2 path or a scheme is read as one statement covering every value of the row."""
@@ -294,7 +294,7 @@ class TestRowEvidence:
 class TestRegistry:
     """Registry entries carry their author; `resolve_evidence` checks every statement of a row."""
 
-    ENTRY: Dict[str, Any] = {
+    ENTRY: ClassVar[Dict[str, Any]] = {
         "id": "src_a",
         "citation": "c",
         "url": "https://example.invalid",

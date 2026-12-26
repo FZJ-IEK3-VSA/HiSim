@@ -12,7 +12,7 @@ from __future__ import annotations
 import csv
 import enum
 import os
-from typing import Any, Dict, List, Optional, Union
+from typing import ClassVar, Any, Dict, List, Optional, Union
 
 import pandas as pd
 
@@ -44,7 +44,7 @@ class AuditThresholds:
 
     #: Size above which a declaration is almost certainly a wiring mistake, per size unit.
     #: Keyed by the units `ComponentCostFacts.SUPPORTED_SIZE_UNITS` allows.
-    IMPLAUSIBLE_SIZE_BY_UNIT: Dict[Units, float] = {
+    IMPLAUSIBLE_SIZE_BY_UNIT: ClassVar[Dict[Units, float]] = {
         Units.KILOWATT: 1e3,
         Units.KWH: 1e3,
         Units.SQUARE_METER: 1e3,

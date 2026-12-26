@@ -23,7 +23,7 @@ import importlib
 import json
 import pkgutil
 import typing
-from typing import Any, Dict, List, Tuple, Type
+from typing import ClassVar, Any, Dict, List, Tuple, Type
 
 import pytest
 
@@ -91,7 +91,7 @@ class ConfigEnumSerializationCases:
     )
 
     #: Config classes owning at least one enum-typed field, with a default factory.
-    CONFIG_FACTORIES: Dict[str, Any] = {
+    CONFIG_FACTORIES: ClassVar[Dict[str, Any]] = {
         "WeatherConfig": lambda: weather.WeatherConfig.preset_aachen("Weather"),
         "PVSystemConfig": lambda: generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem"),
         "GenericBoilerConfig": lambda: (

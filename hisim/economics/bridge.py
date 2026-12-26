@@ -330,7 +330,7 @@ class EnergyUnitConversion:
     SECONDS_PER_HOUR = 3600.0
     #: Declared unit string (`loadtypes.Units` value) -> factor from the summed column to kWh,
     #: given the timestep length in seconds.
-    BY_UNIT: Dict[str, Callable[[int], float]] = {
+    BY_UNIT: ClassVar[Dict[str, Callable[[int], float]]] = {
         Units.WATT_HOUR.value: lambda seconds: 1.0 / EnergyUnitConversion.WATT_HOURS_PER_KWH,
         Units.KWH.value: lambda seconds: 1.0,
         Units.WATT.value: lambda seconds: seconds / (

@@ -22,6 +22,7 @@ from hisim.caching import CacheClient, CacheKey
 # The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``), the window optics
 # included.
 from hisim.components.building import solar_gains
+from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.solar_gains import SolarGainsInputs
 from hisim.preparation.step import PreparedKind, PreparedResult
 from hisim.simulationparameters import SimulationParameters
@@ -104,9 +105,6 @@ class SolarGainsStep:
             WindowOffsetError: if the weather does not cover the run's window.
             ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
         """
-        # Imported here because model_parameters.py imports config.py, which imports this module.
-        from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
-
         [weather] = upstream[PreparedKind.WEATHER_SERIES]
         offset = weather.result.run_window_offset(simulation_parameters)
         window = slice(offset, offset + simulation_parameters.timesteps)

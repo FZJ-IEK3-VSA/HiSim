@@ -15,17 +15,22 @@ The order of every arithmetic operation is pinned: the characterization golden
 catalogue.
 """
 
+from __future__ import annotations
+
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
 from hisim import log, utils
-from hisim.components.building.config import BuildingConfig
 from hisim.components.building.description import BuildingDescription, ElementDescription, ElementOrigin, OpaqueElementDescription, WindowDescription
 from hisim.components.building.tabula_corrections import TabulaCorrections
+
+if TYPE_CHECKING:
+    # config.py imports this module through model_parameters.py; only the type annotations here name the configuration.
+    from hisim.components.building.config import BuildingConfig
 
 
 class ZeroReferenceWindowAreaError(ValueError):

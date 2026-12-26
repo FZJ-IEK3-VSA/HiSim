@@ -6,10 +6,6 @@ facts it contributes to every other component of a scenario. The physics behind 
 preparation step, whose functions are in ``preparation.py``.
 """
 
-# pylint: disable=cyclic-import
-# (the only backward edges are runtime-local imports of Building and BuildingModelParameters;
-# module import order is acyclic)
-
 import math
 from dataclasses import dataclass
 from typing import ClassVar, Optional, Tuple
@@ -18,6 +14,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.components.building import solar_gains
+from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainsStep
 from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, constructor, law, preset, sized_field
 from hisim.preparation.step import PreparationStep, PreparedKind
@@ -44,9 +41,6 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
         ValueError: If no TABULA row has the building code, or its cellar code is unknown.
     """
     del ctx
-    # Imported here because model_parameters.py imports this module; the call is long after both are loaded.
-    from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
-
     cellar_code = BuildingModelParameters.cellar_code_of(own.value_of("building_code"))
     return BuildingModelParameters.technical_room_location_of_cellar_code(cellar_code)
 
@@ -217,10 +211,6 @@ class BuildingConfig(ConfigBase):
             dict: the five facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
-        # Imported here because model_parameters.py imports this module; the call is long after both
-        # are loaded.
-        from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
-
         information = BuildingModelParameters(config=config)
         return {
             "heating_load_in_watt": information.max_thermal_building_demand_in_watt,

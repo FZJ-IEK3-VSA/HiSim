@@ -7,20 +7,25 @@ geometries and the maximum heating demand. The declaration of those facts is on 
 this module is the physics behind them.
 """
 
+from __future__ import annotations
+
 import enum
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Tuple
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Tuple
 
 import pandas as pd
 
 from hisim import loadtypes as lt
-from hisim.components.building.config import BuildingConfig
 from hisim.components.building.description import BuildingDescription, ElementOrigin
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import concrete
+
+if TYPE_CHECKING:
+    # config.py imports this module; only the type annotations here name the configuration.
+    from hisim.components.building.config import BuildingConfig
 
 
 @enum.unique

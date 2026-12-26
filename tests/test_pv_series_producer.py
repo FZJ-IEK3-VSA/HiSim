@@ -445,7 +445,7 @@ def test_the_solar_power_column_is_the_irradiance_on_the_modules_per_watt_peak()
     poa_global = np.nan_to_num(np.asarray(poa_irrad["poa_global"], dtype=float))
 
     assert list(frame.columns) == [column.value for column in pv_calculation.PvSeriesColumn]
-    assert pv_calculation.module_area_and_peak_power(inputs, module) == pytest.approx((1.98, 435.16))
+    assert pv_calculation.module_area_and_peak_power(inputs.module_database, module) == pytest.approx((1.98, 435.16))
     solar = frame[pv_calculation.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value].to_numpy()
     np.testing.assert_allclose(solar, poa_global * 1.98 / 435.16, rtol=1e-12, atol=0.0)
     assert not np.isnan(solar).any() and solar[0] == 0.0 and solar.max() > 2.0
@@ -467,7 +467,7 @@ def test_a_sandia_module_has_its_database_area_and_its_mpp_current_times_voltage
         module_database_path=str(utils.HISIMPATH["photovoltaic"]["sandia_modules_new"]),
     )
     module = pv_calculation.read_module(inputs)
-    area_in_square_meter, peak_power_in_watt = pv_calculation.module_area_and_peak_power(inputs, module)
+    area_in_square_meter, peak_power_in_watt = pv_calculation.module_area_and_peak_power(inputs.module_database, module)
     assert area_in_square_meter == 1.65
     assert peak_power_in_watt == pytest.approx(236.01, abs=0.005)
 

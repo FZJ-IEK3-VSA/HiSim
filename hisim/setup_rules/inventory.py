@@ -894,7 +894,7 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="energy_ports.room_heat_needs_receiver", codes=("EP-06",), nature=RuleNature.DOMAIN, target="energy_ports", stage=RuleStage.BUILD,
-            when="build", enforcement="E", checks="a PRODUCTION port of ROOM_HEAT is read by a component",
+            when="build", enforcement="E", checks="a PRODUCTION port of ROOM_HEAT and an output for the room air are read by a component",
             lives="hisim/setup_rules/energy_ports.py:RoomHeatNeedsReceiver",
             note=", waived for demo and plant",
         ),

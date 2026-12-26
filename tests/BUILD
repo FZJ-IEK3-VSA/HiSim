@@ -53,6 +53,7 @@ python_tests(
         "test_building_both_set_points.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_characterization.py": {"dependencies": ["tests/goldens:files"]},
         "test_building_comfort_kpis.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_building_device_channels.py": {"dependencies": ["hisim/components/building", "simulation_parameters:files"]},
         "test_building_device_heat.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_energy_ports.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_heating_demand.py": {"dependencies": ["hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},

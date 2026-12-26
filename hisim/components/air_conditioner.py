@@ -345,8 +345,8 @@ class AirConditioner(cp.PhysicsComponent):
     Its energy ports: it consumes electricity (``ElectricalPowerConsumption``). While it heats it takes heat from the outside
     air (``HeatFromAmbientInWatt``) and delivers the sum as space heating (``HeatDeliveredInWatt``); while it cools it draws
     heat from the building (``HeatDrawnForCoolingInWatt``) and rejects that heat plus its electricity to the outside air
-    (``HeatToAmbientInWatt``). Both directions of the building heat are non-negative outputs, which the building reads with an
-    input each; the signed ``ThermalPowerDelivered`` carries no port.
+    (``HeatToAmbientInWatt``). Both directions of the building heat are non-negative outputs, tagged as heating and cooling of the
+    room air, by which the building finds them; the signed ``ThermalPowerDelivered`` carries no port.
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -428,7 +428,7 @@ class AirConditioner(cp.PhysicsComponent):
             Units.WATT,
             output_description="Delivered thermal power",
         )
-        # The two directions of the signed heat above, each >= 0, which the building reads through its input ports:
+        # The two directions of the signed heat above, each >= 0, which the building finds by their tags:
         # a port books one direction only.
         self.heat_delivered_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -439,6 +439,7 @@ class AirConditioner(cp.PhysicsComponent):
                 f"Heat the device delivers to the building while it heats, in W, >= 0: {self.ThermalPowerDelivered} "
                 "in a step in which it is positive, else 0."
             ),
+            postprocessing_flag=[InandOutputType.HEATING_OF_ROOM_AIR],
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         )
         self.heat_drawn_for_cooling_channel: cp.ComponentOutput = self.add_output(
@@ -450,6 +451,7 @@ class AirConditioner(cp.PhysicsComponent):
                 f"Heat the device takes out of the building while it cools, in W, >= 0: minus {self.ThermalPowerDelivered} "
                 "in a step in which that is negative, else 0. The building books it as the cooling it gives the device."
             ),
+            postprocessing_flag=[InandOutputType.COOLING_OF_ROOM_AIR],
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.COOLING),
         )
         # The outside air is the device's source while it heats and its sink while it cools.

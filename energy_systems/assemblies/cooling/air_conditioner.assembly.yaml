@@ -1,8 +1,8 @@
 # Air conditioner that only cools, with its room-air controller.
 # It cools outside the heating season, which the site's heating curve publishes, and holds the cooling set point of the
 # site's room thermostat. The controller decides on the room of the current step: it reads the air temperature and learns from
-# the passes of a step how far the unit moves it. The Building reads the heat drawn from the rooms through its cooling partner
-# port (HeatRemovedByAirConditionerInWatt), beside a heating assembly or alone. The site's grid connection meters the electricity.
+# the passes of a step how far the unit moves it. The Building finds the heat drawn from the rooms by its tag
+# COOLING_OF_ROOM_AIR, which the site's Building observes, beside a heating assembly or alone, from one unit or several. The site's grid connection meters the electricity.
 
 schema_version: 6
 kind: assembly

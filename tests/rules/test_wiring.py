@@ -201,6 +201,14 @@ def test_input_exists_refuses_a_missing_input_and_a_written_wire_into_a_derived_
     assert not codes(InputExists, Rig.weather_and_building([Rig.good_wire()]))
 
 
+def test_the_remedy_names_the_channels_of_a_component_that_grows_its_inputs() -> None:
+    """Catches a component with channels refused without them, and a remedy about channels for one that has none."""
+    channel = SimpleNamespace(key="heat", tags=frozenset({lt.InandOutputType.HEAT_TO_BUILDING}))
+    remedy = InputExists.channels_remedy("house", SimpleNamespace(CHANNELS=(channel,)))  # type: ignore[arg-type]
+    assert remedy is not None and "'house' also grows an input for every output fed on one of its channels: heat (HEAT_TO_BUILDING)." in remedy
+    assert InputExists.channels_remedy("weather", SimpleNamespace(CHANNELS=())) is None  # type: ignore[arg-type]
+
+
 def test_a_wire_feed_resolution_derived_may_name_its_derived_port() -> None:
     """Catches the derived-port check reaching past the written wires to the ones feed resolution made."""
     meter = Rig.component("meter", inputs=[Rig.input("Grown")])

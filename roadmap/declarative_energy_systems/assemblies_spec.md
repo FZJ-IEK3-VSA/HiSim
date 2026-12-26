@@ -1529,7 +1529,7 @@ The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.
   Building reads the heat devices release into its heated zone ("heat to heated zone", the outputs
   `HeatToHeatedZoneInWatt` with the port `EnergyPort(PRODUCTION, ROOM_HEAT)`) through ONE dynamic, tag-selected
   input that sums 0..N sources, with no separate aggregation component. The component half exists:
-  `Building.DEVICE_HEAT_CHANNEL` (tag `HEAT_TO_BUILDING`) grows one input per such output through
+  the channel `DeviceHeatChannels.RELEASED` of the building (tag `HEAT_TO_BUILDING`) grows one input per such output through
   `Building.default_connections_for` (`hisim/components/building/building.py:323-337`, `:975-1013`, 197871651). The
   format half is this decision: the site Building's four partner-need ports `pv_heat`, `battery_heat`,
   `cylinder_heat` and `buffer_heat` of the composed files, each a single-partner need (two `pv` instances fail at

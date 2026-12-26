@@ -6,7 +6,7 @@ so the build refuses a breach before the first step. Three of them are the fluid
 :class:`~hisim.postprocessing.energy_balance.ports.Wiring`, which the balance after the run reads again, so those
 rules report what its resolution found. ``EP-04`` and ``EP-05`` are the two rules of the wiring of an
 :class:`~hisim.energy_port.EnergyPort`: one receiver per transfer, and the two ports of one wire pair. ``EP-06`` is
-the domain rule that heat released into the heated zone has a receiver, waived for a demo and a plant.
+the domain rule that heat released into the heated zone, or given to or taken from its air, has a receiver, waived for a demo and a plant.
 
 Every rule of the family reads the components' port sets, so each requires ``FL-01`` (a loop tagged whole,
 ``hisim/setup_rules/fluid_loops.py``) and is skipped when a component tags a loop by half; the loop-wiring rules
@@ -29,6 +29,7 @@ from hisim.setup_rules.components import ConnectionRules
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 
 if TYPE_CHECKING:
+    from hisim.component import ComponentOutput
     from hisim.energy_port import EnergyPort
     from hisim.postprocessing.energy_balance.ports import LoopFault, Wiring
 
@@ -301,12 +302,13 @@ class InputPortPairs(EnergyPortRule):
 
 
 class RoomHeatNeedsReceiver(EnergyPortRule):
-    """What it checks: every output declaring ``PRODUCTION`` of ``ROOM_HEAT`` is read by a component that moves energy.
+    """What it checks: every output that gives heat to the heated zone or takes heat from it is read by a component that moves energy.
 
-    Such a port says its heat went into the heated zone: the residents' body heat and the heat of their devices
+    A port that is ``PRODUCTION`` of ``ROOM_HEAT`` says its heat went into the heated zone: the residents' body heat and the heat of their devices
     (``HeatingByResidents``, ``HeatingByDevices`` of the occupancy), or a device installed in the heated zone. A port
     that names its ``environment`` is not affected: its boundary node takes the heat. A reader that is exempt from the
-    balance or a meter does not count (owner decision D-h of ``roadmap/device_location_spec.md``).
+    balance or a meter does not count (owner decision D-h of ``roadmap/device_location_spec.md``). An output tagged
+    ``HEATING_OF_ROOM_AIR`` or ``COOLING_OF_ROOM_AIR`` says that its device warms or cools the room air, such as a split unit.
 
     Why: room heat is a transfer into the heated zone, not a loss. An output nobody reads is a transfer with a missing
     end: the heat would vanish from the balance and from the building it should warm.
@@ -334,26 +336,38 @@ class RoomHeatNeedsReceiver(EnergyPortRule):
     )
 
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
-        """Return one fault per room-heat output that no component reads, naming the component and the output."""
+        """Return one fault per output of room heat or for the room air that no component reads, naming the component and the output."""
         wiring = self.wiring_of(subject)
         faults: List[Fault] = []
         for component in subject.components:
             for output in component.outputs:
                 port = output.energy_port
-                if not self.releases_room_heat(port):
+                if port is None or not (self.releases_room_heat(port) or self.conditions_room_air(output)):
                     continue
-                assert port is not None  # releases_room_heat holds only for a port
                 if wiring.component_peer(component.component_name, output.field_name, port) is None:
                     faults.append(
                         self.fault(
                             f"room heat needs a receiver: {component.component_name}.{output.field_name} declares "
-                            f"{lt.EnergyRole.PRODUCTION.name} of {lt.EnergyBalanceCarrier.ROOM_HEAT.name} and no component "
+                            f"{port.role.name} of {port.carrier.name} and no component "
                             "reads it; list the component under the inputs of the building whose heated zone it heats",
                             component=component.component_name,
                             port=output.field_name,
                         )
                     )
         return faults
+
+    @staticmethod
+    def conditions_room_air(output: ComponentOutput) -> bool:
+        """Return whether a device warms or cools the room air by this output, which its tag says.
+
+        Example: a split unit's ``HeatDrawnForCoolingInWatt``, tagged ``COOLING_OF_ROOM_AIR``, does; a boiler's heat does not,
+        although its port is ``PRODUCTION`` of space heating too.
+
+        Args:
+            output: An output of any component.
+        """
+        flows = output.postprocessing_flag or ()
+        return lt.InandOutputType.HEATING_OF_ROOM_AIR in flows or lt.InandOutputType.COOLING_OF_ROOM_AIR in flows
 
     @staticmethod
     def releases_room_heat(port: Optional[EnergyPort]) -> bool:

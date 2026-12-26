@@ -25,7 +25,7 @@ components:
       - HeatDistributionSystem
       - Household
       - HeatingCurveController
-    observes: [{flow: HEAT_TO_BUILDING}]
+    observes: [{flow: [HEAT_TO_BUILDING, HEATING_OF_ROOM_AIR, COOLING_OF_ROOM_AIR]}]   # the heat devices give to the heated zone or take from it
   RoomThermostat:
     order: 2
     class: hisim.components.room_thermostat.RoomThermostat

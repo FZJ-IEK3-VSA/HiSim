@@ -1,4 +1,4 @@
-"""The cooling a house needs on the days with the highest cooling load, from which an air conditioner is sized.
+"""The cooling a house needs on the days with the highest cooling load, from which a cooling device is sized.
 
 The house is computed hour by hour over a whole weather year with the 5R1C network of EN ISO 13790 that the ``Building``
 component simulates. A house warms up over several days and gets much of its heat through the windows, so one hour's outside

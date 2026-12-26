@@ -26,6 +26,7 @@ from hisim import component as cp, loadtypes as lt, simulator as sim
 from hisim.caching import CacheSettings
 from hisim.component_system import BuiltSystem
 from hisim.components.building import Building
+from hisim.components.building.device_channels import DeviceHeatChannels
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_port import EnergyPort
@@ -279,7 +280,7 @@ def test_the_building_reads_a_room_heat_port_by_default_connection_on_an_input_w
     day = HeatedZoneDay(with_heater=True, replaced_inputs={})
     (connection,) = day.building.default_connections_for(day.heater)
     assert connection.source_component_field_name == RoomHeater.HeatReleasedInWatt
-    dynamic_inputs = day.building.get_channel_inputs(Building.DEVICE_HEAT_CHANNEL)
+    dynamic_inputs = day.building.get_channel_inputs(DeviceHeatChannels.RELEASED)
     assert [(item.src_object_name, item.src_field_name) for item in dynamic_inputs] == [
         ("RoomHeater", RoomHeater.HeatReleasedInWatt)
     ]
@@ -303,7 +304,7 @@ def test_a_file_s_bare_item_grows_the_same_input_with_the_same_port(redirected_s
     assert len(wires) == 1
     wire = wires[0]
     assert (wire.source_name, wire.source_output) == ("RoomHeater", RoomHeater.HeatReleasedInWatt)
-    (created,) = day.building.get_channel_inputs(Building.DEVICE_HEAT_CHANNEL)
+    (created,) = day.building.get_channel_inputs(DeviceHeatChannels.RELEASED)
     assert created.field_name == wire.target_input
     assert created.energy_port == EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT)
     assert not resolver.default_feeds_of(day.building, day.building)

@@ -132,9 +132,9 @@ class BuildingConfig(ConfigBase):
     #: of the timestep.
     enable_opening_windows: bool = False
     #: Whether the device that delivers the rooms' heat (``ThermalPowerDelivered``) also cools them: a heat distribution
-    #: system with ``cooling_enabled``, a reversible air conditioner or heat pump. The connection does not tell, since a
+    #: system with ``cooling_enabled`` or a reversible heat pump. The connection does not tell, since a
     #: heat distribution system has the same one with and without cooling. A device that cools with this off and
-    #: ``enable_opening_windows`` on stops the run. An air conditioner beside the heating needs no statement.
+    #: ``enable_opening_windows`` on stops the run. A device on the building's channel for cooling the room air needs no statement.
     heating_device_also_cools: bool = False
     #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
     #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE

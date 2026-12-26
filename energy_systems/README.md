@@ -514,8 +514,9 @@ battery and without one: the second car would get weight 6, the battery's. An im
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
 `air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
-plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly: the building reads the
-heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`. With `enable_opening_windows: true`
+plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly, and a house may import
+several: the building's `observes:` finds the heat every device gives to the room air or takes from it by the tags
+`HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, and adds it up. With `enable_opening_windows: true`
 the occupants of such a house air on the days of the heating season and leave the cooling to the unit on the others. A house
 that is cooled by its heat distribution system or by a reversible heat pump states `heating_device_also_cools: true` for that.
 

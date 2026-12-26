@@ -14,15 +14,15 @@ import numpy as np
 import pandas as pd
 
 from hisim import component as cp, loadtypes as lt, log, utils
-from hisim.components.building.air_conditioner_ports import BuildingAirConditionerPorts
 from hisim.components.building.config import BuildingConfig
+from hisim.components.building.device_channels import DeviceHeatChannels, DeviceHeatInputs
 from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.building.state import BuildingState
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import DisplayConfig
-from hisim.config.channels import DispatchRule, DynamicConnectionChannel
+from hisim.config.channels import DynamicConnectionChannel
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
@@ -87,7 +87,7 @@ class HeatingSeasonComfort(NamedTuple):
     fifth_percentile_air_temperature_in_celsius: Optional[float]
 
 
-class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, BuildingAirConditionerPorts):
+class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     """Building class.
 
     This class calculates the thermal behaviour of the building based on the RC Simulator (** paper [1]) and the EN ISO 13790 norm (see header).
@@ -95,9 +95,11 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
     Also it provides multiple typologies of residences based on the EPISCOPE/TABULA project database (* Check header).
 
     The building is a dynamic component: besides its named inputs it grows one input for every output of another
-    component that releases heat into its heated zone, an output declaring ``EnergyPort(PRODUCTION, ROOM_HEAT)``, such
-    as a tank's ``HeatToHeatedZoneInWatt`` (:meth:`default_connections_for`). A located device offers that output
-    wherever it stands and fills it only in the heated zone, so the building reads it in every house and gets zeros
+    component that gives heat to its heated zone or takes heat from it (:class:`DeviceHeatChannels`). A device marks such an
+    output; the building never asks what kind of device it is, and any number of them add up. Heat for the room air, such as
+    a split unit's, joins the heat of the heating system. Heat a device releases beside its purpose, an output declaring
+    ``EnergyPort(PRODUCTION, ROOM_HEAT)`` such as a tank's ``HeatToHeatedZoneInWatt``, is offered wherever the device
+    stands and filled only in the heated zone, so the building reads it in every house and gets zeros
     from a device in an unheated cellar. Their sum enters the internal gains
     beside the occupancy's, and :attr:`HeatReleasedByDevicesInWatt` publishes it. It also publishes the temperature
     of an unheated cellar below it, which a device standing there computes its loss against
@@ -270,22 +272,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         "heating season"
     )
 
-    #: Stable key of the channel of the heat devices release into the heated zone.
-    DEVICE_HEAT_CHANNEL: ClassVar[str] = "device_heat"
-    #: The one flow the building grows inputs for: heat a device releases into the heated zone, in W. The load type is
-    #: the wildcard because the port, not the load type, says what the flow is: a battery publishes its losses as
-    #: electricity. Each input carries the building's half of the transfer, ``EnergyPort(CONSUMPTION, ROOM_HEAT)``,
-    #: so the device and the building book the same column. The building sends nothing back.
-    CHANNELS: ClassVar[Tuple[DynamicConnectionChannel, ...]] = (
-        DynamicConnectionChannel(
-            key=DEVICE_HEAT_CHANNEL,
-            tags=frozenset({lt.InandOutputType.HEAT_TO_BUILDING}),
-            load_type=lt.LoadTypes.ANY,
-            unit=lt.Units.WATT,
-            dispatch=DispatchRule.FORBIDDEN, allow_empty=True,
-            energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
-        ),
-    )
+    #: The flows the building grows inputs for: the heat devices give to the heated zone and take from it.
+    CHANNELS: ClassVar[Tuple[DynamicConnectionChannel, ...]] = DeviceHeatChannels.ALL
 
     @utils.measure_execution_time
     def __init__(
@@ -338,9 +326,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             outside_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
             floor_adjustment_factor=self.floor_adjustment_factor,
         )
-        #: The inputs of the heat devices release into the heated zone, gathered at the first simulated step, once
-        #: the wiring has grown them; see :meth:`i_simulate`.
-        self.device_heat_inputs: List[cp.ComponentInput] = []
+        #: The inputs of the devices' heat, gathered at the first simulated step, once the wiring has grown them;
+        #: see :meth:`i_simulate`.
+        self.device_heat_inputs = DeviceHeatInputs()
 
         self.build()
 
@@ -380,7 +368,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             False,
             energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
         )
-        self.add_air_conditioner_inputs()
         self.altitude_channel: cp.ComponentInput = self.add_input(
             self.component_name,
             self.Altitude,
@@ -666,7 +653,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             lt.Units.WATT,
             output_description=(
                 "The heat that devices standing in the heated zone release into it, in W: the sum of the building's "
-                "dynamic inputs, each reading an output with the port PRODUCTION of ROOM_HEAT, such as a tank's "
+                "dynamic inputs of that channel, each reading an output with the port PRODUCTION of ROOM_HEAT, such as a tank's "
                 "HeatToHeatedZoneInWatt. It enters the internal gains beside the occupancy's. The occupancy's appliances are not "
                 f"part of it; they arrive on {self.HeatingByDevices}. The inputs carry the energy ports."
             ),
@@ -687,7 +674,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         self.add_default_connections(self.get_default_connections_from_lpg_household())
         self.add_default_connections(self.get_default_connections_from_hds())
         self.add_default_connections(self.get_default_connections_from_electric_heater())
-        self.add_air_conditioner_default_connections()
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
 
@@ -710,7 +696,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         The heated zone receives the space heating its heating system delivers and gives a cooling device the heat it
         removes, both on input ports (:attr:`HeatReceivedInWatt`, ``SPACE_HEATING_HEAT``, and
-        :attr:`HeatRemovedByCoolingInWatt` and :attr:`HeatRemovedByAirConditionerInWatt`, ``COOLING``), the heat of a CHP on its input :attr:`ThermalPowerCHP`, the
+        :attr:`HeatRemovedByCoolingInWatt`, ``COOLING``) and on its dynamic inputs of the heat for the room air (the same
+        two carriers), the heat of a CHP on its input :attr:`ThermalPowerCHP`, the
         internal gains on its inputs :attr:`HeatingByResidents` and :attr:`HeatingByDevices` (``ROOM_HEAT``, from the
         occupancy) and on its dynamic inputs of the heat devices release into the heated zone (``ROOM_HEAT``) and the
         sun's heat through the windows and the opaque elements on its outputs :attr:`SolarGainThroughWindows` and
@@ -905,20 +892,14 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         ]
 
     def declares_default_connections(self) -> bool:
-        """Whether the building declares dynamic default connections: always, since it reads every room-heat port it finds."""
+        """Whether the building declares dynamic default connections: always, since it reads every device's heat it finds."""
         return True
 
     def default_connections_for(self, source_component: cp.Component) -> List[DynamicComponentConnection]:
-        """What the building reads of one component as heat released into its heated zone: every such port, by its role.
+        """What the building reads of one component on its channels (:meth:`DeviceHeatChannels.connections_from`).
 
-        An output of the source that declares ``EnergyPort(PRODUCTION, ROOM_HEAT)``
-        (:attr:`EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE`) is read through one dynamic input of the channel
-        :attr:`DEVICE_HEAT_CHANNEL`, at the monitored-only weight, and the input carries the channel's port. An output
-        one of the building's named inputs reads by its static default connection is left out: the occupancy's
-        ``HeatingByResidents`` and ``HeatingByDevices`` declare the same port, and reading them twice would count the
-        occupants' heat twice. For example, a tank's ``HeatToHeatedZoneInWatt``, which declares the port wherever the
-        tank stands, is read once, the occupancy not at all. Nothing depends on the source's class, so a new device in the heated zone
-        needs no new input on the building. The building never reads itself.
+        An output that a named input reads by its static default connection is left out: the occupancy's ``HeatingByResidents``
+        and ``HeatingByDevices`` declare the port of heat released into the zone too. The building never reads itself.
 
         Args:
             source_component: A component of the run.
@@ -928,23 +909,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         """
         if source_component is self:
             return []
-        read_by_name = {
-            connection.source_output_name for connection in self.default_connections.get(source_component.get_classname(), [])
-        }
-        channel = self.get_channel(self.DEVICE_HEAT_CHANNEL)
-        return [
-            DynamicComponentConnection(
-                source_class_name=source_component.get_classname(),
-                source_component_field_name=output.field_name,
-                source_load_type=output.load_type,
-                source_unit=output.unit,
-                source_tags=sorted(channel.tags, key=lambda tag: tag.name),
-                source_weight=DynamicConnectionChannel.MONITORED_ONLY_WEIGHT,
-                energy_port=self.channel_energy_port(channel),
-            )
-            for output in source_component.outputs
-            if output.energy_port == EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE and output.field_name not in read_by_name
-        ]
+        by_name = self.default_connections.get(source_component.get_classname(), [])
+        return DeviceHeatChannels.connections_from(source_component, {connection.source_output_name for connection in by_name})
 
     # =================================================================================================================================
     # Simulation of the building class
@@ -954,8 +920,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         if not self.internal_heat_gain_inputs_checked:
             self.warn_about_unconnected_internal_heat_gains()
-            # The wiring has grown every dynamic input by now; their order is the summation order of the channel.
-            self.device_heat_inputs = self.get_channel_inputs(self.DEVICE_HEAT_CHANNEL)
+            # The wiring has grown every dynamic input by now.
+            self.device_heat_inputs = DeviceHeatChannels.inputs_of(self)
             self.internal_heat_gain_inputs_checked = True
 
         # Gets inputs
@@ -963,9 +929,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         internal_heat_gains_through_devices_in_watt = stsv.get_input_value(self.device_heat_gain_channel)
 
-        heat_released_by_devices_in_watt = 0.0
-        for device_heat_input in self.device_heat_inputs:
-            heat_released_by_devices_in_watt += stsv.get_input_value(device_heat_input)
+        heat_released_by_devices_in_watt = self.device_heat_inputs.sum_in_watt(self.device_heat_inputs.released, stsv)
         # Adding the devices' heat last keeps the occupancy's sum bit-identical where no device stands in the zone.
         internal_heat_gains_in_watt = (
             internal_heat_gains_through_occupancy_in_watt
@@ -983,13 +947,12 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_delivered_channel)
-        net_heat_of_air_conditioner_in_watt = self.net_heat_of_air_conditioner_in_watt(stsv)
         # read before the heat of the CHP is added, which would hide a small cooling
         if thermal_power_delivered_in_watt < 0.0 and self.buildingconfig.enable_opening_windows and not self.buildingconfig.heating_device_also_cools:
             raise ValueError(f"The heating device of {self.component_name!r} cools in timestep {timestep} beside opening windows: set heating_device_also_cools to true.")
         if self.thermal_power_chp_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_chp_channel)
-        thermal_power_delivered_in_watt += net_heat_of_air_conditioner_in_watt
+        thermal_power_delivered_in_watt += self.device_heat_inputs.net_heat_to_room_air_in_watt(stsv)
 
         previous_thermal_mass_temperature_in_celsius = self.state.thermal_mass_temperature_in_celsius
         indoor_air_temperature_at_start_of_step_in_celsius = self.state.indoor_air_temperature_in_celsius
@@ -1040,7 +1003,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         )
         windows_are_open = self.buildingconfig.enable_opening_windows is True and self.occupants_have_the_windows_open(
             windows_were_open=self.state.windows_are_open,
-            a_device_may_cool=not is_heating_season and (self.has_air_conditioner() or self.buildingconfig.heating_device_also_cools),
+            a_device_may_cool=not is_heating_season and (bool(self.device_heat_inputs.cooling_room_air) or self.buildingconfig.heating_device_also_cools),
             aired_temperature_in_celsius=aired_temperature_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             indoor_air_temperature_in_celsius=indoor_air_temperature_at_start_of_step_in_celsius,
@@ -1370,8 +1333,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
     def warn_about_unconnected_internal_heat_gains(self) -> None:
         """Warn about each internal-heat-gain input that the finished wiring left unconnected.
 
-        These inputs are optional so that setups without an occupancy component (e.g. the simple
-        air-conditioner household) can run, but silently defaulting the heat gains to 0 W changes
+        These inputs are optional so that setups without an occupancy component can run, but silently defaulting the heat gains to 0 W changes
         the thermal balance. A warning makes the omission visible without failing the simulation.
 
         Called once, from the first simulated timestep, not from :meth:`i_prepare_simulation`: an
@@ -1883,7 +1845,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             # reader outside HiSim can look up (the RenoVisor comfort grades, hisim-sska): the
             # heating one beyond a 1 K tolerance, so controller ripple is not counted as cold, and
             # the summer one against the fixed DIN 4108-2 limit rather than the cooling setpoint
-            # of an air conditioner the house may not have.
+            # of a device the house may not have.
             underheating_degree_hours = degree_hours_below(
                 indoor_temperatures_in_celsius,
                 lowered_heating_set_temperatures_in_celsius - self.UNDERHEATING_TOLERANCE_IN_KELVIN,

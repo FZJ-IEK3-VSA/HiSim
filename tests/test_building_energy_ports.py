@@ -29,6 +29,7 @@ from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.config import ComponentID
 from hisim.contracts.kpi_structure import KpiEntry
 from tests import functions_for_testing as fft
+from tests.room_air_device import RoomAirDevice
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
 
 
@@ -44,19 +45,15 @@ class BuildingDay:
     #: The channel names of the building's energy ports, input or output, by their role in its balance.
     INPUTS: ClassVar[List[str]] = [
         Building.HeatReceivedInWatt,
-        Building.HeatDeliveredByAirConditionerInWatt,
         Building.ThermalPowerCHP,
         Building.SolarGainThroughWindows,
         Building.SolarGainThroughOpaqueElementsInWatt,
         Building.HeatingByResidents,
         Building.HeatingByDevices,
     ]
-    OUTPUTS: ClassVar[List[str]] = [Building.HeatRemovedByCoolingInWatt, Building.HeatRemovedByAirConditionerInWatt]
-    #: The attribute names of the two inputs of an air conditioner's heat.
-    AIR_CONDITIONER_CHANNELS: Tuple[str, str] = (
-        "heat_removed_by_air_conditioner_channel",
-        "heat_delivered_by_air_conditioner_channel",
-    )
+    OUTPUTS: ClassVar[List[str]] = [Building.HeatRemovedByCoolingInWatt]
+    #: The names of the devices in the room; each step holds what they give to the air and take from it.
+    DEVICES: ClassVar[Tuple[str, str]] = ("Device1", "Device2")
     LOSSES: ClassVar[List[str]] = [
         Building.VentilationLossInWatt,
         Building.AiringLossInWatt,
@@ -97,14 +94,8 @@ class BuildingDay:
             **replaced_inputs,
         }
         received, removed = cls.directions_in_watt(input_vectors["thermal_power_delivered_channel"])
-        no_unit = [0.0] * SyntheticDayProfiles.TIMESTEPS
-        input_vectors.update(
-            {
-                "heat_received_channel": received, "heat_removed_by_cooling_channel": removed,
-                **{name: replaced_inputs.get(name, no_unit) for name in cls.AIR_CONDITIONER_CHANNELS},
-            }
-        )
-        for channel_name in ("heat_received_channel", "heat_removed_by_cooling_channel", *cls.AIR_CONDITIONER_CHANNELS):
+        input_vectors.update({"heat_received_channel": received, "heat_removed_by_cooling_channel": removed})
+        for channel_name in ("heat_received_channel", "heat_removed_by_cooling_channel"):
             channel: cp.ComponentInput = getattr(building, channel_name)
             source_output = cp.ComponentOutput(
                 OneDaySnapshot.SYNTHETIC_SOURCE_NAME,
@@ -115,10 +106,16 @@ class BuildingDay:
             )
             channel.source_output = source_output
             source_outputs[channel_name] = source_output
+        input_names = {item: item.field_name for item in building.inputs if item.energy_port is not None}
+        for name in cls.DEVICES:
+            device = RoomAirDevice(name)
+            input_names.update({item: f"{name}.{item.src_field_name}" for item in RoomAirDevice.wire(building, device)})
+            for output in device.outputs:
+                source_outputs[f"{name}.{output.field_name}"] = output
+                input_vectors.setdefault(f"{name}.{output.field_name}", [0.0] * SyntheticDayProfiles.TIMESTEPS)
         fft.add_global_index_of_components([*source_outputs.values(), building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
         building.i_prepare_simulation()
-        port_inputs = [item for item in building.inputs if item.energy_port is not None]
         steps: List[Dict[str, float]] = []
         for timestep in range(SyntheticDayProfiles.TIMESTEPS):
             for channel_name, source_output in source_outputs.items():
@@ -127,7 +124,7 @@ class BuildingDay:
             building.i_restore_state()
             building.i_simulate(timestep, stsv, False)
             step = {output.field_name: stsv.values[output.global_index] for output in building.outputs}
-            step.update({item.field_name: stsv.get_input_value(item) for item in port_inputs})
+            step.update({name: stsv.get_input_value(item) for item, name in input_names.items()})
             steps.append(step)
         return steps
 
@@ -137,6 +134,7 @@ class BuildingDay:
         stored_in_watt = step[Building.ThermalMassStoredEnergyIncreaseInWattHour] * 3600.0 / SyntheticDayProfiles.SECONDS_PER_TIMESTEP
         return (
             sum(step[name] for name in cls.INPUTS)
+            + sum(step[f"{name}.{RoomAirDevice.HeatGivenInWatt}"] - step[f"{name}.{RoomAirDevice.HeatTakenInWatt}"] for name in cls.DEVICES)
             - sum(step[name] for name in cls.OUTPUTS)
             - sum(step[name] for name in cls.LOSSES)
             - stored_in_watt
@@ -263,31 +261,35 @@ def test_heat_from_a_cooling_device_leaves_through_the_cooling_port(redirected_s
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("channel_name", "port_name", "other_heat_in_watt"),
+    ("heat_of_the_devices_in_watt", "all_heat_in_watt"),
     [
-        ("heat_removed_by_air_conditioner_channel", Building.HeatRemovedByAirConditionerInWatt, 1500.0),
-        ("heat_delivered_by_air_conditioner_channel", Building.HeatDeliveredByAirConditionerInWatt, 2500.0),
+        ({"Device1.HeatTakenInWatt": 500.0}, 1500.0),
+        ({"Device1.HeatGivenInWatt": 500.0}, 2500.0),
+        ({"Device1.HeatTakenInWatt": 500.0, "Device2.HeatTakenInWatt": 300.0}, 1200.0),
+        ({"Device1.HeatTakenInWatt": 500.0, "Device2.HeatGivenInWatt": 300.0}, 1800.0),
     ],
+    ids=["one cools", "one heats", "both cool", "one cools, one heats"],
 )
-def test_an_air_conditioner_works_in_a_building_that_is_heated_too(
-    channel_name: str, port_name: str, other_heat_in_watt: float, redirected_solar_gain_cache
+def test_the_heat_of_every_device_in_the_room_adds_to_that_of_the_heating(
+    heat_of_the_devices_in_watt: Dict[str, float], all_heat_in_watt: float, redirected_solar_gain_cache
 ) -> None:
-    """Heat of 2000 W and an air conditioner of 500 W in the same step are both booked, and the building closes.
+    """Heating of 2000 W and two devices for the room air are all booked, the building closes, and the room gets their sum.
 
-    Its indoor temperature is that of a building that gets 1500 W beside a cooling and 2500 W beside a heating unit. Catches
-    a building that reads only one of the two devices.
+    Its indoor temperature is that of a building whose heating alone gives the sum. Catches a building that reads only one device,
+    or subtracts what it should add.
     """
     del redirected_solar_gain_cache
     steps = SyntheticDayProfiles.TIMESTEPS
-    both = BuildingDay.run(
+    together = BuildingDay.run(
         OneDaySnapshot.DEFAULT_VARIANT_NAME,
-        {"thermal_power_delivered_channel": [2000.0] * steps, channel_name: [500.0] * steps},
+        {"thermal_power_delivered_channel": [2000.0] * steps, **{name: [value] * steps for name, value in heat_of_the_devices_in_watt.items()}},
     )
-    other_heat = BuildingDay.run(OneDaySnapshot.DEFAULT_VARIANT_NAME, {"thermal_power_delivered_channel": [other_heat_in_watt] * steps})
-    assert all(step[Building.HeatReceivedInWatt] == 2000.0 and step[port_name] == 500.0 for step in both)
-    assert all(abs(BuildingDay.residual_in_watt(step)) <= 1e-9 * BuildingDay.throughput_in_watt(step) for step in both)
+    heating_alone = BuildingDay.run(OneDaySnapshot.DEFAULT_VARIANT_NAME, {"thermal_power_delivered_channel": [all_heat_in_watt] * steps})
+    assert all(step[Building.HeatReceivedInWatt] == 2000.0 for step in together)
+    assert all(step[name] == value for step in together for name, value in heat_of_the_devices_in_watt.items())
+    assert all(abs(BuildingDay.residual_in_watt(step)) <= 1e-9 * BuildingDay.throughput_in_watt(step) for step in together)
     temperature = Building.TemperatureIndoorAir
-    assert [step[temperature] for step in both] == pytest.approx([step[temperature] for step in other_heat])
+    assert [step[temperature] for step in together] == pytest.approx([step[temperature] for step in heating_alone])
 
 
 @pytest.mark.base
@@ -415,8 +417,6 @@ def test_the_building_tags_its_receiving_inputs_and_keeps_no_copy_outputs(buildi
         Building.ThermalPowerCHP: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         Building.HeatReceivedInWatt: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         Building.HeatRemovedByCoolingInWatt: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
-        Building.HeatRemovedByAirConditionerInWatt: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
-        Building.HeatDeliveredByAirConditionerInWatt: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         Building.HeatingByResidents: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
         Building.HeatingByDevices: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
     }

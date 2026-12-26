@@ -18,7 +18,6 @@ from hisim.energy_system.configure import ConfigurationOutcome
 from hisim.energy_system.errors import EnergySystemPreparationError
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
-from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from hisim.window_offset import WindowOffsetError
@@ -171,15 +170,14 @@ def test_the_run_window_starts_at_the_row_of_the_runs_start_and_a_missing_one_na
         series.run_window_offset(SimulationParameters.one_week_only(year=2021, seconds_per_timestep=3600))
 
 
-def test_the_component_keeps_the_prepared_series_and_publishes_nothing(tmp_path: pathlib.Path) -> None:
-    """Catches the year held twice, by the store and the component, or put into the SimRepository, where nothing reads it."""
+def test_the_component_keeps_the_prepared_series(tmp_path: pathlib.Path) -> None:
+    """Catches the year held twice, by the store and the component."""
     simulator, weather = Given.simulator(LocationEnum.AACHEN, 3.0, tmp_path / "cache", tmp_path / "results")
 
     simulator.prepare_calculation()
 
     [prepared] = simulator.prepared_series.prepared_results_for("Weather", PreparedKind.WEATHER_SERIES)
     assert weather.year_series is prepared.result
-    assert not weather.simulation_repository.entries
 
 
 def test_a_weather_whose_configuration_was_not_prepared_is_refused() -> None:
@@ -188,7 +186,6 @@ def test_a_weather_whose_configuration_was_not_prepared_is_refused() -> None:
     config = WeatherConfig.preset_aachen("Weather")
     weather = Weather(my_simulation_parameters=parameters, config=config)
     config.source_path = "/there/is/no/such/file"
-    weather.set_sim_repo(SimRepository())
     weather.set_prepared_series(PreparedSeriesStore())
 
     with pytest.raises(SeriesNotPreparedError, match="Weather has no prepared WEATHER_SERIES"):

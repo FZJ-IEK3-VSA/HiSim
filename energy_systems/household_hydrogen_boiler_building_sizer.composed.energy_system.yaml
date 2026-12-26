@@ -6,7 +6,7 @@
 # bound port's items land. `order:` is the evaluation order within a time step.
 # The hydrogen connection is the one provider of hydrogen, so the boiler's fuel need binds it by default.
 
-schema_version: 5
+schema_version: 6
 name: household_hydrogen_boiler_building_sizer
 setup_kind: residential
 description: Basic household new system setup.
@@ -49,7 +49,6 @@ components:
       source_path: ${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
       data_source: DWD_TRY
       heating_reference_temperature_in_celsius: -7.0
-      predictive_control: false
   HeatDistributionController:
     order: 6
     class: hisim.components.heat_distribution_system.HeatDistributionController

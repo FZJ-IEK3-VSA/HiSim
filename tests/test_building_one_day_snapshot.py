@@ -478,7 +478,7 @@ class OneDaySnapshot:
 
     @classmethod
     def hand_over_the_synthetic_day(cls, building: Building) -> None:
-        """Give a building its repository and its prepared solar gains, computed from the synthetic day.
+        """Give a building its prepared solar gains, computed from the synthetic day.
 
         The building's preparation step computes the gains from the prepared weather and its key. There is
         no weather here, so the harness plays its part: the same vectors it feeds into the value array, and
@@ -489,13 +489,12 @@ class OneDaySnapshot:
 
     @staticmethod
     def hand_over_weather(building: Building, weather: PreparedResult) -> None:
-        """Give a building an empty repository and the solar gains its preparation step computes from a weather.
+        """Give a building the solar gains its preparation step computes from a weather.
 
         Args:
             building: the building.
             weather: the prepared weather, a :class:`WeatherYearSeries` over the building's run, and its key.
         """
-        building.set_sim_repo(cp.SimRepository())
         [step] = PreparationStep.steps_of(type(building.config))
         parameters = building.my_simulation_parameters
         [request] = step.requests_of(UnsizedConfigView(building.config, step.kind), parameters, {PreparedKind.WEATHER_SERIES: (weather,)})

@@ -69,7 +69,7 @@ class Real:
     WEATHER: ClassVar[str] = (
         "Weather: {class: hisim.components.weather.Weather, config: {location: Aachen, source_path: "
         "'${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center', "
-        "data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0, predictive_control: false}}"
+        "data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0}}"
     )
     OCCUPANCY: ClassVar[str] = (
         "Household: {class: hisim.components.lpg_household.LpgHousehold, "
@@ -206,7 +206,7 @@ def expand_text(text: str, resolver: Optional[AssemblyResolver] = None) -> Tuple
 def site(*entries: str, imports: str = "") -> str:  # pylint: disable=redefined-outer-name  # the file's key
     """A file with the given site entries (each an indented YAML block) and imports block."""
     body = "\n".join(textwrap.indent(textwrap.dedent(entry).strip(), "  ") for entry in entries)
-    text = f"schema_version: 5\nname: inline\nsetup_kind: demo\ncomponents:\n{body}\n"
+    text = f"schema_version: 6\nname: inline\nsetup_kind: demo\ncomponents:\n{body}\n"
     if imports:
         text += "imports:\n" + textwrap.indent(textwrap.dedent(imports).strip(), "  ") + "\n"
     return text

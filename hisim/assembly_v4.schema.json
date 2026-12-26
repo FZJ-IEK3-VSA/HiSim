@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "assembly_v4.schema.json",
-  "title": "HiSim assembly, schema version 5 (lean v1)",
+  "title": "HiSim assembly, schema version 6 (lean v1)",
   "description": "A fragment of an energy system in a file of its own (assemblies_spec.md \u00a713.1): members, parameters, exactly_one_of and all_or_none_of constraints, internal variants, an interface of ports and its test contract.",
   "type": "object",
   "additionalProperties": false,
@@ -13,7 +13,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 5
+      "const": 6
     },
     "kind": {
       "const": "assembly"

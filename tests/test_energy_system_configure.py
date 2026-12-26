@@ -101,7 +101,7 @@ class Systems:
         Returns:
             The parsed, unexpanded file.
         """
-        text = f"schema_version: 5\nname: sizing under test\nsetup_kind: demo\ncomponents:\n{entries}"
+        text = f"schema_version: 6\nname: sizing under test\nsetup_kind: demo\ncomponents:\n{entries}"
         return EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
 
     @classmethod

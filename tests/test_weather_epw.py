@@ -17,7 +17,6 @@ from typing import ClassVar, Dict
 import pandas as pd
 import pytest
 
-from hisim import sim_repository
 from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import RelativeHumidity, WeatherDataSourceEnum
@@ -121,7 +120,7 @@ def _header_lines() -> str:
 def _record_lines() -> list:
     """Return the 8760 record lines of the shipped file, line endings included."""
     with open(Denver.PATH, encoding="utf-8") as epw_file:
-        return list(epw_file)[calculation.EpwRecord.HEADER_LINES :]
+        return list(epw_file)[calculation.EpwRecord.HEADER_LINES:]
 
 
 def test_a_file_with_the_wrong_number_of_records_is_refused_naming_the_count(tmp_path: pathlib.Path) -> None:
@@ -220,7 +219,7 @@ def fixture_denver_day(tmp_path_factory: pytest.TempPathFactory) -> weather.Weat
     parameters.cache_dir_path = str(tmp_path_factory.mktemp("denver_cache"))
     config = weather.WeatherConfig.for_location("Weather", weather.LocationEnum.DENVER_INTL_AP, -17.5)
     component: weather.Weather = weather.Weather(my_simulation_parameters=parameters, config=config)
-    fft.prepare_alone(component, sim_repository.SimRepository())
+    fft.prepare_alone(component)
     return component
 
 

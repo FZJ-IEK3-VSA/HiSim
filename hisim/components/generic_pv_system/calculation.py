@@ -36,7 +36,7 @@ power in ``i_simulate``, so repricing a fuel or renaming a component no longer i
 result.
 
 **The layering rule.** This module may import numpy, pandas, pvlib and plain values; it may not import
-the component base class, the simulator or a repository (:class:`hisim.caching.keys.ProducerLayering`
+the component base class or the simulator (:class:`hisim.caching.keys.ProducerLayering`
 checks it, and ``tests/test_pv_series_producer.py`` runs the check). Two reasons: the producer stays
 callable without a running HiSim, so the prewarm CLI of the spec can fill the cache without simulating;
 and every module in the closure is hashed into the key, so importing a frequently edited registry like
@@ -506,8 +506,7 @@ class PvSeriesInputs:
 
     What is deliberately *not* here, although ``PVSystemConfig`` carries it: the peak power and the
     share of the rooftop potential (the series is a ratio, and the component multiplies), the source
-    weight, the location label, the ``time`` field, the predictive-control flag and its horizon (they
-    decide what the component publishes, not what it computes), every cost, CO2, lifetime and subsidy
+    weight, the location label, the ``time`` field, every cost, CO2, lifetime and subsidy
     field, the component identity -- and ``weather_identity``, whose whole purpose was to get the
     weather into the old configuration-JSON key and which :attr:`weather_artifact_key` now does
     properly.

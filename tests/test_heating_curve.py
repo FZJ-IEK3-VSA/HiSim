@@ -20,7 +20,6 @@ from hisim.components.weather.calculation import (
     calculate_previous_three_days_average_outside_temperature,
 )
 from hisim.config import ComponentID, SizingContext
-from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
@@ -360,7 +359,7 @@ class TestThreeDayPastHeatingSeason:
         """
         parameters = SimulationParameters.full_year(2021, 900)
         weather = Weather(config=WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=parameters)
-        fft.prepare_alone(weather, SimRepository())
+        fft.prepare_alone(weather)
         steps_per_day = parameters.timesteps_per_day
         series = weather.year_series.previous_three_days_average_temperature_outside_in_celsius
         seasons = [
@@ -396,7 +395,7 @@ class TestThreeDayPastHeatingSeason:
         """Catches a mid-year run reading only June 30 (14.70 °C) and turning July 1 into winter heating season."""
         parameters = SimulationParameters.one_week_july(2021, 60)
         weather = Weather(config=WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=parameters)
-        fft.prepare_alone(weather, SimRepository())
+        fft.prepare_alone(weather)
         curve, day_mean, three_day_mean, set_point_output, stsv = TestWiredCurve.curve_with_inputs()
         stsv.set_output_value(set_point_output, 20.0)
         offset = weather.window_offset_in_timesteps

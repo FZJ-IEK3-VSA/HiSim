@@ -54,7 +54,7 @@ class Fixtures:
 
     #: A minimal schema-v3 document carrying one variant, used to check scenario-name formatting.
     WITH_VARIANT_YAML: ClassVar[str] = (
-        "schema_version: 5\n"
+        "schema_version: 6\n"
         "name: household_gas_building_sizer\n"
         "setup_kind: demo\n"
         "components:\n"
@@ -277,7 +277,7 @@ def test_a_file_with_a_metadata_block_is_refused_on_a_plain_run(tmp_path: Path) 
     """
     path = tmp_path / "recorded.energy_system.yaml"
     path.write_text(
-        "schema_version: 5\n"
+        "schema_version: 6\n"
         "name: a generated record\n"
         "setup_kind: demo\n"
         "components:\n"
@@ -306,7 +306,7 @@ def test_a_file_with_a_metadata_block_runs_when_the_caller_asks_for_a_re_run(tmp
     """
     path = tmp_path / "recorded.energy_system.yaml"
     path.write_text(
-        "schema_version: 5\n"
+        "schema_version: 6\n"
         "name: a generated record\n"
         "setup_kind: demo\n"
         "components:\n"
@@ -327,7 +327,7 @@ def test_a_file_with_an_invalid_entry_in_a_disabled_group_is_refused(tmp_path: P
     """Catches a run checking only the expanded file, which would accept the disabled group until it is enabled."""
     path = tmp_path / "disabled_group.energy_system.yaml"
     path.write_text(
-        "schema_version: 5\n"
+        "schema_version: 6\n"
         "name: a disabled invalid group\n"
         "setup_kind: demo\n"
         "components:\n"
@@ -410,4 +410,3 @@ def test_the_components_share_the_prepared_series_the_executor_created(tmp_path:
     components = [wrapped.my_component for wrapped in built.simulator.wrapped_components]
     assert components, "the mockup has components"
     assert all(component.prepared_series is executor.prepared_series for component in components)
-    assert all(component.simulation_repository is built.simulator.simulation_repository for component in components)

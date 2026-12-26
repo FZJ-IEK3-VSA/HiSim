@@ -6,9 +6,7 @@ into a provider driven by a :class:`hisim.economics.tariffs.TariffContract`, the
 the postprocessing billing engine reads, so control and billing can never diverge.
 
 Per timestep it outputs the total marginal purchase/injection price and the capacity-charge
-state a peak-shaving strategy needs. It also published a 24 h price forecast to the
-`SingletonSimRepository` until that publication was deleted: its only reader was the MPC
-controller, which had already left for `obsolete/`.
+state a peak-shaving strategy needs.
 
 **Two consumers, one contract.** `hisim/economics/tariffs.py` owns the contract schema, its
 loaders and the pure billing engine; this module is its *simulation-side* consumer. During the
@@ -66,9 +64,7 @@ class TariffProviderConfig(ConfigBase):
     configuration only has to name *which* contract applies (`tariff_contract_id`). Keeping prices
     out of the component config is what allows a scenario to swap the tariff by id, and what
     guarantees that the simulated control signal and the postprocessing bill come from the same
-    source (§8.1). The forecast horizon is not configurable: the repository keys this component
-    publishes under are named `...FORECAST24H` and every consumer reads exactly 24 hours, so a
-    knob setting anything else would have been a promise nothing keeps.
+    source (§8.1).
 
     As a `dataclasses_json` `ConfigBase` dataclass it is also the declarative surface of this
     component: an `*.energy_system.yaml` names `TariffProvider`'s class and supplies these fields
@@ -114,22 +110,12 @@ class TariffProvider(cp.DataSourceComponent):
     that the postprocessing billing engine later bills the resulting load profile with, so control
     decisions and their bill cannot be based on different prices.
 
-    **Who consumes what, as of today: nobody.** A 24 h forecast used to go to the
-    `SingletonSimRepository` under two keys `controller_mpc.py` read; that controller was retired
-    to `obsolete/components/` under component sweep decision D-16 (2026-09-10), leaving a
-    publication with no reader, and it was deleted with the other dead singleton keys. The four
+    **Who consumes what, as of today: nobody.** The four
     per-timestep outputs are available for ordinary input wiring and are recorded in the results
     frame, but no component in the shipped library takes a price input yet;
     `examples/economics/economic_example_heatpump.py` wires the provider in and its
     README states which output is read by whom. A rule-based EMS reacting to
     `CapacityChargeMarginal` is the intended next consumer, not a claim about the present.
-
-    **It replaced `generic_price_signal.PriceSignal`**, which ran beside it during the parallel
-    phase and was retired to `obsolete/components/` under component sweep decision D-16
-    (2026-09-10). The two must never have appeared in one setup: both published the same two
-    `SingletonSimRepository` forecast keys, that repository held one value per key, and two
-    publishers meant whichever ran last silently decided what an MPC controller optimized
-    against.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST  # the contract prices energy, not hardware
@@ -266,7 +252,7 @@ class TariffProvider(cp.DataSourceComponent):
         return load_tariff_contract(contract_id)
 
     def i_prepare_simulation(self) -> None:
-        """Loads/resamples the price series and publishes the forecast base.
+        """Loads and resamples the price series.
 
         Called once before the timestep loop, this is where all file access and all resampling
         happens, so that `i_simulate` — which runs once per convergence iteration of every
@@ -345,7 +331,7 @@ class TariffProvider(cp.DataSourceComponent):
         return self.contract.feed_in.rate_in_euro_per_kwh.best_estimate
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Outputs the current prices and capacity-charge state; publishes the forecast.
+        """Outputs the current prices and capacity-charge state.
 
         Called once per convergence iteration of every timestep. The two prices are recomputed
         (a lookup plus an addition — the series was resampled in `i_prepare_simulation`) and
@@ -364,11 +350,6 @@ class TariffProvider(cp.DataSourceComponent):
         description promises: the full contract price on a timestep whose draw is at or above the
         running peak — where one more kilowatt raises the billed peak and therefore costs money —
         and 0.0 on any timestep below it, where extra load is free of capacity charge.
-
-        The 24 h forecast is published once, at timestep 0, and only for a DYNAMIC contract (only
-        then is `_price_series` set): it is a look-ahead over the resampled series, which is known
-        in full up front, so there is nothing to update later. Both published series are exactly
-        one day of timesteps long, so a consumer may zip them.
 
         Args:
             timestep: Index of the current timestep.

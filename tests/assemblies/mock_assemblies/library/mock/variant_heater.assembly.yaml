@@ -3,7 +3,7 @@
 # selects a member's preset (`preset: {$param: control}`). No real assembly has a variant, a conditional port or an
 # enum parameter. The heater has or has not its own thermostat; an energy manager may raise the thermostat's set point,
 # and the thermostat reads a tank only where it is fitted.
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: mock/variant_heater
 description: A mock electric heater and its thermostat.

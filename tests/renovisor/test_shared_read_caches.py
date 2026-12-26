@@ -496,7 +496,7 @@ class TestBaseModelCache:
     """``base_models._BASE_MODELS`` loads once per stamp, copies, invalidates, and preserves loader errors."""
 
     BASE_TEXT = (
-        "schema_version: 5\n"
+        "schema_version: 6\n"
         "name: {name}\n"
         "setup_kind: demo\n"
         "components:\n"

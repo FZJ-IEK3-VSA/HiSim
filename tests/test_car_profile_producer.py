@@ -137,19 +137,18 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.lpg.local_time",
         "hisim.window_offset",
     }
-    assert "hisim.sim_repository" not in closure.package_modules
     assert "hisim.components.car_driving" not in closure.package_modules
     assert set(closure.third_party_top_levels) == {"numpy", "pandas"}
     assert not closure.dynamic_import_sites
 
 
 @pytest.mark.base
-def test_importing_the_producer_does_not_load_the_repository() -> None:
-    """Importing the producer loads neither the simulation repository nor the component that publishes the series.
+def test_importing_the_producer_does_not_load_the_component() -> None:
+    """Importing the producer does not load the component that publishes the series.
 
     The LPG time conversion lives in :mod:`hisim.lpg`, whose ``__init__`` imports nothing, so importing it
-    loads nothing else. Checked in a fresh
-    interpreter because this test process has already imported the package for other tests.
+    loads nothing else. Checked in a fresh interpreter because this test process has already imported the package
+    for other tests.
     """
     probe = (
         "import hisim.components.generic_car_profile, sys; "
@@ -158,7 +157,6 @@ def test_importing_the_producer_does_not_load_the_repository() -> None:
     loaded = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout.split()
 
     assert "hisim.components.generic_car_profile" in loaded
-    assert "hisim.sim_repository" not in loaded
     assert "hisim.components.car_driving" not in loaded
 
 

@@ -6,7 +6,7 @@
 # bound port's items land. `order:` is the evaluation order within a time step.
 # It has no heating, no hot water, no PV system and no battery.
 
-schema_version: 5
+schema_version: 6
 name: simple_air_conditioner_household_building_sizer
 setup_kind: residential
 description: Simple air-conditioner household building-sizer system setup.
@@ -41,7 +41,6 @@ components:
       source_path: ${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
       data_source: DWD_TRY
       heating_reference_temperature_in_celsius: -7.0
-      predictive_control: false
   RoomThermostat:
     order: 4
     class: hisim.components.room_thermostat.RoomThermostat

@@ -25,7 +25,6 @@ from hisim import log
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 
@@ -507,7 +506,6 @@ class Component:
         self.my_simulation_parameters: SimulationParameters = my_simulation_parameters
         if my_simulation_parameters is None:
             raise ValueError("My Simulation parameters was None.")
-        self.simulation_repository: SimRepository
         #: The calculation's prepared series, which the simulator hands over when it adds the component
         #: (:meth:`set_prepared_series`); a component reads its own results there in ``i_prepare_simulation``.
         self.prepared_series: PreparedSeriesStore
@@ -593,12 +591,6 @@ class Component:
         raise NotImplementedError(
             "Simulation preparation is missing for " + self.component_name + " (" + self.get_full_classname() + ")"
         )
-
-    def set_sim_repo(self, simulation_repository: SimRepository) -> None:
-        """Sets the SimRepository."""
-        if simulation_repository is None:
-            raise ValueError("simulation repository was none")
-        self.simulation_repository = simulation_repository
 
     def set_prepared_series(self, prepared_series: PreparedSeriesStore) -> None:
         """Hands the component the calculation's prepared series, where it looks up its own results.

@@ -7,7 +7,7 @@
 # stating a power unstates the share (D27). The power law reads the roof area and the weather from the site by the
 # engine's bare-fact rule, as in the twin.
 
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: pv/array
 description: One PV array on the roof, with its inverter (pvlib, CEC databases).

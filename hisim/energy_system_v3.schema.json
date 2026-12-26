@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "energy_system_v3.schema.json",
-  "title": "HiSim energy system, schema version 5",
+  "title": "HiSim energy system, schema version 6",
   "description": "A declarative description of one simulated household: its components, how each is configured, where each takes its inputs from and, where that is ambiguous, where each takes its sizing facts from.",
   "type": "object",
   "additionalProperties": false,
@@ -12,7 +12,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 5,
+      "const": 6,
       "description": "The format version, the same for a file with imports and one without."
     },
     "name": {
@@ -4282,19 +4282,6 @@
                       }
                     ]
                   },
-                  "predictive_control": {
-                    "type": "boolean"
-                  },
-                  "prediction_horizon": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "power_in_watt": {
                     "anyOf": [
                       {
@@ -7128,9 +7115,6 @@
                   },
                   "heating_reference_temperature_in_celsius": {
                     "type": "number"
-                  },
-                  "predictive_control": {
-                    "type": "boolean"
                   }
                 }
               },

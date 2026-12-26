@@ -35,7 +35,6 @@ from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
 from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, BuiltSystem, ConfiguredDocument, LoadedDocument, RunResults
-from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 
 #: Conditioned floor area of the default TABULA building (``BuildingConfig.preset_german_single_family_home``,
@@ -250,7 +249,7 @@ class BindingRules(FamilyRules):
     @staticmethod
     def file(entries: str) -> EnergySystemFile:
         """The file of a ``demo`` system whose ``components`` block holds the given entries, indented by two spaces."""
-        text = f"schema_version: 5\nname: binding rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
+        text = f"schema_version: 6\nname: binding rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
         return EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
 
     @classmethod
@@ -477,31 +476,27 @@ def prepare_components(*components: Any) -> PreparedSeriesStore:
     return store
 
 
-def prepare_together(repository: SimRepository, *components: Any) -> None:
-    """Prepares components built outside a simulator as the simulator does: the repository, the series, their own preparation.
+def prepare_together(*components: Any) -> None:
+    """Prepares components built outside a simulator as the simulator does: the prepared series, then their own preparation.
 
-    Example: ``prepare_together(SimRepository(), weather, pv_system)`` runs the weather's step and the array's, which
+    Example: ``prepare_together(weather, pv_system)`` runs the weather's step and the array's, which
     reads it, and then both components' ``i_prepare_simulation``.
 
     Args:
-        repository: the repository all of them share.
         components: the components of one calculation, in the order the simulator would prepare them.
     """
-    for component in components:
-        component.set_sim_repo(repository)
     prepare_components(*components)
     for component in components:
         component.i_prepare_simulation()
 
 
-def prepare_alone(component: Any, repository: SimRepository) -> None:
+def prepare_alone(component: Any) -> None:
     """Prepares one component that reads no other's series, a weather or an occupancy, by :func:`prepare_together`.
 
     Args:
         component: the component.
-        repository: the repository it publishes to.
     """
-    prepare_together(repository, component)
+    prepare_together(component)
 
 
 def synthetic_weather_year(rows: int, seconds_per_timestep: int = 3600, first_irradiance: float = 100.0) -> WeatherYearSeries:

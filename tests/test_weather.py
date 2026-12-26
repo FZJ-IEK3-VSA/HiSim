@@ -15,7 +15,6 @@ import numpy as np
 import pandas as pd
 import pvlib
 import pytest
-from hisim import sim_repository
 from hisim import component
 from hisim.components import weather
 from hisim.components.weather import calculation
@@ -36,7 +35,6 @@ def test_weather() -> None:
     mysim: SimulationParameters = SimulationParameters.full_year(
         year=2021, seconds_per_timestep=60
     )
-    repo: sim_repository.SimRepository = sim_repository.SimRepository()
     my_weather_config: weather.WeatherConfig = weather.WeatherConfig.preset_aachen("Weather")
     my_weather: weather.Weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=mysim
@@ -49,7 +47,7 @@ def test_weather() -> None:
 
     # Add Global Index to component outputs.
     fft.add_global_index_of_components([my_weather])
-    fft.prepare_alone(my_weather, repo)
+    fft.prepare_alone(my_weather)
     # Simulate.  The global_index is constant for the whole simulation, so
     # hoist the attribute lookup out of the 525 600-iteration loop.  A running
     # accumulator adds the per-timestep DNI values in the same left-to-right
@@ -99,7 +97,6 @@ def _build_weather_with_cache(
     my_weather: weather.Weather = weather.Weather(
         config=my_config, my_simulation_parameters=mysim
     )
-    my_weather.set_sim_repo(sim_repository.SimRepository())
 
     entry = fft.weather_cache_entry(my_config, mysim)
     columns = [column for column in calculation.PRODUCED_COLUMNS if column != omitted_column]
@@ -310,7 +307,7 @@ def _origins_of(entries: str) -> Dict[str, Any]:
     Returns:
         Dict[str, Any]: a mapping from component name to the configuration its builder produced.
     """
-    text = f"schema_version: 5\nname: weather constructors\nsetup_kind: demo\ncomponents:\n{entries}"
+    text = f"schema_version: 6\nname: weather constructors\nsetup_kind: demo\ncomponents:\n{entries}"
     model = EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
     expanded, _ = expand_groups(model)
     return dict(configure_energy_system(expanded).origins)

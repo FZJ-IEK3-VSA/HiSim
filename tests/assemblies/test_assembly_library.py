@@ -19,7 +19,7 @@ from tests.assemblies.helpers import Library, Mocks, Real, expand_text, site
 
 #: A valid assembly every case of the library check changes in one place.
 BASE = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/base
 parameters:
@@ -113,7 +113,7 @@ def test_a_parameter_feeding_a_field_without_a_unit_is_refused(tmp_path: Path) -
     """Catches D16 b: a numeric parameter feeding a field that declares no unit, or a nested value."""
     pv = textwrap.dedent(
         f"""\
-        schema_version: 5
+        schema_version: 6
         kind: assembly
         name: test/pv
         parameters:
@@ -555,7 +555,7 @@ def test_a_port_condition_on_a_reachable_unstated_numeric_value_is_accepted(
 ) -> None:
     """Catches a numeric condition refused when its fed field really takes ``AUTO`` or ``none``."""
     text = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: {name}
 parameters:
@@ -590,7 +590,7 @@ def test_a_numeric_condition_under_a_parameter_selected_preset_checks_every_sele
 ) -> None:
     """Catches inspecting a dynamic preset only under the selector's default, refusing a reachable none."""
     text = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/preset_condition
 parameters:

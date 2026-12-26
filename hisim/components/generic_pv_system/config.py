@@ -188,8 +188,6 @@ class PVSystemConfig(ConfigBase):
     maintenance_costs_in_euro_per_year: Optional[float] = None
     # subsidies as percentage of investment costs
     subsidy_as_percentage_of_investment_costs: Optional[float] = None
-    predictive_control: bool = False
-    prediction_horizon: Optional[int] = None
     #: The array's power. Sizable: left ``AUTO`` it is computed by :data:`ROOFTOP_POWER_LAW` from
     #: the roof area the building contributes. Marked as the capacity field for the cost engine.
     power_in_watt: Sizable[float] = sized_field(

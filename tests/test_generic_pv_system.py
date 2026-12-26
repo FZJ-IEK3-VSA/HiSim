@@ -7,7 +7,6 @@ from typing import Any, Dict, List, Optional, Tuple
 import pytest
 from tests import functions_for_testing as fft
 from tests.test_pv_preparation import Given
-from hisim import sim_repository
 from hisim import component
 from hisim import loadtypes as lt
 from hisim.components import weather
@@ -26,7 +25,7 @@ def _run_pv_at_timestep_655(
 ) -> None:
     """Build a PVSystem + Aachen weather harness and assert power/energy at ts 655.
 
-    Constructs the shared SimRepository, full-year SimulationParameters, Aachen
+    Constructs full-year SimulationParameters, Aachen
     Weather, and PVSystem from ``pvs_config``; wires the eight weather outputs to
     the PV system's inputs; assigns global indices; simulates timestep 655 with
     the weather component running before the PV system (see KB-4375); and asserts
@@ -41,7 +40,6 @@ def _run_pv_at_timestep_655(
     Returns:
         None
     """
-    repo = sim_repository.SimRepository()
 
     mysim = sim.SimulationParameters.full_year(
         year=2021, seconds_per_timestep=seconds_per_timestep
@@ -58,7 +56,7 @@ def _run_pv_at_timestep_655(
     my_pvs = generic_pv_system.PVSystem(
         config=pvs_config, my_simulation_parameters=mysim
     )
-    fft.prepare_together(repo, my_weather, my_pvs)
+    fft.prepare_together(my_weather, my_pvs)
     number_of_outputs = fft.get_number_of_outputs([my_weather, my_pvs])
     stsv: component.SingleTimeStepValues = component.SingleTimeStepValues(
         number_of_outputs
@@ -150,7 +148,6 @@ def _prepare_rooftop_array(
     integrate_inverter: bool = True,
 ) -> generic_pv_system.PVSystem:
     """Prepare a rooftop array of the given power on one Aachen day at 900 s using an isolated cache."""
-    repo = sim_repository.SimRepository()
     parameters = sim.SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     parameters.cache_directories = [cache_dir]
     weather_config = weather.WeatherConfig.preset_aachen("Weather")
@@ -162,7 +159,7 @@ def _prepare_rooftop_array(
     if inverter_name is not None:
         config.inverter_name = inverter_name
     my_pvs: generic_pv_system.PVSystem = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
-    fft.prepare_together(repo, my_weather, my_pvs)
+    fft.prepare_together(my_weather, my_pvs)
     return my_pvs
 
 
@@ -222,7 +219,6 @@ def test_photovoltaic_cache_roundtrip(tmp_path, monkeypatch: pytest.MonkeyPatch)
     )
     my_sim_params.cache_dir_path = str(tmp_path)
 
-    repo = sim_repository.SimRepository()
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_sim_params
@@ -241,14 +237,14 @@ def test_photovoltaic_cache_roundtrip(tmp_path, monkeypatch: pytest.MonkeyPatch)
     # The cache must be written in the preparation phase, not at the end of the
     # simulation loop, so that interrupted runs still populate it.
     assert len(list(tmp_path.glob("pv_series_*.cache"))) == 1
-    fft.prepare_together(repo, my_weather, my_pvs)
+    fft.prepare_together(my_weather, my_pvs)
     assert len(my_pvs.power_ratio_series.ac_power_ratio) == my_sim_params.timesteps
 
     my_pvs_cached = generic_pv_system.PVSystem(
         config=my_pvs_config, my_simulation_parameters=my_sim_params
     )
     monkeypatch.delattr(calculation, "produce_pv_series")
-    fft.prepare_together(repo, my_weather, my_pvs_cached)
+    fft.prepare_together(my_weather, my_pvs_cached)
 
     for name in ("ac_power_ratio", "dc_power_ratio", "solar_power_on_modules_ratio"):
         cached, computed = getattr(my_pvs_cached.power_ratio_series, name), getattr(my_pvs.power_ratio_series, name)
@@ -477,7 +473,7 @@ class PvBalance:
         config.power_in_watt = 10000.0
         config.installation_location = installation_location
         my_pvs = generic_pv_system.PVSystem(config=dataclasses.replace(config, **fields), my_simulation_parameters=parameters)
-        fft.prepare_together(sim_repository.SimRepository(), my_weather, my_pvs)
+        fft.prepare_together(my_weather, my_pvs)
         return my_weather, my_pvs
 
 
@@ -532,25 +528,17 @@ def test_the_system_loss_reduces_the_power_the_inverter_receives_in_every_mode(m
 
 
 @pytest.mark.base
-def test_an_array_behind_a_small_inverter_delivers_and_forecasts_the_inverters_full_rating() -> None:
+def test_an_array_behind_a_small_inverter_delivers_the_inverters_full_rating() -> None:
     """One 250 W microinverter per 435.16 W module limits a 10 kWp array to 5,745 W AC, with the default system loss too.
 
     On the clear June days the modules give more than the inverter takes even after the loss, so the loss does not lower
-    the highest output. The solar forecast for the controllers reaches the same rating. Catches: a loss taken off
-    the AC power, in the output or in the forecast, which would end at 86 % of the rating.
+    the highest output. Catches: a loss taken off the AC power, which would end at 86 % of the rating.
     """
     pv = generic_pv_system.PVSystem
-    fields = {**Given.MODES["named row, CEC modules"], "predictive_control": True, "prediction_horizon": PvBalance.NUMBER_OF_TIMESTEPS * 900}
     rating_in_watt = 250.0 / 435.16 * 10000.0
 
-    steps = PvBalance.outputs_per_step(lt.InstallationLocation.OUTDOORS, **fields)
+    steps = PvBalance.outputs_per_step(lt.InstallationLocation.OUTDOORS, **Given.MODES["named row, CEC modules"])
     assert max(values[pv.ElectricityOutput] for values in steps) == pytest.approx(rating_in_watt, rel=1e-9)
-
-    _, my_pvs = PvBalance.prepared(lt.InstallationLocation.OUTDOORS, **fields)
-    fft.add_global_index_of_components([my_pvs])
-    my_pvs.i_simulate(PvBalance.FIRST_TIMESTEP, component.SingleTimeStepValues(len(my_pvs.outputs)), False)
-    forecast_in_watt = my_pvs.simulation_repository.get_dynamic_entry(lt.ComponentType.PV, my_pvs.pvconfig.source_weight)
-    assert forecast_in_watt == [values[pv.ElectricityOutput] for values in steps]
 
 
 @pytest.mark.base

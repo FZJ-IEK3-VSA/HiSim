@@ -139,7 +139,7 @@ def test_heat_pump_defaults_suppress_g9_overrides_while_explicit_values_emit() -
 def test_unstated_check_ignores_unselected_variant_members() -> None:
     """Catches an unselected variant member's fixed field falsely refusing AUTO/none on another variant."""
     text = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/variant
 parameters:
@@ -175,7 +175,7 @@ variants:
 def test_constructor_member_and_nested_config_refuse_unstated_numeric_parameters() -> None:
     """Catches ``none`` silently accepted on a constructor-built member or nested config path."""
     constructor_text = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/ctor
 parameters:
@@ -191,7 +191,7 @@ components:
         select(ctor_model, "test/ctor.assembly.yaml", {"power_in_watt": "none"}, "import 'h'")
 
     nested_text = f"""\
-schema_version: 5
+schema_version: 6
 kind: assembly
 name: test/nested
 parameters:

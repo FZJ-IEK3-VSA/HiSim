@@ -39,8 +39,6 @@ def test_building() -> None:
     seconds_per_timestep = 60
     my_simulation_parameters = SimulationParameters.full_year(year=2021, seconds_per_timestep=seconds_per_timestep)
 
-    repo = component.SimRepository()
-
     t_two = time.perf_counter()
     log.profile(f"T1: {t_two - t_one}")
 
@@ -86,14 +84,14 @@ def test_building() -> None:
         config=my_residence_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    fft.prepare_together(repo, my_weather, my_residence)
+    fft.prepare_together(my_weather, my_residence)
 
     # Occupancy
     my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
-    fft.prepare_alone(my_occupancy, repo)
+    fft.prepare_alone(my_occupancy)
     # Fake power delivered
     thermal_power_delivered_output = component.ComponentOutput(
         "FakeThermalDeliveryMachine",

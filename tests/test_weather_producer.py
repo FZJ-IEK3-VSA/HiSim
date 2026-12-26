@@ -21,7 +21,6 @@ from typing import Any, Dict, Optional
 
 import pytest
 
-from hisim import sim_repository
 from hisim.caching import CacheKey, ImportClosure, ProducerLayering
 from hisim.components import weather
 from hisim.components.weather import calculation
@@ -91,8 +90,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     that price can be added here in the same commit that makes it; one that is not has to stay out of
     the producer, and a plain value through the DTO is the way in.
 
-    Catches: a producer reaching for ``Component``, ``loadtypes`` or the singleton repository, which
-    would make it uncallable without a simulator and its key hostage to unrelated edits.
+    Catches: a producer reaching for ``Component`` or ``loadtypes``, which would make it uncallable
+    without a simulator and its key hostage to unrelated edits.
     """
     closure = ImportClosure.of(calculation)
 
@@ -402,5 +401,5 @@ def _prepared_weather(
         config=weather.WeatherConfig.preset_aachen("Weather"),
         my_simulation_parameters=parameters,
     )
-    fft.prepare_alone(component, sim_repository.SimRepository())
+    fft.prepare_alone(component)
     return component

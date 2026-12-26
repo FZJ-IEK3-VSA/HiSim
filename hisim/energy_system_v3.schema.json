@@ -5490,9 +5490,6 @@
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
                     "type": "number"
                   },
-                  "heat_exchanger_is_present": {
-                    "type": "boolean"
-                  },
                   "position_hot_water_storage_in_system": {
                     "enum": [
                       "PARALLEL_TO_HEAT_SOURCE",

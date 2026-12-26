@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass, field
 from enum import Enum, unique
-from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple
+from typing import ClassVar, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -1297,7 +1297,25 @@ class HeatDistribution(cp.PhysicsComponent):
         supply_temperatures_in_celsius: pd.Series,
         emitter_capacity_at_full_flow_in_watt: pd.Series,
     ) -> List[KpiEntry]:
-        """Return the KPIs of how well the emitters and the supply met the building's need."""
+        """Return the KPIs of how well the emitters and the supply met the building's need.
+
+        Three entries: the hours of the heating season in which the circuit's supply was more than
+        :attr:`SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN` below the heating curve's set supply
+        (:meth:`hours_of_supply_below_the_curve`), a generator that did not reach the curve; and the hours and the energy in which
+        the emitters at full flow could give less than the building's ideal heating demand
+        (:meth:`emitter_shortfall_series_in_watt`), emitters too small for their supply. The first is left out for a building
+        without a heating curve. It reads the inlet, before the mixing valve, because it judges the generator; emitters starved by
+        the mixing valve show in the shortfall.
+
+        Args:
+            all_outputs: Every output of the run, in the order of the result columns.
+            postprocessing_results: The run's results, one column per output.
+            supply_temperatures_in_celsius: The circuit's inlet temperature per step, the hot end's, in °C.
+            emitter_capacity_at_full_flow_in_watt: What the emitters could give at full flow per step, in W.
+
+        Returns:
+            The entries.
+        """
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
         entries: List[KpiEntry] = []
         building_label = self.component_id.building_label
@@ -1576,7 +1594,13 @@ class HeatDistributionValveMode(str, Enum):
 
 
 class HeatDistributionControllerState(NamedTuple):
-    """The whole memory of the heat-distribution controller: valve mode, published state, opening, PI integrals and secant memory."""
+    """The whole memory of the heat-distribution controller.
+
+    It holds the valve's mode, the published state and opening, the two integrals and the search for the opening within
+    the step. The integrals of a pass count from the state the step started with, so repeating a pass does not add them up;
+    the opening and the search go on from the last unforced pass. A forced pass publishes the state of the last unforced pass
+    again, and the next step starts from it.
+    """
 
     #: The valve's mode: closed, open for heating or open for cooling.
     valve_mode: HeatDistributionValveMode
@@ -1598,8 +1622,18 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
     Reads the room thermostat's effective band, the building's indoor air temperature and the heating curve's season,
     and runs :class:`hisim.subcomponents.pi_thermostat.PiThermostatValve` (2 K centred band, T_i = 1 h updated once
     per step with anti-windup, bracketed secant step on ``[0, 1]``, 1e-4 hold rule). Publishes ``State`` (1 heating,
-    -1 cooling, 0 closed), ``ValveOpening`` in ``[0, 1]``, and ``RequestedPartLoadRatio`` behind a start-of-step
-    buffer.
+    -1 cooling, 0 closed) and ``ValveOpening`` in ``[0, 1]``. It heats only in the heating season, and cools only outside
+    it and where the configuration enables cooling (``cooling_enabled``, off in every preset).
+
+    Behind a space-heating buffer, above the part-load threshold, it also sets the fraction of the step the circuit runs
+    while it heats (``RequestedPartLoadRatio``): the largest fraction that keeps the buffer's end temperature at or above
+    the room's start-of-step temperature (:meth:`hisim.part_load.StartOfStepPartLoadRule.lowering_ratio`). Above the
+    threshold the buffer is booked on its start temperature and does not see its own fall within the step, so a whole step
+    could draw it far below the room. Without a buffer, at and below the threshold, and while it cools, the circuit runs the
+    whole step.
+
+    The room answers the valve within the step, so each pass reads the room temperature of this step and moves the opening
+    towards the one that agrees with it. Everything it remembers is in :class:`HeatDistributionControllerState`.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -1646,11 +1680,19 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             my_display_config=my_display_config,
         )
         # Inputs
-        self.room_temperature_channel: cp.ComponentInput = self.add_input(self.component_name, self.TemperatureIndoorAir, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True)
-        self.effective_set_heating_temperature_channel: cp.ComponentInput = self.add_input(self.component_name, self.EffectiveSetHeatingTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True)
-        self.effective_set_cooling_temperature_channel: cp.ComponentInput = self.add_input(self.component_name, self.EffectiveSetCoolingTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True)
+        self.room_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.TemperatureIndoorAir, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+        )
+        self.effective_set_heating_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.EffectiveSetHeatingTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+        )
+        self.effective_set_cooling_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.EffectiveSetCoolingTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+        )
         self.heating_season_channel: cp.ComponentInput = self.add_input(self.component_name, self.HeatingSeason, lt.LoadTypes.ANY, lt.Units.BINARY, True)
-        self.room_temperature_at_start_of_step_channel: cp.ComponentInput = self.add_input(self.component_name, self.TemperatureIndoorAirAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False)
+        self.room_temperature_at_start_of_step_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.TemperatureIndoorAirAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False
+        )
         self.part_load = StartOfStepPartLoadControl(
             self,
             end_temperature_input_name=self.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
@@ -1660,8 +1702,22 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             device_description="the heat distribution system's circuit",
         )
         # Outputs
-        self.state_channel: cp.ComponentOutput = self.add_output(self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, output_description="The valve direction: 1 heating, -1 cooling, 0 closed.", aggregation=lt.OutputAggregation.NONE)
-        self.valve_opening_channel: cp.ComponentOutput = self.add_output(self.component_name, self.ValveOpening, lt.LoadTypes.ANY, lt.Units.FRACTION, output_description="The continuous valve opening in [0, 1], throttled by the PI room thermostat.", aggregation=lt.OutputAggregation.NONE)
+        self.state_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.State,
+            lt.LoadTypes.ANY,
+            lt.Units.ANY,
+            output_description="The valve direction: 1 heating, -1 cooling, 0 closed.",
+            aggregation=lt.OutputAggregation.NONE,
+        )
+        self.valve_opening_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.ValveOpening,
+            lt.LoadTypes.ANY,
+            lt.Units.FRACTION,
+            output_description="The continuous valve opening in [0, 1], throttled by the PI room thermostat.",
+            aggregation=lt.OutputAggregation.NONE,
+        )
 
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
@@ -1759,7 +1815,18 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
     def decide(
         self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState
     ) -> HeatDistributionControllerState:
-        """Compute the valve opening and direction for this pass from room temperature, thermostat band and season."""
+        """Compute the valve opening and direction for this pass from room temperature, thermostat band and season.
+
+        The integrals are read from the start of the step, the opening and the search for it from the last unforced pass.
+
+        Args:
+            timestep: The step.
+            stsv: The step's values, to read the inputs from.
+            state: The state at the start of the step.
+
+        Returns:
+            The valve's mode, opening and memory after this pass.
+        """
         previous_pass = self.state_of_last_free_pass
         decision = self.pi_valve.decide_step(
             room_temperature_in_celsius=stsv.get_input_value(self.room_temperature_channel),
@@ -1790,7 +1857,17 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         )
 
     def publish(self, *, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState) -> None:
-        """Write ``State``, ``ValveOpening`` and the requested ratio for ``state``."""
+        """Write ``State``, ``ValveOpening`` and the requested ratio for ``state`` (:meth:`publish_fraction`).
+
+        A forced pass publishes the state of the last unforced pass through this method too: the opening is held, and the
+        fraction of the step is still set by the floor of the buffer. Why: the floor is a limit of the water, not a decision that
+        could cycle, and with the other controllers held the rule settles in one pass. Holding the fraction as well would let a
+        forced step drain the buffer far below the room.
+
+        Args:
+            stsv: The step's values.
+            state: The state whose outputs are written.
+        """
         stsv.set_output_value(self.state_channel, state.state)
         stsv.set_output_value(self.valve_opening_channel, state.opening)
         self.publish_fraction(stsv, state.state)

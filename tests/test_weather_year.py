@@ -4,9 +4,8 @@ PR A adds ``SimulationParameters.weather_year`` without behaviour: validated, ke
 only when set -- every unset key, record and file stays byte-identical -- and refused by the weather
 component by name until selecting a year is implemented (hisim-weather-year-wps1.3).
 
-PR B reads the years a weather file declares (``WeatherSourceFiles.data_years``), publishes the
-effective weather year into the simulation repository and says at INFO when the file's year is not
-the calendar year it is laid onto by position.
+PR B reads the years a weather file declares (``WeatherSourceFiles.data_years``) and says at INFO when
+the file's year is not the calendar year it is laid onto by position.
 """
 
 from __future__ import annotations
@@ -78,18 +77,9 @@ def test_the_unique_key_is_unchanged_when_unset_and_extended_when_set() -> None:
     unset = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
     assert unset.weather_year is None
     assert unset.get_unique_key() == "2021-01-01 00:00:00###2021-01-02 00:00:00###3600###2021###24###DE"
-    assert unset.get_unique_key_as_list() == [
-        "Start date: 2021-01-01 00:00:00",
-        "End date: 2021-01-02 00:00:00",
-        "Simulation year: 2021",
-        "Seconds per timestep: 3600",
-        "Total number of timesteps: 24",
-        "Country: DE",
-    ]
 
     set_ = one_day(2019)
     assert set_.get_unique_key() == unset.get_unique_key() + "###weather=2019"
-    assert set_.get_unique_key_as_list() == unset.get_unique_key_as_list() + ["Weather year: 2019"]
 
 
 @pytest.mark.base

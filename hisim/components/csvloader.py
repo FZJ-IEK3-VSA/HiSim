@@ -207,42 +207,39 @@ class CSVLoader(cp.DataSourceComponent):
         the data is required
 
     Attributes:
-    ----------
-    column_values_in_loaded_unit: np.ndarray
-        The loaded profile values as a float array, indexed by the
-        simulation timestep. The values carry the physical unit
-        declared in :attr:`CSVLoaderConfig.unit`
-        (``self.csvconfig.unit``); the ``_in_loaded_unit`` suffix
-        signals that a unit applies even though it is not statically
-        determinable from the attribute name. Read in
-        :meth:`i_simulate` as
-        ``self.column_values_in_loaded_unit[timestep] * self.multiplier``.
-    column_name: str
-        Name of the column the profile was read from (mirrors
-        ``CSVLoaderConfig.column_name``).
-    multiplier: float
-        Multiplication factor applied to every value in
-        :attr:`column_values_in_loaded_unit` when producing the output (mirrors
-        ``CSVLoaderConfig.multiplier``).
+        column_values_in_loaded_unit: np.ndarray
+            The loaded profile values as a float array, indexed by the
+            simulation timestep. The values carry the physical unit
+            declared in :attr:`CSVLoaderConfig.unit`
+            (``self.csvconfig.unit``); the ``_in_loaded_unit`` suffix
+            signals that a unit applies even though it is not statically
+            determinable from the attribute name. Read in
+            :meth:`i_simulate` as
+            ``self.column_values_in_loaded_unit[timestep] * self.multiplier``.
+        column_name: str
+            Name of the column the profile was read from (mirrors
+            ``CSVLoaderConfig.column_name``).
+        multiplier: float
+            Multiplication factor applied to every value in
+            :attr:`column_values_in_loaded_unit` when producing the output (mirrors
+            ``CSVLoaderConfig.multiplier``).
 
     Notes:
-    -----
-    ``column_values_in_loaded_unit`` was previously named
-    ``self.column`` (issue #758) and then ``self.column_values``. The
-    bare ``column`` name was misleading because it collided with
-    ``self.csvconfig.column`` (an ``int`` column index), and
-    ``column_values`` carried no unit suffix despite holding physical
-    quantities (issue #1924). Because the unit is runtime-determined
-    via :attr:`CSVLoaderConfig.unit`, the suffix ``_in_loaded_unit``
-    is used instead of a fixed ``_in_<unit>`` suffix. A repo-wide
-    audit (``grep -rn "\.column\b" --include="*.py"`` excluding
-    ``csvconfig.column``, ``.columns``, and ``column_values``) found
-    no remaining reads of ``.column`` on :class:`CSVLoader``
-    instances, so the rename is safe in-tree. Deprecated ``column``
-    and ``column_values`` properties are kept as backward-compatible
-    aliases for any downstream code that may still introspect
-    component state.
-
+        ``column_values_in_loaded_unit`` was previously named
+        ``self.column`` (issue #758) and then ``self.column_values``. The
+        bare ``column`` name was misleading because it collided with
+        ``self.csvconfig.column`` (an ``int`` column index), and
+        ``column_values`` carried no unit suffix despite holding physical
+        quantities (issue #1924). Because the unit is runtime-determined
+        via :attr:`CSVLoaderConfig.unit`, the suffix ``_in_loaded_unit``
+        is used instead of a fixed ``_in_<unit>`` suffix. A repo-wide
+        audit (``grep -rn "\.column\b" --include="*.py"`` excluding
+        ``csvconfig.column``, ``.columns``, and ``column_values``) found
+        no remaining reads of ``.column`` on :class:`CSVLoader``
+        instances, so the rename is safe in-tree. Deprecated ``column``
+        and ``column_values`` properties are kept as backward-compatible
+        aliases for any downstream code that may still introspect
+        component state.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -514,15 +511,11 @@ class CSVLoader(cp.DataSourceComponent):
         downstream code that may still introspect component state.
 
         Returns:
-        -------
-        np.ndarray
             The loaded profile values (same object as
             :attr:`column_values_in_loaded_unit`).
 
         Warns:
-        -----
-        DeprecationWarning
-            Always, on every access. Use :attr:`column_values_in_loaded_unit` instead.
+            DeprecationWarning: Always, on every access. Use :attr:`column_values_in_loaded_unit` instead.
         """
         warnings.warn(
             "CSVLoader.column is deprecated; use CSVLoader.column_values_in_loaded_unit "
@@ -547,15 +540,11 @@ class CSVLoader(cp.DataSourceComponent):
         downstream code that may still reference ``column_values``.
 
         Returns:
-        -------
-        np.ndarray
             The loaded profile values (same object as
             :attr:`column_values_in_loaded_unit`).
 
         Warns:
-        -----
-        DeprecationWarning
-            Always, on every access. Use
+            DeprecationWarning: Always, on every access. Use
             :attr:`column_values_in_loaded_unit` instead.
         """
         warnings.warn(

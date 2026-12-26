@@ -1500,16 +1500,11 @@ def calculate_direct_normal_irradiance_in_watt_per_square_meter(
         strictly between 0 and 90.
 
     Returns:
-    -------
-    dni_in_watt_per_square_meter: pd.Series
         Direct normal irradiance in W/m²
 
     Raises:
-    ------
-    ValueError
-        If ``zenith_tol_in_degrees`` is not strictly between 0 and 90, or if the result contains NaN, which
-        means the horizontal irradiance or the solar position was NaN at some timestep.
-
+        ValueError: If ``zenith_tol_in_degrees`` is not strictly between 0 and 90, or if the result contains NaN, which
+            means the horizontal irradiance or the solar position was NaN at some timestep.
     """
     if not 0 < zenith_tol_in_degrees < 90:
         raise ValueError(

@@ -35,7 +35,6 @@ cannot pass by accident. The tolerance is the relative tolerance of that compari
 default, and the script says so loudly when it is not.
 
 Examples:
---------
     python scripts/midyear_oracle.py energy_systems/basic_household.energy_system.yaml
     python scripts/midyear_oracle.py energy_systems/basic_household.energy_system.yaml --start 2021-12-01 --days 3
     python scripts/midyear_oracle.py energy_systems/basic_household.energy_system.yaml --seconds-per-timestep 3600 --tolerance 1e-9

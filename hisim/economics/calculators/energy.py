@@ -24,30 +24,15 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
-from hisim.economics.calculators.annualization import (
-    SimulatedEnergyRecords,
-    annualize_billing_determinants,
-    check_simulated_period_fraction,
-)
+from hisim.economics.calculators.annualization import SimulatedEnergyRecords, annualize_billing_determinants, check_simulated_period_fraction
 from hisim.economics.calculators.contract_terms import ContractTermRecords
-from hisim.economics.calculators.escalation import (
-    EscalationRecords,
-    escalate,
-    escalation_factor,
-)
+from hisim.economics.calculators.escalation import EscalationRecords, escalate, escalation_factor
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase, EnergyPriceEntry
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
-from hisim.economics.tariffs import (
-    FeedIn,
-    FeedInKind,
-    SupplyKind,
-    TariffContract,
-    TariffSupply,
-    apply_tariff,
-)
+from hisim.economics.tariffs import FeedIn, FeedInKind, SupplyKind, TariffContract, TariffSupply, apply_tariff
 from hisim.economics.timeline import CashFlowEntry, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
 

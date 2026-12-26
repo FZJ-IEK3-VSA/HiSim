@@ -19,11 +19,7 @@ import pytest
 
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader
-from hisim.energy_system.parameters_format import (
-    ParameterFileName,
-    ParameterFileWriter,
-    ParameterNormalisation,
-)
+from hisim.energy_system.parameters_format import ParameterFileName, ParameterFileWriter, ParameterNormalisation
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 

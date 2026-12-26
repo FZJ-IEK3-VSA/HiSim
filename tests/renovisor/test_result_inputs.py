@@ -5,8 +5,8 @@ records come from two ledgers whose ids overlap, so the document numbers them it
 """
 
 from dataclasses import replace
-
 from typing import ClassVar
+
 import jsonschema
 import pytest
 

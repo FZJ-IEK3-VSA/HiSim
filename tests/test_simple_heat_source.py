@@ -4,11 +4,11 @@ import json
 import warnings
 
 import pytest
-from hisim import component as cp
+
+from hisim import component as cp, loadtypes as lt
 from hisim.components import simple_heat_source
-from hisim.simulationparameters import SimulationParameters
-from hisim import loadtypes as lt
 from hisim.config import ComponentID
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 

@@ -16,8 +16,8 @@ from hisim.economics.staged_cli import StagedCli
 from hisim.economics.staged_parameters import ParameterKeys
 from hisim.economics.staged_record import EconomicsStageRecord, StageCatalogue
 from hisim.renovisor.energy_management import EnergyManagement
-
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan
+
 # `fixture_workspace` is the `workspace` fixture of the command's cases, reused as it is.
 from tests.economics.test_staged_cli import _arguments, fixture_workspace  # noqa: F401 # pylint: disable=unused-import
 

@@ -16,8 +16,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import heat_distribution_system as hds_module
 from hisim.components.building.building import Building
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
@@ -30,9 +29,9 @@ from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.simulationparameters import SimulationParameters
 from scripts.golden_kpis import load_golden
 from tests.part_load_rigs import AllInputsRig
-from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 from tests.test_energy_balance_generators import balance_entry
 from tests.test_heat_distribution_pump import HdsRig
+from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 
 
 @pytest.fixture(name="floor_cap_in_celsius")

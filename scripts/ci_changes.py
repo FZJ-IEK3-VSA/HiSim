@@ -19,11 +19,11 @@ request from a fork; there ``system_docs/**`` starts the tests, because some of 
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
-import subprocess
-import sys
 from typing import Dict, Iterable, List, Optional, Tuple
 
 

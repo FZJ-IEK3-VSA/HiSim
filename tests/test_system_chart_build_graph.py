@@ -25,8 +25,8 @@ from hisim.calculation_scope import CalculationScope
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID
 from hisim.loadtypes import LoadTypes, OutputAggregation, Units
-from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing import system_chart
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing.system_chart import SystemChart
 from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import FigureFormat

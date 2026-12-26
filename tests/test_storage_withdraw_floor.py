@@ -8,8 +8,7 @@ unknown case.
 import pytest
 
 from hisim import component as cp
-from hisim.components import example_storage
-from hisim.components import generic_electrolyzer_and_h2_storage
+from hisim.components import example_storage, generic_electrolyzer_and_h2_storage
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

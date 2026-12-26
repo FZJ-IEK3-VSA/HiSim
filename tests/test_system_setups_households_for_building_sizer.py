@@ -19,18 +19,17 @@ routes occupancy entries into the run's declared cache directory.
 """
 import json
 import math
-import re
 import os
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from hisim import log
-from hisim import utils
-from hisim.calculation_scope import CalculationScope
+from hisim import log, utils
 from hisim.caching import CacheSettings
+from hisim.calculation_scope import CalculationScope
 from hisim.components import lpg_household as lpg_connector
 from hisim.energy_system.executor import build_energy_system, simulate_energy_system
 from hisim.lpg.sources import LocalPylpgSource

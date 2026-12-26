@@ -17,7 +17,6 @@ from hisim.renovisor.cost_origins import RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas
 from hisim.renovisor.vocabulary import ThermalElement
-
 from tests.renovisor.test_economics_context import _builder, _mockup
 from tests.renovisor.test_embodied_co2_inputs import _layer
 from tests.renovisor.test_kpis import layers_of

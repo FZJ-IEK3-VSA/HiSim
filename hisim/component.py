@@ -11,22 +11,22 @@ compatibility alias is left behind on purpose: ``hisim.component`` is the compon
 """
 
 from __future__ import annotations
-import os
+
 import dataclasses as dc
+import json
+import os
 import typing
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, Union
-import json
+
 import pandas as pd
 
-from hisim import config as cfg
-from hisim import loadtypes as lt
-from hisim import log
+from hisim import config as cfg, loadtypes as lt, log
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 
 # Package
 

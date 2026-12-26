@@ -20,13 +20,11 @@ from typing import Callable, Dict, Optional, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.component import Component
 from hisim.components.advanced_fuel_cell import CHP, CHPConfig
 from hisim.components.configuration import PhysicsConfig
-from hisim.components.generic_chp.chp import CHPConfig as SimpleCHPConfig
-from hisim.components.generic_chp.chp import SimpleCHP
+from hisim.components.generic_chp.chp import CHPConfig as SimpleCHPConfig, SimpleCHP
 from hisim.components.generic_electrolyzer_and_h2_storage import (
     AdvancedElectrolyzer,
     ElectrolyzerWithHydrogenStorageConfig,

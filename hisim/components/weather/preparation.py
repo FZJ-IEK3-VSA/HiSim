@@ -17,6 +17,7 @@ import pandas as pd
 
 from hisim import log
 from hisim.caching import CacheClient, CacheKey
+
 # The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``).
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import ProducedFrame, WeatherSeriesInputs, WeatherSourceFiles

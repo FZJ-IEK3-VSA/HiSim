@@ -85,8 +85,7 @@ def test_the_channel_types_are_importable_from_the_format_as_well() -> None:
     to the same objects, which is what makes the move invisible to everything but the import graph.
     """
     from hisim.config import channels as leaf  # the point of the test
-    from hisim.energy_system import channels as matcher
-    from hisim.energy_system import resolution
+    from hisim.energy_system import channels as matcher, resolution
 
     assert matcher.DynamicConnectionChannel is leaf.DynamicConnectionChannel
     assert matcher.DispatchRule is leaf.DispatchRule
@@ -102,11 +101,7 @@ def test_a_channel_that_cannot_mean_anything_is_refused_at_declaration() -> None
     test rather than into a silently unmatched participant in somebody's simulation months later.
     """
     from hisim import loadtypes as lt  # one test only
-    from hisim.config.channels import (
-        ChannelDeclarationError,
-        DispatchRule,
-        DynamicConnectionChannel,
-    )
+    from hisim.config.channels import ChannelDeclarationError, DispatchRule, DynamicConnectionChannel
 
     with pytest.raises(ChannelDeclarationError, match="declares no tags"):
         DynamicConnectionChannel(

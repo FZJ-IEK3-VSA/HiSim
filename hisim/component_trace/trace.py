@@ -436,8 +436,10 @@ class PythonReplayTarget(ReplayTarget):
             unconnected_inputs: The inputs to leave unconnected, by name; by default those the component has
                 unconnected now. A trace's header names those of its run (:meth:`for_trace`).
         """
-        from hisim import component as cp  # pylint: disable=import-outside-toplevel
-        from hisim import loadtypes as lt  # pylint: disable=import-outside-toplevel
+        from hisim import (
+            component as cp,  # pylint: disable=import-outside-toplevel
+            loadtypes as lt,  # pylint: disable=import-outside-toplevel
+        )
         from hisim.config import ComponentID  # pylint: disable=import-outside-toplevel
 
         self.component = component

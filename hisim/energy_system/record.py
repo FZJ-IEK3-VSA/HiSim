@@ -38,13 +38,7 @@ from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemRecordError
 from hisim.energy_system.metadata import RunMetadata
-from hisim.energy_system.model import (
-    AnySizingSource,
-    ComponentEntry,
-    EnergySystemFile,
-    Group,
-    SourceReference,
-)
+from hisim.energy_system.model import AnySizingSource, ComponentEntry, EnergySystemFile, Group, SourceReference
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only

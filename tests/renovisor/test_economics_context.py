@@ -21,25 +21,12 @@ from typing import Any, ClassVar, Dict, Optional, Tuple
 import pytest
 
 from hisim.economics import bridge
+from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.adapter import FactsExtractors
 from hisim.economics.facts import ComponentCostFacts, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.serialization import (
-    asset_from_json,
-    asset_to_json,
-    subsidy_context_from_json,
-    subsidy_context_to_json,
-)
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
-from hisim.loadtypes import ComponentType, Units
-from hisim.simulationparameters import SimulationParameters
-from hisim.renovisor.apply import MeasureRegistry, apply
-from hisim.renovisor.constants import AnywayShareByPlacement, Placement
-from hisim.renovisor.composer import GeneratorBlueprints
-from hisim.renovisor.contract import ContractFiles
+from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -52,6 +39,13 @@ from hisim.economics.subsidies import (
     SubsidyPackageContext,
     assess_schemes,
 )
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import UncertainValue
+from hisim.loadtypes import ComponentType, Units
+from hisim.renovisor.apply import MeasureRegistry, apply
+from hisim.renovisor.composer import GeneratorBlueprints
+from hisim.renovisor.constants import AnywayShareByPlacement, Placement
+from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import (
     DeviceAssets,
     DwellingTypes,
@@ -69,10 +63,10 @@ from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
-from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.translate import Targets, Translator
+from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
-
+from hisim.simulationparameters import SimulationParameters
 from tests.renovisor.test_economics_only_costs import acting_on
 
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
@@ -1745,17 +1739,11 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
         """
         # pylint: disable=import-outside-toplevel
         from hisim.economics.parameters import EconomicParameters
-        from hisim.renovisor.request import CatalogueTable
-        from hisim.economics.staged_cli import StagedCli
         from hisim.economics.staged import StagedEvaluator
+        from hisim.economics.staged_cli import StagedCli
         from hisim.economics.staged_document import StagedDocument
-        from tests.economics.synthetic_stages import (
-            SyntheticPlan,
-            baseline_stage,
-            brownfield_perspective,
-            envelope_stage,
-            write_database,
-        )
+        from hisim.renovisor.request import CatalogueTable
+        from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, write_database
 
         document = _mockup()
         del next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]

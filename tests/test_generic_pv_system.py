@@ -5,17 +5,14 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
-from tests import functions_for_testing as fft
-from tests.test_pv_preparation import Given
-from hisim import component
-from hisim import loadtypes as lt
-from hisim.components import weather
-from hisim.components import generic_pv_system
+
+from hisim import component, loadtypes as lt, log, simulator as sim
+from hisim.components import generic_pv_system, weather
 from hisim.components.generic_pv_system import calculation
 from hisim.config import ConfigSizingError, SizingContext, concrete
 from hisim.energy_port import EnergyPort
-from hisim import simulator as sim
-from hisim import log
+from tests import functions_for_testing as fft
+from tests.test_pv_preparation import Given
 
 
 def _run_pv_at_timestep_655(

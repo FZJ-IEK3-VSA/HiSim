@@ -1,43 +1,36 @@
 """Solar thermal system for DHW."""
 
-import math
-from typing import ClassVar, List, Optional, Tuple
 import dataclasses
+import math
 from dataclasses import dataclass
-from dataclasses_json import dataclass_json
+from typing import ClassVar, List, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 import pvlib
+from dataclasses_json import dataclass_json
+
+from hisim import hydronics, loadtypes
 from hisim.component import (
     CapexCostDataClass,
-    L1ControllerComponent,
-    PhysicsComponent,
     ComponentConnection,
     ComponentInput,
     ComponentOutput,
+    L1ControllerComponent,
     OpexCostDataClass,
+    PhysicsComponent,
     SingleTimeStepValues,
 )
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    concrete,
-    preset,
-    sized_field,
-)
-from hisim import hydronics, loadtypes
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.part_load import PartLoadCommand, PartLoadControl
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.economics.facts import CostRelevance
 
 
 def plane_of_array_irradiance_w_m2(

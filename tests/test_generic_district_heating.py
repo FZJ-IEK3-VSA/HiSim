@@ -5,19 +5,11 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from hisim import hydronics, loadtypes as lt, simulator as sim
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.components.generic_district_heating import (
-    DistrictHeating,
-    DistrictHeatingConfig,
-    DistrictHeatingController,
-    DistrictHeatingControllerConfig,
-    HeatingMode,
-)
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig, DistrictHeatingController, DistrictHeatingControllerConfig, HeatingMode
 from hisim.config import SizingContext
 from hisim.energy_port import LoopQuantity
-from hisim import simulator as sim
 from hisim.subcomponents.pumps import FixedLiftPump
 from tests.part_load_rigs import AllInputsRig
 

@@ -40,8 +40,8 @@ from hisim.config import (
     law,
     preset,
     preset_provenance,
-    replace_config,
     presets_of,
+    replace_config,
     resolve_all,
     sized_field,
 )

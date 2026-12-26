@@ -12,8 +12,8 @@ from typing import Sequence, Type
 
 import pytest
 
-from hisim.config.introspection import describe_config
 from hisim.components.building import BuildingConfig
+from hisim.config.introspection import describe_config
 from hisim.energy_system.assemblies.record import SourceLocation, SourceMap, SourceMapEntry
 from hisim.energy_system.bindings import ClassBindings
 from hisim.energy_system.classes import ClassBinder, collect_class_failures, validate_classes

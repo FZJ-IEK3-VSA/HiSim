@@ -28,7 +28,6 @@ from hisim.economics.results import LifecycleCostResult
 from hisim.economics.tariffs import FeedIn, FeedInKind
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
-
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
 from tests.test_economics_stated_provenance import _flat_contract
 from tests.test_economics_unrecorded_reads import _gas_inputs, _heat_pump, _resolve

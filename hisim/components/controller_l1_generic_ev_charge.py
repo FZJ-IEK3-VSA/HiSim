@@ -1,24 +1,21 @@
 """Charge controller of an electric car's battery, with its configuration."""
 
 import math
-from typing import ClassVar, List, Optional
 from dataclasses import dataclass, field
-from dataclasses_json import dataclass_json
+from typing import ClassVar, List, Optional
 
 import pandas as pd
-
+from dataclasses_json import dataclass_json
 from pylpg.lpgpythonbindings import JsonReference
 
-from hisim.simulationparameters import SimulationParameters
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
-from hisim.loadtypes import Units, ComponentType
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor
+from hisim import component as cp, loadtypes as lt, log
+from hisim.component import CapexCostDataClass, OpexCostDataClass
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.economics.facts import CostRelevance
+from hisim.loadtypes import ComponentType, Units
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json

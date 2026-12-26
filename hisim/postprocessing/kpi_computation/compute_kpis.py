@@ -5,11 +5,12 @@ https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiede
 """
 
 
-from typing import List, Dict, Any
 from dataclasses import dataclass
+from typing import Any, Dict, List
+
 from hisim.loadtypes import DistrictNames
-from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation, KpiTagEnumClass
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
 
 @dataclass

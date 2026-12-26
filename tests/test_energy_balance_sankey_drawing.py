@@ -12,15 +12,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.energy_balance.sankey import (
-    DrawnNode,
-    EdgeKind,
-    MergedNode,
-    NodeKind,
-    SankeyDiagram,
-    SankeyDrawing,
-    SankeyLink,
-)
+from hisim.postprocessing.energy_balance.sankey import DrawnNode, EdgeKind, MergedNode, NodeKind, SankeyDiagram, SankeyDrawing, SankeyLink
 from tests.test_energy_balance import CONSUMPTION, PRODUCTION, report, wired_input
 
 

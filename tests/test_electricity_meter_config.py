@@ -9,12 +9,7 @@ simulation, no I/O.
 
 import pytest
 
-from hisim.components.electricity_meter import (
-    ElectricityMeter,
-    ElectricityMeterConfig,
-    ElectricityMeterState,
-)
-
+from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig, ElectricityMeterState
 
 _OPTIONAL_FIELDS: tuple[str, ...] = (
     "device_co2_footprint_in_kg",

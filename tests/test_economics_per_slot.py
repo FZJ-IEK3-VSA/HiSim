@@ -9,13 +9,13 @@ from typing import ClassVar, List
 
 import pytest
 
+from hisim.economics import views
 from hisim.economics.reporting.charts import _payback_svg
 from hisim.economics.reporting.sections_charts import _levy_world_verdicts, _savings_curve
 from hisim.economics.results import VariantComparison
 from hisim.economics.serialization import _decision_from_json
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidyDecision
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
-from hisim.economics import views
 
 pytestmark = pytest.mark.base
 

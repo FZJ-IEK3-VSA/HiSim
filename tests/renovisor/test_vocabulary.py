@@ -12,8 +12,9 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.renovisor.composer import AssemblyComposer
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.renovisor.apply import MeasureRegistry
+from hisim.renovisor.composer import AssemblyComposer
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.request import SemanticChecks
@@ -31,7 +32,6 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
     VentilationType,
 )
-from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
 
 

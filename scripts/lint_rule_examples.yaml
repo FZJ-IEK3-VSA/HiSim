@@ -1686,6 +1686,22 @@ ruff:
 
       def f():
           """"""
+  ungrouped-imports:
+    rule: I001
+    code: |
+      """Doc."""
+      import os.path
+      import sys
+      import numpy
+      import os.environ
+      print(os, sys, numpy)
+  wrong-import-order:
+    rule: I001
+    code: |
+      """Doc."""
+      import numpy
+      import os
+      print(os, numpy)
 
 pylint:
   consider-using-ternary:
@@ -1842,22 +1858,6 @@ pylint:
           if x == 6:
               return 1
           return 2
-  ungrouped-imports:
-    rule: ungrouped-imports
-    code: |
-      """Doc."""
-      import os.path
-      import sys
-      import numpy
-      import os.environ
-      print(os, sys, numpy)
-  wrong-import-order:
-    rule: wrong-import-order
-    code: |
-      """Doc."""
-      import numpy
-      import os
-      print(os, numpy)
 
 prospector:
   E121:

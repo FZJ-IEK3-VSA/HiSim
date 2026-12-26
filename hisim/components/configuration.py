@@ -1,11 +1,13 @@
 """Configuration module."""
 
-from typing import Any, ClassVar, Optional, Tuple
 from dataclasses import dataclass, field
+from typing import Any, ClassVar, Optional, Tuple
+
 from dataclasses_json import dataclass_json
-from hisim.loadtypes import LoadTypes, ComponentType
+
 from hisim import log
 from hisim.hydronics import Water
+from hisim.loadtypes import ComponentType, LoadTypes
 
 """
 Sources for opex techno-economic parameters:

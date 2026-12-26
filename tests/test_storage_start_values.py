@@ -17,15 +17,17 @@ contradict it. These tests pin each constant and check that a freshly built comp
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components import advanced_battery_bslib
-from hisim.components import advanced_ev_battery_bslib
-from hisim.components import example_storage
-from hisim.components import generic_boiler
-from hisim.components import generic_district_heating
-from hisim.components import generic_electric_heating
-from hisim.components import generic_electrolyzer_and_h2_storage
+from hisim.components import (
+    advanced_battery_bslib,
+    advanced_ev_battery_bslib,
+    example_storage,
+    generic_boiler,
+    generic_district_heating,
+    generic_electric_heating,
+    generic_electrolyzer_and_h2_storage,
+    simple_water_storage,
+)
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
-from hisim.components import simple_water_storage
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters

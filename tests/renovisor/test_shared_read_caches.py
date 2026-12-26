@@ -7,8 +7,8 @@ changed file is read again, the caches are bounded or replace their old stamp, a
 matching keeps the same specificity precedence as the full candidate scan.
 """
 
-from dataclasses import FrozenInstanceError
 import os
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any, List, Mapping, Optional, Tuple
 

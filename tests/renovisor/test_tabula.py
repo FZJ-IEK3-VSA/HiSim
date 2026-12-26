@@ -16,14 +16,7 @@ from typing import Optional
 import pytest
 
 from hisim.renovisor.request import SemanticChecks
-from hisim.renovisor.tabula import (
-    AgeBand,
-    ArchetypeEnvelope,
-    BuildingCode,
-    BuildingCodeSelector,
-    TabulaIndex,
-    TabulaUnresolvable,
-)
+from hisim.renovisor.tabula import AgeBand, ArchetypeEnvelope, BuildingCode, BuildingCodeSelector, TabulaIndex, TabulaUnresolvable
 from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.weather_regions import WeatherRegions
 

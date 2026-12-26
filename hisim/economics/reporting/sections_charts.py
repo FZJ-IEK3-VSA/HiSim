@@ -14,25 +14,12 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from hisim.economics import views
-# The refusal type of the view layer, reached through `views`, the surface presentation may
-# import (`tests/test_economics_import_lint.py`).
-from hisim.economics.views import CostDataError
 from hisim.economics.presentation_style import PresentationStyle, SequentialRamp, group_of
+
 # The two captions this module shares with `report_plots.py`: the payback sentence under the
 # cash curve's lower panel and the treemap's disclosure. They are printed by both renderers,
 # so they are authored once, in the module that holds the report's wording.
 from hisim.economics.report_prose import payback_interval_sentence, treemap_disclosure
-from hisim.economics.results import (
-    EvaluationMatrix,
-    LifecycleCostResult,
-    VariantComparison,
-    PaybackEnvelope,
-)
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import PerSlot, Slot
-
-
-from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.reporting.charts import (
     _attribution_tornado_svg,
     _bridge_svg,
@@ -48,13 +35,15 @@ from hisim.economics.reporting.charts import (
     _treemap_svg,
     _xy_lines_svg,
 )
-from hisim.economics.reporting.scaffold import (
-    ReportSections,
-    _ChapterContext,
-    _explanation_html,
-    _section_open,
-)
+from hisim.economics.reporting.scaffold import ReportSections, _ChapterContext, _explanation_html, _section_open
+from hisim.economics.reporting.summary import _band_str, _fmt
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import PerSlot, Slot
 
+# The refusal type of the view layer, reached through `views`, the surface presentation may
+# import (`tests/test_economics_import_lint.py`).
+from hisim.economics.views import CostDataError
 
 #: One lane of `charts._gantt_svg`: `(label, spans, events, colour)`, where a span is `(start
 #: year, end year or None for "to the horizon", span label)` and an event is `(year, label,

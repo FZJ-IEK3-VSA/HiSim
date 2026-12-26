@@ -1,20 +1,21 @@
 """Calculate Opex and Capex for each component."""
 
 import os
-from typing import List, Dict, Union, Optional, Any, Mapping
 from dataclasses import asdict
+from typing import Any, Dict, List, Mapping, Optional, Union
+
 import pandas as pd
 
 from hisim import log
-from hisim.simulationparameters import SimulationParameters
+from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.component_wrapper import ComponentWrapper
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.components.electricity_meter import ElectricityMeter
-from hisim.components.gas_meter import GasMeter
-from hisim.components.fuel_meter import FuelMeter
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
+from hisim.components.electricity_meter import ElectricityMeter
+from hisim.components.fuel_meter import FuelMeter
+from hisim.components.gas_meter import GasMeter
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.simple_heat_source import SimpleHeatSource
+from hisim.simulationparameters import SimulationParameters
 
 
 def prepare_row_for_writing_to_table(

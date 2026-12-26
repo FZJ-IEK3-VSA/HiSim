@@ -1,14 +1,15 @@
 """Controller L1 for the fuel cell."""
 
-from typing import List
 from dataclasses import dataclass
+from typing import List
+
 from dataclasses_json import dataclass_json
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.component import L1ControllerComponent, ComponentInput, ComponentOutput, SingleTimeStepValues
 
 from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
+from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json

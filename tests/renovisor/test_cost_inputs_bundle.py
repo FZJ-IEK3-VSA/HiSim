@@ -18,7 +18,6 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.interface import InterfaceFiles
 from hisim.renovisor.vocabulary import PartialReason, Provenance
-
 from tests.renovisor.cost_inputs_example import CostInputsExample
 
 pytestmark = pytest.mark.base

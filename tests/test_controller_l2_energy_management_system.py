@@ -4,52 +4,47 @@ Run a normal house with heatpumps, PV and battery and compare EMS outputs with K
 Investigate total consumption, total grid consumption and grid injection.
 """
 
-import os
-import json
 import dataclasses
+import json
+import os
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Iterator, List, Optional, Tuple, cast
-import pytest
+
 import numpy as np
 import pandas as pd
+import pytest
+
 import hisim.component as cp
+import hisim.loadtypes as lt
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import lpg_household
-from hisim.components import weather
+from hisim import utils
 from hisim.components import (
+    advanced_battery_bslib,
     building,
+    controller_l2_energy_management_system,
     electricity_meter,
     generic_pv_system,
     heat_distribution_system,
-    advanced_battery_bslib,
-    controller_l2_energy_management_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
     simple_water_storage,
+    weather,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim import utils
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext, concrete
 from hisim.energy_system.schema_export import build_schema
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-import hisim.loadtypes as lt
-
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH = "../system_setups/household_for_test_ems.py"

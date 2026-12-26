@@ -20,30 +20,20 @@ from typing import Any, Dict, Optional
 
 import pytest
 
-from hisim.renovisor.apply import AddedLayer
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
+from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import ComfortGrades, GradeScale
-from hisim.renovisor.kpis import (
-    LifecycleCo2,
-    ComfortSources,
-    HeatingAdequacySources,
-    KpiBuilder,
-    KpiDocument,
-    KpiField,
-    KpiSchema,
-    KpiSources,
-    MockedKpis,
-)
 from hisim.renovisor.emitters import DesignDaySupply
+from hisim.renovisor.kpis import ComfortSources, HeatingAdequacySources, KpiBuilder, KpiDocument, KpiField, KpiSchema, KpiSources, LifecycleCo2, MockedKpis
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
-from hisim.renovisor.request import Material
 from hisim.renovisor.provenance import Period
+from hisim.renovisor.request import Material
 from hisim.renovisor.result import RealizedRecord
 from hisim.renovisor.vocabulary import Provenance, ThermalElement
 

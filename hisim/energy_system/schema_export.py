@@ -38,7 +38,7 @@ import dataclasses
 import json
 import typing
 from pathlib import Path
-from typing import ClassVar, Any, Dict, Sequence
+from typing import Any, ClassVar, Dict, Sequence
 
 from hisim import loadtypes as lt
 from hisim.config.introspection import ConfigDescription, PresetInfo, describe_config

@@ -43,9 +43,9 @@ import numpy as np
 import pandas as pd
 
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext
 from hisim.simulationparameters import SimulationParameters
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 
 
 class Fit:

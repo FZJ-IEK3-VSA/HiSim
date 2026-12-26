@@ -22,9 +22,7 @@ import pandas as pd
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import simulator as sim
+from hisim import component as cp, loadtypes as lt, simulator as sim
 from hisim.caching import CacheSettings
 from hisim.components.building import Building
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig

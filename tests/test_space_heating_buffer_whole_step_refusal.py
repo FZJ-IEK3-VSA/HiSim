@@ -25,11 +25,7 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
-from hisim.components.simple_water_storage import (
-    SimpleHotWaterStorage,
-    SimpleHotWaterStorageConfig,
-    MixedNodeStepTooLongError,
-)
+from hisim.components.simple_water_storage import MixedNodeStepTooLongError, SimpleHotWaterStorage, SimpleHotWaterStorageConfig
 from hisim.energy_system.errors import EnergySystemWiringError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from tests.part_load_rigs import Parameters

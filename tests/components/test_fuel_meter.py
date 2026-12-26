@@ -16,11 +16,10 @@ import dataclasses
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
+from hisim import component as cp, loadtypes as lt
 from hisim.components.fuel_meter import FuelMeter, FuelMeterConfig, FuelMeterState
 from hisim.config import ComponentID, DisplayConfig, SizingContext, auto_fields
+from hisim.simulationparameters import SimulationParameters
 
 # Heating-oil density expressed in kg per liter. The stored field
 # ``fuel_density_in_kg_per_m3`` uses kg/m^3, and since 1 L == 1e-3 m^3 the

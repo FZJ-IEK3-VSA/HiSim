@@ -14,9 +14,7 @@ import numpy as np
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import log
-from hisim import utils
+from hisim import component as cp, log, utils
 from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset

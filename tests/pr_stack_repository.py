@@ -7,7 +7,7 @@ from typing import Any, ClassVar, Dict, List, Sequence
 
 from scripts.pr_stack.checkout import Checkout
 from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS
-from scripts.pr_stack.follow import Follower, FollowClient
+from scripts.pr_stack.follow import FollowClient, Follower
 
 
 def ci_checks(conclusion: str = "SUCCESS") -> List[Dict[str, Any]]:

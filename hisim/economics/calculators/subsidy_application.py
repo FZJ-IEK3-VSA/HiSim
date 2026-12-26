@@ -11,8 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Tuple
 
-from hisim.loadtypes import ComponentType, Units
-
 from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict
 from hisim.economics.calculators.financing_application import LoanTerm, LoanTermRecords
@@ -38,6 +36,7 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
+from hisim.loadtypes import ComponentType, Units
 
 if TYPE_CHECKING:
     from hisim.economics.evaluator import SubjectCostFacts

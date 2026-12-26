@@ -6,8 +6,7 @@ Where the car is and how far it drives comes from its :class:`hisim.components.c
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.car_driving import CarDriving
 from hisim.components.generic_car import Car, CarConfig
 from hisim.config import ComponentID, presets_of

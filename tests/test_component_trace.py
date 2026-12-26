@@ -22,11 +22,10 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 import numpy as np
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.config import ComponentID
+from hisim import component as cp, loadtypes as lt
 from hisim.component_trace import trace
 from hisim.component_trace.snapshot import StateSnapshot
+from hisim.config import ComponentID
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader, run_energy_system
 from hisim.simulationparameters import ComponentTraceSettings, ComponentTraceSettingsError, SimulationParameters

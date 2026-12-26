@@ -6,8 +6,7 @@ Part of the ``hisim.components.building`` package: ``BuildingAirConditionerPorts
 
 from typing import Any, List, Optional
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.energy_port import EnergyPort
 
 

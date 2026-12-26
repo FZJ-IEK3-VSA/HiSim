@@ -13,15 +13,7 @@ from typing import ClassVar, List, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.component import (
-    CapexCostDataClass,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    L2ControllerComponent,
-    SingleTimeStepValues,
-    StatelessComponent,
-)
+from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues, StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, SizingContext, preset
 from hisim.economics.facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters

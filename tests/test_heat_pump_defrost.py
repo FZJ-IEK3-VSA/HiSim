@@ -14,19 +14,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.cycling import StartUpLossLedger
-from hisim.components.more_advanced_heat_pump.defrost import (
-    AirSourceDefrost,
-    DefrostAir,
-    DefrostContribution,
-    DefrostState,
-    FrostConditions,
-    operation_with_defrost,
-)
+from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication

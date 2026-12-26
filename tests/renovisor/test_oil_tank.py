@@ -11,7 +11,6 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.oil_tank import OilTankRemoval
 from hisim.renovisor.request import Request
 from hisim.renovisor.vocabulary import HeatGenerator
-
 from tests.renovisor.test_economics_only_costs import built
 
 pytestmark = pytest.mark.base

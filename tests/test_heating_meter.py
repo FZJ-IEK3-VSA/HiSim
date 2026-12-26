@@ -1,46 +1,39 @@
 """Test for heating meter component."""
 
+import json
 import os
 from pathlib import Path
-import json
 from typing import Optional
-import pytest
+
 import numpy as np
+import pytest
+
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.config import SizingContext, concrete
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import lpg_household
-from hisim.components import weather
+from hisim import loadtypes as lt, utils
 from hisim.components import (
     building,
     electricity_meter,
-    heating_meter,
-    simple_water_storage,
-    heat_distribution_system,
     generic_pv_system,
+    heat_distribution_system,
+    heating_curve,
+    heating_meter,
+    lpg_household,
+    room_thermostat,
+    simple_water_storage,
+    weather,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim import utils
-from hisim import loadtypes as lt
-
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
+from hisim.config import SizingContext, concrete
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
-
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_gas_meter.py"

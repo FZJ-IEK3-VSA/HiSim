@@ -27,7 +27,6 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period
 from hisim.simulationparameters import SimulationParameters
-
 from tests.economics.ledger_completeness import DatabaseReadTracker, LedgerCompleteness
 
 pytestmark = pytest.mark.system_setups

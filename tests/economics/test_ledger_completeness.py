@@ -16,8 +16,8 @@ from typing import Iterator, List
 
 import pytest
 
-from hisim.economics.carriers import EnergyCarrier
 from hisim.economics import evaluator as evaluator_module
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import BillingDeterminants
@@ -29,7 +29,6 @@ from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
-
 from tests.economics import test_year_zero_prices as year_zero
 from tests.economics.ledger_completeness import DatabaseReadTracker, LedgerCompleteness
 from tests.economics.synthetic_stages import brownfield_perspective, write_database

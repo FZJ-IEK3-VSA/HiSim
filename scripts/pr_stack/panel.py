@@ -9,9 +9,9 @@ review; ``.github/workflows/panel-labels.yml`` applies it to all open pull reque
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import json
 import re
+from dataclasses import dataclass
 from typing import Any, List, Optional, Sequence
 
 from scripts.pr_stack.checks import PullRequestSnapshot

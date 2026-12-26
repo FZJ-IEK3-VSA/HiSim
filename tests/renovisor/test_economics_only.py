@@ -7,7 +7,7 @@ at measure level, the list wins and the report stays as it was; the tests below 
 """
 
 import copy
-from typing import ClassVar, Any, Dict, List, Mapping, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 
 import pytest
 

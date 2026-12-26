@@ -30,53 +30,22 @@ from hisim.economics import views
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
+from hisim.economics.exports import build_lifecycle_kpi_entries
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import (
-    ActorScope,
-    InstallationContext,
-    Perspective,
-    SubsidyMode,
-)
-from hisim.economics.exports import build_lifecycle_kpi_entries
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.presentation_style import sankey_node_boxes
-from hisim.economics.report_prose import ReportProse
-from hisim.economics.reporting import ReportSections, build_lifecycle_report_html
-from hisim.economics.reporting.charts import (
-    _attribution_tornado_svg,
-    _bridge_svg,
-    _cost_of_credit_svg,
-    _declutter_labels,
-    _gantt_svg,
-    _sankey_svg,
-    _xy_lines_svg,
-)
-from hisim.economics.reporting import assembly, sections_charts
-from hisim.economics.reporting.scaffold import (
-    ReportChapters,
-    SkippedSection,
-    _ChapterContext,
-    _not_drawn_html,
-)
-from hisim.economics.report_prose import payback_interval_sentence
-from hisim.economics.reporting.sections_charts import (
-    _effective_rate_text,
-    _first_result_where,
-    _has_year_zero_funding,
-    _liquidity_section_html,
-)
+from hisim.economics.report_prose import ReportProse, payback_interval_sentence
+from hisim.economics.reporting import ReportSections, assembly, build_lifecycle_report_html, sections_charts
+from hisim.economics.reporting.charts import _attribution_tornado_svg, _bridge_svg, _cost_of_credit_svg, _declutter_labels, _gantt_svg, _sankey_svg, _xy_lines_svg
+from hisim.economics.reporting.scaffold import ReportChapters, SkippedSection, _ChapterContext, _not_drawn_html
+from hisim.economics.reporting.sections_charts import _effective_rate_text, _first_result_where, _has_year_zero_funding, _liquidity_section_html
 from hisim.economics.results import EvaluationMatrix, compare
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
-from tests.economics_report_test_helpers import (
-    back_link_target,
-    opens_with_four_parts,
-    rects,
-    rendered_sections,
-)
+from tests.economics_report_test_helpers import back_link_target, opens_with_four_parts, rects, rendered_sections
 
 pytestmark = pytest.mark.base
 

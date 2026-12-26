@@ -7,12 +7,12 @@ parts the house has are tested in ``test_economics_only_house_parts.py``.
 
 import copy
 import math
-from typing import ClassVar, Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
-from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.bridge import EconomicContext
+from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters

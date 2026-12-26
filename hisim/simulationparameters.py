@@ -1,14 +1,14 @@
 """ Defines the simulation parameters class. This defines how the simulation will proceed. """
 from __future__ import annotations
+
+import datetime
+import enum
 import math
 import numbers
 import os
-from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
-import enum
 import urllib.parse
-
-import datetime
 from dataclasses import dataclass
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.caching.checkout import CheckoutCache

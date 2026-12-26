@@ -2,15 +2,15 @@
 
 import json
 import subprocess
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, parse_pr_snapshot
 from scripts.pr_stack.checkout import Checkout, Update
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, parse_pr_snapshot
 from scripts.pr_stack.ci_start import CiClient, CiLoad, CiRule, CiStarter
 from scripts.pr_stack.panel import ChangedFile
 

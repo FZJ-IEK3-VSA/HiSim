@@ -15,13 +15,7 @@ from typing import List
 
 import pytest
 
-from hisim.economics.calculators.financing_application import (
-    LoanTermRecords,
-    RecordedLoanPlan,
-    Year0NetInvestment,
-    build_financing_flows,
-    compute_year0_net_investment,
-)
+from hisim.economics.calculators.financing_application import LoanTermRecords, RecordedLoanPlan, Year0NetInvestment, build_financing_flows, compute_year0_net_investment
 from hisim.economics.financing import FinancingPlan, loan_flows, loan_principal_in_euro
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.staged import StagedEvaluator

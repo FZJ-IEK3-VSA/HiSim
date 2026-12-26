@@ -28,15 +28,7 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_energy_effect import MissingEnergyEffect
 from hisim.economics.staged_inputs import StagedInputs
 from hisim.economics.staged_record import EconomicsStageRecord, StageRecordError
-
-from tests.economics.synthetic_stages import (
-    StageReports,
-    SyntheticPlan,
-    baseline_stage,
-    brownfield_perspective,
-    envelope_stage,
-    heat_pump_stage,
-)
+from tests.economics.synthetic_stages import StageReports, SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, heat_pump_stage
 
 pytestmark = pytest.mark.base
 

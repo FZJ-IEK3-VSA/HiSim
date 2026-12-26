@@ -38,16 +38,9 @@ import yaml
 
 from hisim import log
 from hisim.config.introspection import SizableFieldKind
-from hisim.config.sizing import AUTO, encode_sizable
 from hisim.config.laws import SizingLaw
-from hisim.energy_system.audit_records import (
-    AuditRecord,
-    BuiltFrom,
-    ComponentAudit,
-    FeedAudit,
-    OverriddenField,
-    SizedField,
-)
+from hisim.config.sizing import AUTO, encode_sizable
+from hisim.energy_system.audit_records import AuditRecord, BuiltFrom, ComponentAudit, FeedAudit, OverriddenField, SizedField
 from hisim.energy_system.record import ConfigBlockWriter, SizingSourceWriter
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only

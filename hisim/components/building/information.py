@@ -13,13 +13,11 @@ from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
-
-from hisim import loadtypes as lt
-from hisim import log, utils
-from hisim.config import concrete
+from hisim import loadtypes as lt, log, utils
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
+from hisim.config import concrete
 
 
 class ZeroReferenceWindowAreaError(ValueError):

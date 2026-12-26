@@ -35,8 +35,8 @@ from typing import Optional
 import pandas as pd
 import pytest
 
-from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingInformation, ZeroReferenceWindowAreaError
+from hisim.config import ComponentID
 
 #: The Spanish multi-family archetype whose TABULA rows list no reference window area at all
 #: (``A_Window_1 == A_Window_2 == 0``) while their per-direction areas are filled in.

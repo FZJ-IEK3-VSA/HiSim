@@ -42,12 +42,8 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
-from hisim.renovisor.constants import (
-    BatteryLaw,
-    LayerDefaults,
-    OpeningUValues,
-    Placement,
-)
+from hisim.renovisor.apply_types import AddedLayer, GeneratorRatings, HousePaths, MeasureLine, OptionLine, RoomSetPoint, SelectsNothing
+from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues, Placement
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.energy_management import EnergyManagement
@@ -55,36 +51,10 @@ from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.grant_thickness import GrantDoor, GrantThickness
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.pv_arrays import PvInstallation
-from hisim.renovisor.request import (
-    AccessLevel,
-    CatalogueTable,
-    FaceRecords,
-    Material,
-    Measure,
-    Request,
-    _as_float,
-    emitter_type_written_by_plan,
-)
+from hisim.renovisor.request import AccessLevel, CatalogueTable, FaceRecords, Material, Measure, Request, _as_float, emitter_type_written_by_plan
 from hisim.renovisor.roles import ComposedRoleTable, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
-from hisim.renovisor.vocabulary import (
-    HeatGenerator,
-    HotWaterSupply,
-    ReportStatus,
-    SolarThermalSupplies,
-    TemperatureControl,
-    ThermalElement,
-    VentilationType,
-)
-from hisim.renovisor.apply_types import (
-    AddedLayer,
-    GeneratorRatings,
-    HousePaths,
-    MeasureLine,
-    OptionLine,
-    RoomSetPoint,
-    SelectsNothing,
-)
+from hisim.renovisor.vocabulary import HeatGenerator, HotWaterSupply, ReportStatus, SolarThermalSupplies, TemperatureControl, ThermalElement, VentilationType
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist, WhitelistEntry
 
 

@@ -133,8 +133,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.components.configuration import PhysicsConfig
 
 

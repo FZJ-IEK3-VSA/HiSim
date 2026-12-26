@@ -18,6 +18,7 @@ import pandas as pd
 
 from hisim import log
 from hisim.caching import CacheClient, CacheKey
+
 # The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``), the window optics
 # included.
 from hisim.components.building import solar_gains

@@ -4,11 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.space_heating_time_resolution_helper import (
-    SpaceHeatingWeekRuns,
-    check_iterated_week,
-    check_start_of_step_week,
-)
+from tests.space_heating_time_resolution_helper import SpaceHeatingWeekRuns, check_iterated_week, check_start_of_step_week
 
 TWIN = "household_heatpump_building_sizer"
 

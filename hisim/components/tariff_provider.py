@@ -30,8 +30,7 @@ from typing import Any, List, Optional
 
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError

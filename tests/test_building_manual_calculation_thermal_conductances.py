@@ -5,11 +5,11 @@ Therefore some functions must be adjusted which are tested here before.
 """
 import numpy as np
 from pytest import mark
+
+from hisim import utils
 from hisim.components import building
 from hisim.config import SizingContext
 from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-
 
 # # in case you want to check on all TABULA buildings -> run test over all building_codes
 # d_f = pd.read_csv(
@@ -27,6 +27,8 @@ from hisim import utils
 #         my_residence = building.Building(
 #             config=my_residence_config, my_simulation_parameters=my_simulation_parameters)
 #         log.information(building_code)
+
+
 @mark.buildingtest
 @utils.measure_execution_time
 def test_building_thermal_conductance_calculation() -> None:

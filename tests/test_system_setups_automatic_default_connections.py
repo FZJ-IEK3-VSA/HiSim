@@ -4,12 +4,11 @@ import os
 from pathlib import Path
 
 import pytest
-from tests import functions_for_testing as fft
+
+from hisim import log, utils
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import simulate_energy_system
-from hisim import log
-from hisim import utils
-
+from tests import functions_for_testing as fft
 
 ENERGY_SYSTEM_YAML: Path = (
     Path(__file__).resolve().parents[1] / "energy_systems" / "automatic_default_connections.energy_system.yaml"

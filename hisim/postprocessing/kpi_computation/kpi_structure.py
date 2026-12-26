@@ -1,10 +1,11 @@
 """Classes to provide the structure for the KPI generation."""
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, Mapping, Optional, Union, List, Tuple
-from enum import Enum
 from dataclasses import dataclass, field
-from dataclasses_json import dataclass_json, LetterCase, config as dataclasses_json_config
-import pandas as pd
+from enum import Enum
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
+
 import numpy as np
+import pandas as pd
+from dataclasses_json import LetterCase, config as dataclasses_json_config, dataclass_json
 
 if TYPE_CHECKING:
     from hisim.config import ComponentID, DisplayConfig

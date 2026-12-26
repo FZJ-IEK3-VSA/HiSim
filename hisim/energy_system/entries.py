@@ -20,18 +20,8 @@ from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
 from hisim.energy_system.imports_model import PlacedPlaceholder
-from hisim.energy_system.model import (
-    AggregatorFeed,
-    AnyInputItem,
-    ComponentEntry,
-    ConstructorCall,
-    DefaultInputs,
-    DispatchSpec,
-    ExplicitWire,
-    Group,
-    SourceReference,
-)
 from hisim.energy_system.imports_reader import CutConstructs, ImportsReader
+from hisim.energy_system.model import AggregatorFeed, AnyInputItem, ComponentEntry, ConstructorCall, DefaultInputs, DispatchSpec, ExplicitWire, Group, SourceReference
 from hisim.energy_system.names import NameRules
 
 

@@ -167,9 +167,7 @@ class SizingContext:
         Returns:
             A context with the building-derived facts filled in.
         """
-        from hisim.components.building.information import (  # pylint: disable=import-outside-toplevel
-            BuildingInformation,
-        )
+        from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
 
         information = BuildingInformation(config=building_config)
         return cls(

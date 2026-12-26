@@ -19,16 +19,7 @@ from typing import TYPE_CHECKING, Any, Dict, List
 
 if TYPE_CHECKING:
     from hisim.caching.client import CacheClient, CacheEntry
-    from hisim.caching.keys import (
-        CacheKey,
-        CacheKeyError,
-        CanonicalJson,
-        Fingerprints,
-        ImportClosure,
-        KeyMaterial,
-        ProducerLayering,
-        ProducerLayeringError,
-    )
+    from hisim.caching.keys import CacheKey, CacheKeyError, CanonicalJson, Fingerprints, ImportClosure, KeyMaterial, ProducerLayering, ProducerLayeringError
     from hisim.caching.local import CacheEntryMetadata, atomic_cache_write
     from hisim.caching.locations import CacheLocations, CacheLocationsError
     from hisim.caching.settings import CacheNetworkMode, CacheSettings, CacheSettingsError

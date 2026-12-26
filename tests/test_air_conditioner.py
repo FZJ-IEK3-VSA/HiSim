@@ -7,9 +7,7 @@ from typing import Any, Dict, List
 import pandas as pd
 import pytest
 
-from hisim import loadtypes as lt
-from hisim import log
-from hisim import utils
+from hisim import loadtypes as lt, log, utils
 from hisim.components.air_conditioner import (
     AirConditioner,
     AirConditionerConfig,

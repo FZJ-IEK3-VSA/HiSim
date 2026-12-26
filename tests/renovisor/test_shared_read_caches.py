@@ -338,14 +338,14 @@ class TestSimulatedEnvelopeCache:
         """A repeated configuration hits the memo, and mutating the first result cannot change the next."""
         monkeypatch.setattr(SimulatedEnvelope, "_INFORMATION", {})
         calls: List[Any] = []
-        original = building_package.BuildingInformation
+        original = building_package.BuildingModelParameters
 
         def counting(config: Any) -> Any:
-            """Record one BuildingInformation build and delegate to the original class."""
+            """Record one BuildingModelParameters build and delegate to the original class."""
             calls.append(config)
             return original(config)
 
-        monkeypatch.setattr(building_package, "BuildingInformation", counting)
+        monkeypatch.setattr(building_package, "BuildingModelParameters", counting)
         config = {
             "building_code": "DE.N.SFH.05.Gen.ReEx.001.002",
             "number_of_apartments": 1.0,
@@ -404,14 +404,14 @@ class TestSimulatedEnvelopeCache:
         monkeypatch.setattr(SimulatedEnvelope, "_INFORMATION", {})
         monkeypatch.setattr(SimulatedEnvelope, "INFORMATION_CACHE_CAPACITY", 0)
         calls: List[Any] = []
-        original = building_package.BuildingInformation
+        original = building_package.BuildingModelParameters
 
         def counting(config: Any) -> Any:
-            """Record one BuildingInformation build and delegate to the original class."""
+            """Record one BuildingModelParameters build and delegate to the original class."""
             calls.append(config)
             return original(config)
 
-        monkeypatch.setattr(building_package, "BuildingInformation", counting)
+        monkeypatch.setattr(building_package, "BuildingModelParameters", counting)
         config = {
             "building_code": "DE.N.SFH.05.Gen.ReEx.001.002",
             "number_of_apartments": 1.0,

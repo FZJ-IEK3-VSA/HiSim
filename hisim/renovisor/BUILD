@@ -1,4 +1,4 @@
-files(name="yamls", sources=["*.yaml"])
+files(name="yamls", sources=["*.yaml", "sites/*.yaml"])
 
 python_sources(
     dependencies=[

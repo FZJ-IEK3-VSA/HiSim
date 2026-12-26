@@ -11,6 +11,7 @@ from __future__ import annotations
 import itertools
 from typing import List, Mapping, Optional, Sequence, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.input_audit import InputAuditReport, OriginKind, ResolvedInputRow, price_basis
 from hisim.economics.presentation_style import ChromeColors, PresentationStyle, SequentialRamp, group_of
@@ -43,7 +44,6 @@ from hisim.economics.reporting.summary import (
 )
 from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, LifecycleCostResult
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 
 # ---------------------------------------------------------------------------- HTML report
 

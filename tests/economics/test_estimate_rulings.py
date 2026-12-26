@@ -11,11 +11,11 @@ from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 
-from hisim.economics.catalog_entries import CostDataError
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.database import CostDatabase
 from hisim.economics.estimate_batches import EstimateBatch
 from hisim.economics.estimate_rulings import CorrectionEvidence, EstimateCorrection, OwnerDecision, RulingFields
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.validation import validate_estimate_batches
 from tests.economics.test_estimate_batches import Example, _database_citing_the_example, _edit_json, _example_row
 

@@ -181,6 +181,82 @@ class SetTemperatureAboveMaximumError(HydronicsError):
     """
 
 
+class ValveTemperatureOrderError(HydronicsError):
+
+    """A mixing valve's warm temperature is not above its cold one.
+
+    The valve blends tank water with mains water to reach the warm temperature, which is only possible when the
+    warm temperature lies above the mains temperature.
+    """
+
+
+class NegativeDemandError(HydronicsError):
+
+    """A hot-water demand is negative.
+
+    A demand is the warm water the household asks for, which is never negative.
+    """
+
+
+@dataclass(frozen=True)
+class ValveDraw:
+
+    """What a thermostatic tap valve lets out of a tank for one hot-water demand.
+
+    ``hot_water_kg_per_s`` is the tank water the valve lets out, which the same mass of mains water refills;
+    ``unmet_fraction`` is the share of the demand's heat the valve cannot deliver because the tank is too cold. A
+    value object, so the flow and the fraction cannot be swapped by position.
+    """
+
+    #: The tank water the valve lets out, in kg/s, between 0 and the demand.
+    hot_water_kg_per_s: float
+    #: The share of the demand's heat left unmet, dimensionless, between 0 and 1.
+    unmet_fraction: float
+
+
+def mixing_valve_draw(*, t_tank_c: float, t_warm_c: float, t_cold_c: float, demand_kg_per_s: float) -> ValveDraw:
+    """Return the hot water a thermostatic tap valve draws from a tank, and the share of the demand left unmet.
+
+    The household asks for ``demand_kg_per_s`` of warm water at ``t_warm_c``; the valve blends tank water with
+    mains water at ``t_cold_c``, which also refills the tank with the mass drawn.
+
+    * ``T > T_warm``: ``m_hot = m_d (T_warm - T_cold) / (T - T_cold)``, nothing unmet; the heat drawn
+      ``m_hot c (T - T_cold)`` equals the demand's ``m_d c (T_warm - T_cold)``.
+    * ``T_cold < T <= T_warm``: all of ``m_d`` passes unmixed; the unmet fraction is
+      ``(T_warm - T) / (T_warm - T_cold)``, so the two branches meet at ``T = T_warm``.
+    * ``T <= T_cold``: nothing is drawn and the unmet fraction is 1.
+
+    For example, 0.05 kg/s at 40 °C from a 55 °C tank refilled at 10 °C lets out 0.0333 kg/s of tank water. The
+    unmet fraction is a property of the temperatures; with no demand it multiplies a zero heat.
+
+    Args:
+        t_tank_c: The tank temperature the valve sees, in °C.
+        t_warm_c: The temperature the household asks for, in °C.
+        t_cold_c: The mains water temperature, in °C, below ``t_warm_c``.
+        demand_kg_per_s: The warm water the household asks for, in kg/s, at least 0.
+
+    Returns:
+        The hot water let out and the unmet fraction.
+
+    Raises:
+        ValveTemperatureOrderError: If ``t_warm_c <= t_cold_c``.
+        NegativeDemandError: If ``demand_kg_per_s`` is negative.
+    """
+    if t_warm_c <= t_cold_c:
+        raise ValveTemperatureOrderError(
+            f"A mixing valve's warm temperature must be above its cold one, got t_warm_c={t_warm_c!r}, "
+            f"t_cold_c={t_cold_c!r}."
+        )
+    if demand_kg_per_s < 0.0:
+        raise NegativeDemandError(f"demand_kg_per_s must be >= 0, got {demand_kg_per_s!r}.")
+    span = t_warm_c - t_cold_c
+    if t_tank_c > t_warm_c:
+        return ValveDraw(hot_water_kg_per_s=demand_kg_per_s * span / (t_tank_c - t_cold_c), unmet_fraction=0.0)
+    if t_tank_c > t_cold_c:
+        return ValveDraw(hot_water_kg_per_s=demand_kg_per_s, unmet_fraction=(t_warm_c - t_tank_c) / span)
+    return ValveDraw(hot_water_kg_per_s=0.0, unmet_fraction=1.0)
+
+
 def circuit_power_w(*, mass_flow_kg_per_s: float, t_supply_c: float, t_return_c: float) -> float:
     """Return the heat flow a circuit's water carries, ``m c (T_sup - T_ret)``, in W.
 

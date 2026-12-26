@@ -11,8 +11,8 @@ import random
 import pytest
 
 from hisim import hydronics
-from hisim.components.simple_water_storage import FixedPointNotFoundError, NegativeDemandError, SimpleDHWStorage, TemperatureRange, ValveDraw, ValveTemperatureOrderError
-from hisim.hydronics import Inflow, Water
+from hisim.components.simple_water_storage import FixedPointNotFoundError, SimpleDHWStorage, TemperatureRange
+from hisim.hydronics import Inflow, NegativeDemandError, ValveDraw, ValveTemperatureOrderError, Water
 
 pytestmark = pytest.mark.base
 
@@ -32,11 +32,9 @@ class Valve:
     @staticmethod
     def draw(t_tank_c: float, demand_kg_per_s: float) -> ValveDraw:
         """Return the valve's draw from a tank at ``t_tank_c`` for this demand, between the test's temperatures."""
-        # Annotated, since mypy's moderate run sees the storage class's attributes as Any.
-        draw: ValveDraw = SimpleDHWStorage.mixing_valve_draw(
+        return hydronics.mixing_valve_draw(
             t_tank_c=t_tank_c, t_warm_c=Valve.T_WARM_C, t_cold_c=Valve.T_COLD_C, demand_kg_per_s=demand_kg_per_s
         )
-        return draw
 
     @staticmethod
     def demand_heat_w(demand_kg_per_s: float) -> float:
@@ -153,7 +151,7 @@ def test_valve_refusals(changes: dict, error: type) -> None:
     """A valve that accepted ``T_warm <= T_cold`` or a negative demand would draw a finite wrong amount."""
     arguments = dict({"t_tank_c": 50.0, "t_warm_c": 40.0, "t_cold_c": 10.0, "demand_kg_per_s": 0.1}, **changes)
     with pytest.raises(error):
-        SimpleDHWStorage.mixing_valve_draw(**arguments)
+        hydronics.mixing_valve_draw(**arguments)
 
 
 @pytest.mark.parametrize("error", [ValveTemperatureOrderError, NegativeDemandError, FixedPointNotFoundError])

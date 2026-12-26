@@ -259,6 +259,11 @@ Declaring the units on the fields the first assemblies feed
 (PV azimuth and tilt, the battery's capacity, the EMS offsets, the collector area, the air conditioner's power) is the
 sweep of §13 step 1 (gap G10).
 
+**A parameter can be a list of records.** `type: records` takes a list of at least one mapping. Example: the `cooling_points`
+of `cooling/air_conditioner`, each with an outdoor temperature, a capacity and an efficiency. The assembly states no keys
+and no ranges for them: the config class of the member it feeds refuses a missing key or an impossible value. The contract
+tests run the default only.
+
 **Every parameter does something (decided, owner, 2026-10-04).** The library check refuses a parameter that feeds no
 config field, law, member preset, variant selector, port condition (`required_when`/`active_when`) or display
 template, and an enum value that selects nothing of its own (no variant option or port state another value does not

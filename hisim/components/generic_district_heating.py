@@ -5,7 +5,6 @@ This module provides the :class:`DistrictHeating` component and the
 supply to space heating and domestic hot water circuits.
 """
 
-# Owned
 import logging
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple
@@ -131,8 +130,7 @@ class DistrictHeatingConfig(ConfigBase):
         The only preset the class has, and it pins almost nothing: a connection to a network has
         no technology to name and no catalogue to pick from -- what distinguishes one from
         another is how much power it is contracted for, and that stays ``AUTO`` so it is copied
-        from the building's heating load. Space heating only, with the investment costs left to
-        the cost database.
+        from the building's heating load. Space heating only.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.

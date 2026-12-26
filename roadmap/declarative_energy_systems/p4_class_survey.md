@@ -372,7 +372,7 @@ Added to the group by inspection of `ls hisim/components`: `night_setback_contro
 2. **status: to convert.**
 3. `get_default_simple_air_conditioner_controller_config(component_id=None)` — `:526`. setups **1** (`simple_air_conditioner_household_building_sizer.py:126`), tests **12** (`tests/test_simple_air_conditioner.py`), hisim **0**.
 4. **Presets.** Supplement: `standard`. **Agreed.**
-5. **Sized fields: none.** §6: `setpoint_temperature_c` (24.0) copies the Building's `set_cooling_temperature_in_celsius` — fact exists, value differs → physics change; plain default.
+5. **Sized fields: none.** §6: `setpoint_temperature_c` (24.0) copies the Building's `set_cooling_temperature_in_celsius` — fact exists, value differs → physics change; plain default. *Amended (2026-12-25):* the field is deleted; the controller reads the cooling set point of the room thermostat.
 6. **Facts provided:** none.
 7. **Behaviour: neutral.**
 8. **Deletions.** The one factory (again a verbatim restatement of the dataclass defaults, `:517-518` vs `:534-535`).

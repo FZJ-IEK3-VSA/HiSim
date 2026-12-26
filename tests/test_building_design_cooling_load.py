@@ -5,7 +5,7 @@ from typing import ClassVar, Dict, Optional, Tuple
 import numpy as np
 import pytest
 
-from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.components.building import BuildingConfig, BuildingModelParameters
 from hisim.components.building.design_cooling_load import CoolingLoadYear, DesignCoolingLoad
 from hisim.components.weather import LocationEnum, WeatherConfig
 from hisim.preparation.phase import PreparationPhase
@@ -41,14 +41,14 @@ class Given:
             series.temperature_outside_in_celsius, gains.solar_gain_through_windows_in_watt,
             series.previous_three_days_average_temperature_outside_in_celsius <= cls.HEATING_LIMIT_IN_CELSIUS,
         )
-        return DesignCoolingLoad.in_watt(BuildingInformation(building), year, set_point_in_celsius=set_point_in_celsius, number_of_residents=2)
+        return DesignCoolingLoad.in_watt(BuildingModelParameters(building), year, set_point_in_celsius=set_point_in_celsius, number_of_residents=2)
 
     @staticmethod
-    def information() -> BuildingInformation:
+    def information() -> BuildingModelParameters:
         """Return the Dutch terraced house as built."""
         building = BuildingConfig.for_tabula_code("Building", "NL.N.TH.02.Gen.ReEx.001.001", 1.0, 110.0)
         building.heating_reference_temperature_in_celsius = -10.0
-        return BuildingInformation(building)
+        return BuildingModelParameters(building)
 
     @staticmethod
     def dark_days(*temperatures_in_celsius: float, heated: Tuple[int, ...] = ()) -> CoolingLoadYear:

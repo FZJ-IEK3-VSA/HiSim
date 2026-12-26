@@ -17,7 +17,8 @@ from typing import Optional, Sequence, Tuple, cast
 import pandas as pd
 import pytest
 
-from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.components.building import BuildingConfig, BuildingModelParameters
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import MappingReport
@@ -67,7 +68,7 @@ def _minimal_config(
 
 def _row_for_code(building_code: str) -> pd.DataFrame:
     """Return the TABULA row of one building code as a one-row frame."""
-    frame = BuildingInformation.read_housing_reference_dataframe()
+    frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
     row: pd.DataFrame = frame.loc[frame["Code_BuildingVariant"] == building_code].copy()
     assert len(row) == 1, building_code
     return row
@@ -98,20 +99,27 @@ def _weighted_factor(sub_elements: Sequence[Tuple[float, float, float]]) -> floa
     return numerator / denominator
 
 
-def _information_for_synthetic_row(row: pd.DataFrame, building_code: str) -> BuildingInformation:
-    """Build and derive ``BuildingInformation`` over a synthetic row without monkeypatching TABULA."""
-    information = BuildingInformation.__new__(BuildingInformation)
-    information.buildingconfig = _minimal_config(building_code)
-    information.buildingdata_ref = row
-    information.get_building_area_parameters()
-    information.get_building_heat_transfer_parameters()
+def _information_for_synthetic_row(row: pd.DataFrame, building_code: str) -> BuildingModelParameters:
+    """Derive a synthetic row and compute its envelope conductances without monkeypatching TABULA."""
+    derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
+    derivation.buildingconfig = _minimal_config(building_code)
+    derivation.buildingdata_ref = row
+    derivation.buildingcode = building_code
+    derivation.get_building_area_parameters()
+    derivation.get_building_heat_transfer_parameters()
+    derivation.get_constants()
+    derivation.description = derivation.building_description()
+    information = BuildingModelParameters.__new__(BuildingModelParameters)
+    information.description = derivation.description
+    information._take_the_tabula_facts(derivation)  # pylint: disable=protected-access
+    information.set_envelope_conductances()
     return information
 
 
 @pytest.mark.base
 def test_wall_adjustment_factor_is_u_area_weighted_and_conductance_matches_sub_elements() -> None:
     """DE.N.SFH.05's wall mixes b=1 and b=0; its factor is weighted and its conductance equals the sub-element sum."""
-    information = BuildingInformation(_minimal_config(GERMAN_HOME_CODE))
+    information = BuildingModelParameters(_minimal_config(GERMAN_HOME_CODE))
     row = _row_for_code(GERMAN_HOME_CODE)
     wall_sub_elements = _sub_elements(row, "Wall")
     positive_wall_sub_elements = [(u, a, b) for u, a, b in wall_sub_elements if a > 0]
@@ -141,7 +149,7 @@ def test_wall_adjustment_factor_is_u_area_weighted_and_conductance_matches_sub_e
 @pytest.mark.base
 def test_floor_adjustment_factor_is_u_area_weighted_at_nsfh01() -> None:
     """AT.N.SFH.01's floor has b=1 and b=0.5 sub-areas; the weighted factor is about 0.585, not 1.0."""
-    information = BuildingInformation(_minimal_config(AUSTRIAN_HOME_CODE))
+    information = BuildingModelParameters(_minimal_config(AUSTRIAN_HOME_CODE))
     floor_sub_elements = _sub_elements(_row_for_code(AUSTRIAN_HOME_CODE), "Floor")
     assert len([sub_element for sub_element in floor_sub_elements if sub_element[1] > 0]) == 2
 
@@ -175,7 +183,7 @@ def test_single_b_among_positive_area_sub_elements_is_bit_identical(
     expected_conductance_in_watt_per_kelvin: float,
 ) -> None:
     """A row whose positive-area sub-elements share one b keeps main's factor and conductance exactly."""
-    information = BuildingInformation(_minimal_config(building_code))
+    information = BuildingModelParameters(_minimal_config(building_code))
     if element == "floor":
         actual_factor = information.floor_adjustment_factor_from_tabula
         actual_conductance = information.heat_conductance_floor_in_watt_per_kelvin
@@ -237,14 +245,14 @@ def test_configured_u_value_keeps_the_fixed_adjustment_factor() -> None:
     """A configured U-value keeps the fixed factor (wall 1.0, floor 0.5) whatever the row's factors are."""
     german_config = _minimal_config(GERMAN_HOME_CODE)
     german_config.facade_u_value_in_watt_per_m2_per_kelvin = 0.2
-    german = BuildingInformation(german_config)
+    german = BuildingModelParameters(german_config)
     assert german.facade_adjustment_factor_from_tabula == 1.0
     assert german.element_values()["wall"].adjustment_factor == 1.0
     assert not german.element_values()["wall"].adjustment_factor_from_tabula_row
 
     austrian_config = _minimal_config(AUSTRIAN_HOME_CODE)
     austrian_config.floor_u_value_in_watt_per_m2_per_kelvin = 0.3
-    austrian = BuildingInformation(austrian_config)
+    austrian = BuildingModelParameters(austrian_config)
     assert austrian.floor_adjustment_factor_from_tabula == 0.5
     assert austrian.element_values()["floor"].adjustment_factor == 0.5
     assert not austrian.element_values()["floor"].adjustment_factor_from_tabula_row
@@ -308,7 +316,7 @@ def test_zero_u_weight_with_differing_factors_raises_named_value_error() -> None
 )
 def test_zero_u_rows_with_a_shared_factor_keep_working(building_code: str, element: str, expected_factor: float) -> None:
     """TABULA rows with positive area, zero U and one shared b build and keep that factor."""
-    information = BuildingInformation(_minimal_config(building_code))
+    information = BuildingModelParameters(_minimal_config(building_code))
 
     assert information.element_values()[element].adjustment_factor == expected_factor
 
@@ -323,14 +331,14 @@ def test_zero_area_element_returns_the_largest_adjustment_factor() -> None:
     row["U_Actual_Floor_2"] = 2.0
     row["b_Transmission_Floor_1"] = 0.7
     row["b_Transmission_Floor_2"] = 0.3
-    information = BuildingInformation.__new__(BuildingInformation)
-    information.buildingconfig = _minimal_config(GERMAN_HOME_CODE)
-    information.buildingdata_ref = row
+    derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
+    derivation.buildingconfig = _minimal_config(GERMAN_HOME_CODE)
+    derivation.buildingdata_ref = row
     floor_with_zero_area_guard = dataclasses.replace(
-        BuildingInformation.FLOOR_ELEMENT, keep_u_value_when_reference_area_is_zero=True
+        TabulaBuildingDerivation.FLOOR_ELEMENT, keep_u_value_when_reference_area_is_zero=True
     )
 
-    u_value, adjustment_factor = information._element_u_value_and_adjustment_factor(  # pylint: disable=protected-access
+    u_value, adjustment_factor = derivation._element_u_value_and_adjustment_factor(  # pylint: disable=protected-access
         floor_with_zero_area_guard
     )
 
@@ -341,7 +349,7 @@ def test_zero_area_element_returns_the_largest_adjustment_factor() -> None:
 @pytest.mark.base
 def test_generic_example_rows_keep_the_factor_between_the_positive_area_extremes() -> None:
     """Every generic SFH/TH row's factor lies in the min/max b of its positive-area sub-elements."""
-    frame = BuildingInformation.read_housing_reference_dataframe()
+    frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
     pattern = r"^[A-Z]{2}\.N\.(SFH|TH)\.\d\d\.Gen\.ReEx\.001\.\d{3}$"
     generic_rows = (
         frame.loc[frame["Code_BuildingVariant"].astype(str).str.match(pattern)]
@@ -350,16 +358,16 @@ def test_generic_example_rows_keep_the_factor_between_the_positive_area_extremes
     )
     assert len(generic_rows) > 0
     elements = (
-        ("floor", BuildingInformation.FLOOR_ELEMENT, "Floor", 2),
-        ("wall", BuildingInformation.WALL_ELEMENT, "Wall", 3),
-        ("roof", BuildingInformation.ROOF_ELEMENT, "Roof", 2),
+        ("floor", TabulaBuildingDerivation.FLOOR_ELEMENT, "Floor", 2),
+        ("wall", TabulaBuildingDerivation.WALL_ELEMENT, "Wall", 3),
+        ("roof", TabulaBuildingDerivation.ROOF_ELEMENT, "Roof", 2),
     )
     checked = 0
     for building_code, row in generic_rows.iterrows():
         row_view = {column: SimpleNamespace(values=[value]) for column, value in row.items()}
-        information = BuildingInformation.__new__(BuildingInformation)
-        information.buildingconfig = _minimal_config(building_code)
-        information.buildingdata_ref = row_view
+        derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
+        derivation.buildingconfig = _minimal_config(building_code)
+        derivation.buildingdata_ref = row_view
         for element_name, descriptor, column_element, sub_element_count in elements:
             positive_area_factors = [
                 float(row[f"b_Transmission_{column_element}_{index}"])
@@ -367,7 +375,7 @@ def test_generic_example_rows_keep_the_factor_between_the_positive_area_extremes
                 if float(row[f"A_{column_element}_{index}"]) > 0
             ]
             assert positive_area_factors, (building_code, element_name)
-            _, adjustment_factor = information._element_u_value_and_adjustment_factor(  # pylint: disable=protected-access
+            _, adjustment_factor = derivation._element_u_value_and_adjustment_factor(  # pylint: disable=protected-access
                 descriptor
             )
             assert min(positive_area_factors) <= adjustment_factor <= max(positive_area_factors), (

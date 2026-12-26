@@ -22,6 +22,7 @@ from hisim.caching import CacheClient, CacheKey
 # The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``), the window optics
 # included.
 from hisim.components.building import solar_gains
+from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.solar_gains import SolarGainsInputs
 from hisim.preparation.step import PreparedKind, PreparedResult
 from hisim.simulationparameters import SimulationParameters
@@ -86,7 +87,7 @@ class SolarGainsStep:
         """Return the request of a building: its windows, the run's window and the weather's key and series.
 
         The windows follow from the TABULA row and the stated floor and window areas
-        (:meth:`hisim.components.building.BuildingInformation.window_geometries_of`), none of which is sized. A window's
+        (:meth:`hisim.components.building.BuildingModelParameters.window_geometries_of`), none of which is sized. A window's
         U-value is not among their numbers: it decides what the windows lose, not what the sun brings in.
 
         Example: two stages of a renovation that differ in the window U-value only give equal keys; with another window
@@ -104,9 +105,6 @@ class SolarGainsStep:
             WindowOffsetError: if the weather does not cover the run's window.
             ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
         """
-        # Imported here because information.py imports config.py, which imports this module.
-        from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
-
         [weather] = upstream[PreparedKind.WEATHER_SERIES]
         offset = weather.result.run_window_offset(simulation_parameters)
         window = slice(offset, offset + simulation_parameters.timesteps)
@@ -118,7 +116,7 @@ class SolarGainsStep:
                 seconds_per_timestep=simulation_parameters.seconds_per_timestep,
                 timesteps=simulation_parameters.timesteps,
                 window_start=simulation_parameters.start_date.isoformat(),
-                windows=BuildingInformation.window_geometries_of(config),
+                windows=BuildingModelParameters.window_geometries_of(config),
                 **weather_series,
             )
         ]

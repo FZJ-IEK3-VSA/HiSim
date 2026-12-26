@@ -15,7 +15,7 @@ import pandas as pd
 from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.building.air_conditioner_ports import BuildingAirConditionerPorts
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.information import BuildingInformation
+from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.building.state import BuildingState
@@ -310,11 +310,11 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         #: :meth:`warn_about_unconnected_internal_heat_gains`.
         self.internal_heat_gain_inputs_checked: bool = False
 
-        self.my_building_information = BuildingInformation(
+        self.model_parameters = BuildingModelParameters(
             config=self.buildingconfig,
         )
         #: The floor's transmission adjustment factor b, dimensionless, from which the cellar temperature follows.
-        self.floor_adjustment_factor: float = self.my_building_information.element_values()["floor"].adjustment_factor
+        self.floor_adjustment_factor: float = self.model_parameters.element_values()["floor"].adjustment_factor
         # The cellar temperature refuses a factor outside [0, 1]; evaluating it once here refuses it when the building
         # is built rather than in its first step.
         self.unheated_cellar_temperature_in_celsius(
@@ -330,7 +330,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         self.state: BuildingState = BuildingState(
             thermal_mass_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
-            thermal_capacitance_in_joule_per_kelvin=self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
+            thermal_capacitance_in_joule_per_kelvin=self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
             indoor_air_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
         )
         self.previous_state = self.state.self_copy()
@@ -1068,7 +1068,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             airing_conductance_in_watt_per_kelvin=airing_conductance_of_step_in_watt_per_kelvin,
         )
         thermal_mass_stored_energy_increase_in_watt_hour = (
-            self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+            self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
             * (next_thermal_mass_temperature_in_celsius - previous_thermal_mass_temperature_in_celsius)
             / SECONDS_PER_HOUR
         )
@@ -1416,21 +1416,21 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             self.thermal_conductance_by_ventilation_in_watt_per_kelvin,
         ) = self.get_conductances()
         #: The ventilation conductance fully open windows add to the indoor air node, in W/K.
-        self.airing_conductance_in_watt_per_kelvin = self.my_building_information.ventilation_conductance_in_watt_per_kelvin(
+        self.airing_conductance_in_watt_per_kelvin = self.model_parameters.ventilation_conductance_in_watt_per_kelvin(
             self.AIRING_AIR_CHANGE_RATE_PER_HOUR
         )
         #: The share of the solar gains and of the internal gains' half not given to the air that ISO 13790's gain
         #: split (C.2, C.3) puts on no node, H_tr_w / (h_ms A_t), dimensionless: the gains on the window surfaces,
         #: which leave through the windows. About 0.8 % in the household twins.
         self.share_of_gains_lost_through_windows = self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin / (
-            self.my_building_information.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
-            * self.my_building_information.total_internal_surface_area_in_m2
+            self.model_parameters.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+            * self.model_parameters.total_internal_surface_area_in_m2
         )
 
         #: The area of all windows, added direction by direction, in m².
         self.total_scaled_windows_area = 0.0
-        for window_area_in_m2 in self.my_building_information.scaled_window_areas_in_m2:
-            self.total_scaled_windows_area += window_area_in_m2
+        for window in self.model_parameters.window_geometries():
+            self.total_scaled_windows_area += window.area_in_m2
 
     def __str__(
         self,
@@ -1454,7 +1454,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         """Write important variables to report."""
         lines = []
 
-        lines.append(f"Max Thermal Demand [W]: {self.my_building_information.max_thermal_building_demand_in_watt}")
+        lines.append(f"Max Thermal Demand [W]: {self.model_parameters.max_thermal_building_demand_in_watt}")
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Conductances:")
         lines.append("--------------------------------------------")
@@ -1478,28 +1478,28 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Construction:")
         lines.append("--------------------------------------------")
-        lines.append(f"Number of Apartments: {self.my_building_information.number_of_apartments}")
+        lines.append(f"Number of Apartments: {self.model_parameters.number_of_apartments}")
         lines.append(
-            f"Conditioned Floor Area (A_f) [m2]: {self.my_building_information.scaled_conditioned_floor_area_in_m2:.2f}"
+            f"Conditioned Floor Area (A_f) [m2]: {self.model_parameters.scaled_conditioned_floor_area_in_m2:.2f}"
         )
         lines.append(
-            f"Effective Mass Area (A_m), based on ISO 13790 [m2]: {self.my_building_information.effective_mass_area_in_m2:.2f}"
+            f"Effective Mass Area (A_m), based on ISO 13790 [m2]: {self.model_parameters.effective_mass_area_in_m2:.2f}"
         )
         lines.append(
-            f"Total Internal Surface Area, based on ISO 13790 (A_t) [m2]: {self.my_building_information.total_internal_surface_area_in_m2:.2f}"
+            f"Total Internal Surface Area, based on ISO 13790 (A_t) [m2]: {self.model_parameters.total_internal_surface_area_in_m2:.2f}"
         )
 
         lines.append(f"Total Window Area [m2]: {self.total_scaled_windows_area:.2f}")
         lines.append(f"Set heating temperature in celsius: {self.set_heating_temperature_in_celsius}")
         lines.append(f"Set cooling temperature in celsius: {self.set_cooling_temperature_in_celsius}")
-        lines.extend(self.my_building_information.tabula_report_lines)
+        lines.extend(self.model_parameters.tabula_report_lines)
 
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Capacitances:")
         lines.append("--------------------------------------------")
         lines.append(
             f"Floor Related Thermal Capacitance of Thermal Mass, based on ISO 13790 [Wh/m2.K]: "
-            f"{(self.my_building_information.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin):.2f}"
+            f"{(self.model_parameters.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin):.2f}"
         )
         return self.buildingconfig.get_string_dict() + lines
 
@@ -1518,7 +1518,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         contribute is emitted at most once.
         """
 
-        list_of_kpi_entries: List[KpiEntry] = self.get_building_kpis_from_building_information(
+        list_of_kpi_entries: List[KpiEntry] = self.get_building_kpis_from_model_parameters(
             list_of_kpi_entries=[]
         )
         lowered_heating_set_temperatures_in_celsius = self.lowered_heating_set_temperatures_in_celsius(
@@ -1692,7 +1692,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             ),
         )
 
-    def get_building_kpis_from_building_information(self, list_of_kpi_entries: List[KpiEntry]) -> List[KpiEntry]:
+    def get_building_kpis_from_model_parameters(self, list_of_kpi_entries: List[KpiEntry]) -> List[KpiEntry]:
         """Check building kpi values.
 
         Check for all timesteps and count the
@@ -1700,15 +1700,15 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         in order to verify if energy system provides enough heating and cooling.
         """
         # get heating load and heating ref temperature
-        heating_load_in_watt = self.my_building_information.max_thermal_building_demand_in_watt
+        heating_load_in_watt = self.model_parameters.max_thermal_building_demand_in_watt
         # get building area
-        scaled_conditioned_floor_area_in_m2 = self.my_building_information.scaled_conditioned_floor_area_in_m2
+        scaled_conditioned_floor_area_in_m2 = self.model_parameters.scaled_conditioned_floor_area_in_m2
         # get rooftop area
-        scaled_rooftop_area_in_m2 = self.my_building_information.roof_area_in_m2
+        scaled_rooftop_area_in_m2 = self.model_parameters.roof_area_in_m2
         # get specific heating load
         specific_heating_load_in_watt_per_m2 = heating_load_in_watt / scaled_conditioned_floor_area_in_m2
         # get tabula ref value for heating demand per year
-        specific_heating_demand_per_year_tabula = self.my_building_information.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year
+        specific_heating_demand_per_year_tabula = self.model_parameters.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year
 
         # make kpi entries and append to list
         heating_load_in_watt_entry = KpiEntry(

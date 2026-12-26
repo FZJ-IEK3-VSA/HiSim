@@ -46,7 +46,7 @@ class SimulatedEnvelope:
     The one rule for an element's area (renovisorissues #61): the ``<element>_area_in_m2`` the
     config carries, which is the request's stated area the translator wrote, and where the config
     carries none the TABULA row's area scaled to the conditioned floor area, as the Building's own
-    :class:`~hisim.components.building.BuildingInformation` computes it -- never re-derived. The
+    :class:`~hisim.components.building.BuildingModelParameters` computes it -- never re-derived. The
     economic context sizes its envelope cost subjects with it, and the result payload its layers.
 
     Args:
@@ -75,7 +75,7 @@ class SimulatedEnvelope:
     #: The name the rebuilt ``BuildingConfig`` carries. It never reaches a file.
     BUILDING_COMPONENT: ClassVar[str] = "Building"
 
-    #: The computed ``BuildingInformation`` by the frozen configuration mapping and design temperature.
+    #: The computed ``BuildingModelParameters`` by the frozen configuration mapping and design temperature.
     #: A shared-cache hit gives the calling envelope its own deep copy, matching a fresh computation;
     #: within one envelope :meth:`information` also memoizes the result in ``_information``. The cache
     #: is bounded: inserting past :attr:`INFORMATION_CACHE_CAPACITY` evicts its oldest entry (FIFO).
@@ -170,7 +170,7 @@ class SimulatedEnvelope:
         return capacity
 
     def information(self) -> Any:
-        """Return the ``BuildingInformation`` the run's ``Building`` computes, built once.
+        """Return the ``BuildingModelParameters`` the run's ``Building`` computes, built once.
 
         The configuration is rebuilt the way the run builds it: ``for_tabula_code`` with the
         archetype, the apartment count and the floor area, then every other field of the mapping
@@ -207,7 +207,7 @@ class SimulatedEnvelope:
             raise ValueError(f"the Building configuration names no {self.BUILDING_CODE_KEY}")
         # Function-local: the building package pulls the TABULA table and pandas in with it, and
         # the modules importing this one are translation tables a test drives without them.
-        from hisim.components.building import BuildingConfig, BuildingInformation  # pylint: disable=import-outside-toplevel
+        from hisim.components.building import BuildingConfig, BuildingModelParameters  # pylint: disable=import-outside-toplevel
 
         config = BuildingConfig.for_tabula_code(
             name=self.BUILDING_COMPONENT,
@@ -220,7 +220,7 @@ class SimulatedEnvelope:
                 setattr(config, name, value)
         if self._temperature is not None:
             config.heating_reference_temperature_in_celsius = float(self._temperature)
-        self._information = BuildingInformation(config)
+        self._information = BuildingModelParameters(config)
         if capacity > 0:
             copied = copy.deepcopy(self._information)
             with lock:

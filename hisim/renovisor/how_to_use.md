@@ -1052,7 +1052,8 @@ Every household is simulated as the precomputed `CHR01 Couple both at Work` prof
 image ships no LoadProfileGenerator (decision D-C). The composer
 (`hisim/renovisor/composer.py`) builds no night setback,
 and no electric vehicle, and a heat pump is all its energy manager can shift, so
-`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. With a heat pump and
-no photovoltaics it changes nothing and says so, and in a house without a heat pump it is `not_implemented_yet`. Every
+`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. So does an energy
+management system as heating control (`temperature_control_system`), planned or in place: it is the energy manager, and
+in any other house only its price counts. With a heat pump and no photovoltaics the measure changes nothing and says so, and in a house without a heat pump it is `not_implemented_yet`. Every
 one of those is an entry in the list with a note, and the capability document announces them
 before a request is ever submitted.

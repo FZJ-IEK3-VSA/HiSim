@@ -34,21 +34,6 @@ if str(REPO_ROOT) not in sys.path:
 
 
 DEPENDENCIES_BY_OPTION: dict[PostProcessingOptions, tuple[PostProcessingOptions, ...]] = {
-    PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT: (PostProcessingOptions.GENERATE_PDF_REPORT,),
-    PostProcessingOptions.WRITE_ALL_OUTPUTS_TO_REPORT: (PostProcessingOptions.GENERATE_PDF_REPORT,),
-    PostProcessingOptions.WRITE_NETWORK_CHARTS_TO_REPORT: (
-        PostProcessingOptions.MAKE_NETWORK_CHARTS,
-        PostProcessingOptions.GENERATE_PDF_REPORT,
-    ),
-    PostProcessingOptions.INCLUDE_CONFIGS_IN_PDF_REPORT: (
-        PostProcessingOptions.GENERATE_PDF_REPORT,
-        PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT,
-    ),
-    PostProcessingOptions.INCLUDE_IMAGES_IN_PDF_REPORT: (
-        PostProcessingOptions.PLOT_LINE,
-        PostProcessingOptions.GENERATE_PDF_REPORT,
-        PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT,
-    ),
     PostProcessingOptions.WRITE_KPIS_TO_JSON: (PostProcessingOptions.COMPUTE_KPIS,),
     PostProcessingOptions.EXPORT_MONTHLY_RESULTS: (PostProcessingOptions.EXPORT_TO_CSV,),
     PostProcessingOptions.EXPORT_RESULTS_IN_ONE_FILE: (PostProcessingOptions.EXPORT_TO_CSV,),
@@ -97,8 +82,7 @@ class PostProcessingOptionTestFramework:
                 least one file produced by postprocessing. When ``None``, no
                 file-pattern assertion is performed.
             extra_options: Further options to switch on in the same run, after the option and its
-                support options; for a test of how several options work together, such as all the
-                chapters of the PDF report.
+                support options; for a test of how several options work together.
 
         Raises:
             AssertionError: If postprocessing creates or updates no files, or if
@@ -180,8 +164,8 @@ class PostProcessingOptionTestFramework:
         """Post-process the yearly hourly run with exactly ``options``, adding no prerequisite.
 
         :meth:`run` adds the options an option needs; a test that checks what happens without
-        one of them calls this instead. Example: ``run_exactly([GENERATE_PDF_REPORT,
-        WRITE_NETWORK_CHARTS_TO_REPORT], "no_network_charts")`` leaves out ``MAKE_NETWORK_CHARTS``.
+        one of them calls this instead. Example: ``run_exactly([WRITE_KPIS_TO_JSON],
+        "no_compute_kpis")`` leaves out ``COMPUTE_KPIS``.
 
         Args:
             options: The post-processing options of the run, as given.

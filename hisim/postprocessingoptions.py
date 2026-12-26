@@ -2,10 +2,10 @@
 
 This module provides the PostProcessingOptions IntEnum class which defines various options
 for enabling or disabling specific post-processing features such as plotting, exporting,
-report generation, and KPI calculations.
+and KPI calculations.
 """
 from enum import IntEnum, unique
-from typing import ClassVar, Dict, Iterable
+from typing import ClassVar, Dict, Final, Iterable
 
 
 class RemovedPostProcessingOptions:
@@ -14,8 +14,17 @@ class RemovedPostProcessingOptions:
     A removed option that is not listed here gets the error for an unknown option, which lists the options there are.
     """
 
+    #: What to do instead of an option of the PDF report.
+    NO_PDF_REPORT: Final[str] = "HiSim writes no PDF report any more. Delete the option; charts, tables and KPIs have options of their own"
+
     #: The name of a removed option -> what to do instead.
     ADVICE: ClassVar[Dict[str, str]] = {
+        "GENERATE_PDF_REPORT": NO_PDF_REPORT,
+        "WRITE_COMPONENTS_TO_REPORT": NO_PDF_REPORT,
+        "WRITE_ALL_OUTPUTS_TO_REPORT": NO_PDF_REPORT,
+        "WRITE_NETWORK_CHARTS_TO_REPORT": NO_PDF_REPORT,
+        "INCLUDE_CONFIGS_IN_PDF_REPORT": NO_PDF_REPORT,
+        "INCLUDE_IMAGES_IN_PDF_REPORT": NO_PDF_REPORT,
         "WRITE_COMPONENT_CONFIGS_TO_JSON": "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option",
         "WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON": (
             "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option"
@@ -32,9 +41,9 @@ class PostProcessingOptions(IntEnum):
     """Enum class for enabling / disabling parts of the post processing.
 
     The numbers are the wire form: a stored option set names them, so a number is never reused
-    for a different option. 21, 22 and 25 are therefore gaps rather than free numbers -- they were
-    options whose files nobody reads any more (:class:`RemovedPostProcessingOptions`). A new option takes the next number after the
-    highest, so an old option set can never come back meaning something else.
+    for a different option. 9, 10, 11, 12, 14, 15, 21, 22 and 25 are therefore gaps rather than free numbers -- they
+    were options of the PDF report or options whose files nobody reads any more (:class:`RemovedPostProcessingOptions`). A new
+    option takes the next number after the highest, so an old option set can never come back meaning something else.
     """
 
     PLOT_LINE = 1
@@ -45,13 +54,7 @@ class PostProcessingOptions(IntEnum):
     OPEN_DIRECTORY_IN_EXPLORER = 6
     EXPORT_TO_CSV = 7
     MAKE_NETWORK_CHARTS = 8
-    GENERATE_PDF_REPORT = 9
-    WRITE_COMPONENTS_TO_REPORT = 10
-    WRITE_ALL_OUTPUTS_TO_REPORT = 11
-    WRITE_NETWORK_CHARTS_TO_REPORT = 12
     PLOT_SPECIAL_TESTING_SINGLE_DAY = 13
-    INCLUDE_CONFIGS_IN_PDF_REPORT = 14
-    INCLUDE_IMAGES_IN_PDF_REPORT = 15
     PROVIDE_DETAILED_ITERATION_LOGGING = 16
     COMPUTE_OPEX = 17
     COMPUTE_CAPEX = 18

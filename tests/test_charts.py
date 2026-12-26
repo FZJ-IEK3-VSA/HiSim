@@ -138,10 +138,10 @@ def test_a_carpet_is_drawn_for_every_step_above_an_hour_that_divides_a_day(tmp_p
     timesteps_per_day = 24 // hours_per_step
     data = pd.Series(np.arange(7 * timesteps_per_day, dtype=float))
 
-    entry = carpet.plot(xdims=7, data_in_self_units=data, window_start=datetime.datetime(2021, 7, 1))
+    output_path = carpet.plot(xdims=7, data_in_self_units=data, window_start=datetime.datetime(2021, 7, 1))
 
-    assert entry is not None
-    assert Path(entry.file_path).is_file()
+    assert output_path is not None
+    assert Path(output_path).is_file()
 
 
 class _ChartFixture(NamedTuple):

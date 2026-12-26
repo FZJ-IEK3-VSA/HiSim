@@ -46,7 +46,10 @@ class PackagedData:
 def test_every_data_file_is_packaged() -> None:
     """A file that is missing here needs its line in `package_data`."""
     files = PackagedData.files()
-    assert {PurePosixPath("renovisor/insulation_price_growth.yaml"), PurePosixPath("postprocessing/report/hisim_logo.png")} < set(files)
+    assert {
+        PurePosixPath("renovisor/insulation_price_growth.yaml"),
+        PurePosixPath("postprocessing/energy_balance/figure/sankey_style.yaml"),
+    } < set(files)
     assert not PackagedData.missing(files, PackagedData.patterns())
 
 

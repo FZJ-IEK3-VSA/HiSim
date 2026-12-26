@@ -15,7 +15,6 @@ from hisim import log
 from hisim import loadtypes as lt
 from hisim.postprocessing.chartbase import AxisUnit, Chart, ChartFontsAndSize
 from hisim import utils
-from hisim.postprocessing.report_image_entries import ReportImageEntry
 from hisim.simulationparameters import FigureFormat
 
 mpl.rcParams["agg.path.chunksize"] = 10000
@@ -162,7 +161,7 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
 
     def plot(
         self, xdims: int, data_in_self_units: pd.Series, window_start: datetime.datetime
-    ) -> ReportImageEntry | None:
+    ) -> str | None:
         """Make a carpet plot: one column per day of the run, one row per timestep of the day.
 
         Each column starts at midnight, which the window contract of the simulation parameters
@@ -177,8 +176,8 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
             window_start: The first moment of the run, which names the days on the x axis.
 
         Returns:
-            ReportImageEntry or None -- None when the data cannot be reshaped
-            into entire days.
+            File path of the written image, or ``None`` when the data cannot be
+            reshaped into entire days.
         """
         log.trace("starting carpet plots")
         self.ensure_output_dir()
@@ -234,15 +233,7 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         log.trace("finished carpet plot: " + self.filepath)
         plt.savefig(self.filepath2)
         plt.close()
-        return ReportImageEntry(
-            category=None,
-            output_description=self.output_description,
-            component_output_folder_path=self.component_output_folder_path,
-            file_path=self.filepath2,
-            unit=self.units,
-            component_name=self.component_name,
-            output_type=self.output_type,
-        )
+        return self.filepath2
 
 
 class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
@@ -275,7 +266,7 @@ class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         )
 
     @utils.measure_memory_leak
-    def plot(self, data_in_self_units: pd.Series) -> ReportImageEntry:
+    def plot(self, data_in_self_units: pd.Series) -> str:
         """Make a line plot.
 
         Args:
@@ -284,6 +275,9 @@ class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
                 °C, kg/s). The unit is dynamic and may be rescaled during
                 plotting. The series index is a ``DatetimeIndex`` used as the
                 time axis.
+
+        Returns:
+            The path of the figure's file.
         """
 
         mpl.use("Agg")
@@ -324,15 +318,7 @@ class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         # hundreds-to-thousands of plots produced in a parametric study.
         del time_index
         gc.collect(2)
-        return ReportImageEntry(
-            category=None,
-            output_description=self.output_description,
-            component_output_folder_path=self.component_output_folder_path,
-            file_path=self.filepath2,
-            unit=self.units,
-            component_name=self.component_name,
-            output_type=self.output_type,
-        )
+        return self.filepath2
 
 
 class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
@@ -387,7 +373,7 @@ class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
             component_name: The component the output belongs to.
             units: The output's unit.
             directory_path: The result directory.
-            output_description: The output's description, for the report.
+            output_description: The output's description.
             figure_format: The image format.
             path_checker: Validates path lengths; the result path provider's check by default.
             aggregation: How the monthly values were formed (the output's declared aggregation);
@@ -426,7 +412,7 @@ class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         quantity = AxisUnit.QUANTITIES.get(self.declared_units, "Value")
         return f"{quantity}, {self.AGGREGATION_LABELS[self.aggregation]} [{shown_units}]"
 
-    def plot(self, data_in_self_units: pd.Series) -> ReportImageEntry:
+    def plot(self, data_in_self_units: pd.Series) -> str:
         """Plot the bar chart.
 
         Args:
@@ -435,7 +421,7 @@ class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
                 rescaled with an SI prefix while plotting.
 
         Returns:
-            The report entry of the written image.
+            The file path of the written image.
         """
         self.ensure_output_dir()
 
@@ -471,12 +457,4 @@ class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
 
         plt.savefig(self.filepath2)
         plt.close()
-        return ReportImageEntry(
-            category=None,
-            output_description=self.output_description,
-            component_output_folder_path=self.component_output_folder_path,
-            file_path=self.filepath2,
-            unit=self.units,
-            component_name=self.component_name,
-            output_type=self.output_type,
-        )
+        return self.filepath2

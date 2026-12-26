@@ -11,8 +11,8 @@ Working Principle
 
 After the :mod:`hisim.simulator` completes all timesteps, the postprocessing
 stage reads the collected output data and transforms it into charts, key
-performance indicators (KPIs), cost and emission summaries, CSV exports, and
-an optional PDF report.
+performance indicators (KPIs), cost and emission summaries, and CSV/Pickle
+exports.
 
 The entry point is :class:`~hisim.postprocessing.postprocessing_main.PostProcessor`. Its
 :meth:`~hisim.postprocessing.postprocessing_main.PostProcessor.run` method
@@ -45,17 +45,10 @@ subroutines:
   (:func:`~hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation.opex_calculation`,
   :func:`~hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation.capex_calculation`,
   :class:`~hisim.postprocessing.cost_and_emission_computation.capex_computation.CapexComputationHelperFunctions`)
-  and written into the report.
+  and written to CSV.
 
 * **CSV / Pickle export** — raw time-series data is written to disk for
   further analysis outside HiSim.
-
-* **PDF report** — the :mod:`hisim.postprocessing.reportgenerator` module
-  (:class:`~hisim.postprocessing.reportgenerator.ReportGenerator`) assembles
-  all charts and KPI tables into a structured report using ReportLab.
-  Figure metadata is carried by
-  :class:`~hisim.postprocessing.report_image_entries.ReportImageEntry` and
-  :class:`~hisim.postprocessing.report_image_entries.SystemChartEntry`.
 
 Data flows through the
 :class:`~hisim.postprocessing.postprocessing_datatransfer.PostProcessingDataTransfer`
@@ -85,15 +78,6 @@ Sub-packages and Modules
 
 * :mod:`hisim.postprocessing.system_chart` — component network/flow diagram
   generation via :class:`~hisim.postprocessing.system_chart.SystemChart`.
-
-* :mod:`hisim.postprocessing.report_image_entries` — data containers
-  :class:`~hisim.postprocessing.report_image_entries.ReportImageEntry` and
-  :class:`~hisim.postprocessing.report_image_entries.SystemChartEntry` used
-  to describe figures embedded in the PDF report.
-
-* :mod:`hisim.postprocessing.reportgenerator` —
-  :class:`~hisim.postprocessing.reportgenerator.ReportGenerator` builds the
-  final PDF report with table of contents, charts, and KPI tables.
 
 * :mod:`hisim.postprocessing.kpi_computation` — sub-package containing
   :mod:`hisim.postprocessing.kpi_computation.compute_kpis`

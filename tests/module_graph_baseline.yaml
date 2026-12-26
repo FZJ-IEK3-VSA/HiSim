@@ -226,7 +226,6 @@ imports:
 - {importer: "hisim.postprocessing.postprocessing_datatransfer", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_datatransfer", imported: "hisim.component_wrapper", name: "ComponentWrapper", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_datatransfer", imported: "hisim.setup_rules.kinds", name: "SetupKind", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.components.weather", name: "Weather", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.setup_rules.registry", name: "SetupRuleRegistry", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.setup_rules.results", name: "EnergyBalanceError", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
@@ -312,5 +311,4 @@ string_imports:
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.charts", name: "*", count: 3, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation", name: "*", count: 2, bead: "hisim-legacy-cost-cutover-7300"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.kpi_computation.compute_kpis", name: "*", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.reportgenerator", name: "*", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.system_chart", name: "*", count: 1, bead: "hisim-seam-run-record-8c2e"}

@@ -2,14 +2,15 @@
 
 An output declares how its time steps are combined into monthly values and a run total
 (:class:`hisim.loadtypes.OutputAggregation`); one that declares nothing follows its unit, as all
-outputs did before. Outputs declared ``NONE`` and outputs constant over the run get no charts, and the report
-lists each of them once, with the reason (:class:`hisim.postprocessing.chart_selection.ChartSelection`).
+outputs did before. Outputs declared ``NONE`` and outputs constant over the run get no charts
+(:class:`hisim.postprocessing.chart_selection.ChartSelection`).
 The resampling itself is tested in ``test_simulator_get_std_results.py``, the bar chart's axis
 label in ``test_charts.py``.
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any, List
 
@@ -23,6 +24,7 @@ from hisim.config import ComponentID
 from hisim.postprocessing import chart_singleday, charts
 from hisim.postprocessing.chart_selection import ChartSelection, OutputWithoutCharts
 from hisim.postprocessing.postprocessing_main import PostProcessor
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
 pytestmark: pytest.MarkDecorator = pytest.mark.base
@@ -108,7 +110,28 @@ def test_constant_outputs_and_outputs_without_aggregate_are_not_charted() -> Non
         OutputWithoutCharts("Comp", "MinimumPower", "W", -10000.0),
         OutputWithoutCharts("Comp", "Mode", "-", None),
     ]
-    assert [output.field_name for output in selection.constant_outputs] == ["MinimumPower"]
+    assert selection.note_on_the_rest() == "No charts for 2 outputs: Comp.MinimumPower (constant at -10000 W), Comp.Mode (no aggregate declared)"
+
+
+@pytest.mark.parametrize(
+    "option, days, steps, draws",
+    [
+        (PostProcessingOptions.PLOT_LINE, 1, 24, True),
+        (PostProcessingOptions.PLOT_CARPET, 1, 24, True),
+        (PostProcessingOptions.PLOT_SINGLE_DAYS, 1, 24, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 365, 8760, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 1, 24, False),
+        (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 1440, True),
+        (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 24, False),
+        (PostProcessingOptions.MAKE_NETWORK_CHARTS, 1, 24, False),
+    ],
+)
+def test_a_run_too_short_for_its_charts_draws_no_outputs(option: PostProcessingOptions, days: int, steps: int, draws: bool) -> None:
+    """Catches a log line that names some outputs without charts for a run in which no output gets one."""
+    ppdt: Any = SimpleNamespace(
+        post_processing_options=[option], simulation_parameters=SimpleNamespace(duration=timedelta(days=days)), results=range(steps)
+    )
+    assert PostProcessor.draws_outputs(ppdt) is draws
 
 
 def test_a_constant_output_declared_none_is_listed_as_constant() -> None:
@@ -120,19 +143,6 @@ def test_a_constant_output_declared_none_is_listed_as_constant() -> None:
 
     assert selection.outputs_without_charts == [OutputWithoutCharts("Comp", "Mode", "-", 0.0)]
     assert selection.outputs_without_charts[0].reason() == "constant at 0"
-
-
-def test_the_table_of_outputs_without_charts_names_the_reason_of_each() -> None:
-    """The report's table names component, output, unit and why the output has no charts."""
-    outputs, results = _selection_case()
-
-    table = ChartSelection.of_results(outputs, results).outputs_without_charts_table()
-
-    assert table == [
-        ["Component", "Output", "Unit", "Reason"],
-        ["Comp", "MinimumPower", "W", "constant at -10000"],
-        ["Comp", "Mode", "-", "no aggregate declared"],
-    ]
 
 
 def test_a_negative_zero_is_reported_as_zero() -> None:
@@ -151,7 +161,7 @@ class _RecordingChart:
         self.output = output
 
     def plot(self, **_kwargs: Any) -> str:
-        """Record the drawing and return a stand-in report entry."""
+        """Record the drawing and return a stand-in output path."""
         _RecordingChart.drawn.append(self.output)
         return self.output
 
@@ -184,71 +194,15 @@ def test_every_chart_kind_draws_only_the_charted_outputs(monkeypatch: pytest.Mon
     monkeypatch.setattr(charts, "Carpet", _RecordingChart)
     monkeypatch.setattr(chart_singleday, "ChartSingleDay", _RecordingChart)
     _RecordingChart.drawn = []
-    entries: List[Any] = []
     processor = PostProcessor()
 
-    processor.make_line_plots(ppdt, selection, report_image_entries=entries)  # type: ignore[arg-type]
-    processor.make_monthly_bar_charts(ppdt, selection, report_image_entries=entries)  # type: ignore[arg-type]
-    processor.make_carpet_plots(ppdt, selection, report_image_entries=entries)  # type: ignore[arg-type]
-    processor.make_single_day_plots(0, ppdt, selection, report_image_entries=entries)  # type: ignore[arg-type]
-    processor.make_special_one_day_debugging_plots(
-        ppdt, selection, report_image_entries=entries  # type: ignore[arg-type]
-    )
+    processor.make_line_plots(ppdt, selection)  # type: ignore[arg-type]
+    processor.make_monthly_bar_charts(ppdt, selection)  # type: ignore[arg-type]
+    processor.make_carpet_plots(ppdt, selection)  # type: ignore[arg-type]
+    processor.make_single_day_plots(0, ppdt, selection)  # type: ignore[arg-type]
+    processor.make_special_one_day_debugging_plots(ppdt, selection)  # type: ignore[arg-type]
 
     assert _RecordingChart.drawn == ["Comp # Power", "Comp # Missing"] * 5
-    assert entries == _RecordingChart.drawn
-
-
-class _RecordingReport:
-    """Stands in for the report generator and records what is written into it."""
-
-    def __init__(self) -> None:
-        """Start with an empty record."""
-        self.headings: List[Any] = []
-        self.tables: List[Any] = []
-        self.texts: List[Any] = []
-
-    def write_heading_with_style_heading_one(self, lines: List[str]) -> None:
-        """Record a chapter heading."""
-        self.headings.append(lines)
-
-    def write_tables_to_report(self, table: List[List[str]]) -> None:
-        """Record a table."""
-        self.tables.append(table)
-
-    def write_with_normal_alignment(self, lines: List[str]) -> None:
-        """Record a paragraph."""
-        self.texts.append(lines)
-
-    def page_break(self) -> None:
-        """Ignore the page break."""
-
-
-def test_the_report_lists_every_output_without_charts_once() -> None:
-    """One chapter names every constant output and every output without aggregate, each with its reason."""
-    outputs, results = _selection_case()
-    report = _RecordingReport()
-    processor = PostProcessor()
-    processor.chapter_counter = 7
-    selection = ChartSelection.of_results(outputs, results)
-
-    processor.write_outputs_without_charts_to_report(report, selection)  # type: ignore[arg-type]
-
-    assert report.headings == [["7. Outputs Without Charts"]]
-    assert report.tables == [selection.outputs_without_charts_table()]
-    assert "Constant over the run: 1. No aggregate declared: 1" in report.texts[0][0]
-
-
-def test_no_chapter_is_written_when_every_output_is_charted() -> None:
-    """A run in which every output gets charts gets no empty chapter."""
-    outputs = [_output("Power", lt.Units.WATT)]
-    report = _RecordingReport()
-
-    PostProcessor().write_outputs_without_charts_to_report(
-        report, ChartSelection.of_results(outputs, pd.DataFrame({"p": [1.0, 2.0]}))  # type: ignore[arg-type]
-    )
-
-    assert not report.headings and not report.tables
 
 
 def _aggregations(component: Any) -> dict[str, lt.OutputAggregation]:

@@ -63,9 +63,6 @@ setup(
             "economics/input_names.json",
             # The colours and layout of the energy balance's Sankey diagram:
             "postprocessing/energy_balance/figure/sankey_style.yaml",
-            # The two logos on the first page of the PDF report:
-            "postprocessing/report/*.jpg",
-            "postprocessing/report/*.png",
             # Vendored RenoVisor API contract, the one list of what the translator accepts
             # without acting on it, and the page of usage the image ships beside them:
             "renovisor/contract/*.yaml",

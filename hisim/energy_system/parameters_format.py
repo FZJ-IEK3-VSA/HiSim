@@ -182,17 +182,6 @@ class ParameterFileName:
             ),
         ),
         (
-            "report",
-            (
-                "GENERATE_PDF_REPORT",
-                "WRITE_COMPONENTS_TO_REPORT",
-                "WRITE_ALL_OUTPUTS_TO_REPORT",
-                "WRITE_NETWORK_CHARTS_TO_REPORT",
-                "INCLUDE_CONFIGS_IN_PDF_REPORT",
-                "INCLUDE_IMAGES_IN_PDF_REPORT",
-            ),
-        ),
-        (
             "export",
             (
                 "EXPORT_TO_CSV",

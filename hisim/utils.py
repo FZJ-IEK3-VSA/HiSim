@@ -36,7 +36,6 @@ def get_input_directory() -> str:
 # Retrieves hisim directory absolute path
 hisim_abs_path = os.path.dirname(os.path.abspath(inspect.getfile(inspect.currentframe())))  # type: ignore
 hisim_inputs = os.path.join(hisim_abs_path, "inputs")
-hisim_postprocessing_img = os.path.join(hisim_abs_path, "postprocessing", "report")  # noqa
 
 HISIMPATH: Dict[str, Any] = {
     "inputs": hisim_inputs,
@@ -120,7 +119,6 @@ HISIMPATH: Dict[str, Any] = {
         "data_raw",
         "VDI 4655",
     ),
-    "report": os.path.join(hisim_abs_path, "results", "report.pdf"),
     "advanced_battery": {
         "parameter": os.path.join(hisim_abs_path, "inputs", "advanced_battery", "parameter", "PerModPAR.xlsx"),
         "reference_case": os.path.join(

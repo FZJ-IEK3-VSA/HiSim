@@ -21,7 +21,7 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 | `2021_15min_kpis_costs_scenarios.simulation.yaml` | the whole of 2021 | 15 min | the same plus the resampled scenario-evaluation CSVs. The shape the building sizer runs |
 | `2021_minutely_plots.simulation.yaml` | the whole of 2021 | 1 min | the standard plots |
 | `2021_minutely_kpis_costs_export.simulation.yaml` | the whole of 2021 | 1 min | KPIs, costs, the result table and monthly sums. **A production run of one household** |
-| `2021_minutely_kpis_costs_lifecycle_plots_report_export.simulation.yaml` | the whole of 2021 | 1 min | everything: the above, the lifecycle cost engine with its report, every plot, the network charts and the PDF |
+| `2021_minutely_kpis_costs_lifecycle_plots_export.simulation.yaml` | the whole of 2021 | 1 min | nearly everything: the above, the lifecycle cost engine with its report, the standard plots and the network charts |
 
 A full year at one-minute resolution is 525 600 timesteps; budget hours rather than minutes for
 the last three, and start with the one-day pair to shake out an install.
@@ -83,7 +83,7 @@ and the file a run writes, so leave them out of the files in this directory.
   `two_weeks`, `one_month`, else a plain day count.
 - **resolution** — `minutely`, `5min`, `10min`, `15min`, `30min`, `hourly`, else the seconds.
 - **purpose** — every family the option set touches, in order: `kpis`, `costs`, `lifecycle`,
-  `plots`, `report`, `export`, `scenarios`. `plain` when a run asks for no post-processing.
+  `balance`, `plots`, `export`, `scenarios`. `plain` when a run asks for no post-processing.
 
 `tests/test_simulation_parameters_library.py` holds every file in this directory to it, so nobody adds the same run a
 second time under another name.

@@ -21,7 +21,7 @@ description: Air-to-water heat pump (hplib) with a parallel space-heating buffer
 parameters:
   thermal_power_in_watt:
     {type: float, unit: WATT, default: AUTO, range: {min: 1000, max: 40000},
-     description: Rated thermal output; AUTO is the building's heating load.}
+     description: Rated thermal output; AUTO is the building's heating load with the air/water design-point defrost margin.}
      # range: narrowed lower end to 1 kW (so 50 l/kW AUTO buffer stays >= 50 l), upper end 40 kW (D35)
   flow_temperature_in_celsius:
     {type: float, unit: CELSIUS, default: 52.0, range: {min: 12, max: 90},

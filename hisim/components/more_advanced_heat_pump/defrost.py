@@ -27,6 +27,7 @@ from typing import ClassVar, NamedTuple, Tuple
 from hisim import hydronics
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
+from hisim.config import Size, SizingLaw, law
 from hisim.subcomponents.base import Subcomponent
 
 
@@ -211,6 +212,16 @@ class AirSourceDefrost(Subcomponent):
     #: The melting point of ice, in °C: the temperature of the outdoor coil the reversed cycle heats, and the lowest
     #: temperature of the water circuit it draws from.
     ICE_MELTING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 0.0
+
+    #: Relative humidity of the EN 14511-2 A2 wet-bulb rating condition (2 °C dry bulb, 1 °C wet bulb -> 84 % RH),
+    #: in %, which is also the calibration point of :attr:`DEFROST_TIME_FRACTION_SCALE` and
+    #: :attr:`ICE_GROWTH_COEFFICIENT_IN_KILOGRAM_PER_JOULE` (``scripts/fit_heat_pump_defrost.py``). Used as the
+    #: design-point frosting humidity in :meth:`integrated_capacity_factor` (bead hisim-heat-pump-model-rework-fpqz.12).
+    DESIGN_RELATIVE_HUMIDITY_IN_PERCENT: ClassVar[float] = 84.0
+
+    #: Standard sea-level atmospheric pressure, in Pa (ISO 2533 / DIN EN 14511-2 standard atmosphere), used to
+    #: evaluate the design-point humidity ratio in :meth:`integrated_capacity_factor`.
+    STANDARD_ATMOSPHERIC_PRESSURE_IN_PASCAL: ClassVar[float] = 101325.0
 
     def __post_init__(self) -> None:
         """Refuse a non-finite or non-positive threshold or rated evaporator heat."""
@@ -741,6 +752,190 @@ class AirSourceDefrost(Subcomponent):
             duration_in_seconds=share * duration_in_seconds,
             events=0,
         )
+
+    @classmethod
+    def integrated_capacity_factor(
+        cls,
+        *,
+        outdoor_temperature_in_celsius: float,
+        flow_temperature_in_celsius: float,
+        relative_humidity_in_percent: float = DESIGN_RELATIVE_HUMIDITY_IN_PERCENT,
+        pressure_in_pascal: float = STANDARD_ATMOSPHERIC_PRESSURE_IN_PASCAL,
+    ) -> float:
+        """Return the steady-cycle net-to-gross full-load capacity fraction of an air/water heat pump, dimensionless.
+
+        Evaluates this frost-and-defrost model at full load at the given outdoor air state and condenser outlet
+        temperature. During the heating share ``1 - f`` of a frosting cycle the coil delivers ``phi * P_rated``
+        (with ``phi = average_frost_factor(dw)``); during the defrost share ``f`` the reverse cycle draws
+        ``q_defrost`` out of the water circuit. Because both the threshold ice mass and the rated evaporator heat
+        scale linearly with ``P_rated``, the net integrated capacity fraction
+        ``eta = (1 - f) * phi - f * (q_defrost / P_rated)`` is independent of machine size. Where frost cannot grow
+        (outdoor temperature at or above 5 °C, dry air, coil above dew point, or no evaporator heat drawn from the
+        air) it returns 1.0. For example, at -7 °C / W52 and 84 % RH (Aachen design point) it returns 0.9370; at
+        -3 °C / W45 and 84 % RH (Dublin design point) 0.9059; at 2 °C / W35 and 84 % RH (EN 14511 A2) 0.8465.
+
+        Args:
+            outdoor_temperature_in_celsius: Outdoor air temperature, in °C.
+            flow_temperature_in_celsius: Condenser outlet temperature, in °C.
+            relative_humidity_in_percent: Outdoor relative humidity, in %, from 0 to 100.
+            pressure_in_pascal: Station atmospheric pressure, in Pa, above 0.
+
+        Returns:
+            The steady-cycle integrated capacity-retention factor ``eta_defrost`` in (0, 1].
+
+        Raises:
+            ValueError: If any input is non-finite or out of range, or if the net capacity factor is not positive.
+        """
+        if not (math.isfinite(outdoor_temperature_in_celsius) and math.isfinite(flow_temperature_in_celsius)):
+            raise ValueError(
+                "Outdoor and flow temperatures must be finite numbers in °C, got "
+                f"{outdoor_temperature_in_celsius!r} °C and {flow_temperature_in_celsius!r} °C."
+            )
+        if not (math.isfinite(relative_humidity_in_percent) and math.isfinite(pressure_in_pascal)):
+            raise ValueError(
+                "Relative humidity and station pressure must be finite numbers, got "
+                f"{relative_humidity_in_percent!r} % and {pressure_in_pascal!r} Pa."
+            )
+        frost = cls.frost_conditions(
+            DefrostAir(
+                outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
+                relative_humidity_in_percent=relative_humidity_in_percent,
+                pressure_in_pascal=pressure_in_pascal,
+            )
+        )
+        difference_in_kg_per_kg = frost.humidity_ratio_difference_in_kg_per_kg
+        if difference_in_kg_per_kg == 0.0:
+            return 1.0
+        frost_factor = cls.average_frost_factor(difference_in_kg_per_kg)
+        cop = CarnotEfficiencyCop.cop(
+            HeatSourceType.AIR,
+            source_temperature_in_celsius=outdoor_temperature_in_celsius,
+            outlet_temperature_in_celsius=flow_temperature_in_celsius,
+        )
+        evaporator_heat_share = frost_factor - 1.0 / cop
+        if evaporator_heat_share <= 0.0:
+            return 1.0
+        evaporator_load_ratio = evaporator_heat_share / cls.RATED_EVAPORATOR_HEAT_SHARE_OF_THERMAL_POWER
+        defrost_fraction = cls.defrost_time_fraction(
+            humidity_ratio_difference_in_kg_per_kg=difference_in_kg_per_kg,
+            outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
+            evaporator_load_ratio=evaporator_load_ratio,
+        )
+        coil_heat_per_watt = cls.melt_heat_in_joule(
+            ice_mass_in_kilogram=cls.ICE_MASS_THRESHOLD_PER_RATED_THERMAL_POWER_IN_KILOGRAM_PER_WATT,
+            coil_temperature_in_celsius=frost.coil_temperature_in_celsius,
+        )
+        defrost_heat_per_watt, _ = cls.defrost_rates_in_watt(coil_heat_in_joule=coil_heat_per_watt)
+        eta = (1.0 - defrost_fraction) * frost_factor - defrost_fraction * defrost_heat_per_watt
+        if not (math.isfinite(eta) and eta > 0.0):
+            raise ValueError(
+                f"Integrated capacity factor must be positive and finite, got {eta!r} at "
+                f"{outdoor_temperature_in_celsius!r} °C / W{flow_temperature_in_celsius!r}."
+            )
+        return eta
+
+    @classmethod
+    def defrost_sizing_margin(
+        cls,
+        *,
+        group_id: int,
+        heating_reference_temperature_in_celsius: float,
+        flow_temperature_in_celsius: float,
+        relative_humidity_in_percent: float = DESIGN_RELATIVE_HUMIDITY_IN_PERCENT,
+        pressure_in_pascal: float = STANDARD_ATMOSPHERIC_PRESSURE_IN_PASCAL,
+    ) -> float:
+        """Return the design-point defrost sizing multiplier ``1 / eta_defrost``, dimensionless.
+
+        Only air/water machines (device groups 1 and 4, :attr:`HeatSourceType.AIR`) frost and defrost; brine/water
+        (groups 2 and 5) and water/water (groups 3 and 6) machines always return 1.0. For an air/water machine at a
+        design outdoor temperature at or above 5 °C (frost-free climate), the multiplier is also 1.0. Inside the frost
+        band it is strictly above 1.0 (e.g. 1.0673 at -7 °C / W52, 1.1039 at -3 °C / W45) so that sizing the rated
+        defrost-free capacity by this factor leaves the machine's net integrated design-point capacity equal to the
+        building's design heating load.
+
+        Args:
+            group_id: The heat pump's device group (1 to 6).
+            heating_reference_temperature_in_celsius: Outside design temperature, in °C.
+            flow_temperature_in_celsius: Rated condenser outlet temperature, in °C.
+            relative_humidity_in_percent: Design frosting relative humidity, in %.
+            pressure_in_pascal: Station atmospheric pressure, in Pa.
+
+        Returns:
+            The defrost sizing multiplier (>= 1.0).
+
+        Raises:
+            ValueError: If ``group_id`` is not 1 to 6 or the air/water integrated capacity inputs are invalid.
+        """
+        if CarnotEfficiencyCop.source_type_of(group_id) is not HeatSourceType.AIR:
+            return 1.0
+        return 1.0 / cls.integrated_capacity_factor(
+            outdoor_temperature_in_celsius=heating_reference_temperature_in_celsius,
+            flow_temperature_in_celsius=flow_temperature_in_celsius,
+            relative_humidity_in_percent=relative_humidity_in_percent,
+            pressure_in_pascal=pressure_in_pascal,
+        )
+
+    @classmethod
+    def sized_thermal_output_power_in_watt(
+        cls,
+        *,
+        heating_load_in_watt: float,
+        group_id: int,
+        heating_reference_temperature_in_celsius: float,
+        flow_temperature_in_celsius: float,
+    ) -> float:
+        """Return the rated thermal output power covering ``heating_load_in_watt`` under design-point defrosting, in W.
+
+        Applies :meth:`defrost_sizing_margin` to the building's design heating load: air/water units inside the frost
+        band are upsized by ``1 / eta_defrost`` so their net integrated capacity at the design point equals the design
+        load; brine/water, water/water and frost-free-climate units receive the building heating load unchanged.
+
+        Args:
+            heating_load_in_watt: Building design heating load, in W.
+            group_id: The heat pump's device group (1 to 6).
+            heating_reference_temperature_in_celsius: Outside design temperature, in °C.
+            flow_temperature_in_celsius: Rated condenser outlet temperature, in °C.
+
+        Returns:
+            The rated thermal output power, in W.
+
+        Raises:
+            ValueError: If ``heating_load_in_watt`` is not finite and positive, or the defrost inputs are invalid.
+        """
+        if not (math.isfinite(heating_load_in_watt) and heating_load_in_watt > 0.0):
+            raise ValueError(
+                f"A building heating load must be a finite power above 0 W, got {heating_load_in_watt!r} W."
+            )
+        return heating_load_in_watt * cls.defrost_sizing_margin(
+            group_id=group_id,
+            heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
+            flow_temperature_in_celsius=flow_temperature_in_celsius,
+        )
+
+    #: Provenance note attached to ``MoreAdvancedHeatPumpHPLibConfig.set_thermal_output_power_in_watt``.
+    THERMAL_OUTPUT_POWER_LAW_NOTE: ClassVar[str] = (
+        "building heating load divided by the air/water design-point defrost capacity-retention factor "
+        "(AirSourceDefrost.integrated_capacity_factor at EN 14511-2 A2 humidity 84 % RH and 101325 Pa); "
+        "1.0 for brine/water and water/water heat pumps or design temperatures >= 5 °C; "
+        "bead hisim-heat-pump-model-rework-fpqz.12"
+    )
+
+    #: Sizing law of ``MoreAdvancedHeatPumpHPLibConfig.set_thermal_output_power_in_watt``: building heating load
+    #: divided by the air/water design-point defrost capacity-retention factor (1.0 for liquid sources or >= 5 °C).
+    THERMAL_OUTPUT_POWER_LAW: ClassVar[SizingLaw] = law(
+        lambda ctx, own: AirSourceDefrost.sized_thermal_output_power_in_watt(
+            heating_load_in_watt=float(ctx.one("heating_load_in_watt")),
+            group_id=int(own.value_of("group_id")),
+            heating_reference_temperature_in_celsius=float(own.value_of("heating_reference_temperature_in_celsius")),
+            flow_temperature_in_celsius=float(own.value_of("flow_temperature_in_celsius")),
+        ),
+        reads=(Size.HEATING_LOAD_IN_WATT,),
+        fields=("group_id", "heating_reference_temperature_in_celsius", "flow_temperature_in_celsius"),
+        description=(
+            "building heating load (W) divided by the air/water design-point defrost capacity-retention factor "
+            "(1.0 for brine/water and water/water heat pumps or design temperatures at or above 5 °C)"
+        ),
+    )
 
 
 def operation_with_defrost(

@@ -24,7 +24,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
-from hisim.config import ComponentID, SizingContext, describe_config
+from hisim.config import ComponentID, SizingContext, concrete, describe_config
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.setup_rules.components import MandatoryInputConnected
 from hisim.contracts.setup_kind import SetupKind
@@ -689,9 +689,13 @@ class TestTheSizedFields:
     def test_the_preset_sizes_an_inverter_at_a_quarter_of_its_power_and_its_flow_from_it(self) -> None:
         """Catches a preset that keeps the old 1800 W and 0.333 kg/s instead of sizing both from the machine."""
         config = self.resolved()
+        rated_power_in_watt = float(concrete(config.set_thermal_output_power_in_watt))
         assert config.compressor_control == CompressorControl.INVERTER
-        assert config.minimum_thermal_output_power_in_watt == pytest.approx(1945.1875, rel=1e-12)
-        assert config.massflow_nominal_secondary_side_in_kg_per_s == pytest.approx(0.3722847, rel=1e-6)
+        assert rated_power_in_watt == pytest.approx(8304.0418, rel=1e-6)
+        assert config.minimum_thermal_output_power_in_watt == pytest.approx(0.25 * rated_power_in_watt, rel=1e-12)
+        assert config.massflow_nominal_secondary_side_in_kg_per_s == pytest.approx(
+            rated_power_in_watt / (4180.0 * 5.0), rel=1e-12
+        )
 
     def test_a_brine_water_machine_is_sized_on_off_at_its_whole_power(self) -> None:
         """A brine/water machine (group 2) has no modulation range: its minimum output is its rated 7780.75 W."""
@@ -705,7 +709,9 @@ class TestTheSizedFields:
         assert config.minimum_thermal_output_power_in_watt == 2500.0
         assert config.massflow_nominal_secondary_side_in_kg_per_s == 0.5
         on_off = self.resolved(compressor_control=CompressorControl.ON_OFF)
-        assert on_off.minimum_thermal_output_power_in_watt == pytest.approx(7780.75, rel=1e-12)
+        assert on_off.minimum_thermal_output_power_in_watt == pytest.approx(
+            float(concrete(on_off.set_thermal_output_power_in_watt)), rel=1e-12
+        )
 
     def test_the_compressor_control_does_not_change_the_capacity_law(self) -> None:
         """Catches a compressor control that raises the capacity to its minimum output, as the old library did.

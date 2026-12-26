@@ -26,6 +26,7 @@ import pytest
 import yaml
 
 from hisim.components.building.config import BuildingConfig
+from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.components.weather.config import WeatherConfig
 from hisim.config import (
     ComponentID,
@@ -419,7 +420,7 @@ def test_renovisor_anchor_every_sized_input_is_config_field_or_in_computed_facts
 
 @pytest.mark.base
 def test_renovisor_mockup_heat_pump_traces_back_to_building_u_values(tmp_path: Path) -> None:
-    """Follows ``heating-HeatPump`` (~11.4 kW) <- ``Building.heating_load_in_watt`` <- U-values & design temp."""
+    """Follows ``heating-HeatPump`` (~12.6 kW with defrost margin) <- ``Building.heating_load_in_watt`` <- U-values & design temp."""
     mockup = copy.deepcopy(ContractFiles.request_mockup())
     built = _build_renovisor_system(mockup, tmp_path, "mockup")
     audit_path, _wire_path = write_audit(built, str(tmp_path / "mockup_audit"))
@@ -432,9 +433,17 @@ def test_renovisor_mockup_heat_pump_traces_back_to_building_u_values(tmp_path: P
         for entry in audit_doc["components"]["heating-HeatPump"]["sized_fields"]
     }
     hp_power = hp_sized["set_thermal_output_power_in_watt"]
-    assert hp_power["value"] == pytest.approx(11438.84, rel=1e-3)
-    assert len(hp_power["inputs"]) == 1
-    assert hp_power["inputs"][0][0] == "Building.heating_load_in_watt"
+    expected_margin = AirSourceDefrost.defrost_sizing_margin(
+        group_id=1,
+        heating_reference_temperature_in_celsius=-3.0,
+        flow_temperature_in_celsius=45.0,
+    )
+    assert hp_power["value"] == pytest.approx(11438.84 * expected_margin, rel=1e-3)
+    hp_inputs = dict(hp_power["inputs"])
+    assert hp_inputs["Building.heating_load_in_watt"] == pytest.approx(11438.84, rel=1e-3)
+    assert hp_inputs["self.group_id"] == 1
+    assert hp_inputs["self.heating_reference_temperature_in_celsius"] == pytest.approx(-3.0)
+    assert hp_inputs["self.flow_temperature_in_celsius"] == pytest.approx(45.0)
 
     # Follow one step further through computed_facts to the building's U-values and design temperature.
     computed = audit_doc["computed_facts"]

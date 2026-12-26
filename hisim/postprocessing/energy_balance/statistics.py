@@ -1,10 +1,12 @@
-"""Flow-weighted statistics of the fluid loops of a finished run.
+"""Statistics of the fluid loops and of the tagged outputs of a finished run.
 
 One fluid loop has three result columns: its mass flow in kg/s and its supply and return temperatures in °C, one row
 per simulation step. The balance report states how many steps the loop carried water, the flow-weighted mean of both
 temperatures, the 99th percentile of the supply, the plain time average of the supply and the hours above the
-emitter's design supply. Every statistic is a pure function of those arrays, so a few steps pin it without a run.
-The functions return unrounded floats; the report writes them as it writes its other numbers.
+emitter's design supply (:class:`LoopStatistics`). An output a component tagged with a role, such as a generator's
+thermal power or a battery's state of charge, gives the statistics of that role (:class:`StateStatistics`). Every
+statistic is a pure function of those arrays, so a few steps pin it without a run. The functions return unrounded
+floats; the report writes them as it writes its other numbers.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ from typing import Any, ClassVar, Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+
+from hisim import loadtypes as lt
 
 
 class LoopStatistics:
@@ -283,21 +287,24 @@ class LoopStatistics:
 
 
 class StorageTemperatureThresholds:
-    """Temperature thresholds counted for tagged storage temperature outputs (§5.2)."""
+    """The two temperatures whose hours the report counts for every tagged storage, space-heating buffers included."""
 
-    #: Warm-water tap temperature below which a DHW cylinder cannot meet full tap temperature, °C.
+    #: The temperature below which a hot-water tank no longer serves a warm tap, in °C; an estimate.
     BELOW_IN_CELSIUS: ClassVar[float] = 40.0
-    #: Hygiene threshold (DVGW W 551), °C.
+    #: The temperature DVGW W 551 asks a large hot-water tank to hold against legionella, in °C.
     AT_OR_ABOVE_IN_CELSIUS: ClassVar[float] = 60.0
 
 
 class StateStatistics:
-    """Pure static functions deriving device, storage and site statistics from tagged result columns (§5.2)."""
+    """Computes the statistics of the outputs the components tagged with a :class:`~hisim.energy_port.StatisticTag`.
 
-    #: Thermal power above which a heat generator counts as running, in W.
+    One function per :class:`~hisim.loadtypes.StatisticRole`, each on one result column with one value per step. The
+    tag has checked the ratings, the capacity and the module area before, so the functions take them as finite and
+    above 0.
+    """
+
+    #: The thermal power above which a heat generator counts as running, in W.
     ACTIVE_THERMAL_POWER_THRESHOLD_IN_WATT: ClassVar[float] = 1.0
-    #: Seconds per hour, in s/h.
-    SECONDS_PER_HOUR: ClassVar[float] = 3600.0
     #: Watts per kilowatt, in W/kW.
     WATTS_PER_KILOWATT: ClassVar[float] = 1000.0
 
@@ -305,14 +312,23 @@ class StateStatistics:
     def coldest_day(
         outdoor_temperature_in_celsius: np.ndarray, index: Optional[pd.Index]
     ) -> Tuple[Optional[str], Optional[float]]:
-        """Return ``(YYYY-MM-DD, mean_celsius)`` of the calendar day with the lowest daily mean outdoor temperature."""
+        """Return the calendar day with the lowest daily mean outdoor temperature, and that mean in °C.
+
+        For example ``("2021-01-02", -6.0)``. The first of several equally cold days is returned.
+
+        Args:
+            outdoor_temperature_in_celsius: The outdoor temperature per step, in °C.
+            index: The time stamps of the steps.
+
+        Returns:
+            The day as YYYY-MM-DD and its mean, or two ``None`` without steps or without time stamps.
+        """
         values = np.asarray(outdoor_temperature_in_celsius, dtype=float)
-        if values.size == 0 or not isinstance(index, pd.DatetimeIndex) or len(index) != values.size:
+        if values.size == 0 or not isinstance(index, pd.DatetimeIndex):
             return None, None
-        series = pd.Series(values, index=index)
-        daily_means = series.groupby(index.normalize()).mean()
-        coldest_ts = daily_means.idxmin()
-        return str(pd.Timestamp(coldest_ts).strftime("%Y-%m-%d")), float(daily_means.loc[coldest_ts])
+        daily_means = pd.Series(values, index=index).groupby(index.normalize()).mean()
+        coldest = daily_means.idxmin()
+        return pd.Timestamp(coldest).strftime("%Y-%m-%d"), float(daily_means.loc[coldest])
 
     @staticmethod
     def thermal_output_power(
@@ -324,24 +340,36 @@ class StateStatistics:
         coldest_day: Optional[str] = None,
         coldest_day_mean_outdoor_in_celsius: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Return runtime, full-load hours, peak power and optional coldest-day peak for a thermal power output."""
-        values = np.asarray(power_in_watt, dtype=float)
-        hours_per_step = seconds_per_timestep / StateStatistics.SECONDS_PER_HOUR
-        active = values > StateStatistics.ACTIVE_THERMAL_POWER_THRESHOLD_IN_WATT
-        positive = np.maximum(values, 0.0)
+        """Return a heat generator's runtime, full-load hours and peak, and its peak on the coldest day.
+
+        The full-load hours are the heat divided by the rated power: 6 kWh of a 4 kW boiler are 1.5 h. Only heat
+        counts; a reversible heat pump's cooling is a negative power and is left out of all three.
+
+        Args:
+            power_in_watt: The generator's thermal power per step, in W; negative while it cools.
+            rated_in_watt: The generator's rated thermal power, in W.
+            seconds_per_timestep: The length of one step, in s.
+            index: The time stamps of the steps, for the peak on the coldest day.
+            coldest_day: The coldest day of the run as YYYY-MM-DD; left out, the entry has no peak on it.
+            coldest_day_mean_outdoor_in_celsius: The mean outdoor temperature of that day, in °C.
+
+        Returns:
+            The entry of the report.
+        """
+        heat_in_watt = np.maximum(np.asarray(power_in_watt, dtype=float), 0.0)
+        hours_per_step = seconds_per_timestep / LoopStatistics.SECONDS_PER_HOUR
         entry: Dict[str, Any] = {
-            "role": "thermal_output_power",
+            "role": lt.StatisticRole.THERMAL_OUTPUT_POWER.value,
             "rated_in_watt": float(rated_in_watt),
-            "runtime_hours": float(np.count_nonzero(active)) * hours_per_step,
-            "full_load_hours": float(np.sum(positive)) * hours_per_step / float(rated_in_watt),
-            "peak_in_watt": float(np.max(positive)) if positive.size > 0 else 0.0,
+            "runtime_hours": float(np.count_nonzero(heat_in_watt > StateStatistics.ACTIVE_THERMAL_POWER_THRESHOLD_IN_WATT)) * hours_per_step,
+            "full_load_hours": float(np.sum(heat_in_watt)) * hours_per_step / float(rated_in_watt),
+            "peak_in_watt": float(np.max(heat_in_watt)) if heat_in_watt.size > 0 else 0.0,
         }
-        if coldest_day is not None and isinstance(index, pd.DatetimeIndex) and len(index) == values.size:
-            day_mask = index.strftime("%Y-%m-%d") == coldest_day
-            if np.any(day_mask):
-                entry["peak_on_coldest_day_in_watt"] = float(np.max(positive[day_mask]))
-                entry["coldest_day"] = coldest_day
-                entry["coldest_day_mean_outdoor_in_celsius"] = coldest_day_mean_outdoor_in_celsius
+        if coldest_day is not None and isinstance(index, pd.DatetimeIndex):
+            is_coldest_day = index.normalize() == pd.Timestamp(coldest_day, tz=index.tz)
+            entry["peak_on_coldest_day_in_watt"] = float(np.max(heat_in_watt[is_coldest_day]))
+            entry["coldest_day"] = coldest_day
+            entry["coldest_day_mean_outdoor_in_celsius"] = coldest_day_mean_outdoor_in_celsius
         return entry
 
     @staticmethod
@@ -353,88 +381,151 @@ class StateStatistics:
         module_area_in_square_metre: Optional[float] = None,
         solar_consumption_in_kilowatt_hour: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Return energy, specific yield, peak power and optional irradiation/performance ratio for AC output."""
+        """Return a generator's electricity, its yield per rated kW and its peak, and a PV array's performance ratio.
+
+        The performance ratio is the yield in kWh/kW over the irradiation on the modules in kWh/m²: 0.8 kWh/kW at
+        1.0 kWh/m² are 0.8.
+
+        Args:
+            power_in_watt: The AC power per step, in W.
+            rated_in_watt: The rated power, in W; the peak power of a PV array.
+            seconds_per_timestep: The length of one step, in s.
+            module_area_in_square_metre: The area of a PV array's modules, in m²; left out for another generator.
+            solar_consumption_in_kilowatt_hour: The solar energy on those modules over the run, in kWh.
+
+        Returns:
+            The entry of the report. With a module area it states the irradiation and the performance ratio, which are
+            ``None`` when the component books no solar energy; the ratio also when no sun shone.
+        """
         values = np.asarray(power_in_watt, dtype=float)
-        hours_per_step = seconds_per_timestep / StateStatistics.SECONDS_PER_HOUR
-        energy_kwh = float(np.sum(values)) * hours_per_step / StateStatistics.WATTS_PER_KILOWATT
-        rated_kw = float(rated_in_watt) / StateStatistics.WATTS_PER_KILOWATT
-        specific_yield = energy_kwh / rated_kw
+        hours_per_step = seconds_per_timestep / LoopStatistics.SECONDS_PER_HOUR
+        energy_in_kilowatt_hour = float(np.sum(values)) * hours_per_step / StateStatistics.WATTS_PER_KILOWATT
+        specific_yield = energy_in_kilowatt_hour / (float(rated_in_watt) / StateStatistics.WATTS_PER_KILOWATT)
         entry: Dict[str, Any] = {
-            "role": "electric_output_power",
+            "role": lt.StatisticRole.ELECTRIC_OUTPUT_POWER.value,
             "rated_in_watt": float(rated_in_watt),
-            "energy_in_kilowatt_hour": energy_kwh,
+            "energy_in_kilowatt_hour": energy_in_kilowatt_hour,
             "specific_yield_in_kilowatt_hour_per_kilowatt": specific_yield,
             "peak_in_watt": float(np.max(values)) if values.size > 0 else 0.0,
         }
         if module_area_in_square_metre is not None:
+            irradiation = None if solar_consumption_in_kilowatt_hour is None else solar_consumption_in_kilowatt_hour / module_area_in_square_metre
             entry["module_area_in_square_metre"] = float(module_area_in_square_metre)
-            if solar_consumption_in_kilowatt_hour is not None:
-                irradiation = float(solar_consumption_in_kilowatt_hour) / float(module_area_in_square_metre)
-                entry["irradiation_on_modules_in_kilowatt_hour_per_square_metre"] = irradiation
-                entry["performance_ratio"] = specific_yield / irradiation if irradiation > 0.0 else None
+            entry["irradiation_on_modules_in_kilowatt_hour_per_square_metre"] = irradiation
+            entry["performance_ratio"] = specific_yield / irradiation if irradiation else None
         return entry
 
     @staticmethod
     def start_counter(counter: np.ndarray) -> Dict[str, Any]:
-        """Return the net number of starts over the run from a cumulative counter."""
+        """Return the starts in the run from a counter that grows by one per start: 2, 3, 7 hold five.
+
+        A start in the first step has no step before it and is not counted.
+
+        Args:
+            counter: The published counter per step.
+
+        Returns:
+            The entry of the report.
+        """
         values = np.asarray(counter, dtype=float)
         starts = float(values[-1] - values[0]) if values.size > 0 else 0.0
-        return {"role": "start_counter", "starts": starts}
+        return {"role": lt.StatisticRole.START_COUNTER.value, "starts": starts}
 
     @staticmethod
     def storage_temperature(temperature_in_celsius: np.ndarray, *, seconds_per_timestep: float) -> Dict[str, Any]:
-        """Return min, max, hours below 40 °C and hours at or above 60 °C for a storage temperature series."""
+        """Return a storage's lowest and highest temperature and its hours below 40 °C and at or above 60 °C.
+
+        The two counts judge a hot-water tank. A space-heating buffer has them as well, where they are no fault: a
+        buffer at 35 °C is below 40 °C all year.
+
+        Args:
+            temperature_in_celsius: The storage's temperature per step, in °C.
+            seconds_per_timestep: The length of one step, in s.
+
+        Returns:
+            The entry of the report.
+        """
         values = np.asarray(temperature_in_celsius, dtype=float)
-        hours_per_step = seconds_per_timestep / StateStatistics.SECONDS_PER_HOUR
+        hours_per_step = seconds_per_timestep / LoopStatistics.SECONDS_PER_HOUR
+        steps_below = np.count_nonzero(values < StorageTemperatureThresholds.BELOW_IN_CELSIUS)
+        steps_at_or_above = np.count_nonzero(values >= StorageTemperatureThresholds.AT_OR_ABOVE_IN_CELSIUS)
         return {
-            "role": "storage_temperature",
+            "role": lt.StatisticRole.STORAGE_TEMPERATURE.value,
             "min_in_celsius": float(np.min(values)) if values.size > 0 else None,
             "max_in_celsius": float(np.max(values)) if values.size > 0 else None,
-            "hours_below_40_celsius": float(np.count_nonzero(values < StorageTemperatureThresholds.BELOW_IN_CELSIUS))
-            * hours_per_step,
-            "hours_at_or_above_60_celsius": float(
-                np.count_nonzero(values >= StorageTemperatureThresholds.AT_OR_ABOVE_IN_CELSIUS)
-            )
-            * hours_per_step,
+            "hours_below_40_celsius": float(steps_below) * hours_per_step,
+            "hours_at_or_above_60_celsius": float(steps_at_or_above) * hours_per_step,
         }
 
     @staticmethod
     def state_of_charge(soc: np.ndarray, *, capacity_in_kilowatt_hour: float) -> Dict[str, Any]:
-        """Return mean state of charge and equivalent full cycles (sum of positive SOC increments)."""
+        """Return a battery's mean state of charge and its equivalent full cycles, the sum of all rises of its charge.
+
+        For example, 0.2, 0.6, 0.3, 0.8 rise by 0.4 and 0.5, so 0.9 cycles. The rise within the first step is not
+        seen, since the column holds the charge at the end of each step.
+
+        Args:
+            soc: The state of charge at the end of each step, between 0 and 1.
+            capacity_in_kilowatt_hour: The capacity the state of charge is a share of, in kWh.
+
+        Returns:
+            The entry of the report.
+        """
         values = np.asarray(soc, dtype=float)
-        cycles = float(np.sum(np.maximum(np.diff(values), 0.0))) if values.size > 1 else 0.0
         return {
-            "role": "state_of_charge",
+            "role": lt.StatisticRole.STATE_OF_CHARGE.value,
             "capacity_in_kilowatt_hour": float(capacity_in_kilowatt_hour),
             "mean_state_of_charge": float(np.mean(values)) if values.size > 0 else None,
-            "equivalent_full_cycles": cycles,
+            "equivalent_full_cycles": float(np.sum(np.maximum(np.diff(values), 0.0))),
         }
 
     @staticmethod
     def indoor_air_temperature(temperature_in_celsius: np.ndarray) -> Dict[str, Any]:
-        """Return minimum and maximum indoor air temperature over the run, in °C."""
+        """Return the lowest and the highest indoor air temperature of the run, in °C.
+
+        Args:
+            temperature_in_celsius: The indoor air temperature per step, in °C.
+
+        Returns:
+            The entry of the report.
+        """
         values = np.asarray(temperature_in_celsius, dtype=float)
         return {
-            "role": "indoor_air_temperature",
+            "role": lt.StatisticRole.INDOOR_AIR_TEMPERATURE.value,
             "min_in_celsius": float(np.min(values)) if values.size > 0 else None,
             "max_in_celsius": float(np.max(values)) if values.size > 0 else None,
         }
 
     @staticmethod
     def outdoor_air_temperature(temperature_in_celsius: np.ndarray, *, index: Optional[pd.Index] = None) -> Dict[str, Any]:
-        """Return the coldest calendar day and its daily mean outdoor air temperature."""
-        day, mean_c = StateStatistics.coldest_day(temperature_in_celsius, index)
+        """Return the coldest day of the run and its mean outdoor temperature (:meth:`coldest_day`).
+
+        Args:
+            temperature_in_celsius: The outdoor temperature per step, in °C.
+            index: The time stamps of the steps.
+
+        Returns:
+            The entry of the report.
+        """
+        day, mean_in_celsius = StateStatistics.coldest_day(temperature_in_celsius, index)
         return {
-            "role": "outdoor_air_temperature",
+            "role": lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE.value,
             "coldest_day": day,
-            "coldest_day_mean_in_celsius": mean_c,
+            "coldest_day_mean_in_celsius": mean_in_celsius,
         }
 
     @staticmethod
-    def occupants(residents: np.ndarray) -> Dict[str, Any]:
-        """Return the time-mean number of residents."""
-        values = np.asarray(residents, dtype=float)
+    def occupants(people_at_home: np.ndarray) -> Dict[str, Any]:
+        """Return the mean number of people at home over the run, which is lower than the size of the household.
+
+        Args:
+            people_at_home: The number of people at home per step.
+
+        Returns:
+            The entry of the report.
+        """
+        values = np.asarray(people_at_home, dtype=float)
         return {
-            "role": "occupants",
+            "role": lt.StatisticRole.OCCUPANTS.value,
             "mean_occupants": float(np.mean(values)) if values.size > 0 else None,
         }

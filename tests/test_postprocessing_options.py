@@ -171,7 +171,7 @@ def test_make_network_charts_alone_draws_the_chart_with_results() -> None:
     """MAKE_NETWORK_CHARTS alone gives all four charts: the simulator computes the sums and means over the run.
 
     The fourth chart labels each connection with its output's sum or mean over the run. Those were
-    computed only with a monthly or scenario-evaluation option, so a run with the network charts alone
+    computed only with a monthly option, so a run with the network charts alone
     left the chart out. Only the totals are computed for it, not the resampled monthly, daily and hourly
     frames.
     """
@@ -386,21 +386,6 @@ def test_postprocessing_option_provide_detailed_iteration_logging() -> None:
 def test_postprocessing_option_compute_kpis(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
     """Test that PostProcessingOptions.COMPUTE_KPIS computes key performance indicators and logs them."""
     postprocessing_option_framework.run(PostProcessingOptions.COMPUTE_KPIS, expected_files=["hisim_simulation.log"])
-
-
-def test_postprocessing_option_prepare_outputs_for_scenario_evaluation(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION produces hourly/daily/monthly/yearly result CSVs and config JSONs."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION,
-        expected_files=[
-            "result_data_for_scenario_evaluation/hourly_*_days.csv",
-            "result_data_for_scenario_evaluation/daily_*_days.csv",
-            "result_data_for_scenario_evaluation/monthly_*_days.csv",
-            "result_data_for_scenario_evaluation/yearly_*_days.csv",
-        ],
-    )
 
 
 def test_postprocessing_option_write_kpis_to_json(

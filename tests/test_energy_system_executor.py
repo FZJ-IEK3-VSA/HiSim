@@ -162,16 +162,10 @@ def test_a_declarative_run_carries_the_file_name_and_description_as_run_metadata
 ) -> None:
     """Catches a declarative run losing the name its own file gives it.
 
-    The scenario name is what post-processing writes into the pyam "scenario" column and into
-    ``scenario.json``, and the description is what lands beside it. A Python setup has to
-    assemble both by hand — the twelve building-sizer setups write the scenario name, the
-    Python entry point the description — so before the run metadata left the process-global
-    singleton a declarative run was anonymous. The file states both, so the executor reads
-    them off it.
-
-    Both values are the file's own, written out here rather than compared with the model the
-    executor read them from: an assertion against ``model.description`` would hold no matter
-    what the reader put there, including nothing.
+    The executor copies the file's ``name`` onto ``simulator.scenario_name`` and its
+    ``description`` onto ``simulator.description``. Both values are the file's own, written out
+    here rather than compared with the model the executor read them from: an assertion against
+    ``model.description`` would hold no matter what the reader put there, including nothing.
     """
     built = build_energy_system(Fixtures.MINIMAL, Fixtures.parameters(tmp_path))
 
@@ -232,9 +226,8 @@ def test_a_variant_selection_is_part_of_the_name_the_run_publishes() -> None:
     """Catches two selections of one file publishing under one scenario name.
 
     A file with variants describes a family of systems, and a variant is the decision that picks one
-    of them. Naming the run after the file alone would file the battery household and the
-    directly metered one under the same scenario, where a scenario evaluation sums them into
-    one row — silently, because both runs succeed.
+    of them. Naming the run after the file alone would give the battery household and the directly
+    metered one the same scenario name.
     """
     model = parse_energy_system(Fixtures.WITH_VARIANT_YAML)
     expanded, expansion = expand_groups(model)

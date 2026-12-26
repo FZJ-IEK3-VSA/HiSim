@@ -190,12 +190,6 @@ class ParameterFileName:
                 "EXPORT_RESULTS_IN_ONE_FILE",
             ),
         ),
-        (
-            "scenarios",
-            (
-                "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION",
-            ),
-        ),
     )
 
     #: Word for a run that asks for no post-processing at all.

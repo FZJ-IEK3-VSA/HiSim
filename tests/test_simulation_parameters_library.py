@@ -103,6 +103,10 @@ def test_a_library_file_loads_and_names_only_live_options(path: Path) -> None:
         ("WRITE_COMPONENT_CONFIGS_TO_JSON", "Every run writes realized.energy_system.yaml; delete the option."),
         ("WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON", "Every run writes realized.energy_system.yaml; delete the option."),
         ("WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER", "Delete the option, and use WRITE_KPIS_TO_JSON for the KPIs of the run."),
+        (
+            "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION",
+            "Delete the option, and use WRITE_KPIS_TO_JSON or EXPORT_TO_CSV for the results of the run.",
+        ),
     ],
 )
 def test_a_file_that_names_a_removed_option_is_told_what_became_of_it(name: str, advice: str, tmp_path: Path) -> None:
@@ -172,7 +176,7 @@ def test_the_library_covers_the_run_shapes_the_repository_talks_about() -> None:
 
     assert "one_day_15min_export.simulation.yaml" in names
     assert "one_week_minutely_kpis.simulation.yaml" in names
-    assert "2021_15min_kpis_scenarios.simulation.yaml" in names
+    assert "2021_15min_kpis.simulation.yaml" in names
     assert "2021_minutely_kpis_export.simulation.yaml" in names
 
 
@@ -180,7 +184,7 @@ def test_the_library_covers_the_run_shapes_the_repository_talks_about() -> None:
 def test_retired_post_processing_option_numbers_are_never_reused() -> None:
     """Catches a new option with the number of a removed one, which would give an old option set another meaning."""
     live_numbers = {int(option) for option in PostProcessingOptions}
-    removed_numbers = {9, 10, 11, 12, 14, 15, 17, 18, 21, 22, 25}
+    removed_numbers = {9, 10, 11, 12, 14, 15, 17, 18, 20, 21, 22, 25}
     assert live_numbers.isdisjoint(removed_numbers)
 
 

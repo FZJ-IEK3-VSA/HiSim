@@ -60,8 +60,8 @@ class PostProcessingDataTransfer:
             kpi_collection_dict: Optional dictionary of KPI name to KPI value mappings.
                 Defaults to an empty dict if not provided.
             scenario_name: Name of the scenario this run represents, as the simulator
-                carries it. Post-processing writes it into the pyam "scenario" column.
-                Empty when the run was not named.
+                carries it. No post-processing artifact reads it since the pyam
+                scenario-evaluation export retired. Empty when the run was not named.
             description: One-line description of the run, as the simulator carries it.
                 Empty when the run has no description.
             setup_kind: What the simulated system is, as the setup declared it.

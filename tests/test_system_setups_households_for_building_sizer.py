@@ -46,8 +46,7 @@ ENERGY_SYSTEMS_DIR: Path = Path(__file__).resolve().parents[1] / "energy_systems
 def _make_building_sizer_simulation_parameters(result_directory: str) -> SimulationParameters:
     """Build one-day simulation parameters with the building-sizer post-processing options.
 
-    The option set matches what the building sizer expects: scenario-evaluation
-    outputs, OpEx/CapEx/KPI computation and writing the KPIs to JSON. Results are
+    The option set computes KPIs and writes them to JSON. Results are
     written to ``result_directory`` so each test can verify its own artefacts in
     isolation.
     """
@@ -55,9 +54,6 @@ def _make_building_sizer_simulation_parameters(result_directory: str) -> Simulat
         year=2024, seconds_per_timestep=60 * 15
     )
     my_simulation_parameters.result_directory = result_directory
-    my_simulation_parameters.post_processing_options.append(
-        PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION
-    )
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_KPIS)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON)
     return my_simulation_parameters

@@ -358,10 +358,6 @@ class SystemRecords:
             note="the HTW Berlin definitions are a prosumer household's, noted",
         ),
         RuleRecord(
-            rule_id="run.scenario_kpis_read_bui1", nature=RuleNature.RESIDENTIAL, when="post-processing", enforcement="E (KeyError)",
-            checks="write_kpis_in_dict reads the default building label", lives="PostProcessor.write_kpis_in_dict", note="R-shaped (one house); a district bead",
-        ),
-        RuleRecord(
             rule_id="run.economics", nature=RuleNature.RESIDENTIAL, when="post-processing", enforcement="E",
             checks=(
                 "DeviceEnergySpecs rows for every electricity publisher; useful-heat sources are Building.TheoreticalHeatingEnergyDemand and "

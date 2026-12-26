@@ -577,13 +577,12 @@ class EnergySystemExecutor:
         order decides the order of the global output list and therefore the column order of a result frame,
         so it is preserved exactly.
 
-        The file carries the metadata of the run: its ``name`` becomes the scenario name, which post-processing writes into
-        the pyam "scenario" column, its ``description`` the description of the run, and its ``setup_kind`` the simulator's.
+        The file carries the metadata of the run: its ``name`` becomes the run's scenario name,
+        its ``description`` the description of the run, and its ``setup_kind`` the simulator's.
 
         A grouped file describes more than one system, so its name alone does not identify the
-        run: the same file run twice with a different ``variants.<v>.selected`` would otherwise
-        produce two physically different runs under one scenario, which a scenario evaluation
-        would merge. The selection therefore joins the name — see :meth:`scenario_name_of`.
+        run: the same file run twice with a different ``variants.<v>.selected`` produces two
+        physically different runs. The selection therefore joins the name — see :meth:`scenario_name_of`.
 
         Args:
             model: The expanded energy system, for its name and description.
@@ -613,8 +612,7 @@ class EnergySystemExecutor:
         """Names the run: the file's own name, and the option every variant selected.
 
         A variant is a decision the file leaves open, so two runs of one grouped file can be
-        two different households. The name has to say which one ran, or a scenario evaluation
-        sums the heat pump and the gas boiler into one row. The selections are written the way
+        two different households. The name says which one ran. The selections are written the way
         a reader would name them — ``Household gas + solar [collector=large]``, and
         ``[a=x, b=y]`` when a file decides more than one thing — in the file's own order, so
         that re-running the same selection reproduces the same name exactly.

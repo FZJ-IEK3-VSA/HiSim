@@ -125,14 +125,13 @@ class Simulator:
         self.setup_function = setup_function
         self.module_filename = module_filename
         self.module_directory = module_directory
-        #: Name of the scenario this run represents, carried into post-processing as the
-        #: pyam "scenario" column. A Python setup
-        #: function sets it on the simulator it is handed (the building-sizer setups write
-        #: their scenario hash string here); a declarative run gets the energy-system file's
-        #: own ``name``, followed by the option each variant selected when the file has any.
-        #: Left empty here, and only here: a run nobody named is named after its module file
-        #: by :meth:`prepare_post_processing`, so that no run reaches a scenario evaluation
-        #: anonymous and two unnamed runs never merge into one nameless row.
+        #: Name of the scenario this run represents. A Python setup
+        #: function sets it on the simulator it is handed; a declarative run gets the
+        #: energy-system file's own ``name``, followed by the option each variant selected
+        #: when the file has any. Left empty here, and only here: a run nobody named is
+        #: named after its module file by :meth:`prepare_post_processing`. Nothing in
+        #: post-processing reads it since the pyam scenario-evaluation export retired
+        #: (``hisim-declarative-systems-b3b.14``); it is carried, not consumed.
         self.scenario_name: str = ""
         #: One-line description of the run. The Python entry point takes it from the first
         #: line of the setup file — a docstring or a comment, triple quotes stripped — a
@@ -880,7 +879,7 @@ class Simulator:
 
         Builds a pandas DataFrame from simulation outputs, assigns a datetime index from the
         simulation's start date and timestep size, one entry per row, and optionally computes monthly, daily,
-        hourly, and cumulative aggregations: all four for the monthly and scenario-evaluation
+        hourly, and cumulative aggregations: all four for the monthly
         options, only the cumulative one (the sums and means over the run) for
         ``MAKE_NETWORK_CHARTS``. Returns a PostProcessingDataTransfer object containing all
         results and metadata.
@@ -916,7 +915,6 @@ class Simulator:
 
         if (
                 postprocessingoptions.PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS in self._simulation_parameters.post_processing_options or
-                postprocessingoptions.PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION in self._simulation_parameters.post_processing_options or
                 postprocessingoptions.PostProcessingOptions.EXPORT_MONTHLY_RESULTS in self._simulation_parameters.post_processing_options
         ):
             log.information("Preparing std results for post processing")
@@ -941,8 +939,7 @@ class Simulator:
             else:
                 results_merged_cumulative = None
 
-        # A run nobody named is named after the module it ran: an empty scenario column is a
-        # row no scenario evaluation can tell apart from the next unnamed run's.
+        # A run nobody named is named after the module it ran.
         scenario_name = self.scenario_name or self.module_filename
         run_record = self.freeze_post_processing_input(
             results=self.results_data_frame,

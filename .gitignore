@@ -146,7 +146,6 @@ dmypy.json
 # leftover caches of HiSim versions that still wrote under the inputs; never commit them
 hisim/inputs/cache
 energy_systems/results
-hisim/postprocessing/scenario_evaluation/*.json
 
 results/Results
 hisim/results

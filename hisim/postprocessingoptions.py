@@ -37,6 +37,10 @@ class RemovedPostProcessingOptions:
         "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER": (
             "the building-sizer program that read its file is gone. Delete the option, and use WRITE_KPIS_TO_JSON for the KPIs of the run"
         ),
+        "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION": (
+            "the scenario-evaluation reader is gone and nothing reads its CSVs. Delete the option, "
+            "and use WRITE_KPIS_TO_JSON or EXPORT_TO_CSV for the results of the run"
+        ),
     }
 
 
@@ -46,7 +50,7 @@ class PostProcessingOptions(IntEnum):
     """Enum class for enabling / disabling parts of the post processing.
 
     The numbers are the wire form: a stored option set names them, so a number is never reused
-    for a different option. 9, 10, 11, 12, 14, 15, 17, 18, 21, 22 and 25 are therefore gaps rather than free numbers --
+    for a different option. 9, 10, 11, 12, 14, 15, 17, 18, 20, 21, 22 and 25 are therefore gaps rather than free numbers --
     they were options of the PDF report, of the old cost calculation, or options whose files nobody reads any more (:class:`RemovedPostProcessingOptions`). A new
     option takes the next number after the highest, so an old option set can never come back meaning something else.
     """
@@ -62,7 +66,6 @@ class PostProcessingOptions(IntEnum):
     PLOT_SPECIAL_TESTING_SINGLE_DAY = 13
     PROVIDE_DETAILED_ITERATION_LOGGING = 16
     COMPUTE_KPIS = 19
-    PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION = 20
     WRITE_KPIS_TO_JSON = 23
     EXPORT_TO_PKL = 24
     EXPORT_MONTHLY_RESULTS = 26

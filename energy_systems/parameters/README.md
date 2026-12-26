@@ -54,7 +54,6 @@ The `post_processing_options` array accepts any combination of the following str
 | `EXPORT_RESULTS_IN_ONE_FILE`                    | Combine all outputs into a single file                              |
 | `MAKE_NETWORK_CHARTS`                           | Generate component wiring diagrams                                  |
 | `COMPUTE_KPIS`                                  | Calculate key performance indicators                                |
-| `PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION`       | Prepare outputs for multi-scenario comparison                       |
 | `WRITE_KPIS_TO_JSON`                            | Write KPI results to a JSON file                                    |
 | `PROVIDE_DETAILED_ITERATION_LOGGING`            | Write per-timestep convergence details to a log file                |
 | `COMPUTE_LIFECYCLE_COSTS`                       | Run the lifecycle cost engine (`roadmap/cost_spec.md`); writes new files only |
@@ -69,4 +68,4 @@ The `post_processing_options` array accepts any combination of the following str
 | `2021_minutely_full.simulation.json`                    | 1 min      | All options enabled                        |
 | `2021_minutely_none.simulation.json`                    | 1 min      | None                                       |
 | `2021_15minutely_plots.simulation.json`                 | 15 min     | Line, carpet, single-day and monthly plots |
-| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs and scenario evaluation only          |
+| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs only                                  |

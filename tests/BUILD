@@ -258,8 +258,6 @@ python_tests(
         "test_postprocessing_monthly_export.py": {"dependencies": ["simulation_parameters:files"]},
         "test_postprocessing_options.py": {"dependencies": ["energy_systems/parameters:files", "energy_systems:files", "hisim/components:all_components", "hisim/economics:economics", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_postprocessing_options_are_taken_as_given.py": {"dependencies": [".github/workflows:files", ".github:files", "//:repo_metadata", "system_docs:files"]},
-        "test_postprocessing_region.py": {"dependencies": ["energy_systems/parameters:files", "energy_systems:files", "hisim/postprocessing", "simulation_parameters:files"]},
-        "test_postprocessing_run_metadata.py": {"dependencies": ["energy_systems/parameters:files", "energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_preparation_declarations.py": {"dependencies": ["hisim/components:all_components", "simulation_parameters:files"]},
         "test_presets.py": {"tags": ["repo_lint"]},
         "test_project_code_overview_generator.py": {"dependencies": ["scripts:data", "scripts:script_files", "scripts:scripts"]},

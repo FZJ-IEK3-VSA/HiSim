@@ -89,7 +89,6 @@ class ComponentRunRecord:
     display_config: Optional[DisplayConfig] = None
     cost_relevance: CostRelevance = CostRelevance.UNDECLARED
     energy_ports_exempt_because: Optional[str] = None
-    weather_location: Optional[str] = None
     outputs: Tuple[ComponentOutputRecord, ...] = ()
     inputs: Tuple[ComponentInputRecord, ...] = ()
     metered_exchanges: Tuple[MeteredExchange, ...] = ()

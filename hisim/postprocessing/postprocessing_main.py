@@ -43,9 +43,8 @@ Execution flow
    into inputs are produced.
 4. **KPIs** -- key-performance-indicator computations run and collect KPI entries. The lifecycle costs follow after the
    post-processing (:meth:`hisim.simulator.Simulator.compute_lifecycle_costs`).
-5. **Scenario evaluation** -- pyam-style output preparation for scenario evaluation.
-6. **JSON output** -- the KPIs are written to ``all_kpis.json``.
-7. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
+5. **JSON output** -- the KPIs are written to ``all_kpis.json``.
+6. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged
    and never fail the run.
@@ -59,13 +58,10 @@ from __future__ import annotations
 import json
 import os
 import pickle
-import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Tuple
-
-import pandas as pd
+from typing import TYPE_CHECKING, ClassVar, FrozenSet, Optional
 
 from hisim import log, utils
 from hisim.contracts.port_energies import PortEnergies
@@ -76,34 +72,6 @@ from hisim.postprocessingoptions import PostProcessingOptions
 
 if TYPE_CHECKING:
     from hisim.postprocessing.energy_balance import EnergyBalanceReport
-
-
-def region_of(ppdt: PostProcessingDataTransfer) -> str:
-    """Return the region the run is reported under: the locations its Weathers are configured for.
-
-    The region is report metadata only -- the ``region`` field of the pyam export written by
-    ``prepare_results_for_scenario_evaluation``. It is read off the run's own components rather
-    than a process-wide global, so the answer does not depend on what else the run did.
-
-    A run without a Weather has no region and gets ``""``. A run with one Weather is reported under
-    that Weather's configured location. A run with several -- a district drawing on more than one
-    station -- is reported under all of them, joined in component order with ``" / "``, so that the
-    answer is deterministic and no station is silently dropped.
-
-    Args:
-        ppdt: The data transfer object of the finished run, whose ``wrapped_components``
-            carry the components the simulation was built from.
-
-    Returns:
-        The configured locations of the run's Weathers joined in component order, or ``""``
-        if the run has no Weather.
-    """
-    locations: List[str] = [
-        record.weather_location
-        for record in ppdt.run_record.components
-        if record.weather_location is not None
-    ]
-    return " / ".join(locations)
 
 
 class PostProcessor:
@@ -117,7 +85,7 @@ class PostProcessor:
     :class:`~hisim.postprocessingoptions.PostProcessingOptions` members; all output files
     are written into ``ppdt.simulation_parameters.result_directory``. See :meth:`run` for
     the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
-    scenario-evaluation CSVs, KPI JSON files, lifecycle costs and the energy balance).
+    KPI JSON files, lifecycle costs and the energy balance).
     """
 
     #: The options that draw charts of single outputs in every run, however long it is.
@@ -154,11 +122,6 @@ class PostProcessor:
     def __init__(self) -> None:
         """Initializes the post processing."""
         self.dirname: str
-        self.result_data_folder_for_scenario_evaluation: str = ""
-        self.model: str = "HiSim"
-        self.scenario: str = ""
-        self.region: str = ""
-        self.year: int = 2021
 
     def set_results_directory(self, dirname: Optional[str] = None) -> None:
         """Sets the results directory."""
@@ -183,7 +146,7 @@ class PostProcessor:
         taken as given; no environment variable narrows it. Depending on the
         enabled options, this method writes files into
         ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports,
-        scenario-evaluation outputs, KPI JSON files, and on request the lifecycle costs and the energy balance, which
+        KPI JSON files, and on request the lifecycle costs and the energy balance, which
         is judged in every run),
         generates plot images (line, carpet,
         single-day, monthly bar, and network charts), and may open the result directory in
@@ -302,15 +265,6 @@ class PostProcessor:
             log.information(
                 "Making special single day plots for a single day calculation for testing took " + f"{duration:1.2f}s."
             )
-
-        # Write Outputs to specific format for scenario evaluation (idea for format from pyam package)
-        if PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION in ppdt.post_processing_options:
-            log.information("Prepare results for scenario evaluation.")
-            start = timer()
-            self.prepare_results_for_scenario_evaluation(ppdt)
-            end = timer()
-            duration = end - start
-            log.information("Preparing results for scenario evaluation took " + f"{duration:1.2f}s.")
 
         # Open file explorer
         if PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER in ppdt.post_processing_options:
@@ -723,186 +677,6 @@ class PostProcessor:
         for fault in faults:
             log.error(f"Sankey figure: {fault}")
         log.information(f"Drawing the Sankey figure took {timer() - start:1.2f}s ({len(faults)} layout faults).")
-
-    @utils.measure_execution_time
-    def prepare_results_for_scenario_evaluation(self, ppdt: PostProcessingDataTransfer) -> None:
-        """Writes the run's results resampled to four resolutions, in the pyam long format.
-
-        One CSV each for hourly, daily, monthly and yearly values, in a subdirectory of the
-        result directory, every row carrying the run's model, scenario, region, variable, unit
-        and year beside the value. The simulator itself is not needed: everything written comes
-        off the transfer object, the components it carries included.
-
-        Args:
-            ppdt: The finished run -- its resampled result frames, its KPIs and its metadata.
-        """
-
-        # create result data folder
-        self.result_data_folder_for_scenario_evaluation = os.path.join(
-            ppdt.simulation_parameters.result_directory, "result_data_for_scenario_evaluation"
-        )
-        if os.path.exists(self.result_data_folder_for_scenario_evaluation) is False:
-            os.makedirs(self.result_data_folder_for_scenario_evaluation)
-        else:
-            log.information("This result data path exists already: " + self.result_data_folder_for_scenario_evaluation)
-
-        # --------------------------------------------------------------------------------------------------------------------------------------------------------------
-        # make dictionaries with pyam data structure yearly data
-
-        simple_dict_cumulative_data: Dict = {
-            "model": [],
-            "scenario": [],
-            "region": [],
-            "variable": [],
-            "unit": [],
-            "year": [],
-            "value": [],
-        }
-
-        # Set meta info
-        self.model = f"HiSim_{ppdt.module_filename}"
-        self.scenario = ppdt.scenario_name
-        self.region = region_of(ppdt)
-        self.year = ppdt.simulation_parameters.year
-
-        # Time series
-        assert ppdt.results_hourly is not None
-        assert ppdt.results_daily is not None
-        assert ppdt.results_monthly is not None
-        time_configs = [
-            ("hourly", ppdt.results_hourly, ppdt.results_hourly.index),
-            ("daily", ppdt.results_daily, ppdt.results_daily.index),
-            ("monthly", ppdt.results_monthly, ppdt.results_monthly.index),
-        ]
-
-        for time_res, df, index in time_configs:
-            result_df = self.iterate_over_results_and_add_values_to_dict(results_df=df, timeseries=index)
-            self.write_filename_and_save_to_csv(
-                dataframe=result_df,
-                folder=self.result_data_folder_for_scenario_evaluation,
-                simulation_duration=ppdt.simulation_parameters.duration.days,
-                time_resolution_of_data=time_res,
-            )
-
-        # got through all components and read output values, variables and units for simple_dict_cumulative_data
-        assert ppdt.results_cumulative is not None
-        for column in ppdt.results_cumulative:
-            value = ppdt.results_cumulative[column].values[0]
-
-            (
-                variable_name,
-                unit,
-            ) = self.get_variable_name_and_unit_from_ppdt_results_column(column=str(column))
-
-            simple_dict_cumulative_data["model"].append(self.model)
-            simple_dict_cumulative_data["scenario"].append(self.scenario)
-            simple_dict_cumulative_data["region"].append(self.region)
-            simple_dict_cumulative_data["variable"].append(variable_name)
-            simple_dict_cumulative_data["unit"].append(unit)
-            simple_dict_cumulative_data["year"].append(self.year)
-            simple_dict_cumulative_data["value"].append(value)
-
-        # add kpis to yearly dict
-        if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
-            simple_dict_cumulative_data = self.write_kpis_in_dict(
-                ppdt=ppdt, simple_dict_cumulative_data=simple_dict_cumulative_data
-            )
-
-        # create dataframe
-        simple_df_yearly_data = pd.DataFrame(simple_dict_cumulative_data)
-        self.write_filename_and_save_to_csv(
-            dataframe=simple_df_yearly_data,
-            folder=self.result_data_folder_for_scenario_evaluation,
-            time_resolution_of_data="yearly",
-            simulation_duration=ppdt.simulation_parameters.duration.days,
-        )
-
-    def write_kpis_in_dict(
-        self,
-        ppdt: PostProcessingDataTransfer,
-        simple_dict_cumulative_data: Dict[str, Any],
-    ) -> Dict:
-        """Write kpis in dictionary."""
-        # get kpis from ppdt
-        try:
-            kpi_collection_dict = ppdt.kpi_collection_dict["BUI1"]
-        except Exception as exc:
-            raise KeyError(f"Key Error BUI1. Dict is {ppdt.kpi_collection_dict}.") from exc
-
-        for kpi_entries in kpi_collection_dict.values():
-            for kpi_name, kpi_entry in kpi_entries.items():
-                variable_name = kpi_name
-                variable_value = kpi_entry["value"]
-                variable_unit = kpi_entry["unit"]
-
-                simple_dict_cumulative_data["model"].append(self.model)
-                simple_dict_cumulative_data["scenario"].append(self.scenario)
-                simple_dict_cumulative_data["region"].append(self.region)
-                simple_dict_cumulative_data["variable"].append(variable_name)
-                simple_dict_cumulative_data["unit"].append(variable_unit)
-                try:
-                    simple_dict_cumulative_data["year"].append(self.year)
-                except Exception as exc:
-                    # simple_dict_cumulative_data["time"].append(self.year)
-                    raise KeyError(
-                        "KPI values should be written only to yearly or cumulative data, not to timeseries data."
-                    ) from exc
-                simple_dict_cumulative_data["value"].append(variable_value)
-        return simple_dict_cumulative_data
-
-    def get_variable_name_and_unit_from_ppdt_results_column(self, column: str) -> Tuple[str, str]:
-        """Get variable name and unit for pyam dictionary."""
-
-        column_splitted = str(
-            "".join([x for x in column if x in string.ascii_letters + "'- " + string.digits + "_" + "°" + "/"])
-        ).split(sep=" ")
-
-        variable_name = "".join([column_splitted[0], "|", column_splitted[3], "|", column_splitted[2]])
-
-        unit = column_splitted[5]
-
-        return variable_name, unit
-
-    def iterate_over_results_and_add_values_to_dict(self, results_df: pd.DataFrame, timeseries: Any) -> pd.DataFrame:
-        """Iterate over results and add values to dict, write to dataframe and save as csv."""
-
-        column_meta = {col: self.get_variable_name_and_unit_from_ppdt_results_column(col) for col in results_df.columns}
-        frames = []
-
-        for col in results_df.columns:
-            values = results_df[col].values
-            variable_name, unit = column_meta[col]
-            frames.append(
-                pd.DataFrame(
-                    {
-                        "model": self.model,
-                        "scenario": self.scenario,
-                        "region": self.region,
-                        "variable": variable_name,
-                        "unit": unit,
-                        "time": timeseries,
-                        "value": values,
-                    }
-                )
-            )
-
-        return pd.concat(frames, ignore_index=True)
-
-    def write_filename_and_save_to_csv(
-        self,
-        dataframe: pd.DataFrame,
-        folder: str,
-        time_resolution_of_data: str,
-        simulation_duration: int,
-    ) -> None:
-        """Write file to csv."""
-
-        filename = os.path.join(
-            folder,
-            f"{time_resolution_of_data}_{simulation_duration}_days.csv",
-        )
-
-        dataframe.to_csv(path_or_buf=filename, index=None)  # type: ignore
 
     def write_kpis_to_json_file(self, ppdt: PostProcessingDataTransfer) -> None:
         """Write all KPIs o json file."""

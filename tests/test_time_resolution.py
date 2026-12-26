@@ -3,13 +3,14 @@
 Here we test the cluster household.
 """
 
+import json
 import os
 import shutil
 from math import isclose, isnan
+from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Tuple, Type
 from uuid import uuid4
 
-import pandas as pd
 import pytest
 
 import hisim.simulator as sim
@@ -406,14 +407,11 @@ def test_cluster_house_for_several_time_resolutions():
     # go through all results and compare if aggregated results are all the same
     print("\n")
     print("Yearly results including KPIs")
-    # The yearly-results CSV (yearly_<days>_days.csv in
-    # result_data_for_scenario_evaluation) keys its "variable" column by the
-    # configured component name (Component.component_name == config.component_id.name for this
-    # single-building simulation), not by the Python class name -- see
-    # PostProcessingChartController.get_variable_name_and_unit_from_ppdt_results_column,
-    # which builds the variable name from the component output's pretty name
-    # (object_name == component_name). The load-profile generator is configured
-    # with the name "Household"
+    # The run totals collected in run_cluster_house key each output by
+    # ``<component_name>|<load_type>|<display_name>``, using the configured
+    # component name (Component.component_name == config.component_id.name for this
+    # single-building simulation), not the Python class name. The load-profile
+    # generator is configured with the name "Household"
     # (the name every setup passes to LpgHouseholdConfig.preset_couple_both_at_work), so its class
     # name "LpgHousehold" does not appear in the yearly-result keys -- match
     # the configured name instead. PVSystem's and Weather's configured names equal
@@ -506,9 +504,6 @@ def run_cluster_house(
         shutil.rmtree(my_simulation_parameters.result_directory)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_KPIS)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON)
-    my_simulation_parameters.post_processing_options.append(
-        PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION
-    )
 
     # this part is copied from hisim_main
     # Build Simulator
@@ -812,21 +807,24 @@ def run_cluster_house(
     my_sim.run_all_timesteps()
 
     # =========================================================================================================================================================
-    # Get yearly results from scenario preparation
-    yearly_results_path = os.path.join(
-        my_simulation_parameters.result_directory,
-        "result_data_for_scenario_evaluation",
-        f"yearly_{my_simulation_parameters.duration.days}_days.csv",
-    )
-    yearly_results = pd.read_csv(yearly_results_path, usecols=["variable", "value"])
+    # Collect aggregated run totals for every output and every KPI from all_kpis.json
+    run_totals = sim.Simulator.get_run_totals(my_sim.results_data_frame, my_sim.all_outputs)
+    run_entries: List[Tuple[str, Any]] = [
+        (f"{output.component_name}|{output.load_type.value}|{output.display_name}", run_totals.iloc[0, index])
+        for index, output in enumerate(my_sim.all_outputs)
+    ]
+    all_kpis_path = Path(my_simulation_parameters.result_directory) / "all_kpis.json"
+    kpi_collection = json.loads(all_kpis_path.read_text(encoding="utf-8"))
+    for kpi_entries in kpi_collection["BUI1"].values():
+        for kpi_name, kpi_entry in kpi_entries.items():
+            kpi_value = kpi_entry["value"]
+            run_entries.append((kpi_name, float("nan") if kpi_value is None else kpi_value))
 
     # append results to result dictionary
     if yearly_result_dict == {}:
-        yearly_result_dict.update(
-            {yearly_results["variable"][i]: [yearly_results["value"][i]] for i in range(len(yearly_results))}
-        )
+        yearly_result_dict.update({key: [value] for key, value in run_entries})
     else:
-        for i in range(len(yearly_results)):
-            yearly_result_dict[yearly_results["variable"][i]].append(yearly_results["value"][i])
+        for key, value in run_entries:
+            yearly_result_dict[key].append(value)
 
     return yearly_result_dict

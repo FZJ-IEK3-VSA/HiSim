@@ -45,7 +45,7 @@ def _make_pr(
 def _check(
     name: str,
     *,
-    workflow: str = "tests",
+    workflow: str = "quality",
     status: str = "COMPLETED",
     conclusion: str = "SUCCESS",
     run_id: int = 1001,
@@ -263,13 +263,13 @@ def test_roll_once_reports_real_test_failure_immediately_with_log_tail() -> None
 @pytest.mark.parametrize(
     ("checks", "unfinished", "stops"),
     [
-        ([_check("summary", conclusion="FAILURE", run_id=5)], {"tests": 6}, False),
-        ([_check("summary", conclusion="FAILURE", run_id=5)], {"tests": 5}, True),
-        ([_check("summary", conclusion="FAILURE", run_id=5)], {"quality": 6}, True),
-        ([_check("a", conclusion="FAILURE", run_id=5), _check("b", workflow="quality", conclusion="FAILURE", run_id=5)], {"tests": 6}, True),
-        ([], {"tests": 6}, False),
-        ([_check("a", conclusion="CANCELLED", run_id=5)], {"tests": 6}, False),
-        ([_check("a"), _check("b", workflow="golden-check")], {"quality": 6}, False),
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"quality": 6}, False),
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"quality": 5}, True),
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"golden-check": 6}, True),
+        ([_check("a", conclusion="FAILURE", run_id=5), _check("b", workflow="golden-check", conclusion="FAILURE", run_id=5)], {"quality": 6}, True),
+        ([], {"quality": 6}, False),
+        ([_check("a", conclusion="CANCELLED", run_id=5)], {"quality": 6}, False),
+        ([_check("a")], {"golden-check": 6}, False),
     ],
     ids=["replaced", "its own run goes on", "another workflow", "one of two replaced", "no checks yet", "cancelled for a newer one",
          "one workflow still waits"],
@@ -287,7 +287,7 @@ def test_a_result_about_to_be_replaced_does_not_count(checks: List[Any], unfinis
 
 def test_a_workflow_that_never_ran_is_no_success() -> None:
     """Catches "all green" on a pull request without any result of the linters, for example because GitHub could not start them."""
-    checks = [_check("a"), _check("b", workflow="golden-check")]
+    checks = [_check("b", workflow="golden-check")]
     client = FakeGitHubClient({7: _make_pr(7, "a", "main", labels=("run-ci",), checks=checks)})
 
     code, payload, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(7,)), {}, {})
@@ -298,7 +298,7 @@ def test_a_workflow_that_never_ran_is_no_success() -> None:
 def test_a_ci_a_push_has_started_takes_a_slot() -> None:
     """Catches more pull requests in the CI than allowed when the runs of one show no checks yet."""
     client = FakeGitHubClient({7: _make_pr(7, "a", "main"), 8: _make_pr(8, "b", "a")})
-    client.unfinished = {"tests": 6}
+    client.unfinished = {"quality": 6}
 
     roller.roll_once(client, roller.RollerConfig(pr_numbers=(7, 8), max_slots=1), {}, {})
     assert not client.added_labels and client.asked_about == ["abc1234"]
@@ -318,11 +318,11 @@ def test_a_conflict_does_not_end_the_round_of_another_pull_request() -> None:
 
 def test_unfinished_runs_names_the_newest_of_each_workflow() -> None:
     """Catches a finished run, or an older one, being taken for the one to wait for."""
-    runs = [("tests", 5, "in_progress"), ("tests", 6, "pending"), ("quality", 7, "completed")]
+    runs = [("quality", 5, "in_progress"), ("quality", 6, "pending"), ("golden-check", 7, "completed")]
     answer = json.dumps([{"workflowName": name, "databaseId": number, "status": status} for name, number, status in runs])
     client = roller.GitHubClient(runner=lambda cmd: subprocess.CompletedProcess(list(cmd), 0, answer, ""))
 
-    assert client.unfinished_runs("abc") == {"tests": 6}
+    assert client.unfinished_runs("abc") == {"quality": 6}
 
 
 def test_roll_once_dispatches_golden_update_and_emits_bless_ready() -> None:
@@ -410,8 +410,8 @@ def test_classify_pr_ignores_superseded_cancelled_run_in_same_workflow() -> None
         "main",
         labels=("run-ci",),
         checks=[
-            _check("pytest (base)", workflow="tests", conclusion="SUCCESS", run_id=2005),
-            _check("pytest (old-shard)", workflow="tests", conclusion="CANCELLED", run_id=1999),
+            _check("pytest (base)", workflow="quality", conclusion="SUCCESS", run_id=2005),
+            _check("pytest (old-shard)", workflow="quality", conclusion="CANCELLED", run_id=1999),
         ],
     )
     assert classify_pr(pr).phase == "GREEN"
@@ -425,7 +425,7 @@ def test_classify_pr_ghost_cancelled_without_passes_is_idle_not_green() -> None:
         "bot/a",
         checks=[
             _check("golden ${{ matrix.horizon }}", workflow="golden-check", conclusion="CANCELLED", run_id=1001),
-            _check("detect changed paths", workflow="tests", conclusion="SKIPPED", run_id=1002),
+            _check("detect changed paths", workflow="quality", conclusion="SKIPPED", run_id=1002),
         ],
     )
     assert classify_pr(pr).phase == "IDLE"
@@ -473,7 +473,7 @@ def test_roll_once_never_retriggers_same_sha_twice_on_webhook_lag_or_repeat_canc
         "main",
         head_sha="sha1",
         labels=("run-ci",),
-        checks=[_check("pytest (base)", workflow="tests", conclusion="CANCELLED", run_id=3001)],
+        checks=[_check("pytest (base)", workflow="quality", conclusion="CANCELLED", run_id=3001)],
     )
     code3, payload3, _ = roller.roll_once(client, config, {}, {}, triggered)
     assert code3 == roller.EXIT_REAL_FAILURE

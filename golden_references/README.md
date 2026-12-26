@@ -64,9 +64,8 @@ gate. Edit it to add or remove a setup; everything downstream (runner, check,
 update, CI matrix) follows. An entry's `path` names
 an energy-system file (`energy_systems/<file>.energy_system.yaml`, such as `gas_boiler_household`, or a composed
 house, `<file>.composed.energy_system.yaml`), which runs the way `hisim energy-system run` runs it. Every parameter
-set must enable the cost stages plus the
-KPIs — `["COMPUTE_OPEX", "COMPUTE_CAPEX", "COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"]`, so
-the building-level cost KPIs are pinned — and every setup must be **offline-runnable**
+set must enable the
+KPIs — `["COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"]` — and every setup must be **offline-runnable**
 and **KPI-complete**.
 
 The parameter sets, each run by every setup:
@@ -133,7 +132,7 @@ unit change, missing or unusable golden, or run failure. Missing and unusable go
 Every mode compares with the same goldens, which are blessed from the `python` runs; none ever
 compares with an earlier run of its own.
 
-- **`python`** runs what the entry names: *the reference*. Every entry is an energy-system file today. A divergence here is a change of the simulation itself. The twelve houses for the building sizer are composed
+- **`python`** runs what the entry names: *the reference*. Every entry is an energy-system file today. A divergence here is a change of the simulation itself. The twelve houses for the building sizer and the heat-pump house without an energy manager are composed
   files (the site plus imports of `energy_systems/assemblies/`). A run of one names its KPIs after the members of
   its imports (`heating-HeatPump`), and its goldens have plain names (`MoreAdvancedHeatPumpHPLib`); the entry of the
   house in `hisim/energy_system/assemblies/twins.py` maps the one to the other (`rename_address`), and a member the
@@ -167,10 +166,12 @@ In CI this runs as two tiers (see `.github/workflows/`):
   <pair>`): each setup's full-year pair, so the tier takes as long as its slowest run. The 900 s years run in about a
   minute each, too short to be worth a job each, so they are packed into four shards instead
   (`golden_check.py --mode python composed --jobs 2 --pairs <its pairs>`), 27 jobs in all; see
-  "Packed parameter sets" below. Every setup of the config runs the full year (owner
-  decision 2026-10-11), because the first week of January never runs a solar collector's pump;
-  only a setup that cannot finish a year yet carries `"horizons": ["week"]`, named with its bead
-  in `CANNOT_RUN_A_FULL_YEAR` of `tests/test_golden_matrix.py` (today none).
+  "Packed parameter sets" below. The setups of the config run the full year,
+  because the first week of January never runs a solar collector's pump. A setup that needs fewer runs names them in its
+  entry, `"parameter_sets": ["one_week_60s"]`, and `RESTRICTED_SETUPS` of `tests/test_golden_matrix.py` lists it. The one
+  such setup is `household_heatpump_without_energy_manager`: it is `household_heatpump_building_sizer` without battery and
+  energy manager, every device wired straight to the meter as in a RenoVisor house without a battery, and the January week
+  shows a change of that wiring.
 
 A missing golden is never a silent pass. `golden_check.py` looks for the golden of every pair it was
 given before it runs any, and when one is absent it runs nothing, lists the pair as `[MISSING

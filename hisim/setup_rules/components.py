@@ -23,8 +23,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, FrozenSet, List, Optional, Sequence, Set, Type
 
 from hisim import loadtypes as lt
-from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 from hisim.component_system import AddedSystem, BuiltSystem
+from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 
 if TYPE_CHECKING:
     from hisim.component import Component
@@ -589,13 +589,13 @@ class KindInEvaluationOrder(SetupRule[BuiltSystem]):
 
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault listing the kinds of the components that the evaluation order does not place."""
-        from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
         from hisim import evaluation_order  # pylint: disable=import-outside-toplevel
+        from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
 
         unknown = [
             ComponentKinds.of(type(component)).__name__
             for component in subject.components
-            if ComponentKinds.problem(type(component)) is None and ComponentKinds.of(type(component)) not in evaluation_order.EVALUATION_ORDER_OF_KINDS
+            if ComponentKinds.problem(type(component)) is None and ComponentKinds.of(type(component)) not in evaluation_order.EvaluationOrder.KINDS
         ]
         if not unknown:
             return []

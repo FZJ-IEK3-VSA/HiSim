@@ -1,6 +1,5 @@
 """Generic electrolyzer and h2 storage module."""
 
-# Owned
 from dataclasses import dataclass
 from typing import Any, ClassVar, List
 

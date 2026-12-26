@@ -13,7 +13,7 @@ class LifecycleCostEngineError(RuntimeError):
     """The lifecycle cost engine failed in a run that cannot finish without its answer.
 
     Raised only when the run asked for it (`SimulationParameters.require_lifecycle_costs`); a
-    plain simulation logs the engine's failure and keeps its other outputs. The message names the
+    plain simulation logs the engine's failure and keeps every other result. The message names the
     engine's own error by type and text, because the caller shows it as the job's error message.
     """
 

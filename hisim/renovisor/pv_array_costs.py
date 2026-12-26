@@ -18,7 +18,7 @@ class SolarArrayCosts:
 
     Every array is a cost subject of its own, named by its component. An array of the building has a register entry bound
     to it: bound to the array itself while the house keeps it, bound to the new array of the same face when the plan
-    replaces it.
+    replaces it. One the plan takes down keeps its entry, which nothing replaces, and a line of the report says so.
 
     Args:
         installation: The arrays before and after the plan.
@@ -93,7 +93,7 @@ class SolarArrayCosts:
             successor = self._installation.successor_of(old)
             if old in self._installation.taken_down:
                 size = {"size": size_in_kilowatt, "size_unit": Units.KILOWATT.name}
-                approximations.append((f"economic_context.existing_assets.{old.component}", size, self.TAKEN_DOWN_NOTE))
+                self._add_to_line(approximations, f"economic_context.existing_assets.{old.component}", size, self.TAKEN_DOWN_NOTE)
             entries.append(
                 ExistingAsset(
                     asset_class=ComponentType.PV, size=size_in_kilowatt, size_unit=Units.KILOWATT, installation_year=year, is_functional=True,
@@ -104,6 +104,19 @@ class SolarArrayCosts:
                 )
             )
         return entries
+
+    @staticmethod
+    def _add_to_line(lines: List[Tuple[str, Any, str]], path: str, value: Any, note: str) -> None:
+        """Add a note to the line a path has, or a line with this value and note where it has none.
+
+        The report keeps one line per path. Example: an installation of unstated size has a line that says how its size was
+        found, and a plan that takes it down adds to that line.
+        """
+        for index, (line_path, line_value, line_note) in enumerate(lines):
+            if line_path == path:
+                lines[index] = (path, line_value, f"{line_note}; {note}")
+                return
+        lines.append((path, value, note))
 
     def overrides(self) -> Dict[str, SubjectCostOverride]:
         """Return what the cost facts of the bought arrays take from the plan.

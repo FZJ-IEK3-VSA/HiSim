@@ -11,8 +11,8 @@ from typing import List
 
 import pytest
 
-from hisim.economics.carriers import EnergyCarrier
 from hisim.contracts.provenance import ParameterOrigin
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.staged_operational import OperationalRebasing, RebasedPayment

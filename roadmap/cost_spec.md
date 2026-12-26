@@ -1703,7 +1703,7 @@ total satisfies LOW ≤ BEST_ESTIMATE ≤ HIGH, §3.9).
 
 ### 9.5 The cost audit report: review one table instead of 46 files
 
-Every run emits `cost_audit.csv` (and a section in the PDF report): one row per component with asset
+Every run that computes the lifecycle costs (`COMPUTE_LIFECYCLE_COSTS`) emits `cost_audit.csv`: one row per component with asset
 class, size and unit, **the origin and sources of every parameter** (ledger origin plus resolved
 `source_ids`, §3.10 — config override with its `override_source` / database entry with its
 `valid_from_year` / engine default), unit price and its min/best_estimate/max band, lifetime, resulting gross

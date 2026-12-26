@@ -11,8 +11,7 @@ and what it loses; the Sankey links its fuel and electricity to the meter that r
 node or the grid feeds (owner decision Q-J; never to a controller, which is exempt), and the generator to its
 storages, its loss nodes and the environment. The heat a generator gives to a storage or a distribution system is
 the heat of its fluid loop, which both members tag on their channels (hydronic stage E,
-hisim-hydronics-fxix.6): the buffer and the hot-water tank are declared nodes, and the distribution system without a
-buffer (district heating) is undeclared until hisim-pnw7.
+hisim-hydronics-fxix.6): the buffer, the hot-water tank and the distribution system are declared nodes.
 """
 
 import json

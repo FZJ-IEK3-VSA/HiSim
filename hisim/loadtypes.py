@@ -451,21 +451,30 @@ class EnergyBalanceCarrier(str, enum.Enum):
 
 @enum.unique
 class StatisticRole(str, enum.Enum):
-    """What device or storage state an output represents for ``balance_report.json`` statistics (schema 7).
+    """What an output represents for the statistics of ``balance_report.json``.
 
-    Components tag an output with :class:`hisim.energy_port.StatisticTag` in :meth:`hisim.component.Component.add_output`
-    so post-processing and the Sankey figure derive runtime, full-load hours, peaks, battery cycles, storage
-    temperature ranges, comfort bounds and occupancy without knowing any component class name (D7, D8 of
-    ``roadmap/sankey_matplotlib_layout_spec.md`` §5.2).
+    A component tags an output with a :class:`hisim.energy_port.StatisticTag` in
+    :meth:`hisim.component.Component.add_output`. The report then derives runtimes, full-load hours, battery cycles
+    and temperature ranges (:class:`hisim.postprocessing.energy_balance.statistics.StateStatistics`) without knowing
+    any component class.
     """
 
+    #: The heat a generator gives to its water, in W. A generator with an output per circuit tags each of them with
+    #: its whole rating; the report adds them up.
     THERMAL_OUTPUT_POWER = "thermal_output_power"
+    #: The AC power of an electricity generator, in W.
     ELECTRIC_OUTPUT_POWER = "electric_output_power"
+    #: A counter that grows by one with every start of a device.
     START_COUNTER = "start_counter"
+    #: The temperature of a storage's water, in °C.
     STORAGE_TEMPERATURE = "storage_temperature"
+    #: A battery's state of charge as a share of its capacity, between 0 and 1, not in percent.
     STATE_OF_CHARGE = "state_of_charge"
+    #: The air temperature of a building, in °C.
     INDOOR_AIR_TEMPERATURE = "indoor_air_temperature"
+    #: The air temperature outside, in °C.
     OUTDOOR_AIR_TEMPERATURE = "outdoor_air_temperature"
+    #: The number of people at home.
     OCCUPANTS = "occupants"
 
 

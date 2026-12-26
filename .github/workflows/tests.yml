@@ -8,9 +8,10 @@ on:
   pull_request:
     branches: [ '**' ]
     types: [ opened, synchronize, reopened, ready_for_review, labeled ]
-  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
-  # (not on push to main: main is already gated by the PR run and verified nightly by nightly-main.yml
-  # and Monday mornings by weekly-cold-cache.yml). Runnable by hand as well via workflow_dispatch.
+  # The tests of a pull request run in Pants (tests-pants.yml). Only a pull request from a fork runs here instead, because
+  # its code must not reach the self-hosted runners; for every other one each job below is skipped.
+  # nightly-main.yml runs this workflow on main every night but Monday, and weekly-cold-cache.yml on Monday morning, so that
+  # everything also runs without Pants. Runnable by hand as well via workflow_dispatch.
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
@@ -35,9 +36,12 @@ jobs:
   changes:
     name: detect changed paths
     if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
-      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.fork && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
       run_tests: ${{ steps.filter.outputs.run_tests }}

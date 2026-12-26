@@ -51,12 +51,13 @@ Owner, 2026-10-09:
    900 s and 3600 s (§11). (1) Missed DHW restarts add at most +0.11 % (900 s) / +0.26 % (3600 s) of annual DHW demand
    as unmet heat and leave DHW heat within 0.4 % — accepted. (2) Evaluating the heat pump's DHW Carnot COP at the
    exponentially biased step mean `T_bar` inflated DHW compressor electricity by +1.22 % at 900 s and +9.41 % / +9.86 %
-   at 3600 s; above 600 s `MoreAdvancedHeatPumpHPLib` now evaluates the closed-form harmonic-mean Carnot COP over the
-   tank's `[T_start, T_end]` rise (`CarnotEfficiencyCop.harmonic_mean_cop_over_temperature_range`), keeping 60 s
+   at 3600 s; above 600 s `MoreAdvancedHeatPumpHPLib` now takes the inverse of the mean of 1 / COP over the tank's
+   `[T_start, T_end]` rise, with the calibration of stated SCOPs at each outlet (`ScopCalibration.cop_while_the_tank_warms`), keeping 60 s
    bit-identical and bringing every energy figure of both heat-pump twins within 1 % of 60 s at both 900 s and 3600 s.
    (3) Heat-pump `C_d` was retired in favor of explicit start-up loss per start (`roadmap/heat_pump_model_rework_spec.md`
    decision 5, `roadmap/heat_pump_modulation_spec.md` §4.6); boiler part-load efficiency above 30 % is active
-   (`hisim-ef6u`), and below-30 % cycling is resolution-independent (38.8 % of SH fuel at 60 s vs 37.0 % at 900 s).
+   (`hisim-ef6u`). The boiler's losses from cycling below 30 % load are not modelled at any step length (38.8 % of the
+   space-heating fuel is burnt there at 60 s, 37.0 % at 900 s): `hisim-boiler-cycling-below-30-percent-k5n8`.
 
 Owner, 2026-10-10, replacing the prototype's design of 2026-10-09 (heat-to-target lines published by the store):
 
@@ -288,7 +289,7 @@ applies):
 | Device | Controller (owner of the PLR and the target) | Target | Booking below PLR 1 |
 |---|---|---|---|
 | `GenericBoiler`, hot water, every fuel | `GenericBoilerController` | its warm-water aim, 60 °C (the charge ends at `T0 ≥ 60 °C`) | `PLR m_full` at the full-load supply; heat `m c (T_sup − T_ret)`; fuel `PLR · fuel_full` |
-| `MoreAdvancedHeatPumpHPLib`, hot water (parked, #916) | `MoreAdvancedHeatPumpHPLibControllerDHW` | its set temperature (with the energy manager's raise) less `charge_end_below_target_in_kelvin`, 2 K by default (the charge ends at `T0 ≥ 58 °C`, 68 °C under the raise) | `PLR m_full` at hplib's capped outlet; `P_th = m c (T_out − T̄)`, `P_el = P_th / COP(T̄)`; the brine pump's electricity `PLR · P_pump` |
+| `MoreAdvancedHeatPumpHPLib`, hot water (parked, #916) | `MoreAdvancedHeatPumpHPLibControllerDHW` | its set temperature (with the energy manager's raise) less `charge_end_below_target_in_kelvin`, 2 K by default (the charge ends at `T0 ≥ 58 °C`, 68 °C under the raise) | `PLR m_full` at hplib's capped outlet; `P_th = m c (T_out − T̄)`, `P_el = P_th / COP`, the COP taken along the tank's rise in the step; the brine pump's electricity `PLR · P_pump` |
 | `ElectricHeating`, hot water (parked, #916) | `ElectricHeatingController` | the 60 °C warm-water aim, where the diverter valve ends a charge alone and beside space heating (its parallel mode latches like the hot-water mode) | `PLR m_full` at the full-load supply; heat and electricity `m c (T_sup − T_ret)` |
 | `SolarThermalSystem`, pump (#917) | `SolarThermalSystemController` | its maximum storage temperature, 80 °C since 2026-10-11 (the pump stops at `T0 > 80 °C` and restarts at `T0 ≤ 77 °C`); 60 °C, the backups' warm-water aim, before | `PLR m_full` at the collector's full-load outlet; heat `m c (T_out − T_in)`; pump electricity `PLR · P_pump` |
 

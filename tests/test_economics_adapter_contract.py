@@ -111,6 +111,9 @@ class AdapterContractScan:
         # The buffer the volume law gives a 8558.83 W condensing gas boiler at the general
         # 20 l/kW. The extractor reads it as the litres it prices.
         "SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
+        # The lowest power of a common split unit of 3.5 kW, as a share of that size. The extractor does not read it, but the
+        # sweep resolves the whole configuration.
+        "AirConditionerConfig.minimum_power_share": 0.37,
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,

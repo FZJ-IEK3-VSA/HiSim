@@ -253,7 +253,7 @@ def test_recorded_twin_structure() -> None:
     assert "config" not in components["cooling-AirConditioner"]
     built = AirConditionerConfig.preset_cooling_only_split("AirConditioner")
     assert built.cooling_points == [AirConditionerRatingPoint(35.0, 2000.0, 3.75)] and not built.heating_points
-    assert built.minimum_power_share == 0.65
+    assert built.resolve(SizingContext()).minimum_power_share == 0.65
     assert built.cooling_quality_grades() == pytest.approx([3.75 * 30.0 / 288.15], rel=1e-12)
 
     assert components["cooling-AirConditionerController"]["preset"] == "standard"

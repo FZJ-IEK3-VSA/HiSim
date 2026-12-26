@@ -3,7 +3,7 @@
 
 A green run says that nothing failed. It does not say that everything ran: a test file no target names, a test that
 disappears because a file is missing in the sandbox of Pants, and a test that skips itself there all leave the run green.
-The closing job ``all tests ran`` of the workflow ``tests (pants)`` compares two lists::
+The job ``closing checks`` of the workflow ``tests (pants)`` compares two lists::
 
     python3 scripts/ci_all_tests_ran.py --collected collected-tests.txt --reports test-reports
 

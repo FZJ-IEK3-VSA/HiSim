@@ -936,21 +936,6 @@ class SimulationParameters:
             "" if self.part_load_threshold_is_default() else f"###part_load_above={self.part_load_above_seconds:g}"
         )
 
-    def get_unique_key_as_list(self) -> List[str]:
-        """Gets unique key from a simulation parameter class as list."""
-        return [
-            f"Start date: {self.start_date}",
-            f"End date: {self.end_date}",
-            f"Simulation year: {self.year}",
-            f"Seconds per timestep: {self.seconds_per_timestep}",
-            f"Total number of timesteps: {self.timesteps}",
-            f"Country: {self.country}",
-        ] + ([] if self.weather_year is None else [f"Weather year: {self.weather_year}"]) + (
-            []
-            if self.part_load_threshold_is_default()
-            else [f"Part load above: {self.part_load_above_seconds:g} s per timestep"]
-        )
-
     def cache_locations(self) -> "CacheLocations":
         """Return the ordered cache directories this calculation reads, and of which it writes the first writable one.
 

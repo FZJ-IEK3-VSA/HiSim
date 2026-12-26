@@ -257,4 +257,3 @@ class RoomThermostat(StatelessComponent, L2ControllerComponent):
             One line per configuration field.
         """
         return self.config.get_string_dict()
-

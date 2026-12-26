@@ -103,7 +103,7 @@ class AdapterContractScan:
         # it, but the sweep resolves the whole configuration, so the field needs a value.
         "GasMeterConfig.gas_loadtype": LoadTypes.GAS,
         # What a fuel meter copies from a conventional oil boiler beside it: the carrier and the
-        # two constants its legacy OPEX report converts kilowatt hours with. The extractor reads
+        # heating value and density of the fuel. The extractor reads
         # none of them, but the sweep resolves the whole configuration.
         "FuelMeterConfig.fuel_loadtype": LoadTypes.OIL,
         "FuelMeterConfig.heating_value_of_fuel_in_kwh_per_liter": 9.821666666666667,
@@ -111,6 +111,11 @@ class AdapterContractScan:
         # The buffer the volume law gives a 8558.83 W condensing gas boiler at the general
         # 20 l/kW. The extractor reads it as the litres it prices.
         "SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
+        # The lowest power of a common split unit of 3.5 kW, as a share of that size. The extractor does not read it, but the
+        # sweep resolves the whole configuration.
+        "AirConditionerConfig.minimum_power_share": 0.37,
+        "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": 1.37,
+        "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": 1.11,
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,

@@ -13,9 +13,9 @@ from typing import Callable, Dict, List, Tuple
 
 import pytest
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

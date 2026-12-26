@@ -23,7 +23,8 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
     Runs a one-day simulation of the basic household setup with a broad set of
     post-processing options enabled (CSV/PKL export, network charts, JSON exports
     for KPIs, scenario-evaluation output) and verifies
-    that the enabled options actually produce their expected result files.
+    that they produce their expected result files. The files of the network charts
+    are not checked here.
     Without these assertions the test would only check that nothing raised.
     """
     mysimpar = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)

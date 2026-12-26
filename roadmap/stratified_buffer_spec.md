@@ -13,7 +13,7 @@ Decision D7 of `roadmap/stratified_water_storage_spec.md` deleted the non-conser
 
 ## 2. Decisions
 
-- **D1 — Separate interchangeable component `StratifiedHotWaterStorage` (`hisim.components.stratified_hot_water_storage.storage.StratifiedHotWaterStorage`).** Follows D5 of `roadmap/stratified_water_storage_spec.md`: `SimpleHotWaterStorage` and all existing recorded twins and goldens remain untouched. `StratifiedHotWaterStorage` exposes exact interface parity (all inputs, outputs, fluid loops, energy ports, bidirectional default connections, `preset_buffer`, volume sizing law, `storage_heat_capacity_in_joule_per_kelvin` contribution, and economics facts `SPACE_HEATING_STORAGE`) so any energy-system YAML file switches by changing only the class path.
+- **D1 — Separate interchangeable component `StratifiedHotWaterStorage` (`hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage`).** Follows D5 of `roadmap/stratified_water_storage_spec.md`: `SimpleHotWaterStorage` and all existing recorded twins and goldens remain untouched. `StratifiedHotWaterStorage` exposes exact interface parity (all inputs, outputs, fluid loops, energy ports, bidirectional default connections, `preset_buffer`, volume sizing law, `storage_heat_capacity_in_joule_per_kelvin` contribution, and economics facts `SPACE_HEATING_STORAGE`) so any energy-system YAML file switches by changing only the class path.
 - **D2 — Direct (no-coil) hydraulic ports at top and bottom.** Unlike a coiled DHW cylinder, a parallel 4-pipe space-heating buffer connects hydraulically:
   - Primary and secondary heat generators inject supply at the top (`1.0`, layer `N`) and draw return from the bottom (`0.0`, layer `1`), driving downward through-flow during charging.
   - The heat distribution system draws supply from the top (`1.0`, layer `N`) and returns cooled water to the bottom (`0.0`, layer `1`), driving upward through-flow during discharge.
@@ -57,7 +57,7 @@ where each `Q_c = m_c c (T_in,c - T_bar_out,c) dt` matches the heat booked by th
 ## 5. What changes and what does not
 
 - **Results**: zero changes to any existing recorded energy system, golden reference or `SimpleHotWaterStorage` run. Existing twins stay on `SimpleHotWaterStorage`.
-- **Public interfaces**: adds `hisim.components.stratified_hot_water_storage.storage.StratifiedHotWaterStorage` and `StratifiedHotWaterStorageConfig` (`preset: buffer`), adds `allow_upward_circuits: bool = False` (default unchanged) to `StratifiedLayers`, and adds `"StratifiedHotWaterStorage"` partner wiring and schema entries.
+- **Public interfaces**: adds `hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage` and `StratifiedHotWaterStorageConfig` (`preset: buffer`), adds `allow_upward_circuits: bool = False` (default unchanged) to `StratifiedLayers`, and adds `"StratifiedHotWaterStorage"` partner wiring and schema entries.
 
 ## 6. Verification
 

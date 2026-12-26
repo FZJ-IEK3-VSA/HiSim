@@ -11,8 +11,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import ClassVar, Dict, List, Mapping, Sequence, Tuple, TypeVar
 
-from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ExistingAssetRegister
 from hisim.economics.staged import Stage
 from hisim.economics.staged_record import EconomicsStageRecord

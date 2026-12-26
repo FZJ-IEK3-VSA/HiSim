@@ -26,7 +26,7 @@ The modules, in dependency order:
       unselected variant option remove from a file, and the record of what they removed.
     - :mod:`hisim.energy_system.loader` — the public read and write entry points that put
       them together, and run the class-independent rules of the setup rules
-      (:mod:`hisim.setup_rules.document`): names, groups, a closed reference graph,
+      (:mod:`hisim.energy_system.rules.document`): names, groups, a closed reference graph,
       configuration origin, input consistency, portable paths.
     - :mod:`hisim.energy_system.path_resolver` — the ``${var}`` registry that keeps the
       filesystem locations in a file portable between machines.

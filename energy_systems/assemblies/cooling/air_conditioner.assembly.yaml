@@ -1,7 +1,7 @@
 # Air conditioner that only cools, with its room-air controller.
 # It cools outside the heating season, which the site's heating curve publishes, and holds the cooling set point of the
-# site's room thermostat. The controller decides on the room of the current step: the Building publishes the air temperature
-# without the unit and how far one watt moves it. The Building reads the heat drawn from the rooms through its cooling partner
+# site's room thermostat. The controller decides on the room of the current step: it reads the air temperature and learns from
+# the passes of a step how far the unit moves it. The Building reads the heat drawn from the rooms through its cooling partner
 # port (HeatRemovedByAirConditionerInWatt), beside a heating assembly or alone. The site's grid connection meters the electricity.
 
 schema_version: 6
@@ -42,7 +42,7 @@ components:
     config:
       hysteresis_in_kelvin: {$param: hysteresis_in_kelvin}
     inputs:
-      - AirConditioner                                       # its greatest and its minimum power
+      - AirConditioner                                       # its heat, its greatest and its minimum power
       - {$port: building}
       - {$port: room_thermostat}                             # the cooling set point
       - {$port: heating_curve}                               # the heating season

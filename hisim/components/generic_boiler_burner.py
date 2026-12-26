@@ -394,7 +394,17 @@ class BurnerModulation(Subcomponent):
         """Return the fuel power, in W, needed to deliver ``heat_power_in_watt`` on ``return_temperature_in_celsius``.
 
         A modulating burner modulates continuously inside ``[P_min, P_max]`` (solving ``P * eta(P, T_ret) == Q``) and
-        cycles at ``P_min`` below its minimal heat; an on/off burner cycles at ``P_max``.
+        cycles at ``P_min`` below its minimal heat; an on/off burner cycles at ``P_max``. The efficiency changes little
+        with the power, so the fixed-point iteration ``P = Q / eta(P)`` gains about a digit per pass, and seven passes
+        suffice. For example, at an efficiency of 0.95 a modulating burner needs 10 kW for 9500 W.
+
+        Args:
+            heat_power_in_watt: The heat to deliver, in W, at most what the burner gives at its maximal power.
+            return_temperature_in_celsius: The return temperature of the circuit the burner fires, in °C.
+            is_modulating: Whether the burner modulates rather than switching on and off.
+
+        Returns:
+            The mean fuel power over the step, in W.
         """
         if heat_power_in_watt <= 0.0:
             return 0.0
@@ -403,24 +413,10 @@ class BurnerModulation(Subcomponent):
         min_heat = self.heat_power_in_watt(self.minimal_power_in_watt, return_temperature_in_celsius)
         if heat_power_in_watt <= min_heat:
             return heat_power_in_watt / self.efficiency_at(self.minimal_power_in_watt, return_temperature_in_celsius)
-        max_heat = self.heat_power_in_watt(self.maximal_power_in_watt, return_temperature_in_celsius)
-        if heat_power_in_watt >= max_heat:
-            return self.maximal_power_in_watt
-        fuel_power = min(
-            self.maximal_power_in_watt,
-            max(
-                self.minimal_power_in_watt,
-                heat_power_in_watt / self.efficiency_at(self.maximal_power_in_watt, return_temperature_in_celsius),
-            ),
-        )
-        for _ in range(6):
-            fuel_power = min(
-                self.maximal_power_in_watt,
-                max(
-                    self.minimal_power_in_watt,
-                    heat_power_in_watt / self.efficiency_at(fuel_power, return_temperature_in_celsius),
-                ),
-            )
+        fuel_power = self.maximal_power_in_watt
+        for _ in range(7):
+            needed_power = heat_power_in_watt / self.efficiency_at(fuel_power, return_temperature_in_celsius)
+            fuel_power = min(self.maximal_power_in_watt, max(self.minimal_power_in_watt, needed_power))
         return fuel_power
 
     def fired_on_distribution_flow_to_setpoint(
@@ -433,26 +429,31 @@ class BurnerModulation(Subcomponent):
     ) -> "BoilerFiring":
         """Return the bufferless space-heating firing that heats ``mass_flow_in_kg_per_second`` up to ``supply_limit_in_celsius``.
 
-        Flow-gated: with no flow (``<= 0``) or return already at/above the supply limit, the burner does not fire and
+        Flow-gated: with no flow or a return already at or above the supply limit, the burner does not fire and
         the supply equals the return. Otherwise the burner heats the flow up to ``supply_limit_in_celsius`` within its
-        maximal thermal power and burns :meth:`fuel_power_for_heat_in_watt`.
+        maximal thermal power and burns :meth:`fuel_power_for_heat_in_watt`. For example, 0.27 kg/s returning at 25 °C
+        with a limit of 35 °C carry 11286 W; a burner that gives 9000 W at most supplies 33 °C instead.
+
+        Args:
+            mass_flow_in_kg_per_second: The circuit's flow the distribution system pumps, in kg/s, at least 0.
+            return_temperature_in_celsius: The circuit's return temperature, in °C.
+            supply_limit_in_celsius: The supply temperature the burner heats the flow to, in °C.
+            is_modulating: Whether the burner modulates rather than switching on and off.
+
+        Returns:
+            The fuel power, the heat, the mass flow (the one read) and the supply temperature of the circuit.
+
+        Raises:
+            NegativeMassFlowError: If the flow is negative.
         """
-        if mass_flow_in_kg_per_second <= 0.0:
-            return BoilerFiring(
-                fuel_power_in_watt=0.0,
-                stream=hydronics.FluidStream(
-                    mass_flow_kg_per_s=mass_flow_in_kg_per_second, t_supply_c=return_temperature_in_celsius, power_w=0.0
-                ),
-            )
+        if mass_flow_in_kg_per_second == 0.0:
+            return BoilerFiring(fuel_power_in_watt=0.0, stream=hydronics.FluidStream.idle(t_return_c=return_temperature_in_celsius))
         max_heat = self.heat_power_in_watt(self.maximal_power_in_watt, return_temperature_in_celsius)
         unthrottled_supply = return_temperature_in_celsius + max_heat / (
             hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * mass_flow_in_kg_per_second
         )
-        supply_c = hydronics.throttled_supply_temperature_c(
-            unthrottled_supply_c=unthrottled_supply,
-            return_c=return_temperature_in_celsius,
-            supply_limit_c=supply_limit_in_celsius,
-        )
+        # the limit first: min() and max() then pass a NaN limit on to the supply, where the check of the results names it
+        supply_c = max(min(supply_limit_in_celsius, unthrottled_supply), return_temperature_in_celsius)
         stream = hydronics.FluidStream.carrying(
             mass_flow_kg_per_s=mass_flow_in_kg_per_second,
             t_supply_c=supply_c,

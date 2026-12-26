@@ -2,7 +2,7 @@
 
 * ``GenericBoilerController`` publishes the part-load ratio and its target: 0 while the charge does not run, exactly 1
   at and below the threshold, and above it the ratio :class:`hisim.part_load.PartLoadRule` gives for the ratio the
-  boiler ran and the tank's start and end temperatures. It keeps no part-load memory, and under ``force_convergence``
+  boiler ran and the tank's end temperatures with and without the boiler. It keeps no part-load memory, and under ``force_convergence``
   it publishes the ratio the boiler ran.
 * ``GenericBoiler`` books the commanded fraction of its full-load charge: the averaged flow at the full-load supply,
   the heat that flow carries and the fraction of the fuel, and reports the ratio it ran. Space heating ignores the
@@ -15,8 +15,8 @@ import pytest
 
 from hisim import hydronics
 from hisim.components import generic_boiler
+from hisim.config import SizingContext
 from hisim.loadtypes import HeatingMode
-from hisim.part_load import PartLoadRule
 from tests.part_load_rigs import BoilerControllerRig, BoilerRig, Parameters, Rig
 
 
@@ -65,20 +65,35 @@ def test_a_charge_that_does_not_run_gets_zero_and_the_target_is_the_warm_water_a
 
 @pytest.mark.base
 def test_above_the_threshold_the_controller_applies_the_rule_to_the_actual_ratio_and_the_tank() -> None:
-    """At 900 s the ratio is the rule's: the line from the tank's start through the ratio the boiler ran and the end."""
+    """At 900 s the ratio is the rule's: the line from the tank's end without the boiler to its end at the ratio it ran."""
     controller, stsv, fakes = BoilerControllerRig.build(900)
     BoilerControllerRig.set_inputs(stsv, fakes, tank_start_c=45.0, tank_end_c=64.0, actual_ratio=0.8)
-    expected = 0.8 * (60.0 + PartLoadRule.TARGET_BAND_IN_KELVIN / 2.0 - 45.0) / (64.0 - 45.0)
+    expected = 0.8 * (60.025 - 45.0) / (64.0 - 45.0)  # the aim is the middle of the 0.05 K band above 60 °C
     assert ControllerPass.run(controller, stsv)["requested_ratio"] == pytest.approx(expected, rel=1e-12)
 
 
 @pytest.mark.base
-def test_above_the_threshold_the_boiler_controller_anchors_on_end_temperature_without_boiler() -> None:
-    """With a simultaneous tap draw lowering ``T_wo`` below ``T_start``, the secant anchors on ``T_wo``."""
+def test_above_the_threshold_a_draw_in_the_same_step_raises_the_ratio() -> None:
+    """The ratio counts from the 38 °C a draw would leave the tank at without the boiler, not from its 45 °C start."""
     controller, stsv, fakes = BoilerControllerRig.build(900)
     BoilerControllerRig.set_inputs(stsv, fakes, tank_start_c=45.0, tank_end_c=64.0, actual_ratio=0.8, tank_end_without_boiler_c=38.0)
-    expected = 0.8 * (60.0 + PartLoadRule.TARGET_BAND_IN_KELVIN / 2.0 - 38.0) / (64.0 - 38.0)
+    expected = 0.8 * (60.025 - 38.0) / (64.0 - 38.0)
     assert ControllerPass.run(controller, stsv)["requested_ratio"] == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("prepares_hot_water", [True, False])
+def test_a_controller_with_a_tank_must_be_wired_to_all_three_values_the_rule_reads(prepares_hot_water: bool) -> None:
+    """An input left unwired would read 0 and give a wrong ratio without a message, so the build must refuse it."""
+    config = generic_boiler.GenericBoilerControllerConfig.preset_modulating("BoilerController").resolve(
+        SizingContext(maximal_thermal_power_in_watt=20000, minimal_thermal_power_in_watt=2000)
+    )
+    config.with_domestic_hot_water_preparation = prepares_hot_water
+    part_load = generic_boiler.GenericBoilerController(
+        my_simulation_parameters=Parameters.one_day(900), config=config
+    ).dhw_part_load
+    for channel in (part_load.end_temperature_channel, part_load.end_temperature_without_circuit_channel, part_load.actual_ratio_channel):
+        assert channel.is_mandatory is prepares_hot_water
 
 
 @pytest.mark.base

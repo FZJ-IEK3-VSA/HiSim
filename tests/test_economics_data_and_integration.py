@@ -25,6 +25,7 @@ from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.economics.uncertainty import UncertainValue
 from hisim.economics.validation import validate_all, validate_cost_database
 from hisim.loadtypes import ComponentType, InstallationLocation, LoadTypes, Units
+from hisim.physics_constants import PhysicsConfig
 from tests.economics.synthetic_stages import human_judgement_provenance
 
 pytestmark = pytest.mark.base
@@ -383,8 +384,6 @@ class TestEuroPerKilowattHourBasis:
         kWh/t). The divisor is read from PhysicsConfig rather than written down, so a heating value that drifts
         from the one the rows were converted with fails here.
         """
-        from hisim.components.configuration import PhysicsConfig  # deferred: no top-level component imports here
-
         physics = PhysicsConfig.get_properties_for_energy_carrier(LoadTypes.WOOD_CHIPS)
         kwh_per_ton = physics.lower_heating_value_in_joule_per_kg * 1000.0 / 3.6e6
         rows = [

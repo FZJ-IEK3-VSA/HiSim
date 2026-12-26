@@ -24,9 +24,9 @@ groups:
     modules: [hisim.loadtypes, hisim.units, hisim.log, hisim.utils, hisim.hydronics, hisim.calculation_state, hisim.window_offset]
     may_import: []
   physics_constants:
-    description: physical constants (PhysicsConfig, today in components.configuration); empty until it moves
+    description: physical and chemical constants of energy carriers (PhysicsConfig)
     modules: [hisim.physics_constants]
-    may_import: []
+    may_import: [leaves]
   infrastructure:
     description: the run's file system, caches, write guard and progress
     modules: [hisim.caching, hisim.write_guard, hisim.result_path_provider, hisim.calculation_scope, hisim.calculation_progress]

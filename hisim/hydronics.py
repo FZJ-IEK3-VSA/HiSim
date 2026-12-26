@@ -98,7 +98,7 @@ class Water:
 
     One place for both values, so that a generator, a tank and the heat distribution system turn flows into heat
     and volumes into masses with the same numbers. ``PhysicsConfig``'s water entry in
-    ``hisim/components/configuration.py`` reads them from here. For example, a 250 l tank holds
+    ``hisim/physics_constants.py`` reads them from here. For example, a 250 l tank holds
     ``250 * Water.DENSITY_KG_PER_LITER = 248`` kg of water.
     """
 

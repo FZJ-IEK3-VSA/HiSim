@@ -29,6 +29,11 @@ def plan(*measure_ids: str) -> List[Dict[str, Any]]:
     return [{"id": measure_id, "options": {}} for measure_id in measure_ids]
 
 
+def whole(inventory: Dict[str, Any], *measure_ids: str) -> Dict[str, Any]:
+    """Return the two parts of a request the rule reads: an inventory and a package."""
+    return {"home_inventory": inventory, "package": {"measures": plan(*measure_ids)}}
+
+
 def request_document(general: Dict[str, Any], *measure_ids: str) -> Dict[str, Any]:
     """Return the probes' request with facts of the building and a plan of insulation measures."""
     document = copy.deepcopy(ProbeSet.anchor())
@@ -71,14 +76,16 @@ class TestTheHouseAMeasureNeeds:
 
     def test_an_unstated_house_is_assumed_to_fit(self) -> None:
         """The assumption fits every measure of the plan, whichever is named first."""
-        [(path, (value, why))] = HouseNeeds.assumptions({}, plan("top_floor_ceiling_insulation", "rolled_out_attic_insulation")).items()
-        assert (path, value) == ("home_inventory.building_config.general.attic", "unconditioned")
-        assert why == "not stated; assumed because the planned measure 'top_floor_ceiling_insulation' needs an attic that is not conditioned"
+        assert HouseNeeds.assumptions(whole({}, "top_floor_ceiling_insulation", "rolled_out_attic_insulation")) == [(
+            "home_inventory.building_config.general.attic",
+            "unconditioned",
+            "not stated; assumed because the planned measure 'top_floor_ceiling_insulation' needs an attic that is not conditioned",
+        )]
 
     def test_a_stated_house_and_a_plan_without_such_a_measure_assume_nothing(self) -> None:
         """What is stated is not assumed, and a heating system needs no basement."""
-        assert not HouseNeeds.assumptions(inventory_with(HouseNeeds.BASEMENT, "unconditioned"), plan("basement_ceiling_insulation"))
-        assert not HouseNeeds.assumptions({}, plan("heating_system"))
+        assert not HouseNeeds.assumptions(whole(inventory_with(HouseNeeds.BASEMENT, "unconditioned"), "basement_ceiling_insulation"))
+        assert not HouseNeeds.assumptions(whole({}, "heating_system"))
 
     def test_the_measures_are_the_catalogues(self) -> None:
         """Every measure of the table exists in the catalogue."""

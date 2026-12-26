@@ -267,9 +267,6 @@ class Translator:
         file_name = f"{name}{self.FILE_SUFFIX}"
         report.energy_system_file = file_name
         report.set_measures(applied.measures)
-        for path, (assumed, why) in HouseNeeds.assumptions(request.document[InventoryPaths.ROOT], request.document[InventoryPaths.PACKAGE]["measures"]).items():
-            if not report.has(path):
-                report.defaulted(path, assumed, why)
         # The economic context is built from the *edited* model, because its envelope subjects are
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.
@@ -291,7 +288,7 @@ class Translator:
         report.set_costless_subjects(built.costless_subjects)
         report.set_subject_notes(built.subject_notes)
         report.set_replaces_subjects(built.replaces_subjects)
-        for path, value, note in built.defaults:
+        for path, value, note in [*built.defaults, *HouseNeeds.assumptions(request.document)]:
             if not report.has(path):
                 report.defaulted(path, value, note)
         for path, value, note in built.approximations:
@@ -839,9 +836,7 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
         )
         state.report.used(area_path, state.writer.target_of(area_role), value=block.area_in_m2)
     else:
-        state.report.defaulted(
-            area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used",
-        )
+        state.report.defaulted(area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used")
     if element in InventoryPaths.OPENING_OCCURRENCES:
         for name in ("frame_material", "glazing_panes", "low_emissivity_coating"):
             path = InventoryPaths.element_field(element, name)

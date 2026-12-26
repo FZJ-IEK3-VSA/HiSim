@@ -108,20 +108,20 @@ class HouseNeeds:
         return problems
 
     @classmethod
-    def assumptions(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> Dict[str, Tuple[Any, str]]:
+    def assumptions(cls, document: Mapping[str, Any]) -> List[Tuple[str, Any, str]]:
         """Return what HiSim assumes of the house because a planned measure needs it and the request does not state it.
 
         Example: ``basement_ceiling_insulation`` with no word on the basement gives the value ``unconditioned`` at
         ``home_inventory.building_config.general.basement``.
 
         Args:
-            inventory: The home inventory of a request that :meth:`refusals` accepts.
-            measures: The package's measures.
+            document: A whole request that :meth:`refusals` accepts.
 
         Returns:
-            By request path, the assumed value and the sentence for the mapping report.
+            The request path, the assumed value and the sentence for the mapping report, one entry per path.
         """
-        assumed: Dict[str, Tuple[Any, str]] = {}
+        inventory, measures = document[InventoryPaths.ROOT], document[InventoryPaths.PACKAGE]["measures"]
+        assumed: Dict[str, Tuple[str, Any, str]] = {}
         everything = [*cls._performed(inventory), *(str(entry["id"]) for entry in measures)]
         for measure_id in dict.fromkeys(str(entry["id"]) for entry in measures):
             need = cls.BY_MEASURE.get(measure_id)
@@ -129,8 +129,8 @@ class HouseNeeds:
                 continue
             others: List[Set[Any]] = [set(other.fitting) for name in everything if (other := cls.BY_MEASURE.get(name)) and other.path == need.path]
             value = next(value for value in need.fitting if all(value in fitting for fitting in others))
-            assumed[need.request_path] = (value, f"not stated; assumed because the planned measure '{measure_id}' needs {need.phrase}")
-        return assumed
+            assumed[need.request_path] = (need.request_path, value, f"not stated; assumed because the planned measure '{measure_id}' needs {need.phrase}")
+        return list(assumed.values())
 
     @classmethod
     def _performed(cls, inventory: Mapping[str, Any]) -> List[str]:

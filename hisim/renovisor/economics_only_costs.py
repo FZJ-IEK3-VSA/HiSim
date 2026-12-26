@@ -879,9 +879,8 @@ class EconomicsOnlyCosts:
 
         The inventory states it, or a planned insulation of that ceiling needs it (:class:`~hisim.renovisor.house_needs.HouseNeeds`).
         """
-        document = self._request.document
-        assumed, _ = HouseNeeds.assumptions(document[InventoryPaths.ROOT], document[InventoryPaths.PACKAGE]["measures"]).get(self.ATTIC_PATH, (None, ""))
-        return (self._general().get("attic") or assumed) == self.UNHEATED_ATTIC and self._request.house.building.roof.shape is not RoofShape.FLAT
+        assumed = {path: value for path, value, _ in HouseNeeds.assumptions(self._request.document)}
+        return (self._general().get("attic") or assumed.get(self.ATTIC_PATH)) == self.UNHEATED_ATTIC and self._request.house.building.roof.shape is not RoofShape.FLAT
 
     def _general(self) -> Mapping[str, Any]:
         """Return the general facts of the building the request states, e.g. its attic and its storeys."""

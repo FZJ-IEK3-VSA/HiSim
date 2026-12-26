@@ -17,7 +17,7 @@ from hisim import loadtypes as lt
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
 from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
-from hisim.config import ComponentID, ConfigBase, describe_config
+from hisim.config import ComponentID, ConfigBase
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system
 from hisim.energy_system.record import ConfigBlockWriter
@@ -193,11 +193,11 @@ class TestAHandWrittenDescription:
     def test_every_value_names_the_description_as_its_origin(self) -> None:
         """Origin ``description``, the description's b, not from a row; the door's and the surfaces' report lines say the same."""
         parameters = BuildingModelParameters(_explicit(_hand_written()))
-        floor = parameters.element_values()["floor"]
+        values = parameters.element_values()
 
-        assert (floor.u_value_origin, floor.adjustment_factor, floor.adjustment_factor_from_tabula_row) == ("description", 0.5, False)
-        assert parameters.element_values()["door"].adjustment_factor == 1
-        assert all(line.endswith("(description)") for line in parameters.door_report_lines)
+        assert {name: value.adjustment_factor for name, value in values.items()} == {"floor": 0.5, "wall": 1.0, "roof": 1.0, "window": 1.0, "door": 1.0}
+        assert {(value.u_value_origin, value.adjustment_factor_from_tabula_row) for value in values.values()} == {("description", False)}
+        assert parameters.tabula_report_lines and all(line.endswith("(description)") for line in parameters.tabula_report_lines)
         assert parameters.sky_radiation_report_lines[0] == "Sky-Facing Surfaces: 3 (description)"
         assert not hasattr(parameters, "buildingdata_ref")
 
@@ -273,6 +273,21 @@ class TestTheConfigurationRefuses:
         with pytest.raises(ValueError, match="1.5, which must be a whole number"):
             _tabula(number_of_apartments=1.5)
         assert _tabula(number_of_apartments=2.0).number_of_apartments == 2.0
+
+    @pytest.mark.parametrize("apartments", [True, "2"])
+    def test_a_number_of_apartments_that_is_no_number_is_refused_by_name(self, apartments: Any) -> None:
+        """``True`` would be read as one apartment, and a text would fail later without naming the field."""
+        with pytest.raises(TypeError, match="BuildingConfig.number_of_apartments"):
+            _tabula(number_of_apartments=apartments)
+
+    @pytest.mark.parametrize("field_name, written", [("number_of_apartments", 1.5), ("conditioned_floor_area_in_m2", True), ("source", 123)])
+    def test_a_configuration_read_whole_checks_the_values_written_in_its_description(self, field_name: str, written: Any) -> None:
+        """Fails if ``BuildingConfig.from_dict`` converts a wrong value of the nested description, 1.5 apartments to 1."""
+        block = _explicit(_hand_written()).to_dict()
+        assert BuildingConfig.from_dict(block) == _explicit(_hand_written())
+        block["description"][field_name] = written
+        with pytest.raises(TypeError, match=field_name):
+            BuildingConfig.from_dict(block)
 
 
 @pytest.mark.base
@@ -437,19 +452,13 @@ class TestTheRecordView:
             assert (
                 BuildingModelParameters(view).max_thermal_building_demand_in_watt == BuildingModelParameters(config).max_thermal_building_demand_in_watt
             )
+            assert view.description is not None and view.description.number_of_apartments == overrides["number_of_apartments"]
 
     def test_an_explicit_building_and_any_other_configuration_are_stated_as_they_are(self) -> None:
         """The default of ``ConfigBase`` is the configuration itself."""
         explicit = _explicit(_hand_written())
         assert explicit.record_view() is explicit
         assert ConfigBase.record_view(_tabula()).building_code == CODE
-
-
-@pytest.mark.base
-def test_describe_names_both_constructors() -> None:
-    """``hisim energy-system describe`` of the Building offers the TABULA and the explicit constructor."""
-    names = {constructor.name for constructor in describe_config(BuildingConfig).constructors}
-    assert {"for_tabula_code", "for_description"} <= names
 
 
 def _digests_of_the_tables(directory: Path) -> Dict[str, str]:

@@ -46,18 +46,17 @@ rules and carry the preset stamp onto a resolved copy), ``base`` uses ``context`
 report, and ``introspection`` reads all of the declaration modules without being read by
 any of them.
 
-**Layering rule.** No module in this package imports anything from the rest of HiSim at
-module level, with three sanctioned exceptions, each of them a module that imports nothing
-of HiSim itself and therefore cannot close a cycle. First, ``hisim.log``: consistent logging
-across the whole application beats a package-local workaround, and ``hisim/log.py``
-imports only the standard library. Second, ``hisim.loadtypes``, which
-:mod:`hisim.config.channels` reads: a channel declaration is made of load types, units and
-tags, that module is likewise pure standard library, and duplicating its enumerations here
-would give HiSim two vocabularies for one thing. Third,
-:meth:`hisim.config.context.SizingContext.for_building` imports the building package
-inside the method body: the building physics is what turns a ``BuildingConfig`` into
-sizing facts, and the building package necessarily imports ``ConfigBase`` from here,
-so a module-level import in the other direction would close an import cycle.
+**Layering rule.** No module in this package imports anything from the rest of HiSim,
+with two sanctioned leaf exceptions, each of them a pure standard-library module that
+imports nothing of HiSim itself and therefore cannot close a cycle. First, ``hisim.log``:
+consistent logging across the whole application beats a package-local workaround, and
+``hisim/log.py`` imports only the standard library. Second, ``hisim.loadtypes``, which
+:mod:`hisim.config.channels` reads (and :mod:`hisim.config.context` references under
+``TYPE_CHECKING``): a channel declaration is made of load types, units and tags, that
+module is likewise pure standard library, and duplicating its enumerations here would give
+HiSim two vocabularies for one thing. This package never imports ``hisim.components`` —
+building-scope context construction lives on ``BuildingConfig.sizing_context()`` inside
+the building package.
 
 **ConfigBase annotations rule.** ``dataclasses_json`` calls ``typing.get_type_hints`` on
 every config subclass, walking the MRO and evaluating each class's own annotations in that

@@ -5,8 +5,6 @@
 # count: the number of import statements of that name. name: the imported name, or * for the module itself.
 # imports: import statements (module level or in a function); type_checking_imports: under TYPE_CHECKING only;
 # string_imports: importlib.import_module, __import__ or a module name passed to a call, outside a registry.
-imports:
-- {importer: "hisim.config.context", imported: "hisim.components.building.information", name: "BuildingInformation", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
-type_checking_imports:
-- {importer: "hisim.config.context", imported: "hisim.components.building.config", name: "BuildingConfig", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
+imports: []
+type_checking_imports: []
 string_imports: []

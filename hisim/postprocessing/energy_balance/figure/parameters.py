@@ -667,6 +667,24 @@ class ParameterBuilder:
         return flow.magnitude_kwh if edge is None else -graph.links[edge.link_id].value_kwh
 
     @staticmethod
+    def link_slot(graph: DrawnGraph, flow: Flow, params: FlowParams, *, is_building: bool) -> Tuple[int, int, float, str]:
+        """Return the sorting key of an ordinary link among the flows on its side of the node: by what is at its other end, then by size.
+
+        Example: of two inputs on the south side of the building, the one of the PV system comes before the battery's.
+        """
+        if is_building and flow.is_input and params.orientation == 1:
+            return 1, ParameterBuilder.upstream_chain_index(graph, flow.other_end), flow.magnitude_kwh, f"{flow.other_end}|{params.flow_id}"
+        if is_building and flow.is_input and params.orientation == -1:
+            chain_tree = {graph.trees[0].root, *(e.placed for e in graph.trees[0].edges)} if graph.trees else set()
+            if flow.other_end not in chain_tree:
+                south_rank = {Role.PV: 0, Role.ELECTRIC_STORAGE: 1, Role.VEHICLE_STORAGE: 2, Role.HOUSEHOLD: 3}
+                rank = south_rank.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(south_rank))
+                return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow), f"{flow.other_end}|{params.flow_id}"
+        rank = ParameterBuilder.SLOT_RANK.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(ParameterBuilder.SLOT_RANK))
+        is_lateral_input = flow.is_input and params.orientation != 0
+        return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow) if is_lateral_input else -flow.magnitude_kwh, f"{flow.other_end}|{params.flow_id}"
+
+    @staticmethod
     def wanted_order(graph: DrawnGraph, node: DrawnNode, flows: Sequence[FlowParams], connect: Optional[str]) -> List[str]:
         """Return every flow id of a node, each side's flows in the wanted order (nearest the trunk or topmost first).
 
@@ -706,17 +724,7 @@ class ParameterBuilder:
                 # source's other bands on that side and enters its target from the side its connector comes from.
                 return 4, int(leaves_head), -flow.magnitude_kwh if leaves_head else 0.0, params.flow_id
             if flow.kind is FlowKind.LINK:
-                if is_building and flow.is_input and params.orientation == 1:
-                    return 1, ParameterBuilder.upstream_chain_index(graph, flow.other_end), flow.magnitude_kwh, f"{flow.other_end}|{params.flow_id}"
-                if is_building and flow.is_input and params.orientation == -1:
-                    chain_tree = {graph.trees[0].root, *(e.placed for e in graph.trees[0].edges)} if graph.trees else set()
-                    if flow.other_end not in chain_tree:
-                        south_rank = {Role.PV: 0, Role.ELECTRIC_STORAGE: 1, Role.VEHICLE_STORAGE: 2, Role.HOUSEHOLD: 3}
-                        rank = south_rank.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(south_rank))
-                        return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow), f"{flow.other_end}|{params.flow_id}"
-                rank = ParameterBuilder.SLOT_RANK.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(ParameterBuilder.SLOT_RANK))
-                is_lateral_input = flow.is_input and params.orientation != 0
-                return 1, rank, ParameterBuilder.lateral_input_rank(graph, flow) if is_lateral_input else -flow.magnitude_kwh, f"{flow.other_end}|{params.flow_id}"
+                return ParameterBuilder.link_slot(graph, flow, params, is_building=is_building)
             return (3 if flow.kind is FlowKind.RESIDUAL else 2), 0, -flow.magnitude_kwh, params.flow_id
 
         return [f.flow_id for f in sorted(flows, key=key)]

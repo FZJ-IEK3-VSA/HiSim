@@ -3,8 +3,8 @@
 The library places every connected sub-diagram implicitly (a child's connecting tip on its parent's), so placement is a
 search over the parameters: build the diagram from the parameters, move the further trees, route the connectors,
 place the labels, check for overlaps; each finding gets one deterministic repair move (a longer branch, a longer tree
-connection, a further tree slid away, a longer trunk, a failed connector inside the chain's tree turned to one side of
-it), and the next round builds again. At most ``max_rounds`` rounds;
+connection, a further tree slid away, a longer trunk, a failed connector that no slide can help turned to one side of its
+nodes), and the next round builds again. At most ``max_rounds`` rounds;
 a round that changes nothing, or the last round, ends the search with the findings as faults. The parameters of a
 complete pin file are drawn in one round without repair moves (``PlacementSearch.draw``).
 """
@@ -289,7 +289,7 @@ class Connecting:
 class Repair:
     """One deterministic repair move per finding."""
 
-    #: A connector inside the chain's tree is turned to one common side and, when that is blocked too, to the other.
+    #: A failed connector is turned to one common side and, when that is blocked too, to the other.
     MAXIMAL_TURNS: ClassVar[int] = 2
 
     @staticmethod
@@ -461,15 +461,15 @@ class Repair:
 
     @staticmethod
     def turn(parameters: Parameters, connector: ConnectorParams, adjustments: Adjustments) -> None:
-        """Move both ends of a failed connector inside the chain's tree to one common side (``turned_sides``).
+        """Move both ends of a failed connector that no slide can help to one common side (``turned_sides``, ``is_turned``).
 
-        The chain's tree never slides, so a connector between two of its nodes that finds no route stays failed under
-        every other move: its stubs face a band the tree encloses them with (the PV's heat stub stacked against the
-        meter's tail, the building's input under the household's heat). When the first common side is blocked too, the
-        second turn moves both ends to the opposite one; after ``Repair.MAXIMAL_TURNS`` the connector is left as it is,
-        so the search cannot flip it back and forth. Example: the PV's heat to the building gets ``adjustments.sides``
-        entries of ``Side.LEFT`` for its PV end and its building end. In a house with an air conditioner the meter's
-        line to it closes that side, and the next round gets ``Side.RIGHT`` for both.
+        A connector between two nodes of the chain's tree, which never slides, stays failed under every other move:
+        its stubs face a band the tree encloses them with (the PV's heat stub stacked against the meter's tail, the
+        building's input under the household's heat). When the first common side is blocked too, the second turn moves
+        both ends to the opposite one; after ``Repair.MAXIMAL_TURNS`` the connector is not turned again, so the search
+        cannot flip it back and forth. Example: the PV's heat to the building gets ``adjustments.sides`` entries of
+        ``Side.LEFT`` for its PV end and its building end. In a house with an air conditioner the meter's line to it
+        closes that side, and the next round gets ``Side.RIGHT`` for both.
 
         Args:
             parameters: The library's parameters of the round in which the route failed.
@@ -490,12 +490,36 @@ class Repair:
             adjustments.turns[flow_id] = adjustments.turns.get(flow_id, 0) + 1
 
     @staticmethod
+    def is_turned(trees: Sequence[Sequence[str]], connector: ConnectorParams, adjustments: Adjustments) -> bool:
+        """Return whether a failed connector is turned to another side of its nodes instead of sliding a tree for it.
+
+        No slide opens a way between two nodes of the first tree, which never slides. Between two trees the further one
+        slides first; a connector that still fails then is enclosed by a band beside it, which slides along, so it is
+        turned too. After the last turn (``MAXIMAL_TURNS``) the tree slides on. Example: the household's body heat and
+        appliance heat both enter the building from below; the first one routed closes the way of the second at any distance.
+
+        Args:
+            trees: The sub-diagrams of each tree (``TreePlacement.members``).
+            connector: The failed connector.
+            adjustments: The search's adjustments; ``tree_shift`` holds the trees that have slid, ``turns`` the turns made.
+
+        Returns:
+            ``True`` when the connector's next move is a turn.
+        """
+        flow_ids = (connector.source_flow, connector.target_flow)
+        roots = {tree[0] for tree in trees[1:] if any(flow_id.split("|", 1)[0] in tree for flow_id in flow_ids)}
+        if not roots:
+            return True
+        has_turn_left = all(adjustments.turns.get(flow_id, 0) < Repair.MAXIMAL_TURNS for flow_id in flow_ids)
+        return has_turn_left and any(root in adjustments.tree_shift for root in roots)
+
+    @staticmethod
     def apply(graph: DrawnGraph, parameters: Parameters, drawing: Drawing, findings: Sequence[Overlap], adjustments: Adjustments, constants: LayoutConstants) -> None:
         """Apply one move per finding, in the findings' order; a label or tree moves once per round.
 
-        A failed or blind connector slides a further tree at one of its ends; a failed one with both ends in the chain's
-        tree, which never slides, is turned to one side of it instead (``turn``), but not in a round that still separates
-        bands: the way may open when the nodes have moved.
+        A failed or blind connector slides a further tree at one of its ends; a failed one that no slide can help
+        (``is_turned``) is turned to one side of its nodes instead (``turn``), but not in a round that still separates bands:
+        the way may open when the nodes have moved.
         """
         moved: set = set()
         labels = {label.key: label for label in drawing.labels}
@@ -532,7 +556,7 @@ class Repair:
             if route.shape != "failed" and link_id not in drawing.blind:
                 continue
             connector = next(c for c in parameters.connectors if c.link_id == link_id)
-            if route.shape == "failed" and all(flow_id.split("|", 1)[0] in trees[0] for flow_id in (connector.source_flow, connector.target_flow)):
+            if route.shape == "failed" and Repair.is_turned(trees, connector, adjustments):
                 if not any(finding.kind == "band/band" for finding in findings):
                     Repair.turn(parameters, connector, adjustments)
                 continue

@@ -33,6 +33,7 @@ from hisim.economics.adapter import FactsExtractors
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.loader import load_energy_system
+from hisim.energy_system.schema_classes import ComponentClassScan
 from hisim.renovisor.economics import DeviceAssets, TwinEquipment
 from hisim.renovisor.pv_arrays import PvArray
 from hisim.renovisor.translate import BaseFiles
@@ -112,18 +113,28 @@ def components_of(file_name: str) -> Dict[str, type]:
 def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter() -> None:
     """A renamed class would otherwise drop out of the register without a word.
 
-    Each row's ``component_class`` is the name of a ``Component`` subclass one of the selectable
-    twins wires, and a key of the cost adapter's table the register reads its facts through.
+    Each row's primary ``component_class`` is the name of a ``Component`` subclass one of the
+    selectable twins wires, and a key of the cost adapter's table the register reads its facts
+    through. Any ``additional_component_classes`` (such as opt-in stratified storage variants
+    replacing a simple storage class) must likewise resolve to a declared ``Component`` subclass
+    and a key of the cost adapter's table.
     """
     twin_classes = {
         component_class.__name__: component_class
         for file_name in BaseFiles.file_names()
         for component_class in classes_of(file_name)
     }
+    known_component_classes = {
+        component_class.__name__: component_class for component_class in ComponentClassScan.collect()
+    }
     for equipment in TwinEquipment.ALL:
-        for class_name in equipment.all_component_classes():
-            assert class_name in twin_classes, (equipment, class_name)
-            assert issubclass(twin_classes[class_name], Component), (equipment, class_name)
+        primary = equipment.component_class
+        assert primary in twin_classes, (equipment, primary)
+        assert issubclass(twin_classes[primary], Component), (equipment, primary)
+        assert primary in FactsExtractors.BY_CLASS_NAME, (equipment, primary)
+        for class_name in equipment.additional_component_classes:
+            assert class_name in known_component_classes, (equipment, class_name)
+            assert issubclass(known_component_classes[class_name], Component), (equipment, class_name)
             assert class_name in FactsExtractors.BY_CLASS_NAME, (equipment, class_name)
 
 

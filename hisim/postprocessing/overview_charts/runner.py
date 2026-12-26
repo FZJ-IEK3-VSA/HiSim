@@ -20,6 +20,7 @@ from hisim.postprocessing.overview_charts import (
     calendar_heatmap,
     cycling_hydronics,
     duration_duck,
+    econ_waterfall,
     hp_operating_map,
     monthly_ridgeline,
     sync_carpets,
@@ -58,6 +59,7 @@ CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
     ChartSpec(butterfly_spf.CHART_ID, butterfly_spf.CHART_STEM, butterfly_spf.render_butterfly_spf),
     ChartSpec(worst_case_zooms.CHART_ID, worst_case_zooms.CHART_STEM, worst_case_zooms.render_worst_case_zooms),
     ChartSpec(cycling_hydronics.CHART_ID, cycling_hydronics.CHART_STEM, cycling_hydronics.render_cycling_hydronics),
+    ChartSpec(econ_waterfall.CHART_ID, econ_waterfall.CHART_STEM, econ_waterfall.render_econ_waterfall),
 )
 
 
@@ -135,3 +137,23 @@ def generate_overview_charts_from_directory(
         component_costs=component_costs,
     )
     return generate_overview_charts(context)
+
+
+def generate_economics_overview_from_directory(
+    results_dir: Path | str,
+    *,
+    formats: Sequence[str] = DEFAULT_FORMATS,
+    dpi: int = DEFAULT_DPI,
+) -> OverviewChartResult:
+    """Render Chart 09 once ``lifecycle_costs.json`` has been written into *results_dir*."""
+    resolved_dir = Path(results_dir)
+    lifecycle_costs, component_costs = load_lifecycle_jsons(resolved_dir)
+    context = OverviewChartContext(
+        results=pd.DataFrame(),
+        output_dir=resolved_dir / OVERVIEW_SUBDIR,
+        formats=tuple(formats),
+        dpi=dpi,
+        lifecycle_costs=lifecycle_costs,
+        component_costs=component_costs,
+    )
+    return econ_waterfall.render_econ_waterfall(context)

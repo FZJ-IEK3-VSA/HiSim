@@ -789,6 +789,10 @@ class Simulator:
                 log.error(f"Lifecycle cost engine failed (legacy outputs are unaffected): {err}")
             else:
                 self.compute_lifecycle_costs(economics_input)
+                if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
+                    from hisim.postprocessing.overview_charts.runner import generate_economics_overview_from_directory  # pylint: disable=import-outside-toplevel
+
+                    generate_economics_overview_from_directory(self._simulation_parameters.result_directory)
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines

@@ -1,7 +1,7 @@
 """Stratified domestic-hot-water cylinder package.
 
-The package holds the pure sub-stepped N-layer solver (:mod:`~.layers`) and, in the following pull request, the
-``StratifiedDHWStorage`` component built on it (``roadmap/stratified_water_storage_spec.md``).
+Holds the pure sub-stepped N-layer solver (:mod:`~.layers`) and the :class:`StratifiedDHWStorage` component built on
+it (:mod:`~.storage`, ``roadmap/stratified_water_storage_spec.md``).
 """
 
 from hisim.components.stratified_dhw_storage.layers import (
@@ -14,6 +14,11 @@ from hisim.components.stratified_dhw_storage.layers import (
     StratifiedLayers,
     StratifiedTankConfigError,
 )
+from hisim.components.stratified_dhw_storage.storage import (
+    StratifiedDHWStorage,
+    StratifiedDHWStorageConfig,
+    StratifiedTankState,
+)
 
 __all__ = [
     "CoilPorts",
@@ -22,6 +27,9 @@ __all__ = [
     "InvertedCoilPortsError",
     "LayerStep",
     "PortHeightOutOfRangeError",
+    "StratifiedDHWStorage",
+    "StratifiedDHWStorageConfig",
     "StratifiedLayers",
     "StratifiedTankConfigError",
+    "StratifiedTankState",
 ]

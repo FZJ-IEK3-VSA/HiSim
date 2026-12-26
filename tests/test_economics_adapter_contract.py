@@ -114,10 +114,12 @@ class AdapterContractScan:
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,
-        # Where the two vessels stand: the technical room of a house with an unheated cellar. The extractor does not
+        "StratifiedDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,
+        # Where the vessels stand: the technical room of a house with an unheated cellar. The extractor does not
         # read it, but the sweep resolves the whole configuration.
         "SimpleHotWaterStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         "SimpleDHWStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
+        "StratifiedDHWStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         "HeatDistributionConfig.heating_system": HeatDistributionSystemType.RADIATOR,
         "HeatDistributionConfig.water_mass_flow_rate_in_kg_per_second": 0.5,
         # The emitters' rating the controller's law gives the reference house. The extractor does not read it, but the

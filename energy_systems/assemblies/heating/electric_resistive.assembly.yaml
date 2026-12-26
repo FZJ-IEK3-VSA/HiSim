@@ -52,7 +52,7 @@ components:
 interface:
   needs:
     heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): the heating season
-    dhw_temperature:  {into: [Controller], partner: SimpleDHWStorage}
+    dhw_temperature:  {into: [Controller], partner: [SimpleDHWStorage, StratifiedDHWStorage]}
                       # the controller's DHW measured variable, the cylinder temperature: a need, not a circuit end
     building:         {into: [Heater], partner: Building}
                       # the heat it must deliver; the Building reads the heat back through a need of its own

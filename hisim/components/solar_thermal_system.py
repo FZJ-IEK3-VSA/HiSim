@@ -573,6 +573,7 @@ class SolarThermalSystem(PhysicsComponent):
         )
 
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
         self.add_default_connections(self.get_default_connections_from_weather())
         self.add_default_connections(self.get_default_connections_from_controller())
 
@@ -633,7 +634,7 @@ class SolarThermalSystem(PhysicsComponent):
         ]
 
     def get_default_connections_from_simple_hot_water_storage(
-        self,
+        self, storage_classname: str = "SimpleDHWStorage"
     ) -> List[ComponentConnection]:
         """Return the connections from the hot-water storage: the collector inlet's temperatures and its flow back.
 
@@ -646,31 +647,15 @@ class SolarThermalSystem(PhysicsComponent):
         Returns:
             The connection list.
         """
+        return [
+            ComponentConnection(SolarThermalSystem.TemperatureCollectorInletDegC, storage_classname, "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius"),
+            ComponentConnection(SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(SolarThermalSystem.WaterMassFlowInput, storage_classname, "WaterMassFlowRateToSecondaryHeatGenerator"),
+        ]
 
-        connections: List[ComponentConnection] = []
-        storage_classname = "SimpleDHWStorage"
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.TemperatureCollectorInletDegC,
-                storage_classname,
-                "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius,
-                storage_classname,
-                "WaterTemperatureAtStartOfStepInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.WaterMassFlowInput,
-                storage_classname,
-                "WaterMassFlowRateToSecondaryHeatGenerator",
-            )
-        )
-        return connections
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Return default connections from the stratified DHW cylinder's secondary (solar) coil."""
+        return self.get_default_connections_from_simple_hot_water_storage("StratifiedDHWStorage")
 
     def get_default_connections_from_weather(self) -> List[ComponentConnection]:
         """Get default connections from weather."""
@@ -1224,18 +1209,22 @@ class SolarThermalSystemController(L1ControllerComponent):
         self.previous_state = SolarThermalSystemControllerState(pump_runs=False, full_storage_stop_holds=False)
 
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
         self.add_default_connections(self.get_default_connections_from_solar_thermal_system())
 
     def get_default_connections_from_simple_hot_water_storage(
-        self,
+        self, storage_classname: str = "SimpleDHWStorage"
     ) -> List[ComponentConnection]:
-        """Get simple_water_storage default connections."""
-        storage_classname = "SimpleDHWStorage"
+        """Get DHW storage default connections."""
         return [
             ComponentConnection(SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"),
         ]
+
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Get stratified DHW storage default connections."""
+        return self.get_default_connections_from_simple_hot_water_storage("StratifiedDHWStorage")
 
     def get_default_connections_from_solar_thermal_system(
         self,

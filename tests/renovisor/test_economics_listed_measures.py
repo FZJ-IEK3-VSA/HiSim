@@ -9,11 +9,12 @@ from tests.renovisor.test_economics_context import _mockup, _oil_house, _registe
 pytestmark = pytest.mark.base
 
 
+@pytest.mark.usefixtures("collector_not_built_beside_oil")
 class TestAListedMeasureIsNotActedOn:
     """A measure matched at measure level sits in the request but installs and replaces nothing."""
 
     def test_a_listed_solar_thermal_system_on_an_oil_house_names_no_subject(self) -> None:
-        """The oil twin has no collector wiring: the measure is listed, reports no target and is no subject."""
+        """The measure is listed, reports no target and is no subject."""
         document = _oil_house()
         document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}]
         translated = _translated(document)

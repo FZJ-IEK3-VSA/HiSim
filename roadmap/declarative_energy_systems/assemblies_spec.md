@@ -259,6 +259,11 @@ Declaring the units on the fields the first assemblies feed
 (PV azimuth and tilt, the battery's capacity, the EMS offsets, the collector area, the air conditioner's power) is the
 sweep of §13 step 1 (gap G10).
 
+**A parameter can be a list of records.** `type: records` takes a list of at least one mapping. Example: the `cooling_points`
+of `cooling/air_conditioner`, each with an outdoor temperature, a capacity and an efficiency. The assembly states no keys
+and no ranges for them: the config class of the member it feeds refuses a missing key or an impossible value. The contract
+tests run the default only.
+
 **Every parameter does something (decided, owner, 2026-10-04).** The library check refuses a parameter that feeds no
 config field, law, member preset, variant selector, port condition (`required_when`/`active_when`) or display
 template, and an enum value that selects nothing of its own (no variant option or port state another value does not
@@ -501,9 +506,9 @@ an `OUT` port as production), with or without an EMS, so the grid import stays a
 its own decisions. The double-count check of §3.3 stays: a meter written to read the balance and a flow is refused.
 The rest of this section describes the design before that decision.
 
-Without an EMS the meter computes the exchange from the flows (twin `metered_directly`, `:145-171` of
-`household_heatpump_building_sizer.grouped.energy_system.yaml`); with one, `control/ems_self_consumption` observes the
-flows and outputs their sum, `TotalElectricityToOrFromGrid`, which the meter reads (`ems_with_battery`, `:105-109`).
+Without an EMS the meter computes the exchange from the flows (the option `metered_directly` of the
+grouped heat-pump file, since removed); with one, `control/ems_self_consumption` observes the flows and outputs their
+sum, `TotalElectricityToOrFromGrid`, which the meter reads (the option `ems_with_battery` of the same file).
 Adding a `control` import changes the `grid` import only if its author edits `observes:`; left at the default, the
 double-count check of §3.3 fails the file, once the meter declares a dynamic default connection from the EMS (†, dry
 run G6). The only "exactly once" rule is actuation (D21). A second meter (`hp_tariff_meter`, §4.1) is one more
@@ -594,6 +599,13 @@ density, follow its class's law from the file's one `energy_carrier` provider (`
 provider of any value (two burners, a boiler beside a district heating connection) is refused at sizing, because the
 law cannot bind (`hisim/config/engine.py:360`). Pinning the carrier from the provider, which such a file needs, is cut
 from v1 like §6's meter fuel constants (D26, §13.1).
+
+*Amended (2026-12-25).* Pinning is built (`hisim/energy_system/assemblies/meter_pinning.py`), so a second
+`energy_carrier` provider is no longer refused in general. Where a fuel fact has several providers in the file, the
+expansion writes the consumer bound to the meter as the fact's source into the meter's `sizing_sources`. Example: a gas
+boiler beside an oil boiler gives the gas meter the gas boiler's carrier and the oil meter the oil boiler's. A source or
+a value the file states itself stays. Refused, by `EF-7L`, are consumers of one meter that burn different fuels or whose
+fuel their configuration does not state. A meter wired by hand, without a carrier port, still names its source by hand.
 
 LPG is not a carrier yet: `LoadTypes` has `GAS` and `OIL` (`hisim/loadtypes.py:122`, `:129`), the balance carriers have
 no LPG (`loadtypes.py:278-285`, `energy_port.py:101-113`), and LPG houses run the gas twin (`translate.py:513`), which
@@ -812,8 +824,7 @@ active port whose binding changes what the assembly computes, optional ports inc
 for a fuel the assembly provides a consumer partner, and for every sizing fact a member's class reads that no member
 provides, no fact port names and no partner already in the system contributes by its class the registered provider
 of that fact (it crosses by the bare-fact rule, §6, D29; `facts_needed` in `testing/isolation.py`: a fuel meter copies
-its carrier from the consumer partner beside it, and a second `energy_carrier` provider of any value is refused at
-sizing, §5.1, D30), and for every carrier its components move through a metered port and no component of it meters
+its carrier from the consumer partner beside it, §5.1, D30, so it needs no other provider), and for every carrier its components move through a metered port and no component of it meters
 the registered provider of that carrier, its meter (every bought carrier passes a meter, Q-J of
 `roadmap/complete_energy_sankeys_spec.md`; `carriers_to_meter` in `testing/isolation.py` finds the carriers by
 building the system once without running it, since a component declares its energy ports when it is constructed:
@@ -916,6 +927,12 @@ photovoltaics, D36), and the `battery` and `control` imports with their `optiona
 together as the twins' `electricity_management` variant is selected today. The eight base files and the
 `metered_directly` shape of five of them were expanded and compared with the twins on 197871651: each equals its
 twin's option under the gate's rename map, apart from the gates' known buffer-before-cylinder swap.
+
+*Amended (2026-12-25; D17's amendment).* The translator no longer starts from the composed files. It puts each house
+together itself (`hisim/renovisor/composer.py`): one of three site templates in `hisim/renovisor/sites/`, for the three
+shapes above (`hydronic_buffer`, `hydronic_direct`, `direct_electric`), plus the imports of the house's heat generator,
+which `GeneratorBlueprints` lists. `heating/solar_thermal` can stand beside every heat generator. `BaseFiles` is
+deleted. The composed files stay as the houses of the golden references.
 
 ### 10.2 Coverage
 
@@ -1229,7 +1246,7 @@ shards; the nightly tier a marker run daily by its own workflow, `assemblies-nig
 | `at_most_one_of`, `requires` | expressed as an enum parameter selecting a variant | an assembly that needs them |
 | `priorities` reordering, weight derivation, `feed:` overrides (§4.4) | the controller ranks what its class ranks, in the class's order; a second instance follows the first | a tariff controller needing another order |
 | The standalone harness CLI, JSON report, summary, shard machinery | pytest | a consumer of the harness results that cannot run pytest |
-| Pinning a meter's carrier from its provider (§5.1) | the meter's carrier and fuel constants follow its class's law from the file's one `energy_carrier` provider; a second provider of any value is refused at sizing (owner, 2026-10-08, D30) | the first file with two `energy_carrier` providers: two burners or a hybrid |
+| Pinning a meter's carrier from its provider (§5.1) | the meter's carrier and fuel constants follow its class's law from the file's one `energy_carrier` provider; a second provider of any value is refused at sizing (owner, 2026-10-08, D30). *Built (2026-12-25), §5.1.* | the first file with two `energy_carrier` providers: two burners or a hybrid |
 
 The sections above that describe a cut feature remain as the design record and are marked "not in v1" where they
 start; §14.1's D7 and D23 are superseded by D26 for v1.
@@ -1288,8 +1305,10 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   district heating without one; electric without a water circuit), each inline in a composed file, and each composed
   file is gated against its twin. The eight gated composed files are the translator's base files, one per generator
   family, and the assembly names are the library's, with the boiler families split per boiler type (§10.1, D21's
-  amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waits
+  amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waited
   for (D33). *(Built.)*
+  *Amendment (2026-12-25):* three site templates and one row per heat generator in the translator's composer replace the
+  composed files as the start of a translation (§10.1).
 - **D18 — Installation year and quote:** reserved import-level fields next to `assembly:`, read by the economics through
   the import record and never by a component; not a parameter every assembly redeclares, not outside the file.
   *Amendment (owner, 2026-12-11):* the reserved import field `installation_year` is the one source of the year. The
@@ -1417,7 +1436,8 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   one line differing from the twin. Amended (owner, 2026-10-08): the meter's carrier is not pinned from the provider in v1; it
   follows the meter class's law from the file's one `energy_carrier` provider, as in the twins, and a second provider
   of any value is refused at sizing (§5.1); pinning is cut from v1 (§13.1) and returns with the first file that has
-  two providers.
+  two providers. Amended (2026-12-25): it has returned, so each fuel meter takes its carrier from its own consumer and
+  several providers may stand in one file (§5.1).
 
 - **D31 — `all_or_none_of`, for sizes a component states together (owner, 2026-10-15):** from the review of PR #978
   (R4/R9). A battery that states only one of its capacity and inverter power is refused ("state both or neither"):
@@ -1500,7 +1520,8 @@ The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.
   face no record names is taken down. Condition and remaining performance count as a difference like any other field:
   the contract's note of 2026-12-14 on `remaining_performance_in_percent` (a restated face carries its figure unchanged,
   "or it would read as the face's modules replaced") replaced the sentence of 2026-12-11 that a changed remaining
-  performance keeps the array. Two records on one face are refused. Each instance is its own cost subject, bound to its register entry; a bought
+  performance keeps the array. Two records on one face are refused. Each instance is its own cost subject; a kept
+  one and one that replaces modules answer for the register entry of the building's array, a new one and an extension have none; a bought
   array is priced at the package's per-kWp band times its kWp; the Irish `IE_SEAI_SOLAR_PV` grant is aggregated per
   dwelling (§10.4). Rejected on 2026-12-24: the keys by order of 2026-12-11 (`pv_system_2`, `pv_added`), which name
   another array as soon as a stage adds or removes one, so that a plan buys the same array twice.
@@ -1558,7 +1579,7 @@ and cannot name the per-array subjects D38 needs.
 
 ### 15.1 Bead table: the RenoVisor switch series (§13 step 5, decided 2026-12-11)
 
-| # | Bead | Covers | PR |
+| # | Bead | Covers | Status |
 |---|---|---|---|
 | 0 | hisim-emitter-design-point-by-generator-f3c5, hisim-renovisor-kept-emitter-design-point-f080, hisim-renovisor-translator-epc.32, hisim-battery-sizing-plausible-c0e1, hisim-ems-off-mode-9c93 | the result-moving work that lands first (D41) | theirs |
 | 1 | hisim-boiler-type-assemblies-a7a8 | `heating/gas_conventional_boiler`, `heating/oil_condensing_boiler`, `buffer_volume_in_liter` on the five boilers (D21) | built |
@@ -1572,7 +1593,7 @@ and cannot name the per-array subjects D38 needs.
 | 8 | hisim-building-device-heat-selector-b168 | the site Building's four heat ports become one selector (D39, D19) | built |
 | 9 | hisim-renovisor-translator-epc.2 | the battery's PV fact optional; a file without a `pv` import builds (D36) | built |
 | 10a | hisim-translator-role-writer-a142 | the pure role-based writer refactor and single names object, byte-identical outputs | built |
-| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | built |
+| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | built, deleted with row 14 |
 | 10c | hisim-translator-write-provenance-p130 | per-field write provenance (`origin`, `sources`, `rule`) and `mapping_report.fields[].value` fix (renovisorissues #130 wish 1) | built |
 | 11 | hisim-translator-assembly-switch-b7b2 | the switch (D33, D34, D36, D40; D15, D17) | built |
 | 12 | hisim-retire-grouped-twins-d5e1 | the grouped twins retired, every reader moved to the flat twins or the composed files (D37) | built |

@@ -352,7 +352,7 @@ class ComponentID:
         """Returns the building this component is grouped under in postprocessing.
 
         Postprocessing aggregates results per building object (KPI collections, OPEX and
-        CAPEX tables, the building-sizer and result JSON exports), and those groups need a
+        CAPEX tables, the result JSON exports), and those groups need a
         string key even for components that carry no building of their own. This property
         returns :py:attr:`building` when it is set and :py:attr:`DEFAULT_BUILDING_LABEL`
         otherwise, which reproduces the historical behaviour where every configuration

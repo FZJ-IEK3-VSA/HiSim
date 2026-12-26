@@ -65,8 +65,8 @@ class WriteRole(str, Enum):
     """Logical roles a translation stage writes to, independent of base-file layout.
 
     Each member names one logical target in a dwelling's energy system -- a site building field,
-    a heating parameter, a domestic hot-water parameter, a PV instance parameter, battery and
-    control presence, or a solar-thermal parameter. A target table maps each role to the concrete
+    a heating parameter, a domestic hot-water parameter, a parameter of a solar array, the presence
+    of the solar arrays or of the battery with its energy manager, or a solar-thermal parameter. A target table maps each role to the concrete
     component field, constructor swap or import of the selected base file.
     """
 
@@ -87,6 +87,7 @@ class WriteRole(str, Enum):
     SITE_BUILDING_DOOR_AREA = "site.Building.door_area_in_m2"
 
     SITE_ROOM_SET_TEMPERATURE = "site.RoomThermostat.set_heating_temperature_in_celsius"
+    SITE_ROOM_COOLING_SET_TEMPERATURE = "site.RoomThermostat.set_cooling_temperature_in_celsius"
     SITE_EMITTER_HEATING_SYSTEM = "site.HeatDistributionController.heating_system"
     SITE_EMITTER_DESIGN_LOAD = "site.HeatDistributionController.emitter_design_load_in_watt"
     SITE_EMITTER_DESIGN_SUPPLY_CLASS = "site.HeatDistributionController.emitter_design_supply_class"
@@ -114,12 +115,17 @@ class WriteRole(str, Enum):
     PV_TILT = "pv.tilt"
 
     BATTERY_PRESENT = "battery.present"
+    ENERGY_MANAGER_PRESENT = "energy_manager.present"
     BATTERY_CAPACITY = "battery.capacity_in_kwh"
     BATTERY_POWER = "battery.power_in_watt"
 
     SOLAR_AREA = "solar.area_m2"
     SOLAR_AZIMUTH = "solar.azimuth"
     SOLAR_TILT = "solar.tilt"
+
+    COOLING_POINTS = "cooling.cooling_points"
+    COOLING_MINIMUM_POWER_SHARE = "cooling.minimum_power_share"
+    COOLING_TYPE = "cooling.air_conditioner_type"
 
     @classmethod
     def element_u_value(cls, element: ThermalElement) -> "WriteRole":
@@ -162,8 +168,8 @@ class SystemNames:
 
     Centralising the names removes repeated string literals across the translator, economics
     context builder, emitter reach check, result builder, and package measure registry. A component of the house itself
-    has a plain name (``"Building"``), one inside an assembly the address of its import and member
-    (``"heating-Boiler"``, ``"battery-battery-Battery"``).
+    has a plain name (``"Building"``), one inside an assembly the address of its import, the import's instance where it has
+    instances, and its member (``"heating-Boiler"``, ``"battery-battery-Battery"``).
 
     Args:
         building: Component name of the building.
@@ -178,27 +184,8 @@ class SystemNames:
         pv: Component name of the photovoltaic array.
         battery: Component name of the home battery.
         solar_thermal: Component name of the solar-thermal collector.
-        gas_meter: Component name of the gas meter, which only gas-fired systems carry.
+        cooling: Component name of the air conditioner.
     """
-
-    #: What a base file's name ends with after its stem.
-    SUFFIX: ClassVar[str] = ".energy_system.yaml"
-
-    #: Composed base stem -> expanded member address of its heat generator.
-    COMPOSED_GENERATOR_BY_STEM: ClassVar[Mapping[str, str]] = MappingProxyType(
-        {
-            "household_gas_building_sizer.composed": "heating-Boiler",
-            "household_gas_solar_thermal_building_sizer.composed": "heating-Boiler",
-            "household_oil_building_sizer.composed": "heating-Boiler",
-            "household_pellets_building_sizer.composed": "heating-Boiler",
-            "household_wood_chips_building_sizer.composed": "heating-Boiler",
-            "household_hydrogen_boiler_building_sizer.composed": "heating-Boiler",
-            "household_heatpump_building_sizer.composed": "heating-HeatPump",
-            "household_heatpump_solar_thermal_building_sizer.composed": "heating-HeatPump",
-            "household_electric_heating_building_sizer.composed": "heating-Heater",
-            "household_district_heating_building_sizer.composed": "heating-Generator",
-        }
-    )
 
     building: str = "Building"
     room_thermostat: str = "RoomThermostat"
@@ -212,16 +199,7 @@ class SystemNames:
     pv: str = "pv-pv_system-PVSystem"
     battery: str = "battery-battery-Battery"
     solar_thermal: str = "solar-Collector"
-    gas_meter: str = "gas-GasMeter"
-
-    @classmethod
-    def for_composed(cls, base_file_name: str) -> "SystemNames":
-        """Return the component addresses of one base file, which differ only in the heat generator.
-
-        Raises:
-            KeyError: When no generator is stated for the file.
-        """
-        return cls(generator=cls.COMPOSED_GENERATOR_BY_STEM[base_file_name.removesuffix(cls.SUFFIX)])
+    cooling: str = "cooling-AirConditioner"
 
     def with_generator(self, generator: str) -> "SystemNames":
         """Return a copy of these names with a different heat-generator component name."""
@@ -231,29 +209,9 @@ class SystemNames:
         """Return the ``Component.constructor.name.argument`` report target string."""
         return f"{component}.constructor.{constructor}.{argument}"
 
-    def device_component(self, measure_id: str) -> str:
-        """Return the component name for a non-heating device measure id.
-
-        Args:
-            measure_id: One of ``"photovoltaic_system"``, ``"battery_system"``, or
-                ``"solar_thermal_system"``.
-
-        Returns:
-            The component name in this naming scheme.
-
-        Raises:
-            KeyError: When *measure_id* is not one of the three inventory devices.
-        """
-        mapping = {
-            "photovoltaic_system": self.pv,
-            "battery_system": self.battery,
-            "solar_thermal_system": self.solar_thermal,
-        }
-        return mapping[measure_id]
-
 
 class ComposedNames:
-    """The component addresses all composed base files share, for uses that do not depend on the heat generator."""
+    """The component addresses all composed houses share, for uses that do not depend on the heat generator."""
 
     #: The addresses, with the heat pump as the generator until a base file is chosen.
     SHARED: ClassVar[SystemNames] = SystemNames()
@@ -346,7 +304,8 @@ class ComposedRoleTable:
     PRESENCE_IMPORTS: ClassVar[Mapping[WriteRole, Tuple[str, Tuple[str, ...], str, str]]] = MappingProxyType(
         {
             WriteRole.PV_PRESENT: ("pv", ("pv",), "present", "absent"),
-            WriteRole.BATTERY_PRESENT: ("battery", ("battery", "control"), "ems_with_battery", "metered_directly"),
+            WriteRole.BATTERY_PRESENT: ("battery", ("battery",), "present", "absent"),
+            WriteRole.ENERGY_MANAGER_PRESENT: ("control", ("control",), "present", "absent"),
         }
     )
 
@@ -372,6 +331,9 @@ class ComposedRoleTable:
             WriteRole.SOLAR_AREA: ImportParamTarget("solar", "area_in_m2"),
             WriteRole.SOLAR_AZIMUTH: ImportParamTarget("solar", "azimuth_in_degree"),
             WriteRole.SOLAR_TILT: ImportParamTarget("solar", "tilt_in_degree"),
+            WriteRole.COOLING_POINTS: ImportParamTarget("cooling", "cooling_points"),
+            WriteRole.COOLING_MINIMUM_POWER_SHARE: ImportParamTarget("cooling", "minimum_power_share"),
+            WriteRole.COOLING_TYPE: ImportParamTarget("cooling", "air_conditioner_type"),
         }
     )
 
@@ -390,37 +352,18 @@ class ComposedRoleTable:
             WriteRole.SITE_BUILDING_WINDOW_AREA: FieldTarget(names.building, "window_area_in_m2"),
             WriteRole.SITE_BUILDING_DOOR_AREA: FieldTarget(names.building, "door_area_in_m2"),
             WriteRole.SITE_ROOM_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_heating_temperature_in_celsius"),
+            WriteRole.SITE_ROOM_COOLING_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_cooling_temperature_in_celsius"),
             WriteRole.SITE_EMITTER_HEATING_SYSTEM: FieldTarget(names.heat_distribution_controller, "heating_system"),
             WriteRole.SITE_EMITTER_DESIGN_LOAD: FieldTarget(names.heat_distribution_controller, "emitter_design_load_in_watt"),
             WriteRole.SITE_EMITTER_DESIGN_SUPPLY_CLASS: FieldTarget(
                 names.heat_distribution_controller, "emitter_design_supply_class"
             ),
         }
-        #: Role -> the field that holds its value once the assemblies are expanded.
+        #: The roles whose value the translator reads back from the expanded system -> the field that holds it there.
         self._expanded_fields: Dict[WriteRole, FieldTarget] = {
-            **self._site_fields,
-            WriteRole.GAS_METER_SUPPLY: FieldTarget(names.gas_meter, "gas_supply"),
-            WriteRole.HEATING_BOILER_TYPE: FieldTarget(names.generator, "boiler_type"),
-            WriteRole.HEATING_FLOW_TEMPERATURE: FieldTarget(names.generator, "flow_temperature_in_celsius"),
             WriteRole.HEATING_HEAT_PUMP_POWER: FieldTarget(names.generator, "set_thermal_output_power_in_watt"),
-            WriteRole.HEATING_SCOP_W35: FieldTarget(names.generator, "standardized_scop_en14825_w35"),
-            WriteRole.HEATING_SCOP_W55: FieldTarget(names.generator, "standardized_scop_en14825_w55"),
             WriteRole.HEATING_BUFFER_VOLUME: FieldTarget(names.buffer_storage, "volume_heating_water_storage_in_liter"),
             WriteRole.HEATING_BACKUP_ROD_POWER: FieldTarget(names.generator, "heating_rod_rated_electrical_power_in_watt"),
-            WriteRole.HEATING_INSTALLATION_YEAR: FieldTarget(names.generator, "installation_year"),
-            WriteRole.HEATING_DOMESTIC_HOT_WATER: FieldTarget(names.generator, "with_domestic_hot_water_preparation"),
-            WriteRole.DHW_STORAGE_VOLUME: FieldTarget(names.dhw_storage, "volume_heating_water_storage_in_liter"),
-            WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT: FieldTarget(names.dhw_storage, "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"),
-            WriteRole.PV_PRESENT: FieldTarget(names.pv, "power_in_watt"),
-            WriteRole.PV_POWER: FieldTarget(names.pv, "power_in_watt"),
-            WriteRole.PV_INSTALLATION_YEAR: FieldTarget(names.pv, "installation_year"),
-            WriteRole.PV_AZIMUTH: FieldTarget(names.pv, "azimuth"),
-            WriteRole.PV_TILT: FieldTarget(names.pv, "tilt"),
-            WriteRole.BATTERY_CAPACITY: FieldTarget(names.battery, "custom_battery_capacity_generic_in_kilowatt_hour"),
-            WriteRole.BATTERY_POWER: FieldTarget(names.battery, "custom_pv_inverter_power_generic_in_watt"),
-            WriteRole.SOLAR_AREA: FieldTarget(names.solar_thermal, "area_m2"),
-            WriteRole.SOLAR_AZIMUTH: FieldTarget(names.solar_thermal, "azimuth"),
-            WriteRole.SOLAR_TILT: FieldTarget(names.solar_thermal, "tilt"),
         }
 
     @property
@@ -429,9 +372,10 @@ class ComposedRoleTable:
         return self._names
 
     def field_target(self, role: WriteRole, *, generator_class: Optional[str] = None) -> FieldTarget:
-        """Return the field that holds a role's value in the expanded system.
+        """Return the field that holds the value of a heating rating in the expanded system.
 
-        Example: the boiler's power is written to ``imports.heating.parameters.power_in_watt`` and read at
+        The ratings are the generator's rated power, a heat pump's power and backup rod, and the buffer's volume, which the
+        report compares with what a plan states. Example: the boiler's power is written to ``imports.heating.parameters.power_in_watt`` and read at
         ``heating-Boiler.config.maximal_thermal_power_in_watt``.
 
         Args:
@@ -439,7 +383,7 @@ class ComposedRoleTable:
             generator_class: The class of the heat generator, which decides the name of its rated-power field.
 
         Raises:
-            KeyError: When *role* is held by no field, or the generator's class is missing or unknown.
+            KeyError: When *role* is none of these ratings, or the generator's class is missing or unknown.
         """
         if role is WriteRole.HEATING_RATED_POWER:
             if generator_class is None:
@@ -518,23 +462,20 @@ class RoleWriter:
 
     Args:
         editor: Mutable working copy of the base energy-system document.
-        base_file_name: File name of the base document, used in error messages.
+        names: The address of each device's component, which the table of targets is built from.
         edits: Mutable edit log appended on every write, swap, or selection.
-        table: Role-to-target mapping table; None takes the one of *base_file_name*.
     """
 
     def __init__(
         self,
         editor: SystemEditor,
-        base_file_name: str,
+        names: SystemNames,
         edits: List[Edit],
-        table: Optional[ComposedRoleTable] = None,
     ) -> None:
         """Store the editor, the edit log and the table of targets."""
         self._editor = editor
-        self._base_file_name = base_file_name
         self._edits = edits
-        self._table = table if table is not None else ComposedRoleTable(SystemNames.for_composed(base_file_name))
+        self._table = ComposedRoleTable(names)
         self._writes: Dict[str, WriteProvenance] = {}
 
     def provenance(self) -> Tuple[WriteProvenance, ...]:
@@ -556,11 +497,6 @@ class RoleWriter:
         """Return the component names of the target system."""
         return self._table.names
 
-    @property
-    def table(self) -> ComposedRoleTable:
-        """Return the role-to-target mapping table."""
-        return self._table
-
     def generator_class_name(self) -> str:
         """Return the short Python class name of the base file's heat generator component."""
         import_key, member = self._table.names.generator.split("-", 1)
@@ -568,7 +504,7 @@ class RoleWriter:
         return assembly.model.components[member].entry.class_path.rsplit(".", 1)[-1]
 
     def field_target(self, role: WriteRole) -> FieldTarget:
-        """Return the field that holds a role's value in the expanded system."""
+        """Return the field that holds the value of a heating rating in the expanded system."""
         generator_class = self.generator_class_name() if role is WriteRole.HEATING_RATED_POWER else None
         return self._table.field_target(role, generator_class=generator_class)
 
@@ -662,14 +598,14 @@ class RoleWriter:
             The mapping-report target string of the written field.
 
         Raises:
-            TranslateError: When the base file lacks the component promised for *role*.
+            TranslateError: When the energy system lacks the component promised for *role*.
         """
         source = f"heating_system.{option}"
         if not self.write(role, value, source=source, note=note, provenance=provenance):
             target_name = self.target_of(role)
             raise TranslateError(
-                f"the base file {self._base_file_name} has no target {target_name} for {source}",
-                "GeneratorRatings.line promises the component for this generator; give the base file one or change the line",
+                f"the energy system with the generator {self.names.generator} has no target {target_name} for {source}",
+                "GeneratorRatings.line promises the component for this generator; give its blueprint one or change the line",
             )
         return self.target_of(role)
 
@@ -735,7 +671,7 @@ class RoleWriter:
             provenance: How the value was obtained from the request.
 
         Returns:
-            The name of the state, such as ``"metered_directly"`` for a house without a battery.
+            The name of the state, for example ``"absent"`` for a house without solar panels.
         """
         primary, dropped_keys, when_present, when_absent = self._table.PRESENCE_IMPORTS[role]
         option = when_present if present else when_absent
@@ -771,7 +707,6 @@ class Targets:
     BATTERY: ClassVar[str] = ComposedNames.SHARED.battery
 
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
-    SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
     AZIMUTH: ClassVar[str] = "azimuth"
     TILT: ClassVar[str] = "tilt"

@@ -1,6 +1,6 @@
 """The inventory of every check HiSim applies to a setup: where each lives today, what it is, and where it moves.
 
-The inventory is the one list of the checks, the 114 that move into the rules package and the 72 that stay where
+The inventory is the one list of the checks, the 114 that move into the rules package and the 71 that stay where
 they are: a parse fault of the reader, a check the reader makes while it builds the model, a device's own physics
 guard, a call of the component API refused when it is made, a CI gate, a policy of the run, and
 one retired check that never fired. Each record names
@@ -101,7 +101,7 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="reader.ef_01", codes=("EF-01",), nature=RuleNature.PARSE, when="load", enforcement="E",
-            checks="schema_version present and 5, in an energy-system file and in an assembly file",
+            checks="schema_version present and 6, in an energy-system file and in an assembly file",
             lives="hisim/energy_system/document.py:RawDocument.check_schema_version",
         ),
         RuleRecord(
@@ -1069,10 +1069,6 @@ class Inventory:
             note="the HTW Berlin definitions are a prosumer household's, noted",
         ),
         RuleRecord(
-            rule_id="run.building_sizer_kpi_json", nature=RuleNature.BUILDING, when="post-processing", enforcement="E",
-            checks="a building object has a positive conditioned floor area", lives="PostProcessor.write_kpis_to_json_for_building_sizer",
-        ),
-        RuleRecord(
             rule_id="run.scenario_kpis_read_bui1", nature=RuleNature.RESIDENTIAL, when="post-processing", enforcement="E (KeyError)",
             checks="write_kpis_in_dict reads the default building label", lives="PostProcessor.write_kpis_in_dict", note="R-shaped (one house); a district bead",
         ),
@@ -1094,10 +1090,10 @@ class Inventory:
         RuleRecord(
             rule_id="house.room_temperature_controllers_need_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks=(
-                "room-temperature controllers need a building: mandatory indoor temperature: AirConditionerController, SimpleAirConditioner, L1CHPController, "
-                "IdealizedElectricHeaterController"
+                "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, "
+                "L1CHPController, IdealizedElectricHeaterController"
             ),
-            lives="hisim/components/air_conditioner.py, simple_air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
+            lives="hisim/components/air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
             note="right for any heated building",
         ),
         RuleRecord(
@@ -1107,7 +1103,7 @@ class Inventory:
                 "controllers read HeatingSeason from the heating curve, which decides it from the weather's three-day "
                 "past mean at the configured heating limit (default 15 °C); every building reads it too, mandatory "
                 "(CB-06, EF-31): its demand heats only in the heating season and cools only outside it, and its "
-                "occupants open the windows only outside it"
+                "occupants leave the windows shut beside a cooling device only outside it"
             ),
             lives=(
                 "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "
@@ -1164,13 +1160,13 @@ class Inventory:
         RuleRecord(
             rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build / step", enforcement="E",
             checks=(
-                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; by default "
+                "comfort bands: the air conditioner's finite, positive hysteresis; by default "
                 "the building's two set points may overlap because its demand heats only in the heating season and cools "
                 "only outside it, whereas with both_set_points_every_step effective heating <= cooling is enforced on "
                 "every step"
             ),
             lives=(
-                "hisim/components/air_conditioner.py:AirConditionerController.__init__, "
+                "hisim/components/air_conditioner.py:AirConditionerControllerConfig.__post_init__, "
                 "building/building.py:Building.set_temperature_held_in_celsius"
             ),
             note="the band's values by use",

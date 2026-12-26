@@ -31,7 +31,7 @@ class ComposedHouse:
     [
         ("household_gas_building_sizer", ["Building"]),
         ("household_electric_heating_building_sizer", ["Building"]),
-        ("simple_air_conditioner_household_building_sizer", []),
+        ("air_conditioner_household_building_sizer", []),
     ],
 )
 def test_a_house_is_heated_by_a_device_that_heats(stem: str, heated: List[str], tmp_path: Path) -> None:

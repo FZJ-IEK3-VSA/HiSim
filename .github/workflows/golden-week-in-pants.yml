@@ -1,9 +1,10 @@
 # The weekly golden runs of a pull request, in Pants (inside the rootless Podman `hisim-local` runners).
 #
 # Notes:
-# - Shadow mode beside golden-check.yml (which stays unchanged while golden-week-in-pants proves itself).
+# - It runs beside golden-check.yml, which stays unchanged while this workflow proves itself. A failure here holds a pull
+#   request like any other: either the change moved a golden, or a BUILD file lacks a dependency.
 # - One test file per weekly run (tests/golden_week/, tag `golden_week`, 23 setups x 5 weekly parameter sets
-#   across January, July, and October = 115 runs), each depending on its golden, its YAML setup, and the exact
+#   across January, July, and October, and one setup with a single week), each depending on its golden, its YAML setup, and the exact
 #   components that setup instantiates. A run a pull request cannot have changed comes from the shared
 #   `bazel-remote` cache in under a second. test_golden_week_coverage.py, in the ordinary tests, fails when a
 #   weekly run of golden_config.json has no file here.

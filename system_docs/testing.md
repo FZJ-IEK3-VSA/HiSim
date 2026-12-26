@@ -31,7 +31,8 @@ Every marker is declared in `pytest.ini`, and `--strict-markers` refuses an unde
 except the catch-all `pytest (others)`, which runs every test that carries none of the other jobs' markers. So the
 marker decides where and how often a test runs. Metadata-only pull requests (for example root or roadmap Markdown, `.github` Markdown, or beads) run only
 the ~10 always-on path-gate and summary jobs and zero simulation, test, or linter jobs, so the
-branch-protection checks still report success. `docs/**` still starts the Sphinx build, and `system_docs/**`
+branch-protection checks still report success. `tests (pants)` runs in full on them too: nearly all of its results
+come from the cache, and some tests check exactly these texts. `docs/**` still starts the Sphinx build, and `system_docs/**`
 still starts the pytest matrix because tests read those documents. `.gitlab-ci.yml` runs the same markers on demand only, one job per marker and none
 split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 
@@ -45,7 +46,7 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `nightly` | The Latin hypercube tier of the assembly test contracts, their `monotone` sweeps except one per entry, which runs in `assemblies`, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
 | `renovisor_probes` | The RenoVisor tests that read the capability document, translation map or path-verification report (the session fixtures of `tests/renovisor/conftest.py`, which translate the whole probe set once through one `ArtefactCache`, about 250 s measured). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
 | `postprocessingoptions` | One named test per `PostProcessingOptions` value. | `pytest (postprocessingoptions)` |
-| `local_lpg` | The one test that computes a household with the local LoadProfileGenerator, `tests/test_lpg_local_smoke.py`; about two minutes and 5 GB of disk. The session refuses a second test with this marker. | `pytest (local-lpg)` |
+| `local_lpg` | The one test that computes a household with the local LoadProfileGenerator, `tests/test_lpg_local_smoke.py`; about two minutes and 5 GB of disk. The session refuses a second test with this marker. | `pytest (local-lpg)`, `repository tests` |
 | `mpc` | Model-predictive-control system tests. | `pytest (others)`; no test carries it today |
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
 | `verification` | The building-model verification suite under `tests/verification/`: full-year runs of the ANSI/ASHRAE 140 cases at three step lengths, compared with reference ranges that stay outside the repository. Each test skips unless `HISIM_VERIFICATION_DATA` names that private folder. The unit tests of the suite's own helpers (schema, parameter derivation, aggregation) carry the base marker instead. | `pytest (others)`, where every test skips: the data is private; the suite runs where the folder is mounted |
@@ -78,6 +79,18 @@ Rules:
   available` (exit 3) without naming a test. This holds for this hook and for the assemblies and probe guards
   (`AssemblyTier`, `ProbeTier`). That error during collection means a guard refused; run the same selection
   without `-n` to see which tests and why (owner decision 2026-10-16, hisim-x7dq).
+- **A test that reads the repository itself carries the tag `repo_lint` in its BUILD file.** Pants runs a test in a
+  sandbox with its declared files only, without `.git` and without linters, so a test that scans all files, asks git or
+  runs mypy cannot run there. The job `repository tests` of `tests (pants)` runs these files with plain pytest;
+  `scripts/ci_repository_tests.py` reads from the BUILD files which ones they are.
+  Without the tag, a test that lists a folder stays green in Pants and checks only the files it happens to get there.
+  Two tests of the LoadProfileGenerator carry the tag too (`tests/test_lpg_local_smoke.py`,
+  `tests/test_lpg_households_of_the_service.py`): one needs the program of the job's image, the other asks the real
+  service, and a result from Pants' cache would prove nothing about either.
+- **Every run of `tests (pants)` proves that all tests ran.** Its closing job `all tests ran`
+  (`scripts/ci_all_tests_ran.py`) compares pytest's list of all tests with the reports of the jobs, which Pants writes
+  for cached results too. It fails for a test that is in no report, and for one that skipped itself unless the script
+  names the file and the reason. Not in the list are the tests marked `nightly`, `verification`, `golden_year` and `golden_week`.
 - **`system_setups` is only for the demonstration houses.** Any other test that runs an energy-system file or a rig
   of a few components is `extendedbase` or `extendedbase2`. Some older modules carry `system_setups` for other
   runs (for example `tests/test_water_storage_temperature_check.py`, which runs an energy-system file, and
@@ -175,8 +188,7 @@ runs many times a day.
   instead of patching the time range. A test that must set an environment variable uses `monkeypatch.setenv`,
   which pytest undoes after the test.
 - **Shared helpers live in `tests/`**: `tests/functions_for_testing.py` (configs, sizing contexts),
-  `tests/_helpers.py` (the system-setup smoke contract), the rigs `tests/part_load_rigs.py` and
-  `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
+  the rigs `tests/part_load_rigs.py` and `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
 - **Files go to `tmp_path` or the result directory.** The autouse fixture `guard_against_stray_files` in
   `tests/conftest.py` fails a module that leaves a file git would track anywhere else. The `HISIM_CACHE_*`
   variables (the retired `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` included) are cleared for every test by

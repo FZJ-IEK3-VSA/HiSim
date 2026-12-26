@@ -667,8 +667,8 @@ class KpiPreparation:
 
         A run that consumes nothing and buys nothing has no relative demand: the entry is emitted with no value,
         as :meth:`compute_ratio_between_two_values_and_set_as_kpi` does for a total consumption of zero, because
-        0/0 is undefined, not 0 % or 100 %. For example, the simple air conditioner's household in a January week
-        neither cools nor consumes. A run that buys electricity it does not count as consumed fails
+        0/0 is undefined, not 0 % or 100 %. For example, a house without residents whose air conditioner only
+        cools consumes nothing in a January week. A run that buys electricity it does not count as consumed fails
         (:meth:`share_of_consumption_in_percent`): that is a consumer the KPIs miss.
         """
 

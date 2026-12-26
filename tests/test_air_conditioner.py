@@ -97,6 +97,24 @@ def test_a_point_measured_at_part_load_holds_at_its_own_power() -> None:
 
 
 @pytest.mark.base
+def test_the_ratios_of_two_sizes_are_those_of_the_data_sheet() -> None:
+    """The flyer states 2000 W at 530 W and 1300 W at 310 W for cooling, and 7000 W at 1928 W and 1700 W at 456 W for heating."""
+    assert SplitUnitSizes.nearest_to(2000.0).cooling_efficiency_ratio_at_minimum_power == pytest.approx(1.1113, abs=1e-4)
+    assert SplitUnitSizes.nearest_to(6000.0).heating_efficiency_ratio_at_minimum_power == pytest.approx(1.0268, abs=1e-4)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("cooling_share, heating_share", [(0.44, 1.0), (1.0, 0.44)])
+def test_a_unit_that_runs_only_at_full_power_has_no_point_at_part_load(cooling_share: float, heating_share: float) -> None:
+    """Its efficiency at part load says nothing about full power; the same point is taken when the unit can run at less."""
+    cooling_points = [AirConditionerRatingPoint(25.0, 2500.0, 5.0, cooling_share)]
+    heating_points = [AirConditionerRatingPoint(7.0, 2500.0, 4.0, heating_share)]
+    AirConditionerConfig(ComponentID("unit"), cooling_points, minimum_power_share=0.5, heating_points=heating_points)
+    with pytest.raises(ValueError, match="runs only at full power"):
+        AirConditionerConfig(ComponentID("unit"), cooling_points, minimum_power_share=1.0, heating_points=heating_points)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("size", SplitUnitSizes.ALL, ids=lambda size: f"{size.nominal_cooling_power_in_watt:g} W")
 def test_the_unit_draws_what_the_data_sheet_states_at_nominal_and_at_minimum_power(size: SplitUnitSize) -> None:
     """For every size of the product flyer, cooling at 35 °C and heating at 7 °C, given only the points at nominal power."""
@@ -325,6 +343,15 @@ def test_a_scale_factor_multiplies_every_capacity_and_nothing_else() -> None:
         assert len(whole_points) == 3
         assert half_points == [dataclasses.replace(point, capacity_in_watt=0.5 * point.capacity_in_watt) for point in whole_points]
     assert half.minimum_power_share == whole.minimum_power_share
+
+
+@pytest.mark.base
+def test_the_minimum_share_of_a_catalogue_unit_belongs_to_its_size() -> None:
+    """Without a point at 35 °C the size is the 2900 W stated at 40 °C, so the share is that of 2.5 kW, not of the 3340 W between the points."""
+    row = utils.load_smart_appliance(AirConditionerConfig.CATALOGUE_NAME)[0]
+    points = {"Outdoor temperature range - cooling": [23, 30, 40], "Cooling capacity W": [4200, 3780, 2900], "EER W/W": [5.4, 4.4, 3.2]}
+    config = AirConditionerConfig.of_catalogue_entry("AirConditioner", {**row, **points}, scale_factor=1.0)
+    assert (config.nominal_cooling_power_in_watt, config.minimum_power_share) == (2900.0, 1300.0 / 2500.0)
 
 
 @pytest.mark.base

@@ -44,9 +44,9 @@ Some refusals depend on two values together; the document does not announce them
 problems: a W55 SCOP or rated output above the W35 one beside it, on the building's generator or a planned one
 (`heating.scop.w55_above_w35`, `heating.power.w55_above_w35`), and a room set point not
 below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating
-returns at 28 °C, so 28 °C is refused beside it and 27 °C passes; every radiator returns warmer). The size and the
-efficiency of an air conditioner's cooling point are refused only at the point nearest 35 °C (`range.exceeded`, below), which
-depends on the temperatures of all its points. A condition's term
+returns at 28 °C, so 28 °C is refused beside it and 27 °C passes; every radiator returns warmer). An air conditioner's
+cooling point is refused too (`range.exceeded`, below): one that is too small or too efficient only if it is the point nearest
+35 °C, which depends on the temperatures of all points, and any point whose efficiency is too low for its temperature. A condition's term
 states one value, so neither a field's bound nor a refused pair can say "below the other leaf's value"; a
 relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. Nor can a term state an
 absence: the emitter measure alone in a house that already heats directly with electricity is refused
@@ -507,10 +507,9 @@ leaves the energy system unchanged (`no_effect`). The `announced` column of a pr
 conditions that gave the status, e.g. `not_implemented_yet (where
 home_inventory.already_performed_measures.heating_system.type_of_system = "electric_heating")`.
 
-CI runs it inside the `pytest (renovisor-probes)` job of `tests.yml` on RenoVisor-relevant pull requests
-that target `main` (and stacked `bot/**` pull requests labeled `run-ci`), selected by `scripts/ci_changes.py`,
-and by hand (`workflow_dispatch`); the same single probe pass also builds the capability document and the
-translation map. The job writes the report
+CI runs it inside the `pytest (renovisor-probes)` job of `tests.yml`: every night on `main` and by hand
+(`workflow_dispatch`). A pull request runs the same tests in `tests (pants)`, which uploads no report. The same single
+probe pass also builds the capability document and the translation map. The job writes the report
 under `results/path-verification-report/` and uploads it as the artifact **`path-verification-report`**.
 
 ## The measure catalogue
@@ -617,10 +616,11 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   and the efficiency follow from both, beyond them the capacity stays and the efficiency follows the Carnot process. Example:
   3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. The size of the unit, which decides its price, is the capacity of
   the point nearest 35 °C. A colder point with less capacity than that is a rating at part load, as EU data sheets state it: the
-  unit is simulated with its size there and with the stated efficiency, and the points are reported `approximated`; so are points
-  with an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at 25 °C), which is lowered to it. No
-  request states the smallest power at which the unit runs without stopping. It is that of a common split unit of the nearest
-  size, for example 1300 W of 3500 W, and for every larger unit the share of 7.1 kW, 32 %. A multi-split or VRF system counts as one outdoor unit. A unit without
+  unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
+  another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
+  25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share of
+  a common split unit of the nearest size: 1300 W of 3500 W (37 %), 1700 W of 5000 W (34 %) or of 6000 W (28 %), and 32 % from
+  7.1 kW on. A multi-split or VRF system counts as one outdoor unit. A unit without
   cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
   house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
   7.1 kW, above that to the next 0.5 kW up to 50 kW, with an efficiency of 3.75 at 35 °C. Example: a Dutch terraced house of 110 m2 as
@@ -628,8 +628,8 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   already for the house before it. The price is that of the
   simulated component, its type and its size, in the house before the package as in the one after it. A unit without a
   type is a split unit in both. A
-  planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
-  simulated. The occupants of a house with a
+  planned unit takes nothing over from the unit it replaces. An evaporative cooler is not simulated; it is priced by the capacity
+  of its cooling point, and without one it has no price. The occupants of a house with a
   simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
   The cooling point nearest 35 °C is refused
   (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for

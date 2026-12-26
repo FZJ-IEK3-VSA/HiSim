@@ -166,12 +166,12 @@ class BuildingConfig(ConfigBase):
     # The four values the absorbed radiation and the sky term of ISO 13790 11.3 compute with, on a TABULA and an explicit
     # building alike; each is a default a stated value replaces.
     #: The solar absorptance α of every wall and roof surface that states none, from 0 to 1; 0 switches the absorbed
-    #: radiation off.
+    #: radiation of those surfaces off, and a surface that states its own α keeps it.
     opaque_solar_absorptance: float = EnvelopeRadiationParameters.opaque_solar_absorptance
     #: The difference Δθ_er between the outdoor air and the apparent sky temperature, in K; 0 switches the sky term off.
     sky_temperature_difference_in_kelvin: float = EnvelopeRadiationParameters.sky_temperature_difference_in_kelvin
     #: The external surface resistance R_se, in m²K/W; R_se · U is the share of the absorbed radiation and of the
-    #: radiation to the sky that reaches the inside.
+    #: radiation to the sky that reaches the inside, so 0 switches both terms off.
     external_surface_resistance_in_m2_kelvin_per_watt: float = EnvelopeRadiationParameters.external_surface_resistance_in_m2_kelvin_per_watt
     #: The external radiative heat transfer coefficient h_r, in W/(m²K).
     external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = (

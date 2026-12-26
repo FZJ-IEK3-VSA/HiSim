@@ -381,18 +381,30 @@ class Repair:
         Adjustments.add(adjustments.pathlength, child.prior_flow, max(distance, constants.grow))
 
     @staticmethod
-    def cornered(parameters: Parameters, drawing: Drawing, link_id: int) -> bool:
+    def cornered(parameters: Parameters, drawing: Drawing, link_id: int, adjustments: Adjustments) -> bool:
         """Whether a connector found its route only by ignoring the labels and no tree slide can open a corridor for it.
 
-        Both its ends are then in the first tree (the chain's), which never slides; the label on it must move instead:
-        its branch grows past the connector. Example: in a summer week the household's body heat runs to the building
-        right beside the household's appliance loss, whose label lies on that route.
+        Either both its ends are in the first tree (the chain's), which never slides, or the tree that ``apply`` slides
+        for it has moved in an earlier round and the connector is still blind: the label then lies at its other end. The
+        label on it must move instead: its branch grows past the connector. Example: in a summer week the household's
+        body heat runs to the building right beside the household's appliance loss, whose label lies on that route.
+
+        Args:
+            parameters: The library's parameters of the round.
+            drawing: The round's drawing; ``blind`` holds the connectors routed through the labels.
+            link_id: The connector's link.
+            adjustments: The search's adjustments; ``tree_shift`` holds the trees that have moved.
+
+        Returns:
+            ``True`` when the label on the connector has to move.
         """
         if link_id not in drawing.blind:
             return False
         connector = next(c for c in parameters.connectors if c.link_id == link_id)
-        first = TreePlacement.members(parameters)[0]
-        return all(flow_id.split("|", 1)[0] in first for flow_id in (connector.source_flow, connector.target_flow))
+        first, *further = TreePlacement.members(parameters)
+        ends = [flow_id.split("|", 1)[0] for flow_id in (connector.source_flow, connector.target_flow)]
+        slid_root = next((tree[0] for end in ends if end not in first for tree in further if end in tree), None)
+        return slid_root is None or slid_root in adjustments.tree_shift
 
     @staticmethod
     def facing(axis: Direction, orientation: int, is_input: bool) -> Direction:
@@ -497,7 +509,7 @@ class Repair:
             if (
                 finding.kind == "label/band"
                 and finding.second.startswith("connector:")
-                and not Repair.cornered(parameters, drawing, int(finding.second.split(":", 1)[1]))
+                and not Repair.cornered(parameters, drawing, int(finding.second.split(":", 1)[1]), adjustments)
             ):
                 continue  # the next round routes the connector around this round's labels
             for key in (finding.first, finding.second) if finding.kind == "label/label" else (finding.first,):

@@ -135,14 +135,12 @@ static:
     standard:
       - [DistrictHeatingController, HeatingMode, HeatingMode]
       - [DistrictHeatingController, DeltaTemperatureNeededForDHW, DeltaTemperatureNeededForDHW]
-      - [DistrictHeatingController, DeltaTemperatureNeededForSH, DeltaTemperatureNeededForSH]
       - [DistrictHeatingController, SupplyTemperatureSetForSHInCelsius, SupplyTemperatureSetForSHInCelsius]
       - [HeatDistribution, WaterTemperatureOutput, WaterInputTemperatureSh]
       - [HeatDistribution, WaterMassFlowHDS, WaterInputMassFlowRateFromHeatDistributionSystem]
     'standard {''with_domestic_hot_water_preparation'': True}':
       - [DistrictHeatingController, HeatingMode, HeatingMode]
       - [DistrictHeatingController, DeltaTemperatureNeededForDHW, DeltaTemperatureNeededForDHW]
-      - [DistrictHeatingController, DeltaTemperatureNeededForSH, DeltaTemperatureNeededForSH]
       - [DistrictHeatingController, SupplyTemperatureSetForSHInCelsius, SupplyTemperatureSetForSHInCelsius]
       - [DistrictHeatingController, SupplyTemperatureSetForDHWInCelsius, SupplyTemperatureSetForDHWInCelsius]
       - [HeatDistribution, WaterTemperatureOutput, WaterInputTemperatureSh]

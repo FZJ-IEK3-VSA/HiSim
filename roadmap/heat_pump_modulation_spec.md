@@ -122,6 +122,15 @@ old Q10). 0.372 kg/s for the 7.78 kW twin.
 is switched off under C; the controller's release of case (1) is a bead, judged on PR 4's design-day comfort (its text
 is in §9).
 
+*Amendment (2026-12-26, Option A of hisim-heat-pump-rod-release-12c3 / hisim-heat-pump-model-rework-fpqz.8):* the L1
+space-heating controller's release signal `BackupRodReleased` (0 or 1) is now built: it tracks elapsed shortfall
+seconds in its saved state while heating on its own unraised need with the heat pump actually heating space and the
+buffer's start-of-step temperature below the **unraised** switch-on point, releases once prior shortfall time reaches
+`heat_pump_minimum_running_time_in_seconds` (strictly positive, so a single coarse step on a cold return after a
+hot-water charge never fires on step 0), and resets when the buffer reaches the unraised switch-on point or space
+heating stops. When released, `BackupHeatingRod.heating` covers `min(max(Q_unraised − Q_compressor, 0), P_rod)` at
+COP 1 without ever covering a PV-surplus raise.
+
 **D12 — The ratio keeps its name and meaning** (owner, 2026-11-26; the old Q6, moot under C). No question is open
 (§8).
 
@@ -699,7 +708,7 @@ Epic hisim-heat-pump-model-rework-fpqz.
 | hisim-heat-pump-buffer-plan-7e58 (P2) | the buffer-size study rerun at 20 / 35 / 50 l/kW, full year, 60 s and 900 s, after PR 4 | – |
 | hisim-heat-pump-model-rework-fpqz.5 (P1) | step d, scope reduced: the capacity law `P_cap(T_source, T_out)` relative to the rated capacity, the hplib removal (the result cache and the 0.1 K grid with it), the cooling EER, and the hot-water charge on the nominal flow (D10); the minimum output share and the pump decision are D2 and D1 of this spec | – |
 | hisim-heat-pump-model-rework-fpqz.4 (P1) | step b: Cdh in the rating with D2's minimum output; the start-up loss per start derived from the whole Cdh deficit, beside the ramp (§4.6); reads `compressor_control` | – |
-| hisim-heat-pump-model-rework-fpqz.8 (P3, new): **the space-heating controller releases the backup rod for a house whose load exceeds the compressor's capacity** | Under design C the rod runs only above the compressor's maximal outlet (D11); a house whose heat load exceeds the capacity on a cold day, an undersized machine or a day colder than the design point, is under-supplied, and the room temperature shows it. Wanted: the L1 space-heating controller publishes a release signal (`BackupRodReleased`, 0 or 1) when the buffer's start-of-step temperature has stayed below the switch-on point for longer than the heat pump's minimum running time while the heat pump heats (the compressor at full output cannot keep up); the heat pump reads it and, while released, lets the rod add the shortfall between the law's request and the compressor's capacity up to its rated power (case (1) of rework decision 8, re-stated as a controller decision); the release ends when the buffer passes the switch-on point. The timer is state of the controller, saved and restored with it. Tests: the release fires only after the minimum running time below the switch-on point, never on a cold return after a hot-water charge, and the rod's heat and electricity are booked on their ports. Judged on PR 4's design-day comfort measurement: filed as P2 if the rooms fall below the set point on the design day at 60 s or 900 s with the rod on its outlet limit only, P3 otherwise | – |
+| hisim-heat-pump-rod-release-12c3 (P2), hisim-heat-pump-model-rework-fpqz.8 (closed): **the space-heating controller releases the backup rod for a house whose load exceeds the compressor's capacity** | Implemented per D11 amendment (2026-12-26, Option A): `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` tracks `shortfall_time_in_seconds` and `backup_rod_released` in saved state while heating on its unraised need with the heat pump heating space below the unraised switch-on point, publishes `BackupRodReleased` (0 or 1) once prior shortfall time reaches `heat_pump_minimum_running_time_in_seconds`, and resets cleanly at the unraised switch-on point or when space heating stops; `MoreAdvancedHeatPumpHPLib` reads optional `BackupRodReleased` by default and `BackupHeatingRod.heating` fills `min(max(Q_unraised − Q_compressor, 0), P_rod)` at COP 1 while keeping the outlet-limit path intact and never firing on a PV raise or a cold return after hot water | built |
 | hisim-component-physics-4g9.61 (P3) | RunTimeGuard; not a prerequisite | – |
 | hisim-agent-rules-h2ib.11 (P3) | the five values sourced here (the two times, the minimum output, the nominal flow, the ramp's time constant) leave its list | – |
 

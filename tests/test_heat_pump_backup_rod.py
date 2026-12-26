@@ -102,10 +102,10 @@ class TestTheShareBetweenCompressorAndRod:
         assert heating.compressor_capacity_share == pytest.approx(8360.0 / 10000.0)
 
     def test_a_request_above_the_capacity_below_the_maximal_outlet_runs_no_rod(self) -> None:
-        """8360 W asked of a 6 kW compressor that reaches 75 °C: the rod stays off and the outlet falls short.
+        """8360 W asked of a 6 kW compressor that reaches 75 °C without controller release: rod stays off, outlet falls short.
 
-        Catches a rod that fills a request above the capacity, which under outlet control is a control target: a cold
-        return after a hot-water charge would run the rod where no real unit's rod runs.
+        Catches a rod that fills a transient request above the capacity when ``capacity_shortfall_released`` is false:
+        a cold return after a hot-water charge would otherwise run the rod where no real unit's rod runs.
         """
         heating = RodCase.heating(capacity_in_watt=6000.0)
         assert heating.compressor_thermal_power_in_watt == pytest.approx(6000.0)

@@ -198,6 +198,18 @@ lasted. Bead hisim-backup-rod-runs-on-ems-raise-9485 holds the work; its verific
 same at every outside temperature. The rod runs only for an unraised set point above it, not because the compressor's
 minimum output would overshoot it. A default by refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
 
+*Amendment (2026-12-26, decision 8; Option A of hisim-heat-pump-rod-release-12c3 / hisim-heat-pump-model-rework-fpqz.8):*
+the space-heating L1 controller releases the backup rod on a sustained capacity shortfall below the **unraised**
+switch-on point (`BackupRodReleased`, 0 or 1), as specified in `roadmap/heat_pump_modulation_spec.md` §9 and D11.
+While the controller heats on its own unraised need, the heat pump is actually heating space (`ActualPartLoadRatioSh > 0`,
+not charging hot water or locked in idle time) and the buffer's start-of-step temperature stays below the unraised
+switch-on point, the controller accumulates elapsed shortfall seconds in its saved state; once prior shortfall time
+reaches `heat_pump_minimum_running_time_in_seconds` (strictly positive, so a single coarse step on a cold return after
+a hot-water charge never fires on step 0), it publishes `BackupRodReleased = 1`, resetting cleanly to 0 once the buffer
+reaches the unraised switch-on point or heating stops. While `BackupRodReleased = 1`, `BackupHeatingRod.heating` adds
+`min(max(Q_unraised − Q_compressor, 0), P_rod)` at COP 1, never covering a PV-surplus raise and keeping the existing
+outlet-limit trigger unchanged when not released.
+
 **Cooling** (mode 2) stays hplib's EER.
 
 **Hot water** uses the same law at the hot-water outlet (decision 6).

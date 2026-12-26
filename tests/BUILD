@@ -156,6 +156,7 @@ python_tests(
         "test_heat_distribution_pump.py": {"dependencies": ["simulation_parameters:files"]},
         "test_heat_distribution_system.py": {"dependencies": ["simulation_parameters:files"]},
         "test_heat_pump_backup_rod.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_heat_pump_backup_rod_release.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_heat_pump_carnot_cop.py": {"dependencies": ["scripts/duplicate_purposes:duplicate_purposes", "scripts/heat_pump_laws:files", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_heat_pump_cooling_into_buffer.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_heat_pump_cycle_estimate.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},

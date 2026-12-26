@@ -182,11 +182,11 @@ class TestTheOutletControlLaw:
         )
 
     def test_a_return_far_below_the_set_point_runs_the_capacity_without_the_rod(self) -> None:
-        """At -7 °C a 20 °C return asked for 45 °C gets the compressor's capacity, an outlet below 45 °C and no rod.
+        """At -7 °C a 20 °C return asked for 45 °C without BackupRodReleased gets the compressor's capacity and no rod.
 
-        Catches a rod that fills a cold return's request above the capacity (it runs only above the compressor's
-        configured maximal space-heating supply, 60 °C here) and a capacity taken anywhere but at the outlet the step
-        asks for.
+        Catches a rod that fills a cold return's request above the capacity without controller release (without
+        ``BackupRodReleased=1``, it runs only above the configured maximal space-heating supply, 60 °C here) and a
+        capacity taken anywhere but at the outlet the step asks for.
         """
         heat_pump = OutletControlCase.heat_pump()
         outputs = OutletControlCase.step(heat_pump, source_in_celsius=-7.0, return_in_celsius=20.0, set_point_in_celsius=45.0)

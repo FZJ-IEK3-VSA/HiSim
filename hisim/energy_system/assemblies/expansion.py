@@ -43,9 +43,9 @@ from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemEr
 from hisim.energy_system.groups import enabled_component_names
 from hisim.energy_system.imports_model import BindingVerbs, InstanceEntry, PortKind
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, VariantOption
-from hisim.energy_system.source_lines import LineIndex
 from hisim.energy_system.rules import ALL_RULES
 from hisim.energy_system.rules.subjects import ExpandedImports, ImportedAssemblies
+from hisim.energy_system.source_lines import LineIndex
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 

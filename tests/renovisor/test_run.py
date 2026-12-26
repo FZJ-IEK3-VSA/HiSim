@@ -25,8 +25,6 @@ from hisim.renovisor.costs import CostField
 from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import Period
 
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
 
 def request_file(path: Path, document: Dict[str, Any]) -> Path:
     """Write one request and return its path."""
@@ -66,7 +64,6 @@ def run(document: Dict[str, Any], directory: Path, name: str) -> ExitCode:
         request_path=request_file(directory / f"{name}.json", document),
         output_directory=directory / name,
         period=Period.ONE_DAY_15MIN,
-        base_files_directory=BASE_FILES,
     ).run()
 
 

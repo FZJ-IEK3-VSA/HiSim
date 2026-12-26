@@ -18,14 +18,7 @@ import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.contracts.energy_ports import (
-    ComponentKind,
-    EnergyPort,
-    FluidLoopChannel,
-    FluidLoopPortSetRecord,
-    MeteredExchange,
-    StatisticTag,
-)
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import FigureFormat, SimulationParameters

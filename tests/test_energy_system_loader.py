@@ -432,8 +432,8 @@ groups:
 @pytest.mark.base
 def test_energy_system_rule_error_wraps_plain_setup_rule_violations() -> None:
     """Catches a plain SetupRuleViolation slipping past the energy_system boundary without EnergySystemError."""
-    from hisim.energy_system.errors import EnergySystemStructureError
     from hisim.contracts.setup_kind import SetupKind
+    from hisim.energy_system.errors import EnergySystemStructureError
     from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation, Skip
 
     fault = Fault(code="XX-01", name="custom-check", stage=RuleStage.LOAD, message="broken; see: hisim setup-rules show XX-01")

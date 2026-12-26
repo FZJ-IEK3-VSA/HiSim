@@ -70,12 +70,12 @@ from typing import Any, ClassVar, Collection, Dict, List, Mapping, Sequence, Tup
 import yaml
 
 from hisim import loadtypes as lt
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile
-from hisim.contracts.setup_kind import SetupKind
 
 #: What a partner serves, as the registry finds it: the form's key, then its values.
 ServedKey = Tuple[Any, ...]

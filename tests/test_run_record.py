@@ -15,11 +15,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.contracts.run_record import (
-    ComponentOutputRecord,
-    PostProcessingInput,
-    RunParameters,
-)
+from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
 from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters

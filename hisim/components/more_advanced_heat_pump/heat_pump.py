@@ -675,6 +675,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The space-heating buffer's temperature at the start of the step, a committed value no pass of the step moves.
     #: The heat pump publishes its space-heating electricity at full and at minimum load at it.
     SpaceHeatingStorageTemperatureAtStartOfStepInCelsius = "SpaceHeatingStorageTemperatureAtStartOfStepInCelsius"
+    #: The hot-water tank's temperature at the start and at the end of the step, in °C. Steps long enough for part load need
+    #: both: the machine's COP then follows the tank as it warms.
     DHWStorageTemperatureAtStartOfStepInCelsius = "DHWStorageTemperatureAtStartOfStepInCelsius"
     DHWStorageTemperatureAtEndOfStepInCelsius = "DHWStorageTemperatureAtEndOfStepInCelsius"
     #: The compressor starts the space-heating controller estimates for this step above the part-load threshold, which
@@ -1750,7 +1752,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """Get simple hot water storage default connections."""
         return [
             ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH, "SimpleHotWaterStorage", "WaterTemperatureToHeatGenerator"),
+            # the machine's own flow, passed back by the buffer: the space-heating loop's fourth wire
             ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowSH, "SimpleHotWaterStorage", "WaterMassFlowRateToHeatGenerator"),
+            # the buffer's committed start temperature, at which the machine publishes its space-heating power range
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, "SimpleHotWaterStorage", "WaterTemperatureAtStartOfStepInCelsius"
             ),
@@ -1760,6 +1764,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """Get DHW water storage default connections."""
         return [
             ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW, dhw_classname, "StepMeanWaterTemperatureToHeatGeneratorInCelsius"),
+            # the machine's own hot-water flow, passed back by the tank's primary coil: the loop's fourth wire
             ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowDHW, dhw_classname, "WaterMassFlowRateToHeatGenerator"),
             ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius, dhw_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius, dhw_classname, "WaterTemperatureAtEndOfStepInCelsius"),
@@ -1926,8 +1931,20 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         pass
 
     def i_prepare_simulation(self) -> None:
-        """Prepare simulation."""
-        pass
+        """Refuse a run with long steps whose hot-water tank does not tell the machine how far it warms in a step.
+
+        Raises:
+            ValueError: If the steps are long enough for part load and the tank's two temperatures are not connected.
+        """
+        if not self.with_domestic_hot_water_preparation or not self.my_simulation_parameters.runs_part_load():
+            return
+        for channel in (self.t_in_secondary_dhw_start_channel, self.t_in_secondary_dhw_end_channel):
+            if channel.src_object_name is None:
+                raise ValueError(
+                    f"{self.component_name}: the input {channel.field_name} is not connected. With steps of "
+                    f"{self.my_simulation_parameters.seconds_per_timestep} s the machine needs the hot-water tank's temperature at the "
+                    "start and at the end of the step for its COP; connect both to the tank's outputs."
+                )
 
     def rod_assisted_heating(
         self,
@@ -3072,6 +3089,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             mode=1,
         )
         max_compressor_outlet = self.maximal_outlet_temperature_for_dhw_in_celsius()
+        # In a long step the tank warms by many kelvin, so one COP at the step's mean temperature books too much
+        # electricity. Where the rod helps, the compressor stops at its own limit and has one outlet anyway.
         if (
             self.my_simulation_parameters.runs_part_load()
             and conditions.hot_water_tank_start_temperature_in_celsius is not None
@@ -3079,23 +3098,15 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             and conditions.hot_water_tank_end_temperature_in_celsius > conditions.hot_water_tank_start_temperature_in_celsius
             and outlet_in_celsius <= max_compressor_outlet
         ):
-            t_start_c = conditions.hot_water_tank_start_temperature_in_celsius
-            t_end_c = conditions.hot_water_tank_end_temperature_in_celsius
-            lift_k = max(pumped.supply_temperature_in_celsius - return_in_celsius, 0.0)
-            cap_c = min(self.config.maximal_dhw_supply_temperature_in_celsius, conditions.hot_water_supply_set_temperature_in_celsius, max_compressor_outlet)
-            mid_outlet_c = min(0.5 * (t_start_c + t_end_c) + lift_k, cap_c)
-            eff_cop = (
-                CarnotEfficiencyCop.harmonic_mean_cop_over_temperature_range(
-                    self.heatpump.source_type,
-                    source_temperature_in_celsius=conditions.source_temperature_in_celsius,
-                    start_return_temperature_in_celsius=t_start_c,
-                    end_return_temperature_in_celsius=t_end_c,
-                    lift_in_kelvin=lift_k,
-                    maximal_outlet_temperature_in_celsius=cap_c,
-                )
-                * self.scop_calibration.factor(mid_outlet_c)
+            cop = self.scop_calibration.cop_while_the_tank_warms(
+                self.heatpump.source_type,
+                source_temperature_in_celsius=conditions.source_temperature_in_celsius,
+                start_temperature_in_celsius=conditions.hot_water_tank_start_temperature_in_celsius,
+                end_temperature_in_celsius=conditions.hot_water_tank_end_temperature_in_celsius,
+                lift_in_kelvin=max(pumped.supply_temperature_in_celsius - return_in_celsius, 0.0),
+                supply_limit_in_celsius=min(conditions.hot_water_supply_set_temperature_in_celsius, max_compressor_outlet),
             )
-            results = results._replace(cop=eff_cop, electrical_power_in_watt=results.thermal_power_in_watt / eff_cop)
+            results = results._replace(cop=cop, electrical_power_in_watt=results.thermal_power_in_watt / cop)
         heating = self.rod_assisted_heating(
             conditions,
             results,

@@ -66,7 +66,6 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from hisim import log, utils
-from hisim.components.weather import Weather
 from hisim.postprocessing.chart_selection import ChartSelection
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
@@ -97,15 +96,11 @@ def region_of(ppdt: PostProcessingDataTransfer) -> str:
         The configured locations of the run's Weathers joined in component order, or ``""``
         if the run has no Weather.
     """
-    locations: List[str] = []
-    for wrapped_component in ppdt.wrapped_components:
-        component = wrapped_component.my_component
-        if isinstance(component, Weather):
-            # Under this repository's mypy configuration the config attribute resolves to Any
-            # (see the dataclasses_json note in mypy.ini), so the annotation is what pins the
-            # value to a string rather than letting Any spread into the joined region.
-            location: str = component.weather_config.location
-            locations.append(location)
+    locations: List[str] = [
+        record.weather_location
+        for record in ppdt.run_record.components
+        if record.weather_location is not None
+    ]
     return " / ".join(locations)
 
 
@@ -294,7 +289,7 @@ class PostProcessor:
         building_objects_in_district_list = self.get_building_objects_in_district(ppdt)
         # Which outputs get charts: not the constant ones and not those declaring the aggregation
         # NONE. The exports below still write every output.
-        chart_selection = ChartSelection.of_results(ppdt.all_outputs, ppdt.results)
+        chart_selection = ChartSelection.of_results(ppdt.run_record.outputs, ppdt.run_record.results)
 
         # Make plots
         if PostProcessingOptions.PLOT_LINE in ppdt.post_processing_options:
@@ -737,11 +732,12 @@ class PostProcessor:
         """
         from hisim.postprocessing.energy_balance import EnergyBalanceReport  # pylint: disable=import-outside-toplevel
 
+        run_record = ppdt.run_record
         return EnergyBalanceReport(
-            results=ppdt.results,
-            all_outputs=ppdt.all_outputs,
-            components=[wrapped.my_component for wrapped in ppdt.wrapped_components],
-            seconds_per_timestep=ppdt.simulation_parameters.seconds_per_timestep,
+            results=run_record.results,
+            all_outputs=run_record.outputs,
+            components=run_record.components,
+            seconds_per_timestep=run_record.run_parameters.seconds_per_timestep,
         )
 
     @staticmethod
@@ -1007,11 +1003,5 @@ class PostProcessor:
         decorative default building name that every configuration used to carry.
         """
 
-        building_objects_in_district = set()
-
-        for wrapped_component in ppdt.wrapped_components:
-            building_objects_in_district.add(wrapped_component.my_component.component_id.building_label)
-
-        building_objects_in_district_list = list(building_objects_in_district)
-
-        return building_objects_in_district_list
+        building_objects_in_district = {record.building_label for record in ppdt.run_record.components}
+        return list(building_objects_in_district)

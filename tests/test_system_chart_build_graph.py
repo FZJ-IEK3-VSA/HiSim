@@ -22,8 +22,8 @@ import pydot
 import pytest
 
 from hisim.calculation_scope import CalculationScope
-from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID
+from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord, ComponentRunRecord
 from hisim.loadtypes import LoadTypes, OutputAggregation, Units
 from hisim.postprocessing import system_chart
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
@@ -33,27 +33,46 @@ from hisim.simulationparameters import FigureFormat
 from hisim.write_guard import GuardMode
 
 
-class _FakeComponent:
-    """Minimal stand-in for a :class:`Component` (only needs a name and class)."""
+def _make_component(
+    component_name: str,
+    inputs: Iterable[ComponentInputRecord] = (),
+    class_name: str = "_FakeComponent",
+) -> ComponentRunRecord:
+    """Build a frozen :class:`ComponentRunRecord` for system-chart tests."""
+    return ComponentRunRecord(
+        component_name=component_name,
+        component_id=ComponentID(component_name),
+        class_name=class_name,
+        class_path=f"tests.test_system_chart_build_graph.{class_name}",
+        inputs=tuple(inputs),
+    )
 
-    def __init__(self, component_name: str) -> None:
-        self.component_name = component_name
+
+def _make_output(
+    component_name: str,
+    field_name: str,
+    unit: Units,
+    aggregation: Optional[OutputAggregation] = None,
+) -> ComponentOutputRecord:
+    """Build a frozen :class:`ComponentOutputRecord` for system-chart tests."""
+    return ComponentOutputRecord(
+        component_name=component_name,
+        field_name=field_name,
+        full_name=f"{component_name} # {field_name}",
+        display_name=field_name,
+        load_type=LoadTypes.ANY,
+        unit=unit,
+        component_id=ComponentID(component_name),
+        aggregation=aggregation if aggregation is not None else OutputAggregation.of_unit(unit),
+    )
 
 
-class _FakeWrapper:
-    """Minimal stand-in for a :class:`ComponentWrapper`."""
-
-    def __init__(self, component: _FakeComponent, inputs: Iterable[ComponentInput]) -> None:
-        self.my_component = component
-        self.component_inputs = list(inputs)
-
-
-def _make_ppdt(wrapped_components, results_cumulative=None) -> PostProcessingDataTransfer:
+def _make_ppdt(components: Iterable[ComponentRunRecord], results_cumulative=None) -> PostProcessingDataTransfer:
     """Build a stub ``PostProcessingDataTransfer`` exposing only what ``_build_graph`` reads."""
     return cast(
         PostProcessingDataTransfer,
         SimpleNamespace(
-            wrapped_components=wrapped_components,
+            run_record=SimpleNamespace(components=tuple(components)),
             results_cumulative=results_cumulative,
         ),
     )
@@ -63,22 +82,21 @@ def _make_input(
     target_name: str,
     field_name: str,
     unit: Units,
-    src_object_name: str,
-    src_field_name: str,
-    source_output: Optional[ComponentOutput] = None,
-) -> ComponentInput:
-    """Create a fully-connected :class:`ComponentInput` for the tests."""
-    cinput = ComponentInput(
-        object_name=target_name,
+    src_object_name: Optional[str],
+    src_field_name: Optional[str],
+    source_output: Optional[ComponentOutputRecord] = None,
+) -> ComponentInputRecord:
+    """Create a frozen :class:`ComponentInputRecord` for the tests."""
+    return ComponentInputRecord(
+        component_name=target_name,
         field_name=field_name,
+        fullname=f"{target_name} # {field_name}",
         load_type=LoadTypes.ANY,
         unit=unit,
-        mandatory=False,
+        src_object_name=src_object_name,
+        src_field_name=src_field_name,
+        source_output=source_output,
     )
-    cinput.src_object_name = src_object_name
-    cinput.src_field_name = src_field_name
-    cinput.source_output = source_output
-    return cinput
 
 
 def _real_nodes(graph: pydot.Dot) -> list:
@@ -88,9 +106,7 @@ def _real_nodes(graph: pydot.Dot) -> list:
 
 def _two_component_setup() -> PostProcessingDataTransfer:
     """A Source -> Controller wiring used by several tests."""
-    source = _FakeComponent("Source")
-    controller = _FakeComponent("ControllerThing")
-    output = ComponentOutput("Source", "Out", LoadTypes.ANY, Units.WATT, component_id=ComponentID("Source"))
+    output = _make_output("Source", "Out", Units.WATT)
     controller_input = _make_input(
         target_name="ControllerThing",
         field_name="In",
@@ -100,9 +116,9 @@ def _two_component_setup() -> PostProcessingDataTransfer:
         source_output=output,
     )
     return _make_ppdt(
-        wrapped_components=[
-            _FakeWrapper(source, []),
-            _FakeWrapper(controller, [controller_input]),
+        components=[
+            _make_component("Source"),
+            _make_component("ControllerThing", [controller_input]),
         ]
     )
 
@@ -161,8 +177,6 @@ def test_build_graph_edge_without_label() -> None:
 @pytest.mark.base
 def test_build_graph_edge_label_format_and_celsius_replacement() -> None:
     """Edge labels combine src-field, target-field and unit, and replace °C with &#8451;."""
-    controller = _FakeComponent("ControllerThing")
-    boiler = _FakeComponent("Boiler")
     celsius_input = _make_input(
         target_name="Boiler",
         field_name="TemperatureIn",
@@ -171,9 +185,9 @@ def test_build_graph_edge_label_format_and_celsius_replacement() -> None:
         src_field_name="TemperatureOut",
     )
     ppdt = _make_ppdt(
-        wrapped_components=[
-            _FakeWrapper(controller, []),
-            _FakeWrapper(boiler, [celsius_input]),
+        components=[
+            _make_component("ControllerThing"),
+            _make_component("Boiler", [celsius_input]),
         ]
     )
     chart = SystemChart(ppdt)
@@ -191,17 +205,15 @@ def test_build_graph_edge_label_format_and_celsius_replacement() -> None:
 @pytest.mark.base
 def test_build_graph_input_without_source_is_skipped() -> None:
     """An input with ``src_object_name is None`` produces no edge."""
-    controller = _FakeComponent("Controller")
-    dangling_input = ComponentInput(
-        object_name="Controller",
+    dangling_input = _make_input(
+        target_name="Controller",
         field_name="In",
-        load_type=LoadTypes.ANY,
         unit=Units.WATT,
-        mandatory=False,
+        src_object_name=None,
+        src_field_name=None,
     )
-    # src_object_name defaults to None on ComponentInput
     assert dangling_input.src_object_name is None
-    ppdt = _make_ppdt(wrapped_components=[_FakeWrapper(controller, [dangling_input])])
+    ppdt = _make_ppdt(components=[_make_component("Controller", [dangling_input])])
     chart = SystemChart(ppdt)
     graph = chart._build_graph(with_labels=True, with_class_names=False, with_results=False)
     assert not graph.get_edges()
@@ -218,7 +230,7 @@ def test_build_graph_with_results_appends_cumulative_value() -> None:
     unit and a ``(mean)`` annotation rather than a bare number.
     """
     ppdt = _two_component_setup()
-    output = ppdt.wrapped_components[1].component_inputs[0].source_output
+    output = ppdt.run_record.components[1].inputs[0].source_output
     assert output is not None
     pretty_name = output.get_pretty_name()
     ppdt.results_cumulative = pd.DataFrame([{pretty_name: 1234.5678}])
@@ -236,9 +248,7 @@ def test_build_graph_with_results_appends_cumulative_value() -> None:
 
 def _make_two_component_ppdt(output_unit: Units) -> PostProcessingDataTransfer:
     """Build a Source -> Controller wiring whose output uses ``output_unit``."""
-    source = _FakeComponent("Source")
-    controller = _FakeComponent("ControllerThing")
-    output = ComponentOutput("Source", "Out", LoadTypes.ANY, output_unit, component_id=ComponentID("Source"))
+    output = _make_output("Source", "Out", output_unit)
     controller_input = _make_input(
         target_name="ControllerThing",
         field_name="In",
@@ -248,9 +258,9 @@ def _make_two_component_ppdt(output_unit: Units) -> PostProcessingDataTransfer:
         source_output=output,
     )
     return _make_ppdt(
-        wrapped_components=[
-            _FakeWrapper(source, []),
-            _FakeWrapper(controller, [controller_input]),
+        components=[
+            _make_component("Source"),
+            _make_component("ControllerThing", [controller_input]),
         ],
     )
 
@@ -259,7 +269,7 @@ def _make_two_component_ppdt(output_unit: Units) -> PostProcessingDataTransfer:
 def test_build_graph_with_results_sum_unit_annotates_sum() -> None:
     """A sum-aggregated unit (e.g. Wh) is labelled ``(sum)`` with its own unit."""
     ppdt = _make_two_component_ppdt(Units.WATT_HOUR)
-    output = ppdt.wrapped_components[1].component_inputs[0].source_output
+    output = ppdt.run_record.components[1].inputs[0].source_output
     assert output is not None
     pretty_name = output.get_pretty_name()
     ppdt.results_cumulative = pd.DataFrame([{pretty_name: 42.0}])
@@ -278,7 +288,7 @@ def test_build_graph_with_results_sum_unit_annotates_sum() -> None:
 def test_build_graph_with_results_per_timestep_unit_strips_suffix() -> None:
     """A 'per timestep' sum unit is shown in its base unit (e.g. kWh, not 'kWh per timestep')."""
     ppdt = _make_two_component_ppdt(Units.KWH_PER_TIMESTEP)
-    output = ppdt.wrapped_components[1].component_inputs[0].source_output
+    output = ppdt.run_record.components[1].inputs[0].source_output
     assert output is not None
     pretty_name = output.get_pretty_name()
     ppdt.results_cumulative = pd.DataFrame([{pretty_name: 7.5}])
@@ -296,7 +306,7 @@ def test_build_graph_with_results_per_timestep_unit_strips_suffix() -> None:
 def test_build_graph_with_results_celsius_mean_annotation() -> None:
     """A mean-aggregated Celsius output is labelled ``(mean)`` and keeps the &#8451; entity."""
     ppdt = _make_two_component_ppdt(Units.CELSIUS)
-    output = ppdt.wrapped_components[1].component_inputs[0].source_output
+    output = ppdt.run_record.components[1].inputs[0].source_output
     assert output is not None
     pretty_name = output.get_pretty_name()
     ppdt.results_cumulative = pd.DataFrame([{pretty_name: 21.5}])
@@ -315,9 +325,7 @@ def test_build_graph_with_results_celsius_mean_annotation() -> None:
 
 @pytest.mark.base
 def test_build_graph_with_results_without_source_output_omits_value() -> None:
-    """An input lacking a ComponentOutput source gets no cumulative value appended."""
-    controller = _FakeComponent("ControllerThing")
-    boiler = _FakeComponent("Boiler")
+    """An input lacking a ComponentOutputRecord source gets no cumulative value appended."""
     input_no_output = _make_input(
         target_name="Boiler",
         field_name="In",
@@ -327,9 +335,9 @@ def test_build_graph_with_results_without_source_output_omits_value() -> None:
         source_output=None,
     )
     ppdt = _make_ppdt(
-        wrapped_components=[
-            _FakeWrapper(controller, []),
-            _FakeWrapper(boiler, [input_no_output]),
+        components=[
+            _make_component("ControllerThing"),
+            _make_component("Boiler", [input_no_output]),
         ],
         results_cumulative=pd.DataFrame(),
     )
@@ -337,15 +345,13 @@ def test_build_graph_with_results_without_source_output_omits_value() -> None:
     graph = chart._build_graph(with_labels=True, with_class_names=False, with_results=True)
     label = graph.get_edges()[0].get("label")
     assert label is not None
-    # No ": <number>" cumulative suffix when there is no ComponentOutput.
+    # No ": <number>" cumulative suffix when there is no ComponentOutputRecord.
     assert ": " not in label
 
 
 @pytest.mark.base
 def test_build_graph_merges_parallel_edges_with_newline() -> None:
     r"""Two inputs sharing the same source/target node pair share one edge label joined by \n."""
-    controller = _FakeComponent("Controller")
-    boiler = _FakeComponent("Boiler")
     first = _make_input(
         target_name="Boiler",
         field_name="In1",
@@ -361,9 +367,9 @@ def test_build_graph_merges_parallel_edges_with_newline() -> None:
         src_field_name="Out2",
     )
     ppdt = _make_ppdt(
-        wrapped_components=[
-            _FakeWrapper(controller, []),
-            _FakeWrapper(boiler, [first, second]),
+        components=[
+            _make_component("Controller"),
+            _make_component("Boiler", [first, second]),
         ]
     )
     chart = SystemChart(ppdt)
@@ -387,10 +393,10 @@ def test_build_graph_merges_parallel_edges_with_newline() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _chart_with_results(output: ComponentOutput, value: float) -> SystemChart:
+def _chart_with_results(output: ComponentOutputRecord, value: float) -> SystemChart:
     """Build a ``SystemChart`` whose ``results_cumulative`` maps ``output`` to ``value``."""
     ppdt = _make_ppdt(
-        wrapped_components=[],
+        components=[],
         results_cumulative=pd.DataFrame([{output.get_pretty_name(): value}]),
     )
     return SystemChart(ppdt)
@@ -399,7 +405,7 @@ def _chart_with_results(output: ComponentOutput, value: float) -> SystemChart:
 @pytest.mark.base
 def test_format_edge_label_without_results_is_base_label() -> None:
     """``_format_edge_label`` with ``with_results=False`` returns only the base label."""
-    chart = SystemChart(_make_ppdt(wrapped_components=[]))
+    chart = SystemChart(_make_ppdt(components=[]))
     cinput = _make_input(
         target_name="Boiler",
         field_name="TemperatureIn",
@@ -413,7 +419,7 @@ def test_format_edge_label_without_results_is_base_label() -> None:
 @pytest.mark.base
 def test_format_edge_label_with_results_appends_annotation() -> None:
     """``_format_edge_label`` with ``with_results=True`` appends the result annotation."""
-    output = ComponentOutput("Source", "Out", LoadTypes.ANY, Units.WATT, component_id=ComponentID("Source"))
+    output = _make_output("Source", "Out", Units.WATT)
     chart = _chart_with_results(output, 1234.5678)
     cinput = _make_input(
         target_name="Controller",
@@ -428,8 +434,8 @@ def test_format_edge_label_with_results_appends_annotation() -> None:
 
 @pytest.mark.base
 def test_format_edge_label_with_results_but_no_source_output_omits_annotation() -> None:
-    """``with_results=True`` without a ComponentOutput source yields the base label only."""
-    chart = SystemChart(_make_ppdt(wrapped_components=[], results_cumulative=pd.DataFrame()))
+    """``with_results=True`` without a ComponentOutputRecord source yields the base label only."""
+    chart = SystemChart(_make_ppdt(components=[], results_cumulative=pd.DataFrame()))
     cinput = _make_input(
         target_name="Boiler",
         field_name="In",
@@ -446,7 +452,7 @@ def test_format_edge_label_with_results_but_no_source_output_omits_annotation() 
 @pytest.mark.base
 def test_format_edge_label_replaces_celsius_in_annotation_too() -> None:
     """The °C -> &#8451; replacement applies to the whole label, including the annotation."""
-    output = ComponentOutput("Source", "Out", LoadTypes.ANY, Units.CELSIUS, component_id=ComponentID("Source"))
+    output = _make_output("Source", "Out", Units.CELSIUS)
     chart = _chart_with_results(output, 21.5)
     cinput = _make_input(
         target_name="Controller",
@@ -466,7 +472,7 @@ def test_format_edge_label_replaces_celsius_in_annotation_too() -> None:
 @pytest.mark.base
 def test_compute_result_annotation_mean_unit() -> None:
     """A mean-aggregated unit keeps its unit and is tagged ``(mean)``."""
-    output = ComponentOutput("Source", "Out", LoadTypes.ANY, Units.WATT, component_id=ComponentID("Source"))
+    output = _make_output("Source", "Out", Units.WATT)
     chart = _chart_with_results(output, 1234.5678)
     assert chart._compute_result_annotation(output) == ": 1234.568 W (mean)"
 
@@ -474,7 +480,7 @@ def test_compute_result_annotation_mean_unit() -> None:
 @pytest.mark.base
 def test_compute_result_annotation_sum_unit() -> None:
     """A sum-aggregated unit keeps its unit and is tagged ``(sum)``."""
-    output = ComponentOutput("Source", "Out", LoadTypes.ANY, Units.WATT_HOUR, component_id=ComponentID("Source"))
+    output = _make_output("Source", "Out", Units.WATT_HOUR)
     chart = _chart_with_results(output, 42.0)
     assert chart._compute_result_annotation(output) == ": 42.0 Wh (sum)"
 
@@ -482,7 +488,7 @@ def test_compute_result_annotation_sum_unit() -> None:
 @pytest.mark.base
 def test_compute_result_annotation_per_timestep_strips_suffix() -> None:
     """A 'per timestep' sum unit is shown in its base unit (e.g. kWh, not 'kWh per timestep')."""
-    output = ComponentOutput("Source", "Out", LoadTypes.ANY, Units.KWH_PER_TIMESTEP, component_id=ComponentID("Source"))
+    output = _make_output("Source", "Out", Units.KWH_PER_TIMESTEP)
     chart = _chart_with_results(output, 7.5)
     assert chart._compute_result_annotation(output) == ": 7.5 kWh (sum)"
 
@@ -490,7 +496,7 @@ def test_compute_result_annotation_per_timestep_strips_suffix() -> None:
 @pytest.mark.base
 def test_compute_result_annotation_celsius_keeps_literal_degree_sign() -> None:
     r"""``_compute_result_annotation`` returns the raw suffix; °C entity replacement is ``_format_edge_label``'s job."""
-    output = ComponentOutput("Source", "Out", LoadTypes.ANY, Units.CELSIUS, component_id=ComponentID("Source"))
+    output = _make_output("Source", "Out", Units.CELSIUS)
     chart = _chart_with_results(output, 21.5)
     # The annotation keeps the literal °C; only _format_edge_label replaces it.
     assert chart._compute_result_annotation(output) == ": 21.5 °C (mean)"
@@ -499,14 +505,7 @@ def test_compute_result_annotation_celsius_keeps_literal_degree_sign() -> None:
 @pytest.mark.base
 def test_compute_result_annotation_of_a_running_total_keeps_its_unit() -> None:
     """A running total in Wh declared LAST shows its final value in Wh, tagged ``(last)``, not a sum."""
-    output = ComponentOutput(
-        "Source",
-        "Out",
-        LoadTypes.ANY,
-        Units.WATT_HOUR,
-        component_id=ComponentID("Source"),
-        aggregation=OutputAggregation.LAST,
-    )
+    output = _make_output("Source", "Out", Units.WATT_HOUR, aggregation=OutputAggregation.LAST)
     chart = _chart_with_results(output, 9876.5)
     assert chart._compute_result_annotation(output) == ": 9876.5 Wh (last)"
 
@@ -514,14 +513,7 @@ def test_compute_result_annotation_of_a_running_total_keeps_its_unit() -> None:
 @pytest.mark.base
 def test_an_output_without_aggregate_gets_no_run_value_on_its_connection() -> None:
     """An output declared NONE (a controller mode) has no run value, so its edge label carries none."""
-    output = ComponentOutput(
-        "Source",
-        "Out",
-        LoadTypes.ANY,
-        Units.ANY,
-        component_id=ComponentID("Source"),
-        aggregation=OutputAggregation.NONE,
-    )
+    output = _make_output("Source", "Out", Units.ANY, aggregation=OutputAggregation.NONE)
     chart = _chart_with_results(output, float("nan"))
     cinput = _make_input(
         target_name="Target",
@@ -538,7 +530,7 @@ def test_an_output_without_aggregate_gets_no_run_value_on_its_connection() -> No
 @pytest.mark.base
 def test_compute_result_annotation_none_source_output_returns_none() -> None:
     """A ``None`` source output yields no annotation (``None``)."""
-    chart = SystemChart(_make_ppdt(wrapped_components=[], results_cumulative=pd.DataFrame()))
+    chart = SystemChart(_make_ppdt(components=[], results_cumulative=pd.DataFrame()))
     assert chart._compute_result_annotation(None) is None
 
 

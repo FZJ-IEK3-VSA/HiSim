@@ -15,7 +15,6 @@ from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
 
 from hisim import hydronics, loadtypes as lt
-from hisim.config.channels import PortTypeCompatibility
 from hisim.physics_constants import PhysicsConfig
 
 
@@ -38,10 +37,16 @@ class ComponentKind(str, enum.Enum):
 def load_types_agree(first: Optional[lt.LoadTypes], second: Optional[lt.LoadTypes]) -> bool:
     """Return whether two outputs can carry the same flow: either is unknown, or the port types agree.
 
-    Delegates to :meth:`hisim.config.channels.PortTypeCompatibility.load_types_agree` so the wildcard rule has one
-    source of truth across wiring checks and post-processing.
+    Matches :meth:`hisim.config.channels.PortTypeCompatibility.load_types_agree` (equal load types or the
+    ``ANY`` wildcard) without importing ``hisim.config.channels`` into the post-processing layer.
     """
-    return first is None or second is None or PortTypeCompatibility.load_types_agree(first, second)
+    return (
+        first is None
+        or second is None
+        or first == second
+        or first == lt.LoadTypes.ANY
+        or second == lt.LoadTypes.ANY
+    )
 
 
 @dataclass(frozen=True)

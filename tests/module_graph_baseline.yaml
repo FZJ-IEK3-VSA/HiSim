@@ -8,28 +8,6 @@
 imports:
 - {importer: "hisim.config.context", imported: "hisim.components.building.information", name: "BuildingInformation", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
 - {importer: "hisim.economics.adapter", imported: "hisim.config", name: "concrete", count: 1, bead: "hisim-seam-economics-input-5d07"}
-- {importer: "hisim.postprocessing.chart_selection", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.export", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.component", name: "Component", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.component", name: "ComponentKindNotDeclaredError", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.component", name: "ComponentKinds", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.component", name: "FluidLoopPortSet", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.component", name: "L1ControllerComponent", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.component", name: "L2ControllerComponent", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.component", name: "MeterComponent", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.config.channels", name: "PortTypeCompatibility", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.energy_port", name: "EnergyPort", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.energy_port", name: "LoopQuantity", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.energy_balance.ports", imported: "hisim.energy_port", name: "MeteredExchange", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.kpi_computation.kpi_preparation", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.kpi_computation.kpi_preparation", imported: "hisim.component_wrapper", name: "ComponentWrapper", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.kpi_computation.kpi_preparation", imported: "hisim.components.electricity_meter", name: "ElectricityMeter", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_datatransfer", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_datatransfer", imported: "hisim.component_wrapper", name: "ComponentWrapper", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.components.weather", name: "Weather", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.system_chart", imported: "hisim.component", name: "ComponentInput", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.system_chart", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.setup_rules.components", imported: "hisim.economics.adapter", name: "FactsExtractors", count: 1, bead: "hisim-seam-economics-input-5d07"}
 type_checking_imports:
 - {importer: "hisim.config.context", imported: "hisim.components.building.config", name: "BuildingConfig", count: 1, bead: "hisim-repo-cleanup-o6a.4"}

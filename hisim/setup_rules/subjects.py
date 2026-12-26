@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, Callable, ClassVar, Tuple
+from typing import TYPE_CHECKING, Callable, ClassVar, Tuple, Union
 
 from hisim.setup_rules.rule import RuleStage, RuleSubject
 
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from hisim.component import Component, ComponentOutput
+    from hisim.contracts.run_record import ComponentOutputRecord, ComponentRunRecord
     from hisim.postprocessing.energy_balance import EnergyBalanceReport
 
 
@@ -38,8 +39,8 @@ class RunResults(RuleSubject):
     STAGE: ClassVar[RuleStage] = RuleStage.AFTER_RUN
 
     results: pd.DataFrame
-    outputs: Tuple[ComponentOutput, ...]
-    components: Tuple[Component, ...]
+    outputs: Tuple[Union[ComponentOutput, ComponentOutputRecord], ...]
+    components: Tuple[Union[Component, ComponentRunRecord], ...]
     timesteps: int
     read_energy_balance: Callable[[], EnergyBalanceReport]
 
